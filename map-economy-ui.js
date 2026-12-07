@@ -1,5 +1,7 @@
 import { gearLabel,enchantQuote,equipmentSlots,inheritanceCost } from './map-equipment-rules.js';
-import { tierOf } from './map-equipment-system.js';
+import { equipmentBlueprint,equipmentItems,equipmentTiers,forgeCores,tierOf } from './map-equipment-system.js';
+import { isEquipmentSmith } from './map-npc-system.js';
+import { supplyRecipes } from './map-loot.js';
 import { exchangeRecipes } from './map-economy.js';
 import { getTome,universalTomes } from './map-universal-tomes.js';
 import { printAffix } from './map-equipment-system.js';
@@ -35,10 +37,11 @@ function label(text,control){
 }
 const gearName=stack=>gearLabel(stack)+' · '+rarityInfo[stack.rarity].name+' · T'+tierOf(stack).tier+' · 需求 Lv.'+tierOf(stack).requiredLevel;
 
-export function mountEconomyPane({loot,refreshScene,refreshShop}){
+export function mountEconomyPane({loot,refreshScene,refreshShop,roleAt,profileAt,canUse}){
   const pane=document.getElementById('npc-economy'), tabs=pane.querySelector('nav'), content=pane.querySelector('.economy-content');
   const feedback=pane.querySelector('[role=status]'), canvas=pane.querySelector('canvas'), effects=mountForgeEffects(canvas);
   let mode='',tab='',selected='',receiver='',scroll='standard',protect=false,dismantleGrade='rare',harbor=false,locked='',pageTarget='tyr';
+  let npc,region,forgeTier=1,forgeItem='';
   const gear=()=>loot.bag.filter(stack=>stack.uid);
   const goods=()=>gear().find(stack=>stack.uid===selected);
   function trade(action,success,animated=false){
@@ -124,7 +127,7 @@ export function mountEconomyPane({loot,refreshScene,refreshShop}){
     content.append(node('p',(selling?'普通裝備':'符合條件的裝備')+' '+list.length+(selling&&harbor?' 件。穿戴中或上鎖的裝備會保留。':' 件。已裝備、已強化或上鎖的裝備會保留。')));
     const action=button(selling?'一鍵賣出白色裝備':'一鍵分解',()=>{
       trade(()=>loot.bulkGear(selling?'sell':'dismantle',limit,selling&&harbor),outcome=>outcome.status==='success'?
-        '已處理 '+outcome.count+' 件，獲得 '+coins(outcome.coins)+' 枚'+(outcome.dust?'及 '+outcome.dust+' 份強化粉末、'+outcome.iron+' 份淬鍊鐵砂':'')+'。':null);
+        '已處理 '+outcome.count+' 件，獲得 '+coins(outcome.coins)+' 枚'+(outcome.dust?'及 '+outcome.dust+' 份強化粉末、'+outcome.iron+' 份回收鐵屑':'')+'。':null);
     });
     action.disabled=!list.length;
     content.append(action);
@@ -175,13 +178,37 @@ export function mountEconomyPane({loot,refreshScene,refreshShop}){
         result=>result.status==='success'?'已重鑄 · '+loot.bag.find(item=>item.uid===stack.uid).affixes.map(printAffix).join('、'):null)));
   }
   function renderAlchemy(){
-    for(const id of ['high_red_potion','high_blue_potion']){
+    for(const id of Object.keys(supplyRecipes)){
       const stock=loot.craftStock(id), row=node('div');row.className='economy-gear';
       const desc=node('div');desc.append(node('strong',lootItems[id].name),
         node('small',stock.map(part=>part.name+' '+part.owned+'／'+part.needed).join(' · ')));
-      const send=button('合成',()=>trade(()=>loot.craftSupply(id,0,undefined,{workshop:true}),result=>result.status==='success'?'已合成 '+lootItems[id].name+'。':null));
-      send.disabled=!stock.every(part=>part.owned>=part.needed);row.append(lootIcon(id),desc,send);content.append(row);
+      const send=button('合成',()=>trade(()=>canUse(npc)?loot.craftSupply(id,profileAt()?.craftBonus,roleAt(),{workshop:true}):{status:'invalid'},
+        result=>result.status==='success'?'已合成 '+lootItems[id].name+' ×'+result.quantity+'。':null));
+      send.disabled=!stock.every(part=>part.owned>=part.needed)||id==='forget_potion'&&roleAt()!=='alchemist';
+      row.append(lootIcon(id),desc,send);content.append(row);
     }
+  }
+  function renderCraft(){
+    const tiers=node('select'),items=node('select');
+    tiers.id='forge-tier';items.id='forge-blueprint';
+    tiers.append(...equipmentTiers.map(t=>new Option('T'+t.tier+' · Lv.'+t.requiredLevel+' '+t.name,t.tier)));
+    tiers.value=String(forgeTier);
+    items.append(...Object.values(equipmentItems).map(item=>new Option(equipmentSlots[item.slot]+' · '+item.name,item.id)));
+    items.value=forgeItem;
+    tiers.addEventListener('change',()=>{forgeTier=Number(tiers.value);feedback.textContent='';render();});
+    items.addEventListener('change',()=>{forgeItem=items.value;feedback.textContent='';render();});
+    const recipe=equipmentBlueprint(forgeItem,forgeTier);
+    content.append(label('裝備階級',tiers),label('鍛造圖紙',items));
+    const materials=node('ul');materials.id='forge-materials';
+    for(const {id,count} of recipe.materials){
+      const amount=loot.countItem(id),source=forgeCores[id]?.source;
+      materials.append(node('li',lootItems[id].name+' '+amount+'／'+count+(source?' · '+source:'')));
+    }
+    const send=button('鍛造裝備',()=>trade(()=>canUse(npc)?loot.forgeEquipment(forgeItem,forgeTier,{npc,region}):{status:'invalid'},
+      result=>result.status==='success'?'已鍛造 '+gearName(result.gear)+'。':result.status==='weight'?'背包負重不足，材料未扣除。':null,true));
+    send.id='forge-submit';send.disabled=loot.wallet<recipe.fee||recipe.materials.some(({id,count})=>loot.countItem(id)<count);
+    content.append(materials,node('p','手續費 '+coins(recipe.fee)+' 潮紋幣 · 穿戴需求 Lv.'+recipe.rank.requiredLevel),
+      node('p','精良 55% · 稀有 35% · 史詩 9.5% · 傳說大成功 0.5%'),send);
   }
   function renderPages(){
     const choice=node('select');
@@ -206,6 +233,7 @@ export function mountEconomyPane({loot,refreshScene,refreshShop}){
       else renderExchange();
     }
     if(mode==='smith'){
+      if(tab==='craft')renderCraft();
       if(tab==='enchant')renderEnchant();
       if(tab==='bulk')renderBulk(false);
       if(tab==='inherit')renderInheritance();
@@ -214,14 +242,17 @@ export function mountEconomyPane({loot,refreshScene,refreshShop}){
   }
 
   return {
-    show(npc){
+    show(person,area){
+      npc=person;region=area;
       mode=npc.id;harbor=Boolean(npc.harbor);
       pane.hidden=!['merchant','healer','smith'].includes(mode);
       if(pane.hidden)return;
       pane.querySelector('h3').textContent={merchant:'裝備收購',healer:harbor?'秘術工坊':'煉金與兌換',smith:'鐵匠鋪'}[mode];
       feedback.textContent='';canvas.hidden=true;
-      tab=mode==='healer'&&harbor?'reforge':'enchant';selected='';receiver='';scroll='standard';protect=false;locked='';dismantleGrade='rare';
-      const options=mode==='smith'?[['enchant','裝備強化'],['bulk','批次分解'],['inherit','強化轉移']]:
+      const crafting=isEquipmentSmith(npc);
+      tab=crafting?'craft':mode==='healer'&&harbor?'reforge':'enchant';selected='';receiver='';scroll='standard';protect=false;locked='';dismantleGrade='rare';
+      forgeTier=1;forgeItem=Object.keys(equipmentItems).find(id=>id==='gear_weapon_'+roleAt())??Object.keys(equipmentItems)[0];
+      const options=mode==='smith'?[...(crafting?[['craft','神兵鍛造']]:[]),['enchant','裝備強化'],['bulk','批次分解'],['inherit','強化轉移']]:
         mode==='healer'&&harbor?[['reforge','副詞綴重鑄'],['alchemy','藥水合成'],['pages','心法殘頁'],['exchange','卷軸兌換']]:[];
       tabs.hidden=!options.length;tabs.replaceChildren();
       for(const [value,name] of options){
@@ -230,7 +261,7 @@ export function mountEconomyPane({loot,refreshScene,refreshShop}){
         tabs.append(control);
       }
       const expand=pane.querySelector('summary');
-      expand.textContent={merchant:'一鍵賣出白色裝備',healer:harbor?'重鑄、合成與兌換':'開啟兌換',smith:'強化、分解與轉移'}[mode];
+      expand.textContent={merchant:'一鍵賣出白色裝備',healer:harbor?'重鑄、合成與兌換':'開啟兌換',smith:crafting?'神兵鍛造與鐵匠服務':'強化、分解與轉移'}[mode];
       pane.open=mode==='smith'||mode==='healer'&&harbor;
       render();
     },

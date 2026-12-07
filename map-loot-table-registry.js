@@ -1,5 +1,6 @@
 import { MonsterTierConfig } from './map-monster-tiers.js';
-import { armorClasses,equipStatus,equipmentItems } from './map-equipment-system.js';
+import { armorClasses,equipStatus,equipmentItems,forgeCores } from './map-equipment-system.js';
+import { worldBlocks,worldNumber } from './map-world-regions.js';
 import { tomeDropRates,universalTomes } from './map-universal-tomes.js';
 import { booksByTier } from './map-skill-mastery.js';
 
@@ -41,6 +42,26 @@ const equipmentRarity=['common','uncommon','rare','epic','legendary','mythic'];
 const pick=(list,roll)=>list[Math.min(list.length-1,Math.floor(roll*list.length))];
 const amount=(min,max,roll)=>min+Math.min(max-min,Math.floor(roll*(max-min+1)));
 const stack=(id,quantity=1)=>({id,quantity,level:1,rarity:'common'});
+
+export function rollForgingMaterials(regionId,tier,level,random,luck=1){
+  const map=worldNumber(regionId);
+  if(map==null)return [];
+  tier=MonsterTierConfig[tier]?.loot??tier;
+  const block=worldBlocks[Math.floor((map-1)/50)];
+  const chance=LootTableRegistry.chance(tier,level).material;
+  const drops=[];
+  if(random()<Math.min(1,chance*luck)){
+    const pool=block.id==='east'?[...block.resources,'basic_ore']:block.resources;
+    const id=pick(pool,random());
+    const quantity={normal:1,elite:2,small:3,grand:4,world:5}[tier]??1;
+    drops.push(stack(id,quantity+Math.floor((level-1)/20)));
+  }
+  for(const [id,core] of Object.entries(forgeCores)){
+    if(core.map===map&&core.tier===tier&&random()<Math.min(1,{small:.50,grand:.65,world:1}[tier]*luck))
+      drops.push({...stack(id),rarity:tier==='world'?'legendary':'epic'});
+  }
+  return drops;
+}
 
 export function rollClassBook(tier,level,random,luck=1){
   tier=MonsterTierConfig[tier]?.loot??tier;

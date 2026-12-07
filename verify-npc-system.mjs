@@ -13,7 +13,7 @@ import { radarCamera } from './map-region-radar.js';
 import { harborServices,fieldEventSchedule,roamingMarket,createFieldNPC,marketPeriod } from './map-npc-system.js';
 
 const center=createLayout(mainTown);
-assert.equal(mainTown.name,'潮汐港鎮');
+assert.equal(mainTown.name,'潮汐港鎮・萬國樞紐');
 for(const [id,person] of Object.entries(harborServices)){
   const actual=center.npcs.find(npc=>npc.id===id);
   assert.equal(actual.name,person.name);
@@ -55,7 +55,7 @@ const bag=[gear,stack('red_potion',5),stack('return_scroll',2),stack('hemostatic
 slot1.storage.setItem(key,JSON.stringify({bag,wallet:1500}));
 const one=createLootStore(slot1.storage,{now:()=>now,accountVault:slot1,random:()=>.31,gearLevelAt:()=>30});
 const two=createLootStore(slot2.storage,{now:()=>now,accountVault:slot2,gearLevelAt:()=>30});
-assert.equal(one.warehouseSize,40);
+assert.equal(one.warehouseSize,100);
 denyAccount=true;
 assert.equal(one.transferWarehouse('deposit',gear.uid,1).status,'storage');
 assert.ok(one.bag.some(item=>item.uid===gear.uid));
@@ -173,7 +173,7 @@ if(process.argv.includes('--browser')){
     assert.equal(await page.locator('#teleport-destinations button').count(),5);
     await close();
     await npc('warehouse','金庫');
-    assert.match(await page.locator('#warehouse-slots').textContent(),/40 格/);
+    assert.match(await page.locator('#warehouse-slots').textContent(),/100 格/);
     await tap('[data-warehouse-item="'+gear.uid+'"]');
     await tap('#warehouse-submit');
     assert.match(await page.locator('#warehouse-status').textContent(),/已存入/);

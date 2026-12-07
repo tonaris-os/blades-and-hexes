@@ -1,5 +1,4 @@
 export const researchMaxLevel=10;
-export const baseBagSlots=60;
 export const researchHourglass='research_hourglass';
 export const ResearchDomains=Object.freeze([
   {id:'forge',name:'鍛造與神兵學',material:'beast_fang'},
@@ -19,14 +18,14 @@ const rows=[
   ['occult','ward','精神屏障構築','反噬上限與異常抗性','ward',.05,.30],
   ['occult','grace','淨化聖光增幅','治療與藥水恢復','healing',.03,.20],
   ['alchemy','extract','草藥濃縮萃取','藥水恢復量','potion',.05,.35],
-  ['alchemy','harvest','野外採集精通','採集量翻倍機率','harvest',.10,.50],
+  ['alchemy','harvest','怪物素材鑑定','文明鍛材掉落量翻倍機率','materialYield',.10,.50],
   ['alchemy','bestiary','獵魔弱點圖鑑','對精英及各級首領傷害','hunter',.02,.15],
   ['alchemy','compass','尋寶羅盤校準','掉寶機率與打怪金幣','loot',.03,.25],
   ['alchemy','crystal','經驗結晶提煉','打怪經驗值','xp',.03,.20],
   ['logistics','pass','驛站貴賓通行證','馬車、帆船與飛船票價折扣','fare',.05,.50],
-  ['logistics','pack','隨身行囊擴容','背包格數','slots',10,50,'flat'],
+  ['logistics','pack','隨身行囊改良','負重上限','packWeight',10,50,'flat'],
   ['logistics','auction','遠程拍賣終端','野外拍賣行','remoteAuction',1,1,'switch'],
-  ['logistics','salvage','自動分解過濾器','掛機拾取時分解白／綠裝','autoSalvage',1,1,'switch'],
+  ['logistics','salvage','自動分解提純','白／綠裝自動分解的粉末加成','autoSalvage',1,1,'switch'],
   ['logistics','meridian','丹田秘紋擴展','第 5 個通用心法裝備槽','extraTome',10,10,'switch'],
 ];
 export const ResearchTechRegistry=Object.freeze(Object.fromEntries(rows.map(([domain,id,name,label,effect,min,max,format='percent'])=>

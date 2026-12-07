@@ -8,7 +8,7 @@ import { createBossRegistry,placeWorldBoss } from './map-bosses.js';
 import { createMonsterPopulation } from './map-monsters.js';
 import { createLootStore,rollLoot } from './map-loot.js';
 import { lootItems } from './map-loot-catalog.js';
-import { ReturnChannel,ZoneManager,gatherNodes } from './map-zone-manager.js';
+import { ReturnChannel,ZoneManager } from './map-zone-manager.js';
 import { createCombat,monsterMoves } from './map-combat.js';
 import { getHeroRole } from './map-hero-roles.js';
 import { radarCamera } from './map-region-radar.js';
@@ -79,15 +79,11 @@ assert.ok(lavaMobs.every(mob=>mob.level>=31&&mob.level<=48&&mob.frostWeakness>1)
 assert.ok(lavaMobs.some(mob=>mob.aggro));
 
 let time=5000;
-const loot=createLootStore(storage,{storageKey:'gather-world-test',now:()=>time});
-const herb=gatherNodes(zones[1],layouts[1],loot,time).find(item=>item.item==='hemostatic_herb');
-assert.ok(herb&&!layouts[1].getCell(herb.x,herb.y).blocked);
-assert.equal(loot.gatherResource(herb),'success');
-assert.equal(loot.gatherResource(herb),'unavailable');
-assert.equal(loot.countItem('hemostatic_herb'),herb.quantity);
-time+=herb.cooldown;
-assert.equal(gatherNodes(zones[1],layouts[1],loot,time).find(item=>item.id===herb.id).cycle,1);
-assert.ok(gatherNodes(lava,lavaLayout,loot,time).some(node=>node.item==='fire_crystal'));
+const loot=createLootStore(storage,{storageKey:'world-drop-test',now:()=>time});
+const {rollForgingMaterials}=await import('./map-loot-table-registry.js');
+assert.equal(rollForgingMaterials(zones[1].id,'normal',10,()=>0)[0].id,'hemostatic_herb');
+const lavaRolls=[0,.30];
+assert.equal(rollForgingMaterials(lava.id,'normal',31,()=>lavaRolls.shift()??1)[0].id,'fire_crystal');
 
 const register=createBossRegistry(storage,{worldRegions:regions,now:()=>time,random:()=>.31});
 const world=register.coreSlots(worldBossMapId).find(record=>record.id==='leviathan');
@@ -131,7 +127,7 @@ assert.deepEqual(channel.poll({time:hitAt,region:zones[2].id,damage:fight.player
 channel.start({key:'return',at:100,region:zones[2].id,damage:fight.player.damageSerial});
 assert.deepEqual(channel.poll({time:1600,region:zones[2].id,damage:fight.player.damageSerial,living:true}),{result:'ready',key:'return'});
 
-console.log('Five layouts, projection, blocking and A*, reciprocal gates, flags, ecology, gathering cooldown, pinned boss and tiered loot, carry-over vitals, and real hit interruption verified.');
+console.log('Five layouts, projection, blocking and A*, reciprocal gates, flags, ecology, monster material sourcing, pinned boss and tiered loot, carry-over vitals, and real hit interruption verified.');
 
 if(process.argv.includes('--mobile')){
   const {createRequire}=await import('node:module');
@@ -209,20 +205,15 @@ if(process.argv.includes('--mobile')){
     await route('0');
     await page.waitForFunction(()=>document.querySelector('#region-name').textContent==='青苔淺灘');
     await page.locator('#map-fade').waitFor({state:'hidden'});
-    const empty=createLootStore(null,{now:()=>0});
-    const node=gatherNodes(zones[1],layouts[1],empty,0).filter(candidate=>candidate.item==='hemostatic_herb')
-      .sort((a,b)=>Math.hypot(a.x-5,a.y-52)-Math.hypot(b.x-5,b.y-52)).find(candidate=>findPath(layouts[1],{x:5,y:52},candidate));
+    const node=[{x:6,y:52},{x:7,y:52},{x:8,y:52}].find(at=>!layouts[1].getCell(at.x,at.y).blocked&&findPath(layouts[1],{x:5,y:52},at));
     assert.ok(node);
     await page.getByRole('button',{name:'區域地圖',exact:true}).tap();
     const guide=radarCamera({width:408,height:264},zones[1],zones[1].spawn,true);
     const tile=guide.iso.worldToScreen(node.x,node.y,guide.camera);
     await radar.tap({position:{x:tile[0]/408*css.width,y:tile[1]/264*css.height}});
     await page.waitForFunction(({x,y})=>document.querySelector('#coordinates').textContent===x+' · '+y,node,{timeout:12000});
-    const surface=page.locator('#scene'), surfaceBox=await surface.boundingBox();
-    await surface.tap({position:{x:surfaceBox.width*.5,y:surfaceBox.height*.51-4}});
-    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('xuanchao-hero-trial-v1')).bag.some(item=>item.id==='hemostatic_herb'));
     assert.deepEqual(errors,[]);
-    console.log('Mobile: radar click-to-walk, locked/paid routes, charged scroll return, reciprocal portal fades and on-map gathering verified.');
+    console.log('Mobile: radar click-to-walk, locked/paid routes, charged scroll return, reciprocal portal fades and local waypoint navigation verified.');
   }finally{await browser.close();}
 }
 

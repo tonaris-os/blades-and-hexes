@@ -70,6 +70,34 @@ const accessories=[
 ];
 export const EquipmentRegistry=Object.freeze(Object.fromEntries([...weapons,...armors,...accessories].map(item=>[item.id,item])));
 export const equipmentItems=EquipmentRegistry;
+export const forgeCores=Object.freeze({
+  forge_sun_core:{name:'瑪雅大祭司核心魂石',map:120,tier:'small',source:'120 瑪雅曆刻大祭司'},
+  forge_feather_core:{name:'羽蛇炎龍核心魂石',map:150,tier:'grand',source:'150 焚天羽蛇炎龍・魁札爾科亞特爾'},
+  forge_gate_core:{name:'刻耳柏洛斯核心魂石',map:195,tier:'grand',source:'195 冥界三頭地獄犬・刻耳柏洛斯'},
+  forge_pantheon_core:{name:'萬神核心魂石',map:200,tier:'world',source:'200 萬神終焉祭壇世界首領'},
+});
+const blueprints=[
+  [80,{basic_ore:3,bronze_ore:2}],
+  [450,{bronze_ore:8,talisman_papyrus:2}],
+  [1750,{nether_steel_sand:8,moonlit_silver_ore:4}],
+  [5500,{obsidian_fragment:10,fire_crystal:5,forge_sun_core:1}],
+  [15000,{tempered_sand:10,solar_gold_sand:6,forge_feather_core:1}],
+  [48000,{abyssal_dragon_bone:12,primordial_mithril:8,mythic_crystal:4,forge_gate_core:1,forge_pantheon_core:1}],
+];
+export function equipmentBlueprint(id,tier){
+  const item=gearTemplate(id),rank=equipmentTiers[tier-1],blueprint=blueprints[tier-1];
+  if(!item||!rank||!blueprint)return null;
+  const [baseFee,items]=blueprint;
+  const scale={weapon:1.25,body:1.15,neck:.85,ring1:.75}[item.slot]??1;
+  return {item,rank,fee:Math.round(baseFee*scale),
+    materials:Object.entries(items).map(([id,count])=>({id,count:id.startsWith('forge_')?count:Math.ceil(count*scale)}))};
+}
+export function forgeRarity(roll){
+  if(roll<.005)return 'legendary';
+  if(roll<.10)return 'epic';
+  if(roll<.45)return 'rare';
+  return 'uncommon';
+}
 export function gearTemplate(id){return Object.hasOwn(EquipmentRegistry,id)?EquipmentRegistry[id]:null;}
 export function slotsFor(item){return item?.slots??(item?[item.slot]:[]);}
 export function armorTemplate(armorClass,slot){return armors.find(item=>item.armorClass===armorClass&&item.slot===slot);}

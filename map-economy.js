@@ -23,7 +23,6 @@ export const exchangeRecipes={
   enchant_weapon:{name:'武器強化卷軸',dust:6,beast:3},
   enchant_armor:{name:'防具強化卷軸',dust:6,beast:3},
   herb_bundle:{name:'旅人草包 ×3',dust:1,beast:2,quantity:3},
-  crawler_shell:{name:'潮行甲殼 ×2',dust:2,beast:3,quantity:2},
   enchant_weapon_blessed:{name:'受祝福的武器強化卷軸',dust:6,beast:0,ingredient:'fire_crystal',amount:3},
   enchant_armor_blessed:{name:'受祝福的防具強化卷軸',dust:6,beast:0,ingredient:'fire_crystal',amount:3},
   enchant_weapon_cursed:{name:'受詛咒的武器強化卷軸',dust:4,beast:3},
@@ -150,7 +149,7 @@ export function bulkGear(draft,mode,rarities,maxRarity,includeEnhanced=false,bon
   if(!Number.isSafeInteger(draft.wallet+coins))return status('capacity');
   draft.wallet+=coins;
   if(dust)grantItem(draft.bag,'enchant_dust',dust);
-  if(iron)grantItem(draft.bag,'tempered_sand',iron);
+  if(iron)grantItem(draft.bag,'salvaged_iron',iron);
   return {status:'success',count:items.length,coins,dust,iron};
 }
 

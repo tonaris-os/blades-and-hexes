@@ -60,7 +60,7 @@ export function mountPortraitHud(game,{useSupply,modeChanged,paintSkill,changed}
   const attack=byId('combat-attack'), swapTarget=byId('combat-target-switch');
   const potions=game.querySelector('.combat-potions'), auto=byId('combat-auto');
   const drawers=['atlas-toggle','route-exit','bounty-open','gear-open','tome-open','bookmark-open',
-    'grand-roster','loot-pickup','research-open','auction-open','hud-settings-open','combat-rest','local-rival','capital-overview','worker-roster'];
+    'grand-roster','research-open','auction-open','hud-settings-open','combat-rest','local-rival','capital-overview','worker-roster'];
   if(!game.closest('.workspace').hidden)drawers.push('balance-version');
   const moves=drawers.flatMap(id=>{
     const element=byId(id);

@@ -24,7 +24,7 @@ const coins='tide_coin';
 const stack=(id,quantity)=>({id,quantity,rarity:'common',level:1});
 for(const slot of [1,2]){
   const data={saveVersion:7,classId:role.id,characterName:'試航者'+slot,exp:Array.from({length:53},(_,i)=>Math.ceil((classicHeroXpAt(i+2)-classicHeroXpAt(i+1))*1.5)).reduce((a,b)=>a+b,0),gold:45_000,
-    inventoryItems:[stack('enchant_weapon',24)]};
+    bagCapacity:120,inventoryItems:[stack('enchant_weapon',24)]};
   await saves.import(Buffer.from(JSON.stringify(data)).toString('base64'),slot);
 }
 const seller=saves.open(1),buyer=saves.open(2);
@@ -48,7 +48,7 @@ function begin(id,spec=role){
 function settleGround(zone){
   wall+=1100;
   const found=[];
-  for(const drop of bag.ground(zone.id))found.push(...bag.collect(zone.id,drop,drop.id));
+  for(const drop of bag.ground(zone.id))found.push(...bag.collect(zone.id,drop).items);
   assert.equal(bag.ground(zone.id).length,0);
   assert.ok(found.some(item=>item.id===coins));
   return found;
@@ -167,7 +167,7 @@ for(let time=100;time<=30*60_000;time+=100){
   }
   if(time%3000===0&&start.hp)stress.game.allyHit(stress.ally,start,start.hp,time);
   vfx.sync(stress.game.skills.visuals,stress.game.impacts,stress.game.skills.supportEffects,time,stress.game.heroStrike);
-  if(time%500===0)bag.collect(stress.zone.id,at,null,true);
+  if(time%500===0)bag.collect(stress.zone.id,at);
   assert.equal(stress.game.loadedChunks,0,'Core ecology does not retain unused hunt chunks');
   assert.ok(stress.game.casts.length<120&&stress.game.impacts.length<180&&bag.ground(stress.zone.id).length<1500);
 }

@@ -263,6 +263,7 @@
         <button type="button" id="carriage-dismount">跳下馬車</button>
       </section>
       <p id="loot-notice" class="loot-notice" role="status" hidden></p>
+      <p id="loot-full-warning" class="loot-full-warning" role="alert" hidden></p>
       <div id="rare-loot-flash" aria-hidden="true"></div>
       <div class="game-bottom">
         <div class="field-messages"><div id="rare-loot-log" role="log" aria-label="戰利品廣播"></div><p id="field-quest" aria-label="任務追蹤" hidden></p><p class="hint" id="hint"></p><p id="combat-log"></p></div>
@@ -281,7 +282,6 @@
           <button type="button" id="bookmark-open" class="hud-icon" title="記點" aria-label="記點" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="pin" aria-hidden="true"></canvas></button>
           <button type="button" id="bounty-open" class="hud-icon" title="懸賞告示板" aria-label="懸賞告示板" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="book" aria-hidden="true"></canvas></button>
           <button type="button" id="grand-roster" class="hud-icon" title="首領行蹤" aria-label="首領行蹤" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="boss" aria-hidden="true"></canvas></button>
-                    <button type="button" id="loot-pickup" title="拾取附近掉落" aria-label="拾取附近掉落" class="hud-icon" hidden><canvas width="32" height="32" data-glyph="hand" aria-hidden="true"></canvas></button>
         </div>
         <button type="button" id="near-exit" class="near-exit" hidden></button>
         <details class="hud-navigation">
@@ -529,12 +529,11 @@
       <button type="button" data-loot-pane="bookmarks" aria-pressed="false">記憶座標</button>
       <button type="button" data-loot-pane="rates" aria-pressed="false">掉落率</button>
       <button type="button" data-loot-pane="catalog" aria-pressed="false">道具圖鑑</button>
-      <button type="button" data-loot-pane="craft" aria-pressed="false">調製</button>
     </nav>
     <section id="loot-bag" aria-label="背包">
       <div class="loot-toolbar">
         <p>潮紋幣 <strong id="loot-wallet-dialog">0</strong> · <span id="loot-potion-load"></span></p>
-        <label><input id="loot-auto-collect" type="checkbox" checked> 自動拾取</label>
+        <details id="bag-expansion" class="storage-expansion"><summary>擴充背包（+）</summary><div></div><p role="status"></p></details>
       </div>
       <details class="loot-filter-settings">
         <summary>自動拾取過濾器</summary>
@@ -543,21 +542,17 @@
           <label><input type="checkbox" data-filter="materials"> 素材與卷軸</label>
           <label><input type="checkbox" data-filter="supplies"> 補給、技能書與典籍</label>
           <label><input type="checkbox" data-filter="gear"> 裝備</label>
-          <label hidden>掛機自動分解 <select data-filter="salvage" aria-label="掛機自動分解"><option value="off">關閉</option><option value="common">白裝</option><option value="uncommon">白裝與綠裝</option></select></label>
+          <label>分解過濾掉的裝備 <select data-filter="salvage" aria-label="自動分解過濾掉的裝備"><option value="off">關閉</option><option value="common">白裝</option><option value="uncommon">白裝與綠裝</option></select></label>
           <label>最低裝備品質 <select data-filter="minRarity" aria-label="最低裝備品質"></select></label>
         </div>
       </details>
       <p id="loot-bag-slots"></p>
+      <p id="loot-migration-note" role="status" hidden></p>
       <button type="button" id="bag-gear-open">查看角色裝備</button>
       <div id="loot-equipped" class="loot-equipped" aria-label="目前裝備"></div>
       <div id="loot-inventory-grid" class="loot-inventory-grid"></div>
       <div id="loot-detail" class="loot-detail" hidden></div>
       <p id="loot-bag-feedback" class="loot-feedback" role="status"></p>
-    </section>
-    <section id="loot-craft" aria-label="調製消耗品" hidden>
-      <p id="loot-craft-chance" class="loot-toolbar"></p>
-      <div id="loot-recipes"></div>
-      <p id="loot-craft-feedback" class="loot-feedback" role="status"></p>
     </section>
     <section id="loot-bookmarks" aria-label="記憶座標" hidden>
       <form id="bookmark-form">
@@ -730,10 +725,19 @@
         <h3 id="warehouse-title"></h3>
         <p>潮紋幣 <strong id="warehouse-wallet">0</strong></p>
       </div>
+      <details id="warehouse-expansion" class="storage-expansion"><summary>擴充倉庫（+）</summary><div></div><p role="status"></p></details>
       <nav class="shop-tabs" aria-label="倉庫操作">
         <button type="button" data-warehouse-mode="deposit" aria-pressed="true">存入倉庫</button>
         <button type="button" data-warehouse-mode="withdraw" aria-pressed="false">從倉庫領取</button>
         <button type="button" data-warehouse-mode="legacy" aria-pressed="false" hidden>領取舊倉庫</button>
+        <button type="button" data-warehouse-mode="migration" aria-pressed="false" hidden>領取遷移暫存</button>
+      </nav>
+      <nav class="shop-tabs" aria-label="倉庫分類">
+        <button type="button" data-warehouse-category="all" aria-pressed="true">全部</button>
+        <button type="button" data-warehouse-category="equipment" aria-pressed="false">裝備</button>
+        <button type="button" data-warehouse-category="material" aria-pressed="false">素材</button>
+        <button type="button" data-warehouse-category="book" aria-pressed="false">技能書與卷軸</button>
+        <button type="button" data-warehouse-category="tomePage" aria-pressed="false">典籍殘頁</button>
       </nav>
       <div class="warehouse-filter">
         <input type="search" id="warehouse-search" aria-label="搜尋道具" placeholder="搜尋道具" autocomplete="off">

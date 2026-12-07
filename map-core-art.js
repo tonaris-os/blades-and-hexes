@@ -1,6 +1,5 @@
 import { offscreenSurface } from './map-render-viewport.js';
 import { additive,glow,path,TAU } from './map-vfx-drawing.js';
-import { lootItems } from './map-loot-catalog.js';
 
 const stroke=(c,points,color,width)=>path(c,points,color,width);
 const poly=(c,points,color,border='#181d19')=>path(c,points,border,1,color);
@@ -231,23 +230,6 @@ export function paintFieldRune(c,x,y,kind,time){
       ctx.fillStyle=color;ctx.fillRect(Math.cos(a)*radius*.92-1,Math.sin(a)*radius*.92-1,2,2);
     }
   });
-  c.restore();
-}
-
-export function paintResource(c,node,x,y,time){
-  c.save();c.translate(x,y);
-  const herb=node.item==='hemostatic_herb',fire=node.item==='fire_crystal';
-  const tone=herb?'#a4d271':fire?'#ff9a56':'#d3c9a1';
-  for(let i=0;i<4;i++){
-    const x=(i-1.5)*5,h=8+(i*7+node.x)%9;
-    const points=herb?[[x,1],[x-2,-h*.7],[x+2,-h],[x+4,-h*.5]]:
-      [[x-5,1],[x-3,-h*.72],[x+2,-h],[x+6,-5],[x+3,2]];
-    poly(c,points,i%2?tone:herb?'#568342':fire?'#a84b29':'#897e67');
-  }
-  additive(c,ctx=>glow(ctx,0,-7,13,tone,.35+.12*Math.sin(time/260)));
-  c.textAlign='center';c.font='10px "Microsoft JhengHei",sans-serif';
-  c.strokeStyle='#161c14';c.lineWidth=3;c.fillStyle=tone;
-  c.strokeText(lootItems[node.item].name,0,14);c.fillText(lootItems[node.item].name,0,14);
   c.restore();
 }
 

@@ -1,5 +1,6 @@
+import { mountStorageExpansion } from './map-storage-ui.js';
 import { currencyId,lootItems,lootOrigins,rarityInfo } from './map-loot-catalog.js';
-import { LootTableRegistry, lootQuantities, lootRankNames, lootRarities, lootStackKey, supplyRecipes } from './map-loot.js';
+import { LootTableRegistry, lootQuantities, lootRankNames, lootRarities, lootStackKey } from './map-loot.js';
 import { lootTiers } from './map-loot-table-registry.js';
 import { potionFamily } from './map-auto-combat.js';
 import { economyMessage } from './map-economy-ui.js';
@@ -122,19 +123,20 @@ export function mountLootPane({
   loot, combatAt, profileAt, roleAt, openReset, useTravelScroll, useAdventureSupply, learnManual, learnTome, openRewardBox, getBookmarkPoint, bookmarkMapName, walkToBookmark, beforeOpen, refreshScene, onEquipment=()=>{},useCombatPotion=()=>false,onPickup=()=>{},
 }) {
   const dialog = byId('loot-dialog'), bag = byId('loot-bag'), rates = byId('loot-rates');
-  const catalog = byId('loot-catalog'), bookmarks = byId('loot-bookmarks'), craft=byId('loot-craft');
-  const recipes=byId('loot-recipes'), craftFeedback=byId('loot-craft-feedback');
+  const catalog=byId('loot-catalog'),bookmarks=byId('loot-bookmarks');
+  for(const selector of ['#loot-pickup','#loot-auto-collect','#loot-craft','[data-loot-pane=craft]'])document.querySelector(selector)?.remove();
   const memory = mountBookmarkPane({ loot, getPoint: getBookmarkPoint, mapName: bookmarkMapName,
     walkTo: entry=>{dialog.close();walkToBookmark(entry);}, refreshScene });
   const grid = byId('loot-inventory-grid'), detail = byId('loot-detail');
   const feedback = byId('loot-bag-feedback');
-  const wallet = byId('loot-wallet'), walletDialog = byId('loot-wallet-dialog'), auto = byId('loot-auto-collect');
-  const manual = byId('loot-pickup'), notice = byId('loot-notice');
+  const wallet=byId('loot-wallet'),walletDialog=byId('loot-wallet-dialog'),notice=byId('loot-notice');
+  const fullWarning=byId('loot-full-warning'),migration=byId('loot-migration-note');
+  const expansion=mountStorageExpansion(byId('bag-expansion'),loot,'bag',()=>{showBag();refreshScene();});
   const filters=byId('loot-filters'), minGrade=filters.querySelector('[data-filter=minRarity]');
   const weightWarning=byId('hero-weight-warning');
-  for(const [id,def] of Object.entries(rarityInfo))minGrade.add(new Option(def.name+'以上',id));
+  for(const id of ['common','uncommon','rare'])minGrade.add(new Option(rarityInfo[id].name+'以上',id));
   const level = byId('loot-rate-level'), world = byId('loot-rate-world');
-  let selected='',seenRevision=-1,toastUntil=0,previousMap='',nextPickup=0;
+  let selected='',seenRevision=-1,toastUntil=0,previousMap='',nextPickup=0,fullUntil=0,nextFullWarning=0;
 
   function toast(text) {
     notice.textContent = text;
@@ -238,9 +240,13 @@ export function mountLootPane({
     weight.dataset.weight=state;
     const slots=loot.bagSlots;
     byId('loot-bag-slots').textContent='背包格數 '+slots.used+' / '+slots.limit;
+    expansion.render();
+    if(migration){
+      migration.hidden=!loot.migrationWarehouse.length;
+      migration.textContent='舊版背包有 '+loot.migrationWarehouse.length+' 格道具已安全移至沈萬三・金庫的遷移暫存。';
+    }
     const salvage=filters.querySelector('[data-filter=salvage]');
-    salvage.closest('label').hidden=!loot.researchBonuses.autoSalvage;
-    auto.checked=loot.automatic;
+    if(salvage)salvage.closest('label').hidden=false;
     const prefs=loot.filters;
     for(const control of filters.querySelectorAll('[data-filter]')){
       const value=prefs[control.dataset.filter];
@@ -281,40 +287,12 @@ export function mountLootPane({
     if (!cards.length) {
       const empty = document.createElement('p');
       empty.className = 'loot-empty';
-      empty.textContent = '背包是空的。打倒怪物後，撿起地上的戰利品。';
+      empty.textContent = '背包是空的。打倒怪物後，附近的戰利品會自動拾取。';
       cards.push(empty);
     }
     grid.replaceChildren(...cards);
     showItem();
   }
-
-  function showCraft(){
-    const bonus=profileAt().craftBonus;
-    byId('loot-craft-chance').textContent='靈巧提供 '+percent(bonus)+' 的機率多製成 1 份';
-    recipes.replaceChildren(...Object.keys(supplyRecipes).filter(id=>!id.startsWith('high_')).map(id=>{
-      const card=document.createElement('article'), title=document.createElement('strong');
-      const ingredients=document.createElement('p'), button=document.createElement('button');
-      const stock=loot.craftStock(id);
-      card.className='loot-detail';
-      title.textContent=lootItems[id].name;
-      ingredients.textContent=stock.map(item=>item.name+' '+item.owned+' / '+item.needed).join(' · ');
-      button.type='button';button.dataset.recipe=id;button.textContent='調製 '+lootItems[id].name;
-      button.disabled=stock.some(item=>item.owned<item.needed)||combatAt()?.player.hp===0||id==='forget_potion'&&roleAt()!=='alchemist';
-      if(id==='forget_potion')ingredients.textContent+=' · 煉金術士專用配方';
-      card.append(title,ingredients,button);
-      return card;
-    }));
-  }
-
-  recipes.addEventListener('click',event=>{
-    const id=event.target.closest('[data-recipe]')?.dataset.recipe;
-    if(!id||combatAt()?.player.hp===0)return;
-    const result=loot.craftSupply(id,profileAt().craftBonus,roleAt());
-    craftFeedback.textContent=result.status==='success'?'製成 '+lootItems[id].name+' ×'+result.quantity:
-      ({materials:'材料不足。',capacity:'背包堆疊已滿。',weight:'藥水負重不足。',storage:'無法儲存調製結果。'}[result.status]??'目前無法調製。');
-    showCraft();
-    refreshScene();
-  });
 
   const showCatalog = mountCatalog();
   function changePane(key) {
@@ -322,20 +300,17 @@ export function mountLootPane({
     rates.hidden = key !== 'rates';
     catalog.hidden = key !== 'catalog';
     bookmarks.hidden = key !== 'bookmarks';
-    craft.hidden = key !== 'craft';
     for (const tab of dialog.querySelectorAll('button[data-loot-pane]'))
       tab.setAttribute('aria-pressed', String(tab.dataset.lootPane === key));
     if (key === 'rates') showRates();
     else if (key === 'catalog') showCatalog();
     else if (key === 'bookmarks') memory.show();
-    else if (key === 'craft') showCraft();
     else showBag();
   }
 
   function open(pane) {
     beforeOpen();
     feedback.textContent = '';
-    craftFeedback.textContent='';
     const combat = combatAt(), mob = combat?.selected;
     level.value = mob?.level ?? combat?.player.level ?? 1;
     world.value = mob?.type?.worldOrder ?? 1;
@@ -443,7 +418,6 @@ export function mountLootPane({
     showBag();
     refreshScene();
   });
-  auto.addEventListener('change',()=>{loot.setAutomatic(auto.checked);refreshScene();});
   filters.addEventListener('change',event=>{
     const input=event.target;
     if(input.dataset.filter)loot.setFilters({[input.dataset.filter]:input.type==='checkbox'?input.checked:input.value});
@@ -452,26 +426,23 @@ export function mountLootPane({
   level.addEventListener('input', showRates);
   world.addEventListener('change', showRates);
 
-  function collect(region, hero, id = null, automatic = false) {
-    if(combatAt()?.player.hp===0)return false;
-    const items = loot.collect(region, hero, id, automatic);
-    if (!items.length) return false;
-    toast('拾取 ' + readout(items));
-    onPickup(items);
-    refreshScene();
-    return true;
-  }
-
-  function tick(time, region, hero) {
-    const combat = combatAt();
+  function tick(time,region,hero,alive) {
     if (region !== previousMap) {
-      previousMap=region;nextPickup=0;
+      const first=!previousMap;
+      previousMap=region;nextPickup=fullUntil=nextFullWarning=0;
       notice.hidden=true;
+      if(first&&loot.migrationWarehouse.length)toast('舊版背包多出的道具已移至沈萬三・金庫的遷移暫存。');
     }
     if(time>=nextPickup||seenRevision!==loot.revision){
       nextPickup=time+120;
-      if(combat?.player.hp&&loot.automatic)collect(region,hero,null,true);
-      manual.hidden=!combat?.player.hp||!loot.canPick(region,hero);
+      if(alive){
+        const {items,flights,full}=loot.collect(region,hero);
+        if(items.length){toast('拾取 '+readout(items));onPickup(items,flights);refreshScene();}
+        if(full&&time>=nextFullWarning){
+          fullUntil=time+3000;nextFullWarning=time+6500;
+          if(fullWarning)fullWarning.textContent='背包空間已滿！請使用回城卷軸整理倉庫或分解裝備';
+        }
+      }
       const load=loot.load.state;
       if(weightWarning.dataset.weight!==load){
         weightWarning.dataset.weight=load;weightWarning.hidden=load==='normal';
@@ -479,15 +450,15 @@ export function mountLootPane({
           load==='heavy'?'負重 ≥50% · 移速 −8% · 停止自然回血回魔':'';
       }
     }
+    if(fullWarning)fullWarning.hidden=time>=fullUntil;
     if (time >= toastUntil) notice.hidden = true;
     if (seenRevision === loot.revision) return;
     seenRevision = loot.revision;
     wallet.textContent = loot.wallet.toLocaleString('zh-TW');
     if (dialog.open && !bag.hidden) showBag();
     else if (dialog.open && !bookmarks.hidden) memory.refresh();
-    else if(dialog.open&&!craft.hidden)showCraft();
   }
 
-  return { dialog, collect, tick, manual };
+  return {dialog,tick};
 }
 

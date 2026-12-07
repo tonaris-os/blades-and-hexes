@@ -441,6 +441,68 @@ try{
   assert.equal((await row(2)).respawnPoint.zoneId,'core-harbor');
   assert.deepEqual(chapelErrors,[]);
   await chapel.close();
+
+  const forgePhone=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const forgeErrors=[];
+  forgePhone.on('pageerror',error=>forgeErrors.push(error.message));
+  await forgePhone.goto(origin+'/');
+  await forgePhone.evaluate(async assets=>{
+    const [{SaveManager},{createLayout},{mainTown},{equipmentBlueprint,EquipmentGenerator}]=await Promise.all(
+      ['map-save.js','map-layout.js','map-world.js','map-equipment-system.js'].map(file=>import(assets+file)));
+    const manager=new SaveManager(localStorage);
+    manager.create(1,'knight','鍛造實測');
+    const session=manager.open(1),smith=createLayout(mainTown).npcs.find(npc=>npc.id==='smith');
+    session.bind(()=>({currentZoneId:mainTown.id,gridX:smith.approach.x,gridY:smith.approach.y}));
+    const recipe=equipmentBlueprint('gear_weapon_knight',1);
+    const bag=recipe.materials.map(({id,count})=>({id,quantity:count,level:1,rarity:'common'}));
+    bag.push(...Array.from({length:24},()=>EquipmentGenerator.generate('gear_weapon_knight',1,'common')));
+    const ground=[{id:'full-bag-demo',region:mainTown.id,x:smith.approach.x,y:smith.approach.y,fellAt:Date.now()-700,
+      items:[{id:'tide_coin',level:1,rarity:'common',quantity:13},{id:'red_potion',level:1,rarity:'common',quantity:1}]}];
+    session.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:20000,bag,ground}));
+    session.dismissTutorial();
+  },region);
+  await forgePhone.goto(origin+'/play/forge#play-1');
+  await forgePhone.locator('#loot-full-warning').waitFor({state:'visible'});
+  assert.match(await forgePhone.locator('#loot-full-warning').textContent(),/背包空間已滿/);
+  assert.equal(await forgePhone.locator('#loot-wallet').textContent(),'20,013');
+  const navigateNpc=async id=>{
+    const menu=forgePhone.locator('#hud-drawer-toggle');
+    if(await menu.getAttribute('aria-expanded')!=='true')await menu.tap();
+    await forgePhone.locator('.hud-navigation summary').tap();
+    await forgePhone.locator('#exit-select').selectOption('npc-'+id);
+    await forgePhone.locator('#route-exit').tap();
+    await forgePhone.locator('#npc-dialog').waitFor({state:'visible',timeout:24000});
+  };
+  await forgePhone.locator('#loot-open').tap();
+  assert.equal(await forgePhone.locator('#loot-pickup,[data-loot-pane=craft]').count(),0);
+  assert.match(await forgePhone.locator('#loot-bag-slots').textContent(),/25 \/ 25/);
+  assert.match(await forgePhone.locator('#loot-migration-note').textContent(),/遷移暫存/);
+  await forgePhone.locator('#bag-expansion summary').tap();
+  await forgePhone.locator('#bag-expansion [data-expand-slots="5"]').tap();
+  assert.match(await forgePhone.locator('#loot-bag-slots').textContent(),/2[56] \/ 30/);
+  await forgePhone.getByRole('button',{name:'關閉戰利品'}).tap();
+  await navigateNpc('smith');
+  assert.match(await forgePhone.locator('#npc-name').textContent(),/赫菲斯托斯/);
+  await forgePhone.locator('#forge-tier').selectOption('4');
+  assert.match(await forgePhone.locator('#forge-materials').textContent(),/瑪雅大祭司核心魂石/);
+  assert.equal(await forgePhone.locator('#forge-submit').isDisabled(),true);
+  await forgePhone.locator('#forge-tier').selectOption('1');
+  await forgePhone.locator('#forge-submit').tap();
+  assert.match(await forgePhone.locator('#npc-economy [role=status]').textContent(),/已鍛造/);
+  await forgePhone.locator('#npc-close').tap();
+  await navigateNpc('warehouse');
+  assert.match(await forgePhone.locator('#warehouse-slots').textContent(),/100 格/);
+  await forgePhone.locator('#warehouse-expansion summary').tap();
+  await forgePhone.locator('#warehouse-expansion [data-expand-slots="50"]').tap();
+  assert.match(await forgePhone.locator('#warehouse-slots').textContent(),/150 格/);
+  await forgePhone.locator('[data-warehouse-mode=migration]').tap();
+  await forgePhone.locator('[data-warehouse-category=equipment]').tap();
+  await forgePhone.locator('#warehouse-search').fill('銘潮');
+  assert.equal(await forgePhone.locator('[data-warehouse-item]').count(),1);
+  await forgePhone.locator('#warehouse-submit').tap();
+  assert.match(await forgePhone.locator('#warehouse-status').textContent(),/已領取暫存/);
+  assert.deepEqual(forgeErrors,[]);
+  await forgePhone.close();
   if(process.env.XUANCHAO_VFX_QA){
     const effectsPage=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
     const effectsErrors=[];
@@ -564,7 +626,7 @@ try{
     console.log('DPR 2 portrait Canvas VFX benchmark',JSON.stringify(stats));
     await effectsPage.close();
   }
-  console.log('Production HTTP/PWA, world travel, mobile combat HUD, save and economy, live death, pending-death reload, church binding, resurrection and cure, and red-name exile verified.');
+  console.log('Production HTTP/PWA, mobile combat and transport, shrine revival, smith recipes, paid expansions and migrated warehouse items verified.');
 }finally{
   await phone?.close();
   await browser?.close();

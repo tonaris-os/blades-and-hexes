@@ -22,7 +22,7 @@ assert.equal(ResearchDomains.length,4);
 for(const {id} of ResearchDomains)assert.equal(Object.values(ResearchTechRegistry).filter(tech=>tech.domain===id).length,5);
 const none=researchEffects(),max=researchEffects(Object.fromEntries(Object.keys(ResearchTechRegistry).map(id=>[id,10])));
 assert.deepEqual([max.attack,max.defense,max.enchant,max.salvage,max.weight,max.mana,max.afflict,max.summon,max.ward,max.healing,
-  max.potion,max.harvest,max.hunter,max.loot,max.xp,max.fare,max.slots,max.extraTome],
+  max.potion,max.materialYield,max.hunter,max.loot,max.xp,max.fare,max.packWeight,max.extraTome],
   [.20,.20,.05,.50,1000,.30,.15,.25,.30,.20,.35,.50,.15,.25,.20,.50,50,1]);
 assert.equal(researchQueueCapacity({pack:4}),1);
 assert.equal(researchQueueCapacity({pack:5}),2);
@@ -65,22 +65,23 @@ for(let rank=1;rank<=5;rank++){
   assert.equal(lootTwo.researchTransaction('start','pack').status,'success');
   assert.equal(lootTwo.researchTransaction('accelerate','pack','coins',rank).status,'success');
 }
-assert.equal(lootTwo.bagSlots.limit,88);
+assert.equal(lootTwo.bagSlots.limit,25);
+assert.equal(lootTwo.researchBonuses.packWeight,28);
 assert.equal(lootTwo.researchTransaction('start','pass').status,'success');
 assert.equal(lootTwo.researchTransaction('start','leyline').status,'success');
 assert.equal(lootTwo.researchTransaction('start','mithril').status,'queue');
 assert.equal(other.research.activeResearchQueue.length,2);
 
 const region=getRegion('core-harbor'),layout=createLayout(region);
-assert.ok(layout.npcs.some(npc=>npc.id==='researcher'&&npc.name==='奧古斯都'&&!layout.getCell(npc.approach.x,npc.approach.y).blocked));
-assert.equal(layout.getCell(region.spawn.x+7,region.spawn.y-6).prop,'core-research-lab');
+assert.ok(layout.npcs.some(npc=>npc.id==='researcher'&&npc.name==='奧古斯都・亞歷山大'&&!layout.getCell(npc.approach.x,npc.approach.y).blocked));
+assert.equal(layout.getCell(region.spawn.x+3,region.spawn.y-8).prop,'core-research-lab');
 const knight=getHeroRole('knight'),plain=createHeroProgression().profile(knight);
 const boosted=createHeroProgression(undefined,undefined,undefined,{researchFor:()=>max});
 const maxProfile=boosted.profile(knight);
 assert.equal(maxProfile.maxHp,Math.round((67+plain.attributes.vit*25)*1.3*1.2));
 assert.equal(maxProfile.maxMp,Math.round((30+plain.attributes.int*15)*1.3));
 assert.ok(Math.abs(maxProfile.armor-plain.armor*1.2)<1e-8);
-assert.equal(maxProfile.weaponLoadLimit-plain.weaponLoadLimit,1000);
+assert.equal(maxProfile.weaponLoadLimit-plain.weaponLoadLimit,1050);
 const enemy={rank:'normal',tier:'NORMAL',family:'beast',level:1,element:'土'};
 assert.equal(boosted.award(knight,enemy).xp,Math.round(heroExpReward(enemy,1)*1.20));
 const gear=EquipmentGenerator.generate('gear_weapon_knight',10,'common',{random:()=>.9});
@@ -100,7 +101,7 @@ assert.ok(rollLoot(enemy,()=>0,'core-bamboo','knight').some(item=>item.id==='res
   assert.equal(bag.setFilters({salvage:'uncommon',gear:false}).status,'success');
   const mob={...enemy,name:'試驗怪物',hp:0,lootLife:1};
   bag.drop(mob,'core-bamboo',{x:3,y:3},'knight');
-  time=1200;bag.collect('core-bamboo',{x:3,y:3},null,true);
+  time=1200;bag.collect('core-bamboo',{x:3,y:3});
   assert.ok(bag.countItem('enchant_dust')>=3);
   assert.ok(!bag.bag.some(item=>item.uid),'Filtered equipment never occupies the bag');
   const tomeBag=createLootStore(memory(),{researchAt:()=>max,tomeContextAt:()=>({level:1,safe:true}),
@@ -125,16 +126,8 @@ assert.ok(rollLoot(enemy,()=>0,'core-bamboo','knight').some(item=>item.id==='res
   assert.equal(withTome.learnTome('tyr').status,'success');
   assert.equal(withTome.equipTome(4,'tyr').status,'success');
   assert.equal(lab.open(1).data.equippedTomeSlots[4],'tyr');
-  let extra=0;
-  const full=createLootStore(memory(),{researchAt:()=>({slots:extra}),initialBag:Array.from({length:60},()=>
-    EquipmentGenerator.generate('gear_weapon_knight',10,'common',{random:()=>.8}))});
-  const node={id:'core-bamboo-gather-1',cycle:0,item:'basic_ore',quantity:1,cooldown:600};
-  assert.equal(full.gatherResource(node),'capacity');
-  extra=10;
-  assert.equal(full.gatherResource(node),'success');
-  assert.deepEqual(full.bagSlots,{used:61,limit:70});
 }
-console.log('20 techs, account sharing, both accelerators, durable offline completion, 2 queues, material costs, portable slots, combat stats, drops and auto salvage verified.');
+console.log('20 techs, account sharing, both accelerators, durable offline completion, 2 queues, material costs, portable load bonus, combat stats, drops and auto salvage verified.');
 
 if(process.argv.includes('--browser')){
   const {chromium}=createRequire(import.meta.url)('C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');

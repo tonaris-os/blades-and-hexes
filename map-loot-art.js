@@ -4,6 +4,7 @@ import { gearLabel } from './map-equipment-rules.js';
 import { paintGearIcon } from './map-gear-icons.js';
 import { paintTomeIcon,tomeArtElement } from './map-tome-art.js';
 import { paintManualBook } from './map-skill-manuals.js';
+import { lootLandingMs } from './map-loot.js';
 
 const columns = 6, rows = 4, tile = 96;
 let atlas;
@@ -46,19 +47,19 @@ export function lootIcon(id,stack) {
 }
 
 export function paintGroundLoot(ctx,loot,widths,project,time,textScale=1){
-  const [width,height]=widths,hits=[];
-  if(!atlas)return hits;
+  const [width,height]=widths;
+  if(!atlas)return;
   for(const pile of loot){
     const [px,py]=project(pile.x,pile.y);
     if(px<-110||px>width+110||py<-65||py>height+55)continue;
-    const age=Math.max(0,time-pile.fellAt), t=Math.min(1,age/335);
+    const age=Math.max(0,time-pile.fellAt),bounceAt=lootLandingMs*.68,t=Math.min(1,age/bounceAt);
     const [fromX,fromY]=pile.from?project(pile.from.x,pile.from.y):[px,py];
     for(const [index,item] of pile.items.entries()){
       const floorX=px+(index%4-(Math.min(4,pile.items.length)-1)/2)*24;
       const floorY=py+Math.floor(index/4)*19;
       const x=fromX+(floorX-fromX)*t;
       const floor=fromY+(floorY-fromY)*t;
-      const lift=t<1?115*t*(1-t)+5*(1-t):age<495?7*Math.sin(Math.PI*(age-335)/160):0;
+      const lift=t<1?150*t*(1-t)+5*(1-t):age<lootLandingMs?8*Math.sin(Math.PI*(age-bounceAt)/(lootLandingMs-bounceAt)):0;
       const y=floor-lift;
       const entry=lootItems[item.id], mark=entry.icon, tone=rarityInfo[item.rarity].color;
       ctx.save();
@@ -66,6 +67,10 @@ export function paintGroundLoot(ctx,loot,widths,project,time,textScale=1){
       ctx.beginPath();ctx.ellipse(x,floor+5,9,3,0,0,Math.PI*2);ctx.fill();
       const rare=rareDropStyle(item);
       if(rare&&t===1)lootBeam(ctx,x,floor,rare.rarity,rare.color,age);
+      else if(!rare&&t===1&&age<lootLandingMs)additive(ctx,c=>{
+        c.globalAlpha*=.32*(lootLandingMs-age)/(lootLandingMs-bounceAt);
+        c.fillStyle=tone;c.fillRect(x-.75,floor-22,1.5,22);
+      });
       if(entry.kind==='equipment')paintGearIcon(ctx,item.id,x-12,y-12,24,item);
       else if(entry.tomeIcon)paintTomeIcon(ctx,entry.tomeIcon,x-12,y-12,24,entry.kind==='tomePage');
       else if(entry.kind==='manual')paintManualBook(ctx,entry,x-12,y-12,24);
@@ -76,10 +81,24 @@ export function paintGroundLoot(ctx,loot,widths,project,time,textScale=1){
       ctx.strokeText(name,x,floor+17,122);
       ctx.fillText(name,x,floor+17,122);
       ctx.restore();
-      hits.push({id:pile.id,sx:x,sy:y});
     }
   }
-  return hits;
+}
+
+export const pickupFlightMs=240;
+export function paintPickupFlights(ctx,flights,project,hero,time){
+  const [heroX,heroY]=project(hero.x,hero.y);
+  additive(ctx,c=>{
+    for(const flight of flights){
+      const t=Math.max(0,Math.min(1,(time-flight.at)/pickupFlightMs)),p=t*t;
+      const [x,y]=project(flight.x,flight.y);
+      const nowX=x+(heroX-x)*p,nowY=y+(heroY-25-y)*p-Math.sin(t*Math.PI)*16;
+      const color=rarityInfo[flight.rarity].color;
+      c.strokeStyle=color;c.globalAlpha=.65*(1-t);c.lineWidth=2;
+      c.beginPath();c.moveTo(x+(nowX-x)*.72,y+(nowY-y)*.72);c.lineTo(nowX,nowY);c.stroke();
+      glow(c,nowX,nowY,8,color,(1-t)*.65);
+    }
+  });
 }
 
 function lootBeam(ctx,x,y,rarity,color,time){

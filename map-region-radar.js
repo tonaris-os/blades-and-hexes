@@ -40,7 +40,7 @@ function coreRadarBackground(layout,region){
   cached={canvas,left,top};radarTerrain.set(layout,cached);return cached;
 }
 
-export function paintRadar(c,{region,layout,localLayout=layout,hero,units=[],allies=[],resources=[],fieldNpcs=[],bossRoster=[],soulAnchor,now,overview=false,positionAt=unit=>unit}){
+export function paintRadar(c,{region,layout,localLayout=layout,hero,units=[],allies=[],fieldNpcs=[],bossRoster=[],soulAnchor,now,overview=false,positionAt=unit=>unit}){
   const {canvas}=c,{iso,camera}=radarCamera(canvas,region,hero,overview),w=canvas.width,h=canvas.height;
   const size=overview?Math.max(1,Math.floor(Math.max(region.width,region.height)/115)):1;
   const lowX=overview?0:Math.floor(hero.x)-20,highX=overview?region.width-1:Math.floor(hero.x)+20;
@@ -71,7 +71,6 @@ export function paintRadar(c,{region,layout,localLayout=layout,hero,units=[],all
   if(localLayout.station)marker(localLayout.station.post,'#e7a86d',3);
   for(const npc of localLayout.npcs??[])marker(npc,'#93f19a',2.4);
   for(const npc of fieldNpcs)marker(npc,'#f4c678',3);
-  for(const node of resources)marker(node,'#caaf76',1.5);
   const unitsVisible=units.filter(unit=>unit.hp&&!unit.ai?.returning);
   function enemy(point,tier,dim=false){
     const [x,y]=iso.worldToScreen(point.x,point.y,camera);

@@ -2,7 +2,7 @@ import { lootItems } from './map-loot-catalog.js';
 import { variantItemId } from './map-loot-variants.js';
 import { harborSkillBooks } from './map-npc-system.js';
 
-const shopNames = { merchant: '雜貨商店', healer: '藥草商店', smith: '鐵匠材料商店' };
+const shopNames = { merchant: '雜貨商店', healer: '藥草商店' };
 const merchantSources = 'https://6sword.com/zh-TW/lc/data/npcs/';
 
 function classic(id, town, npc, prices) {
@@ -40,21 +40,6 @@ const scrollReferences = {
 
 const sourceItems = { return: '返回卷軸', blink: '瞬間移動卷軸', heal: '基礎治癒藥水', strong: '強力治癒藥水',
   protect: '解毒藥水', focus: '自我加速藥水' };
-const localMaterials = {
-  coast: ['carapace', 'mineral', 'scale', 'essence'],
-  forest: ['pelt', 'fang', 'essence', 'mineral'],
-  frost: ['mineral', 'scale', 'pelt', 'essence'],
-  desert: ['mineral', 'carapace', 'fang', 'scale'],
-  mountain: ['mineral', 'fang', 'essence', 'pelt'],
-  swamp: ['carapace', 'essence', 'scale', 'fang'],
-  volcanic: ['mineral', 'scale', 'essence', 'carapace'],
-  ruins: ['mineral', 'essence', 'carapace', 'scale'],
-  autumn: ['pelt', 'essence', 'mineral', 'fang'],
-  jungle: ['fang', 'pelt', 'scale', 'essence'],
-  steppe: ['pelt', 'fang', 'mineral', 'scale'],
-  marsh: ['carapace', 'scale', 'mineral', 'essence'],
-};
-
 export function shopName(npc) {
   if(npc.harbor)return npc.id==='merchant'?'補給商店':'';
   return Object.hasOwn(shopNames, npc.id) ? shopNames[npc.id] : '';
@@ -65,7 +50,6 @@ export function shopOffers(npc, region, role) {
   const district = region.district ?? 1;
   const level = 2 + (district - 1) * 4;
   const reference = references[region.theme] ?? references.coast;
-  const materials = localMaterials[region.theme] ?? localMaterials.coast;
   const itemAt = (key, rarity) => lootItems[rarity ? variantItemId(district, level, rarity, key) : key];
   const local = (key, price, rarity) => ({
     item: itemAt(key, rarity), unitPrice: price + (rarity ? district - 1 : 0),
@@ -80,11 +64,6 @@ export function shopOffers(npc, region, role) {
     } : null;
   };
 
-  const [first, second, third, fourth] = materials;
-  if (npc.id === 'smith') return [
-    local(first, 6, 'common'), local(second, 8, 'common'),
-    local(third, 11, 'uncommon'), local(fourth, 13, 'uncommon'),
-  ];
   if (npc.id === 'merchant') {
     const scrollShop = scrollReferences[region.theme] ?? scrollDefault;
     if(region.id==='core-harbor')return [
@@ -100,7 +79,7 @@ export function shopOffers(npc, region, role) {
       fromReference('return_scroll', 'return', undefined, scrollShop),
       fromReference('blink_scroll', 'blink', undefined, scrollShop),
       local('taoist_paper',9),local('archer_arrows',9),local('hexer_incense',9),
-      local('ward_scroll', 8), local(first, 7, 'common'), local(second, 8, 'common'), local(third, 9, 'uncommon'),
+      local('ward_scroll', 8),
     ].filter(Boolean);
   }
   return [

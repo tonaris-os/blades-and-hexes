@@ -11,7 +11,7 @@ import { bookForSkill } from './map-skill-mastery.js';
 import { shopOffers } from './map-shop.js';
 
 const auctioneer=createLayout(mainTown).npcs.find(npc=>npc.id==='auction');
-assert.equal(auctioneer?.name,'金算盤');
+assert.equal(auctioneer?.name,'美第奇・金算盤');
 assert.ok(findPath(createLayout(mainTown),mainTown.spawn,auctioneer.approach));
 const records=new Map();
 let denied='';

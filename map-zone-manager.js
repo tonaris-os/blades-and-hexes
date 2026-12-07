@@ -1,4 +1,4 @@
-import { coreZoneIds,mainTownId,zoneRandom } from './map-core-zones.js';
+import { coreZoneIds,mainTownId } from './map-core-zones.js';
 import { eliteSpeciesIds } from './map-zone-spawn-registry.js';
 import { ZoneFlag } from './map-isometric-tilemap.js';
 import { worldNumber } from './map-world-regions.js';
@@ -29,7 +29,6 @@ export function routeThroughPortals(from,to,world,canUse=()=>true){
   }
   return null;
 }
-
 export function transportNavigation(from,to,world,traveler,known=[],walk=false){
   const direct=routeThroughPortals(from,to,world);
   const crossing=transportDirection(from,to);
@@ -110,30 +109,3 @@ export class ReturnChannel {
     this.cancel();return {result:'ready',key:cast.key,...(cast.itemId?{itemId:cast.itemId}:{})};
   }
 }
-
-export function gatherNodes(region,layout,loot,time){
-  if(!region.core?.resources)return [];
-  const result=[], seed=region.seed, mid=region.spawn.x;
-  for(let i=0;i<20;i++){
-    const id=region.id+'-gather-'+i;
-    const {cycle,readyAt}=loot.gatherState(id);
-    if(time<readyAt)continue;
-    const col=i%5,row=Math.floor(i/5);
-    const baseX=Math.round(12+col*(region.width-24)/4);
-    const side=row<2?-1:1;
-    const baseY=mid+side*[8,19][row%2];
-    for(let attempt=0;attempt<25;attempt++){
-      const x=baseX+Math.floor(zoneRandom(i,attempt,seed+cycle)*11)-5;
-      const y=baseY+Math.floor(zoneRandom(attempt,i,seed+cycle+63)*9)-4;
-      const cell=layout.getCell(x,y);
-      if(cell.blocked||cell.bridge||cell.prop||result.some(node=>node.x===x&&node.y===y))continue;
-      result.push({x,y,id,cycle,item:region.core.resources[i%region.core.resources.length],
-        quantity:1+Number(zoneRandom(i,cycle,seed+183)>.72),cooldown:mapGatherCooldown(region)});
-      break;
-    }
-  }
-  return result;
-}
-
-const mapGatherCooldown=region=>region.id==='core-lava'?75000:50000;
-

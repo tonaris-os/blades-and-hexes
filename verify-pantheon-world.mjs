@@ -5,7 +5,7 @@ import { ZoneSpawnRegistry,pantheonWorldBosses,bossMapIds } from './map-zone-spa
 import { MonsterTier,MonsterTierConfig,WorldBossContributions } from './map-monster-tiers.js';
 import { createLayout } from './map-layout.js';
 import { createMonsterPopulation } from './map-monsters.js';
-import { routeThroughPortals,ZoneManager,gatherNodes } from './map-zone-manager.js';
+import { routeThroughPortals,ZoneManager } from './map-zone-manager.js';
 import { planCarriageRoute } from './map-carriage-system.js';
 import { findPath } from './map-path.js';
 import { createBossRegistry,placeWorldBoss } from './map-bosses.js';
@@ -41,7 +41,7 @@ for(const block of worldBlocks){
   assert.equal(maps.at(-1).core.levels[1],block.max);
 }
 const service=new ZoneManager(storage);
-const gatherStore=createLootStore(null);
+const {rollForgingMaterials}=await import('./map-loot-table-registry.js');
 for(const map of explorationMaps){
   const layout=layoutAt(map),spec=ZoneSpawnRegistry[map.id];
   assert.equal(map.id,worldMapId(map.number));
@@ -62,9 +62,10 @@ for(const map of explorationMaps){
   }
   assert.equal(service.canPvP(layout,map.spawn,map.spawn),map.number>=180);
   assert.ok(map.core.resources.every(item=>lootItems[item]?.kind==='material'));
-  const nodes=gatherNodes(map,layout,gatherStore,0);
-  assert.ok(nodes.length>0,map.name);
-  assert.ok(map.core.resources.every(item=>nodes.some(node=>node.item===item)),map.name);
+  for(let roll=0;roll<1;roll+=.1){const draws=[0,roll];
+    const item=rollForgingMaterials(map.id,'normal',map.level,()=>draws.shift()??1)[0];
+    assert.ok(map.core.resources.includes(item.id)||map.block==='east'&&item.id==='basic_ore',map.name);
+  }
   const population=createMonsterPopulation(map,layout).entry;
   const normals=new Set(population.filter(mob=>mob.tier==='NORMAL').map(mob=>mob.name));
   assert.deepEqual(normals,new Set(spec.normal.map(mob=>mob.name)),map.name);
@@ -171,8 +172,6 @@ assert.ok(gearDrops(dropsAt(highRisk)));
 assert.ok(!gearDrops(dropsAt(getRegion(worldMapId(179)))));
 assert.equal(dropsAt(highRisk).find(item=>item.id==='tide_coin').quantity,
   dropsAt(getRegion(worldMapId(179))).find(item=>item.id==='tide_coin').quantity);
-const newGather=createLootStore(null,{now:()=>1000});
-assert.equal(newGather.gatherResource(gatherNodes(highRisk,layoutAt(highRisk),newGather,1000)[0]),'success');
 const sword=EquipmentGenerator.generate('gear_weapon_knight',1,'common',{role:'knight',random:()=>.9});
 const smith=createLootStore(null,{initialWallet:300,initialBag:[sword,{id:'moonlit_silver_ore',quantity:6,rarity:'common',level:1}]});
 assert.equal(smith.equip('knight',sword.uid).status,'success');
@@ -201,4 +200,4 @@ assert.equal(new Set(migratedBag.bookmarks.map(point=>point.y)).size,50);
 assert.ok(migratedBag.bookmarks.every(point=>point.region===mainTown.id&&canBookmarkTile(mainTown,layoutAt(mainTown),point.x,point.y)));
 const roundTrip=await manager.previewImport(await manager.export(1),2);
 assert.equal(roundTrip.currentZoneId??roundTrip.data?.currentZoneId,mainTown.id);
-console.log('201 regions, 200 reciprocal portal networks, 21 stations, every spawn pool and gathering group, 40 map bosses, four regional bosses, 2-hour three-boss rotation, and legacy migration verified.');
+console.log('201 regions, 200 reciprocal portal networks, 21 stations, every spawn pool and regional material group, 40 map bosses, four regional bosses, 2-hour three-boss rotation, and legacy migration verified.');

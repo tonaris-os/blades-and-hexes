@@ -3,7 +3,7 @@ import { booksByTier } from './map-skill-mastery.js';
 import { worldMapId } from './map-world-regions.js';
 
 export const harborServices=Object.freeze({
-  smith:{name:'赫菲斯托斯・鋼心',title:'鐵匠',culture:'greek',origin:'希臘鍛造神裔',mark:'⚒',reply:'強化、轉移，或把用不到的裝備熔成粉末與鐵砂。'},
+  smith:{name:'赫菲斯托斯・鋼心',title:'鐵匠',culture:'greek',origin:'希臘鍛造神裔',mark:'⚒',reply:'帶上怪物掉落的材料，我能鍛造神兵，也能強化、轉移或分解裝備。'},
   merchant:{name:'波卡洪塔斯・海風',title:'雜貨商',culture:'powhatan',origin:'波瓦坦草藥與貿易商',mark:'錢',reply:'出港前補好藥水與卷軸。我也有三本你的職業初階秘傳。'},
   healer:{name:'尼可・勒梅・星塵',title:'秘術煉金師',culture:'medieval',origin:'歐洲中世紀煉金術師',mark:'✦',reply:'我能重鑄裝備詞綴、調配藥水，也收換心法殘頁。'},
   warehouse:{name:'沈萬三・金庫',title:'倉庫管理員',culture:'east',origin:'東方商幫掌櫃',mark:'箱',reply:'同一帳號的四個角色，都能在這裡存取共用倉庫。'},
@@ -20,6 +20,17 @@ const sanctuaryPriests={
   anubis:['納芙蕾・金秤','阿努比斯聖堂祭司','egypt'],
   outcast:['灰燼・渡魂人','流放祭壇祭司','atlantic'],'black-altar':['無面・銅燭','黑市祭壇祭司','atlantic'],
 };
+const frontierSmiths={
+  'core-bamboo':['赤羽・千鎚','east'],'core-crypt':['布里吉德・銀火','celtic'],
+  'core-lava':['帕卡爾・黑曜鎚','maya'],'core-abyss':['卜塔・冥鑄','egypt'],
+};
+export function frontierBlacksmith(site){
+  const profile=frontierSmiths[site?.zoneId];
+  if(!profile)return null;
+  const [name,culture]=profile, x=site.x+2,y=site.y+2;
+  return {...harborServices.smith,id:'smith',forging:true,zoneId:site.zoneId,x,y,name,culture,origin:site.name,facing:16,approach:{x:x-1,y}};
+}
+export const isEquipmentSmith=npc=>npc?.id==='smith'&&(npc.harbor||npc.forging);
 export function sanctuaryWarden(site){
   const [name,title,culture]=sanctuaryPriests[site.style];
   return {...site.warden,id:'sanctuary-priest',name:site.style==='cathedral'?'聖殿大主教・'+name:name,title,culture,

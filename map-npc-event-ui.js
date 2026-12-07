@@ -2,7 +2,7 @@ import { harborQuest,marketOffers } from './map-npc-system.js';
 import { lootItems } from './map-loot-catalog.js';
 import { lootIcon } from './map-loot-art.js';
 
-const messages={claimed:'這項委託已完成。',potion:'背包裡需要一瓶生命藥水。',materials:'需要 2 份止血草，青苔淺灘可採集。',
+const messages={claimed:'這項委託已完成。',potion:'背包裡需要一瓶生命藥水。',materials:'需要 2 份止血草，青苔淺灘的怪物會掉落。',
   expired:'對方已經離開。',funds:'潮紋幣不足。',weight:'背包負重不足。',soldOut:'本次限量商品已售完。',storage:'存檔失敗，交易未完成。'};
 function item(tag,text){
   const element=document.createElement(tag);
@@ -58,7 +58,7 @@ export function mountNpcEvents({loot,validAt,onChanged}){
       title.textContent=harborQuest.title;
       const step=loot.npcQuest;
       const action=button(step==='done'?'已完成':step==='active'?'交付止血草':'接下委託',()=>act(()=>loot.harborErrand(),
-        result=>result.step==='active'?'已接下委託。前往青苔淺灘採集 2 份止血草。':
+        result=>result.step==='active'?'已接下委託。擊敗青苔淺灘的怪物，取得 2 份止血草。':
           '已交付 · '+harborQuest.gold+' 潮紋幣 · '+harborQuest.xp+' 經驗。'));
       action.id='npc-harbor-quest';
       action.disabled=step==='done'||step==='active'&&loot.countItem(harborQuest.item)<harborQuest.quantity;

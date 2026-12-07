@@ -269,7 +269,7 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
     armorBreak:str*.5+(tomes.armorBreak??0),
     guardBonus:armored?Math.min(.12,(str-7)*.004):0,
     parryWindow:role.id==='samurai'?Math.min(340,95+dex*6):0,
-    weaponLoadLimit:8+str*15+(research.weight??0),
+    weaponLoadLimit:8+str*15+(research.weight??0)+(research.packWeight??0),
     critical:build.attack==='magic'&&role.id!=='alchemist'?0:physicalCritical,
     throwCritical:physicalCritical,
     magicCritical:Math.min(.8,(tomes.allCritical??0)+(gear.critical??0)+milestones.magicCritical),

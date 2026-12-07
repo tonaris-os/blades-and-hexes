@@ -11,6 +11,7 @@ import { skillsFor } from './map-hero-skills.js';
 import { masteryState,skillLearningVersion,knowsSkill } from './map-skill-mastery.js';
 import { loadHuntPreferences } from './map-hunt-settings.js';
 import { normalizeLootSave } from './map-loot.js';
+import { baseWarehouseSlots,maxWarehouseSlots,cleanCapacity } from './map-storage-capacity.js';
 import { cleanTradeMarket } from './map-player-trade.js';
 
 import { cleanTomeLibrary } from './map-universal-tomes.js';
@@ -18,7 +19,7 @@ import { cleanAccountResearch,ResearchQueueManager } from './map-research.js';
 import { releaseVersion } from './map-dev08.js';
 import { canonicalOutlawPoint,canonicalRespawnPoint,cleanDeathReport,insideSanctuary,resolveSanctuaryRespawn,resurrectionSicknessMs,sanctuarySite } from './map-sanctuary.js';
 
-export const saveVersion=9;
+export const saveVersion=10;
 const checksummedSaveVersion=8;
 const accountKey='xuanchao-account-v1';
 export const autosaveMs=30_000;
@@ -97,6 +98,7 @@ function saveRecord(input, slot, now){
     if(uid&&typeof candidate==='object'&&!items.some(item=>item.uid===uid))items.push(lootItem(candidate));
   }
   const savedLoot=normalizeLootSave(legacyLoot??{wallet:uint(source.gold),bag:items,
+    bagCapacity:source.bagCapacity,migrationWarehouse:source.migrationWarehouse?.map?.(lootItem),
     hardRules:source.hardRules??{alignment:source.alignment,vitality:source.vitality,trainingPity:source.trainingPity,
       achievements:source.achievements},
     unlockedTomes:source.unlockedTomes,equippedTomeSlots:source.equippedTomeSlots,npcProgress:source.npcProgress,unlockedStations:source.unlockedStations,
@@ -162,7 +164,8 @@ function saveRecord(input, slot, now){
     unlockedTomes:savedLoot.unlockedTomes,equippedTomeSlots:savedLoot.equippedTomeSlots,npcProgress:savedLoot.npcProgress,
     hardRules:savedLoot.hardRules,alignment:savedLoot.hardRules.alignment,vitality:savedLoot.hardRules.vitality,
     trainingPity:savedLoot.hardRules.trainingPity,achievements:savedLoot.hardRules.achievements,
-    unlockedStations:savedLoot.unlockedStations,inventoryItems:savedLoot.bag.map(saveItem),currentZoneId:zone.id,gridX:validPosition?gridX:zone.spawn.x,
+    unlockedStations:savedLoot.unlockedStations,inventoryItems:savedLoot.bag.map(saveItem),bagCapacity:savedLoot.bagCapacity,
+    migrationWarehouse:savedLoot.migrationWarehouse.map(saveItem),currentZoneId:zone.id,gridX:validPosition?gridX:zone.spawn.x,
     gridY:validPosition?gridY:zone.spawn.y,tutorialStep,tutorialSeen:tutorialStep===tutorialLength,updatedAt:uint(source.updatedAt,now),
     revision:uint(source.revision),
     modules:{...modules,[activeHeroKey]:id,[nk]:characterName,[pk]:JSON.stringify(progress),
@@ -210,9 +213,15 @@ export class SaveManager {
     return this.storage;
   }
 
+  accountEnvelope(){
+    const raw=this.requireStorage().getItem(accountKey);
+    if(this.cachedAccount?.raw!==raw)this.cachedAccount={raw,saved:parse(raw)};
+    return this.cachedAccount;
+  }
+
   raw(slot){
     requireSlot(slot);
-    const storage=this.requireStorage(),account=parse(storage.getItem(accountKey));
+    const storage=this.requireStorage(),{saved:account}=this.accountEnvelope();
     return account?.pending?.slot===slot&&typeof account.pending.raw==='string'?account.pending.raw:storage.getItem(slotKey(slot));
   }
 
@@ -226,20 +235,19 @@ export class SaveManager {
   list(){return slotIds.map(slot=>this.inspect(slot));}
 
   account(){
-    const raw=this.requireStorage().getItem(accountKey);
-    if(raw===null)return {revision:0,sharedStorage:[],tradeMarket:cleanTradeMarket(),...cleanAccountResearch(),pending:null};
-    const saved=parse(raw);
+    const {raw,saved}=this.accountEnvelope();
+    if(raw===null)return {revision:0,sharedStorage:[],warehouseCapacity:baseWarehouseSlots,tradeMarket:cleanTradeMarket(),...cleanAccountResearch(),pending:null};
     if(!saved||!Array.isArray(saved.sharedStorage))fail('帳號共用倉庫存檔無法讀取。');
     const transaction=saved.pending;
     if(transaction&&(!slotIds.includes(transaction.slot)||typeof transaction.raw!=='string'))fail('共用倉庫轉移紀錄無法讀取。');
     return {revision:uint(saved.revision),sharedStorage:normalizeLootSave({warehouse:saved.sharedStorage},this.now()).warehouse,
+      warehouseCapacity:cleanCapacity(saved.warehouseCapacity,baseWarehouseSlots,maxWarehouseSlots),
       tradeMarket:cleanTradeMarket(saved.tradeMarket),...cleanAccountResearch(saved),pending:transaction??null};
   }
 
   settleAccount(account){
     if(!account){
-      const raw=parse(this.requireStorage().getItem(accountKey));
-      if(!raw?.pending)return;
+      if(!this.accountEnvelope().saved?.pending)return;
       account=this.account();
     }
     if(!account.pending)return;
@@ -257,16 +265,17 @@ export class SaveManager {
     return {revision:next.revision,...result.account};
   }
 
-  writeShared(slot,draft,expectedRaw,{items,market,research,revision}){
+  writeShared(slot,draft,expectedRaw,{items,market,research,revision,capacity}){
     const storage=this.requireStorage();
     const current=this.account();
     if(current.revision!==revision||this.raw(slot)!==expectedRaw)fail('帳號資料已更新，請重新確認。');
-    if(items?.length>40)fail('共用倉庫已滿。');
+    const warehouseCapacity=cleanCapacity(capacity??current.warehouseCapacity,baseWarehouseSlots,maxWarehouseSlots);
+    if((items?.length??current.sharedStorage.length)>warehouseCapacity)fail('共用倉庫已滿。');
     this.settleAccount(current);
     const updated=saveRecord({...draft,updatedAt:this.now(),revision:uint(parse(expectedRaw)?.revision)+1},slot,this.now());
     const raw=JSON.stringify(updated);
     // A single browser storage write makes both sides of the transfer authoritative.
-    const account={revision:revision+1,sharedStorage:items??current.sharedStorage,tradeMarket:market??current.tradeMarket,
+    const account={revision:revision+1,sharedStorage:items??current.sharedStorage,warehouseCapacity,tradeMarket:market??current.tradeMarket,
       ...cleanAccountResearch(research??current),pending:{slot,raw}};
     storage.setItem(accountKey,JSON.stringify(account));
     try{this.settleAccount(account);}catch{ /* The journal is already durable and is retried on the next write. */ }
@@ -343,8 +352,8 @@ export class SaveManager {
     const thisManager=this;
     return {
       slot,storage,get data(){return data;},
-      get sharedStorage(){const account=thisManager.account();return {items:account.sharedStorage,revision:account.revision};},
-      commitShared(next,items,revision){return commit({...data.modules,[lootKey]:JSON.stringify(next)},{},{items,revision});},
+      get sharedStorage(){const account=thisManager.account();return {items:account.sharedStorage,capacity:account.warehouseCapacity,revision:account.revision};},
+      commitShared(next,items,revision,capacity){return commit({...data.modules,[lootKey]:JSON.stringify(next)},{},{items,revision,capacity});},
       get tradeMarket(){const account=thisManager.account();return {market:account.tradeMarket,revision:account.revision,vault:account.sharedStorage};},
       commitTrade(next,market,revision){return commit({...data.modules,[lootKey]:JSON.stringify(next)},{},{market,revision});},
       get research(){return thisManager.settleResearch();},

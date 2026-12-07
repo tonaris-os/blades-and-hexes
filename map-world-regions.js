@@ -54,8 +54,3 @@ export const gatheringMaterials=Object.freeze({
   obsidian_fragment:'黑曜石碎片',solar_gold_sand:'太陽金砂',
   abyssal_dragon_bone:'深淵龍骨',primordial_mithril:'太古秘銀',mythic_crystal:'神話碎片結晶',
 });
-export const gatheringIds=new Set(worldBlocks.flatMap(block=>block.resources));
-export const gatheringNodeMap=id=>{
-  const map=/^(.+)-gather-(?:[0-9]|1[0-9])$/.exec(id??'')?.[1];
-  return worldNumber(map);
-};

@@ -4,7 +4,7 @@ import { placeTownPeople } from './map-town-npcs.js';
 import { zoneCivilizations } from './map-civilizations.js';
 import { transportFacilities,transportInfrastructure } from './map-transport-layout.js';
 import { insideSanctuary,sanctuarySite } from './map-sanctuary.js';
-import { sanctuaryWarden } from './map-npc-system.js';
+import { frontierBlacksmith,sanctuaryWarden } from './map-npc-system.js';
 
 export const coreZoneIds=['core-harbor','core-bamboo','core-crypt','core-lava','core-abyss'];
 export const mainTownId=coreZoneIds[0];
@@ -84,7 +84,7 @@ export function createCoreLayout(region){
       else if(Math.abs(dx)>10||Math.abs(dy)>12)terrain=road?'road':n>.65?'meadow':'grass';
       if(!blocked&&!bridge&&Math.abs(dy)>4&&Math.abs(dx)>5&&dx%7===0&&dy%5===0){prop='building';blocked=true;}
       if(!blocked&&!bridge&&!prop&&Math.abs(dx)>4&&dx%9===0&&Math.abs(dy)===3)prop='core-lantern';
-      if(dx===7&&dy===-6){prop='core-research-lab';blocked=true;terrain='plaza';}
+      if(dx===3&&dy===-8){prop='core-research-lab';blocked=true;terrain='plaza';}
       if(dx===-6&&dy===-5){prop='core-pantheon-altar';blocked=true;terrain='plaza';}
       if(shore&&!quay&&[[-23,-8],[-20,7],[-29,3]].some(([a,b])=>dx===a&&dy===b))prop='core-boat';
     }else if(map==='bamboo'){
@@ -164,6 +164,8 @@ export function createCoreLayout(region){
   const {npcs,workers}=safe?placeTownPeople(region,raw,(x,y)=>onRoad(x,y)||raw(x,y).bridge||sanctuaryAt(x,y)):{npcs:[],workers:[]};
   npcs.push(...facilities.map(facility=>facility.npc));
   if(sanctuary)npcs.push(sanctuaryWarden(sanctuary));
+  const smith=frontierBlacksmith(sanctuary);
+  if(smith)npcs.push(smith);
   const station=makeCarriageStation(region,raw,[...npcs,...workers]);
   if(station)npcs.push(station.carter);
   for(const npc of [...npcs,...workers])layoutNpcs.set(key(npc.x,npc.y),npc);

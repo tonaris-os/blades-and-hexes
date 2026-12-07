@@ -102,16 +102,18 @@ assert.ok(inspect(taoist,5).summonInheritance>inspect(taoist,-1).summonInheritan
   ]};
   const supplies=createLootStore(adapter,options);
   assert.deepEqual(supplies.craftSupply('tide_coin',1),{status:'invalid'});
-  assert.equal(supplies.craftSupply('red_potion',baseKnight.craftBonus).quantity,1);
-  assert.equal(supplies.craftSupply('blue_potion',dexterous.craftBonus).quantity,2);
-  assert.equal(supplies.craftSupply('antidote',dexterous.craftBonus).quantity,2);
+  assert.equal(supplies.craftSupply('red_potion',baseKnight.craftBonus,undefined,{workshop:true}).quantity,1);
+  assert.equal(supplies.craftSupply('blue_potion',dexterous.craftBonus,undefined,{workshop:true}).quantity,2);
+  assert.equal(supplies.craftSupply('antidote',dexterous.craftBonus,undefined,{workshop:true}).quantity,2);
   const beforeFailure=JSON.stringify(supplies.bag);
-  assert.equal(supplies.craftSupply('red_potion',dexterous.craftBonus).status,'materials');
+  assert.equal(supplies.craftSupply('red_potion',dexterous.craftBonus,undefined,{workshop:true}).status,'materials');
   assert.equal(JSON.stringify(supplies.bag),beforeFailure);
   assert.equal(createLootStore(adapter,options).bag.find(stack=>stack.id==='blue_potion').quantity,2);
 }
 assert.equal(rollLoot({...normal,family:'wisp'},()=>.40).length,1);
-assert.equal(rollLoot({...normal,family:'wisp'},()=>.40,'',undefined,.10).length,2);
+const {rollForgingMaterials}=await import('./map-loot-table-registry.js');
+assert.equal(rollForgingMaterials('core-bamboo','normal',60,()=>.08).length,0);
+assert.equal(rollForgingMaterials('core-bamboo','normal',60,()=>.08,1.10).length,1);
 {
   const key='pity-verification';
   const now=()=>1;
@@ -189,13 +191,13 @@ assert.ok(Math.abs(statusHitChance(.88,37,24)-(.88+.185-.096))<1e-12);
     initialBag:[stack('herb_bundle',2),stack('red_potion',1)]});
   assert.equal(stock.purchase({item:lootItems.red_potion,unitPrice:1},1),'weight');
   assert.equal(stock.wallet,1000);
-  assert.equal(stock.craftSupply('red_potion',0).status,'success');
+  assert.equal(stock.craftSupply('red_potion',0,undefined,{workshop:true}).status,'success');
   assert.equal(stock.load.used,2);
   const brewer=createLootStore(adapter,{storageKey:'recipe-test',random:()=>.99,initialBag:[
     stack('herb_bundle',3),stack('wisp_shard',2),stack('crawler_shell',1),
   ]});
-  assert.equal(brewer.craftSupply('forget_potion',0,'mage').status,'class');
-  assert.equal(brewer.craftSupply('forget_potion',0,'alchemist').status,'success');
+  assert.equal(brewer.craftSupply('forget_potion',0,'mage',{workshop:true}).status,'class');
+  assert.equal(brewer.craftSupply('forget_potion',0,'alchemist',{workshop:true}).status,'success');
   assert.equal(brewer.bag.find(item=>item.id==='forget_potion')?.quantity,1);
 }
 {
@@ -205,10 +207,10 @@ assert.ok(Math.abs(statusHitChance(.88,37,24)-(.88+.185-.096))<1e-12);
     {id:'drop-1',region,x:2,y:2,fellAt:100,items:[item('red_potion',5),item('tide_coin',3)]},
   ]}));
   const store=createLootStore(adapter,{storageKey:key,capacityAt:()=>3,now:()=>1500});
-  assert.deepEqual(store.collect(region,{x:2,y:2}),[item('red_potion',2),item('tide_coin',3)]);
+  assert.deepEqual(store.collect(region,{x:2,y:2}).items,[item('red_potion',2),item('tide_coin',3)]);
   assert.deepEqual(store.ground(region)[0].items,[item('red_potion',3)]);
   assert.equal(store.wallet,3);
-  assert.equal(store.canPick(region,{x:2,y:2}),false);
+  assert.equal(store.collect(region,{x:2,y:2}).items.length,0);
 }
 console.log('All 59 XP thresholds, 11 profiles, XP rewards, save migration, allocation and cap passed');
 if(process.argv.includes('--unit'))process.exit();

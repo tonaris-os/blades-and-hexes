@@ -137,15 +137,16 @@ assert.deepEqual([6,7,10,15].map(n=>enchantGlow(n)?.tier??0),[0,1,2,3]);
   assert.ok(drops.some(drop=>drop.items.some(item=>item.uid)));
   assert.ok(sounded?.items.some(item=>item.rarity==='legendary'),'world quality drop emits rarity feedback');
   time+=1250;
-  store.setFilters({coins:true,materials:false,supplies:false,gear:true,minRarity:'mythic'});
-  const collected=store.collect(field,origin,null,true);
+  store.setFilters({coins:true,materials:false,supplies:false,gear:false,minRarity:'rare'});
+  const collected=store.collect(field,origin).items;
   assert.equal(collected.length,9);
   assert.ok(collected.every(item=>item.id==='tide_coin'));
   assert.equal(collected.reduce((sum,item)=>sum+item.quantity,0),Math.round(55*1.85*325));
-  assert.ok(store.canPick(field,origin));
-  assert.ok(store.collect(field,origin).some(item=>item.uid));
+  assert.equal(store.collect(field,origin).items.length,0);
+  store.setFilters({gear:true,materials:true,supplies:true});
+  assert.ok(store.collect(field,origin).items.some(item=>item.uid));
   assert.equal(store.ground(field).length,0);
-  assert.equal(make('ground',[],first,{now:()=>time}).filters.materials,false);
+  assert.equal(make('ground',[],first,{now:()=>time}).filters.materials,true);
 }
 
 {

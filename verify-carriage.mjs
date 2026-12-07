@@ -128,7 +128,7 @@ assert.equal(loot.wallet,249);
 assert.equal(loot.countItem('carriage_gift'),1);
 assert.equal(loot.awardCarriageEscort('qa-ship-1','ship'),'success');
 assert.equal(loot.countItem('sailor_cache'),1);
-assert.equal(loot.openSailorCache().id,'moonlit_silver_ore');
+assert.equal(loot.openSailorCache().id,'sea_chart');
 assert.equal(loot.awardCarriageEscort('qa-airship-1','airship'),'success');
 assert.equal(loot.countItem('enchant_weapon'),1);
 assert.ok(rollLoot({rank:'normal',level:7},()=>0,east).some(item=>item.id==='return_scroll'));

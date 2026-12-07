@@ -5,6 +5,7 @@ import { economyItems } from './map-equipment-rules.js';
 import { classBooks } from './map-skill-mastery.js';
 import { tomeLootItems } from './map-universal-tomes.js';
 import { riftScrolls } from './map-rift-rewards.js';
+import { forgeCores } from './map-equipment-system.js';
 
 export { lootOrigins } from './map-loot-variants.js';
 
@@ -38,6 +39,8 @@ export const lootItems = {
   sanctuary_scroll:{id:'sanctuary_scroll',name:'聖結界卷軸',kind:'consumable',effect:'adventure',level:1,rarity:'rare',icon:15,
     description:'8 秒內受到的傷害降低 50%。'},
   ...economyItems,
+  ...Object.fromEntries(Object.entries(forgeCores).map(([id,core])=>[id,{id,name:core.name,kind:'material',icon:22,weight:.1,
+    description:'鐵匠專用的鍛造核心，僅由 '+core.source+' 掉落。'}])),
   research_hourglass:{id:'research_hourglass',name:'秘術沙漏',kind:'material',icon:22,weight:0,
     description:'在潮汐秘術研究所消耗一個，立即完成一項進行中的研究。'},
   research_bone:{id:'research_bone',name:'亡靈骨粉',kind:'material',icon:19,weight:.08,
@@ -46,9 +49,10 @@ export const lootItems = {
   basic_ore:{id:'basic_ore',name:'基礎礦石',kind:'material',icon:19,weight:.28,description:'青苔淺灘礦物，可製作防具強化卷軸。'},
   fire_crystal:{id:'fire_crystal',name:'火晶石',kind:'material',icon:21,weight:.18,description:'黑曜火山島的高純度晶石，可兌換祝福強化卷軸。'},
   tempered_sand:{id:'tempered_sand',name:'淬鍊鐵砂',kind:'material',icon:20,weight:.24,description:'黑曜火山島的礦砂，可兌換防爆保護符。'},
+  salvaged_iron:{id:'salvaged_iron',name:'回收鐵屑',kind:'material',icon:20,weight:.12,description:'從裝備分解取得，可販售給商人。'},
   ...Object.fromEntries(Object.entries(gatheringMaterials).map(([id,name])=>[id,{id,name,kind:'material',
     icon:id.endsWith('ore')||id.endsWith('sand')?20:21,weight:.16,
-    description:id==='moonlit_silver_ore'?'六份月光銀礦可在潮汐港鎮鐵匠處把已裝備的普通武器鍛成銀質。':'古文明板塊野外採集素材。'}])),
+    description:id==='moonlit_silver_ore'?'歐洲板塊怪物掉落。六份可交給鐵匠把普通武器鍛成銀質。':'由對應文明板塊的怪物掉落，可交給鐵匠鍛造。'}])),
   tide_coin: { id: 'tide_coin', name: '潮紋幣', kind: 'currency', icon: 0, description: '群島通行的金屬貨幣。' },
   red_potion: { id: 'red_potion', name: '赤露藥水', kind: 'consumable', icon: 1, effect: 'heal', description: '恢復 45% 生命。' },
   blue_potion: { id: 'blue_potion', name: '碧泉藥水', kind: 'consumable', icon: 2, effect: 'mana', description: '回復 35% 最大法力，並重置普攻和翻滾的基礎冷卻。' },
@@ -79,7 +83,7 @@ export const lootItems = {
     description:'持有此證可在 Lv.25 前搭乘前往高危板塊的秘術飛船。無須消耗。'},
   sea_chart:{id:'sea_chart',name:'遠洋航海圖',kind:'material',icon:15,description:'遠洋遇襲時繳獲的航線圖。'},
   sailor_cache:{id:'sailor_cache',name:'水手寶箱',kind:'consumable',icon:22,weight:0,effect:'sailor_cache',
-    description:'開啟可取得月光銀礦、遠洋航海圖或遠征通行證。'},
+    description:'開啟可取得遠洋航海圖、遠征通行證或潮紋幣。'},
   boss_seal: { id: 'boss_seal', name: '首領封印匣', kind: 'material', icon: 22, description: '大首領和世界首領留下的密封素材。' },
   wisp_shard: { id: 'wisp_shard', name: '幽光碎晶', kind: 'material', icon: 19, description: '靈體消散後留下的微光晶片。' },
   wisp_essence: { id: 'wisp_essence', name: '幽焰精核', kind: 'material', icon: 21, description: '仍在緩慢跳動的靈焰。' },
@@ -114,6 +118,7 @@ export function rareDropStyle(stack){
   const item=lootItems[stack.id];
   if(item?.kind==='manual')return {rarity:'epic',color:item.color};
   if(/^enchant_(?:(?:weapon|armor)_)?blessed$/.test(stack.id))return {rarity:'legendary',color:'#ffe2a1'};
+  if(Object.hasOwn(forgeCores,stack.id))return {rarity:stack.rarity,color:rarityInfo[stack.rarity].color};
   if(item?.kind==='equipment'&&['rare','epic','legendary','mythic'].includes(stack.rarity))
     return {rarity:stack.rarity,color:rarityInfo[stack.rarity].color};
   return null;
