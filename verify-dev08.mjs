@@ -77,7 +77,7 @@ assert.ok(gate.items.every(item=>!item.id.startsWith('rift_scroll_')));
 const eliteLoot=createLootStore(null,{random:()=>.9999});
 for(let index=0;index<trainingPityLimit;index++){
   const result=eliteLoot.drop({hp:0,tier:MonsterTier.ELITE,rank:'elite',family:'drake',level:19,name:'精英'},'core-bamboo',{x:34,y:35},'knight');
-  assert.equal(result.items.some(row=>row.id==='insight_page'),index===trainingPityLimit-1);
+  assert.ok(result.items.every(row=>row.id!=='insight_page'&&!/^(stat_manual_|tome_)/.test(row.id)));
 }
 const coast=getRegion('core-bamboo'),layout=createLayout(coast),combat=createCombat(coast,layout,0,null,loot,knight,progression,null,{random:()=>.1});
 let start;

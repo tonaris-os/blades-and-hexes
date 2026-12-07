@@ -1,4 +1,4 @@
-import { lootItems,rarityInfo } from './map-loot-catalog.js';
+import { isBossManuscript,lootItems,rarityInfo } from './map-loot-catalog.js';
 import { armorClasses,EquipmentGenerator,gearTemplate,EquipmentRegistry,normalizeEquipmentStack } from './map-equipment-system.js';
 import { equipmentValue } from './map-equipment-rules.js';
 import { bagWeight,equippedIds } from './map-economy.js';
@@ -34,6 +34,9 @@ export function tradeRestriction(item,equipped){
   if(item.favoriteLocked)return 'locked';
   if(item.uid&&equipped?.has(item.uid))return 'equipped';
   return null;
+}
+export function directTradeRestriction(item,equipped){
+  return tradeRestriction(item,equipped)??(isBossManuscript(item.id)?'auctionOnly':null);
 }
 
 function tradeItem(raw){
@@ -304,7 +307,7 @@ function validateOffer(offer,inventory){
   for(const row of offer.items){
     const stack=inventory.bag.find(entry=>tradeKey(entry)===row.key);
     if(!stack||stack.quantity<row.quantity||signature(stack)!==row.signature)return result('stale');
-    const problem=tradeRestriction(stack,inventory.equipped);
+    const problem=directTradeRestriction(stack,inventory.equipped);
     if(problem)return result(problem);
   }
   return result('success');
@@ -332,7 +335,7 @@ export class DirectTradeSession {
     const inventory=this.#inventories()[side], keys=new Set(), snapshot=[];
     for(const row of items){
       if(!positive(row?.quantity)||keys.has(row.key))return result('invalid');
-      const item=inventory.bag.find(stack=>tradeKey(stack)===row.key), problem=tradeRestriction(item,inventory.equipped);
+      const item=inventory.bag.find(stack=>tradeKey(stack)===row.key), problem=directTradeRestriction(item,inventory.equipped);
       if(problem)return result(problem);
       if(row.quantity>item.quantity)return result('quantity');
       keys.add(row.key);

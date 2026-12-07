@@ -99,7 +99,7 @@ assert.ok(rollLoot(enemy,()=>0,'core-bamboo','knight').some(item=>item.id==='res
     initialBag:[stack('tome_tyr',1,1,'rare')],
   });
   assert.equal(bag.setFilters({salvage:'uncommon',gear:false}).status,'success');
-  const mob={...enemy,name:'試驗怪物',hp:0,lootLife:1};
+  const mob={...enemy,name:'試驗地圖首領',rank:'boss',tier:'MAP_BOSS',hp:0,lootLife:1};
   bag.drop(mob,'core-bamboo',{x:3,y:3},'knight');
   time=1200;bag.collect('core-bamboo',{x:3,y:3});
   assert.ok(bag.countItem('enchant_dust')>=3);

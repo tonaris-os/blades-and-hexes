@@ -1,5 +1,5 @@
 import {
-  tomeCivilizations,universalTomes,getTome,tomeMaxRank,tomeRanks,tomeUpgradeCosts,
+  tomeCivilizations,universalTomes,universalSecrets,allTomes,getTome,tomeMaxRank,tomeRanks,tomeUpgradeCosts,
   tomeEffectLabels,tomeEffectValue,tomeBonuses,tomeDropRates,tomeTiers,
 } from './map-universal-tomes.js';
 import { tomeArtElement } from './map-tome-art.js';
@@ -27,7 +27,7 @@ const tomeFeedback={
   storage:'目前無法儲存，請重試。',
 };
 
-export function mountTomeLibrary({loot,profileAt,safeAt,beforeOpen,refresh}){
+export function mountTomeLibrary({loot,profileAt,safeAt,beforeOpen,refresh,castSecret,secretReadyAt}){
   const dialog=byId('tome-library'), tabs=byId('tome-tabs'), slots=byId('tome-slots');
   const shelf=byId('tome-shelf'), detail=byId('tome-detail'), feedback=byId('tome-feedback');
   const resonance=byId('tome-resonance'), stateLabel=byId('tome-state');
@@ -35,7 +35,7 @@ export function mountTomeLibrary({loot,profileAt,safeAt,beforeOpen,refresh}){
   let civilization='norse',selected='tyr';
   for(const [id,entry] of states){
     const button=action(entry.name,()=>{
-      civilization=id;selected=universalTomes.find(tome=>tome.civilization===id).id;
+      civilization=id;selected=allTomes.find(tome=>tome.civilization===id).id;
       feedback.textContent='';draw();
     });
     button.dataset.tomeGroup=id;
@@ -91,6 +91,26 @@ export function mountTomeLibrary({loot,profileAt,safeAt,beforeOpen,refresh}){
     const rank=library.unlockedTomes[tome.id]??0;
     const top=element('header',null,'tome-detail-heading');
     top.append(tomeArtElement(tome.icon),element('h3',tome.name),element('small',rank?'Lv.'+rank+' '+tomeRanks[rank]:'尚未收錄'));
+    detail.replaceChildren(top);
+    if(tome.spell){
+      detail.append(element('p',tome.spell.description+' · '+tome.spell.mana+' MP · 冷卻 '+tome.spell.cooldown/1000+' 秒'));
+      const extra=(rank-1)*2;
+      if(rank>1){
+        const duration=tome.spell.duration?(rank-1)*.5:0;
+        const bonus=['heal','ward','aegis'].includes(tome.spell.mode)?'效果 +'+extra+' 個百分點':'';
+        detail.append(element('p',[bonus,duration?'持續時間 +'+duration+' 秒':''].filter(Boolean).join(' · ')));
+      }
+      if(rank&&library.equippedTomeSlots.includes(tome.id)){
+        const remain=Math.max(0,Math.ceil(((secretReadyAt?.(tome.id)??0)-performance.now())/1000));
+        const cast=action(remain?'冷卻 '+remain+' 秒':'施放 '+tome.name,()=>{
+          const error=castSecret?.(tome);
+          if(error)feedback.textContent=error;
+          else dialog.close();
+        });
+        cast.id='tome-cast-secret';
+        detail.append(cast);
+      }
+    }
     const growth=element('div',null,'tome-growth');
     const table=element('table');
     const header=element('tr');
@@ -114,10 +134,11 @@ export function mountTomeLibrary({loot,profileAt,safeAt,beforeOpen,refresh}){
       body.append(tr);
     }
     table.append(head,body);growth.append(table);
-    detail.replaceChildren(top,growth);
+    if(!tome.spell)detail.append(growth);
     if(!rank){
       const bookCount=loot.countItem(tome.book);
-      detail.append(element('p',bookCount?'背包持有 '+bookCount+' 本，可在背包使用收錄。':'由普通怪、菁英怪與首領掉落，可在背包使用收錄。'));
+      const source=tome.dropTier?tomeTiers[tome.dropTier]:'地區與世界首領';
+      detail.append(element('p',bookCount?'背包持有 '+bookCount+' 本，可在背包使用收錄。':'完整秘笈由'+source+'掉落，亦可於拍賣行向玩家購買。'));
       return;
     }
     const cost=tomeUpgradeCosts[rank], controls=element('div',null,'tome-controls');
@@ -140,14 +161,16 @@ export function mountTomeLibrary({loot,profileAt,safeAt,beforeOpen,refresh}){
   function draw(){
     const library=loot.tomeLibrary, level=profileAt().level, safe=safeAt();
     const { counts }=tomeBonuses(library,level,loot.tomeRequirements.length>4);
-    stateLabel.textContent='收錄 '+Object.keys(library.unlockedTomes).length+'／30 · '+(safe?'可裝卸秘典':'安全區可裝卸秘典');
+    const count=list=>list.filter(tome=>library.unlockedTomes[tome.id]).length;
+    stateLabel.textContent='典籍 '+count(universalTomes)+'／30 · 秘技 '+count(universalSecrets)+'／'+universalSecrets.length+' · '+
+      (safe?'可裝卸秘典':'安全區可裝卸秘典');
     for(const [id,button] of tabButtons)button.setAttribute('aria-pressed',String(id===civilization));
     drawSlots(library,level,safe);
     const active=states.filter(([id])=>counts[id]>=2).map(([id,entry])=>
       entry.label+' +'+(counts[id]>=4?15:5)+'%（'+counts[id]+' 本）');
     resonance.textContent=active.length?'文明共鳴　'+active.join(' · '):
       '文明共鳴　同系 2 本主屬性 +5%，4 本以上 +15%';
-    shelf.replaceChildren(...universalTomes.filter(tome=>tome.civilization===civilization).map(tome=>{
+    shelf.replaceChildren(...allTomes.filter(tome=>tome.civilization===civilization).map(tome=>{
       const rank=library.unlockedTomes[tome.id], equipped=library.equippedTomeSlots.includes(tome.id);
       const choice=action('',()=>{
         selected=tome.id;feedback.textContent='';draw();
@@ -163,8 +186,9 @@ export function mountTomeLibrary({loot,profileAt,safeAt,beforeOpen,refresh}){
     drawDetails(getTome(selected),library,safe);
   }
 
-  byId('tome-drop-rates').textContent=Object.entries(tomeDropRates).map(([tier,rate])=>
-    tomeTiers[tier]+' '+new Intl.NumberFormat('zh-TW',{style:'percent',maximumFractionDigits:1}).format(rate)).join(' · ');
+  const percent=new Intl.NumberFormat('zh-TW',{style:'percent',maximumFractionDigits:1});
+  byId('tome-drop-rates').textContent='每次擊殺的共用掉落池 · '+Object.entries(tomeDropRates).filter(([,range])=>range[1]>0)
+    .map(([tier,range])=>tomeTiers[tier]+' '+range.map(rate=>percent.format(rate)).join('～')).join(' · ');
   byId('tome-open').addEventListener('click',()=>{
     beforeOpen();feedback.textContent='';draw();dialog.showModal();
   });

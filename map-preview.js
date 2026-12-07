@@ -71,7 +71,6 @@ import { ProceduralActionAnimator } from './map-procedural-action-animator.js';
 import { mountHeroRoster } from './map-hero-ui.js';
 import { createHeroProgression, heroExpReward } from './map-hero-progression.js';
 import { alignmentStatus,pantheonPrayer,penitence,vitalityCap } from './map-dev08.js';
-import { manualList } from './map-skill-manuals.js';
 import { mountHeroStats } from './map-hero-stat-ui.js';
 import { createBossRegistry } from './map-bosses.js';
 import { monsterSpriteKeys } from './map-monster-sheets.js';
@@ -427,9 +426,10 @@ const joystick=mountHeroJoystick(byId('hero-joystick'),{surface:scene,changed:re
   held.clear();pathJob=null;points=[];destination=null;autoPath=false;
   return true;
 }});
+const universalCooldowns=new Map();
 mountTomeLibrary({loot,profileAt:()=>progression.profile(heroRole),safeAt:tomeSafety,
   beforeOpen(){held.clear();points=[];destination=null;stopManualAttack();stopHunt();},
-  refresh:refreshHeroLoadout,
+  refresh:refreshHeroLoadout,castSecret:castUniversalSecret,secretReadyAt:id=>universalCooldowns.get(id)??0,
 });
 const lootPane = mountLootPane({
   loot, combatAt: () => combat, profileAt:()=>progression.profile(heroRole),roleAt:()=>heroRole.id, openReset:()=>heroStats.open(true), useTravelScroll, useAdventureSupply, learnManual, learnTome, beforeOpen:()=>{held.clear();fieldGuide?.advance('bag');},refreshScene:requestFrame, onEquipment:refreshHeroLoadout,
@@ -2188,6 +2188,19 @@ function learnTome(item){
   return {known:'這本典籍已收錄。',missing:'背包中沒有這本典籍。',storage:'目前無法儲存收錄結果。'}[result.status]??'目前無法收錄。';
 }
 
+function castUniversalSecret(tome){
+  const rank=loot.tomeLibrary.unlockedTomes[tome.id],time=performance.now();
+  if(!rank||!loot.tomeLibrary.equippedTomeSlots.includes(tome.id))return '請先裝備通用秘技。';
+  if(!combat||!region||carriage.onBoard)return '請進入可戰鬥的區域施展通用秘技。';
+  if((universalCooldowns.get(tome.id)??0)>time)return '通用秘技冷卻中。';
+  const error=combat.skills.castUniversal(tome,rank,displayedPlayer(time),time);
+  if(error)return error;
+  universalCooldowns.set(tome.id,time+tome.spell.cooldown);
+  flushCharacter();
+  requestFrame();
+  return null;
+}
+
 function learnManual(item,key){
   return upgradeSkill(item.skillId??item.id,key);
 }
@@ -2671,17 +2684,6 @@ function showTownNpc(npc) {
       requestFrame();
     });
     actions.append(forge);
-  }
-  if(npc.id==='healer'){
-    const select=document.createElement('select'), exchange=document.createElement('button');
-    select.setAttribute('aria-label','選擇素質技能書');
-    select.replaceChildren(...manualList.map(item=>new Option(item.name,item.id)));
-    exchange.type='button';exchange.textContent='用 3 張素質研習殘頁兌換';
-    exchange.addEventListener('click',()=>{
-      const result=loot.tradeInsight(select.value);
-      byId('npc-reply').textContent=result.status==='success'?'已兌換 '+select.selectedOptions[0].textContent:'請確認殘頁數量與背包空間。';
-    });
-    actions.append(select,exchange);
   }
   if (npc.id === 'guide') {
     for (const exit of region.portals) {

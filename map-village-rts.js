@@ -1,5 +1,5 @@
 import { findPath,traceWalkable } from './map-path.js';
-import { villageDay,wagePerVillager } from './map-village-economy.js';
+import { militaryResearchCost,militaryTechCap,militaryTechnology,villageDay,wagePerVillager } from './map-village-economy.js';
 import { resourceNames,resourceNodes,villageAges,villageBuildings,villageCampaigns,villageCaps,
   villageCenter,villageFlag,villageOfflineHours,villageRaidInterval,villageSize,villageUnits } from './map-village-rts-data.js';
 
@@ -26,11 +26,11 @@ export function villageTerrain(x,y,enemy=false){
   return 'land';
 }
 const makeBuilding=(id,kind,x,y,hp=villageBuildings[kind].hp,work=0)=>({id,kind,x,y,hp,work,queue:[]});
-const makeUnit=(id,kind,x,y)=>({id,kind,x,y,hp:villageUnits[kind].hp,
+const makeUnit=(id,kind,x,y,level=1)=>({id,kind,x,y,level,hp:villageUnitStats({kind,level}).hp,
   ...(kind==='villager'?{job:'idle',mode:'to',work:0,cargo:0,target:0,node:null}:{order:'patrol',step:id%4,to:null})});
 function newVillage(time,seed){
   return {version:2,time,seq:2,age:0,seed,resources:blank(),resourceDay:villageDay(time),
-    deposits:{},wageDay:villageDay(time),wageDebt:0,rebuild:false,
+    deposits:{},wageDay:villageDay(time),wageDebt:0,rebuild:false,militaryTech:cleanMilitaryTech(),
     buildings:[makeBuilding(1,'center',villageCenter.x,villageCenter.y)],units:[makeUnit(2,'villager',60,65)],
     nextRaid:time+villageRaidInterval,raid:null,campaign:null,victories:[],rewards:[],losses:0,lastEvent:null};
 }
@@ -42,7 +42,9 @@ function cleanUnits(raw,cap,take){
   if(!Array.isArray(raw))return [];
   return raw.filter(row=>row&&own(villageUnits,row.kind)&&take(row.kind)&&Number.isSafeInteger(row.id)&&row.id>0&&row.hp>0)
     .slice(0,cap).map(row=>{
-      const {x,y}=pos(row),unit=makeUnit(int(row.id,1,1e9),row.kind,x,y);
+      const {x,y}=pos(row),level=Object.hasOwn(militaryTechnology,villageUnits[row.kind].family)&&
+        villageUnits[row.kind].building!=='enemy'?int(row.level,1,militaryTechCap):1;
+      const unit=makeUnit(int(row.id,1,1e9),row.kind,x,y,level);
       unit.hp=int(row.hp,1,10000);
       if(row.kind==='villager'){
         unit.job=workerJobs.has(row.job)?row.job:'idle';
@@ -65,6 +67,7 @@ export function cleanVillage(raw,now=Date.now()){
   const data=newVillage(time,int(raw.seed,1,0x7fffffff,1));
   data.seq=int(raw.seq,2,1e9);
   data.age=int(raw.age,0,3);
+  data.militaryTech=cleanMilitaryTech(raw.militaryTech);
   data.resourceDay=int(raw.resourceDay,0,villageDay(stamp),villageDay(time));
   data.wageDay=int(raw.wageDay,0,villageDay(stamp),villageDay(time));
   data.wageDebt=int(raw.wageDebt,0,1e9);
@@ -132,7 +135,31 @@ function newDay(state){
     state.wageDay=day;
   }
 }
-const unitHp=(kind,age)=>Math.round(villageUnits[kind].hp*(1+age*.08));
+function cleanMilitaryTech(raw){
+  return Object.fromEntries(Object.keys(militaryTechnology).map(family=>[family,int(raw?.[family],0,militaryTechCap)]));
+}
+export function villageUnitStats(unit,age=0){
+  const def=villageUnits[unit.kind],levels=int(unit.level,1,militaryTechCap)-1;
+  return {hp:Math.round(def.hp*(1+age*.08+levels*.12)),attack:Math.round(def.attack*(1+levels*.12)),
+    armor:levels*.055};
+}
+export const villageBirthLevel=(state,kind)=>Math.max(1,state.militaryTech?.[villageUnits[kind].family]??0);
+export function villageResearchQuote(state,family){
+  const level=state?.militaryTech?.[family]??0;
+  return {level,cost:militaryResearchCost(family,level+1)};
+}
+export function researchVillageMilitary(state,family,wallet,count){
+  if(!hasVillageBuilding(state,'academy'))return {status:'academy'};
+  const {level,cost}=villageResearchQuote(state,family);
+  if(!cost)return {status:'locked'};
+  const resources={wood:cost.wood,stone:cost.stone};
+  if(wallet<cost.coins||!canAffordVillage(state,resources))return {status:'funds'};
+  if(Object.entries(cost.items).some(([id,amount])=>count(id)<amount))return {status:'materials'};
+  spend(state,resources);
+  state.militaryTech??=cleanMilitaryTech();
+  state.militaryTech[family]=level+1;
+  return {status:'success',level:level+1,cost};
+}
 const capacity=state=>Math.min(villageCaps.villagers+villageCaps.army,state.buildings.reduce((n,b)=>n+(ready(b)?villageBuildings[b.kind].housing??0:0),0));
 export function villagePopulation(state){
   const jobs=state.buildings.flatMap(b=>b.queue).filter(q=>q.kind!=='age');
@@ -242,7 +269,7 @@ export function villageOrder(state,order){
     if(!spend(state,{food:20*readyCount.length,stone:18*readyCount.length}))return 'funds';
     for(const soldier of readyCount){
       soldier.kind=next;
-      soldier.hp=unitHp(next,state.age);
+      soldier.hp=villageUnitStats(soldier,state.age).hp;
     }
     return 'success';
   }
@@ -372,7 +399,7 @@ function workQueues(state,board){
       const old=state.age;
       state.age=current.age;building.queue.shift();
       for(const b of state.buildings.filter(ready))b.hp+=buildingHp(b.kind,state.age)-buildingHp(b.kind,old);
-      for(const u of state.units)u.hp+=unitHp(u.kind,state.age)-unitHp(u.kind,old);
+      for(const u of state.units)u.hp+=villageUnitStats(u,state.age).hp-villageUnitStats(u,old).hp;
       notify(state,'已進入'+villageAges[state.age].name+'。');
       continue;
     }
@@ -381,8 +408,8 @@ function workQueues(state,board){
       state.units.filter(u=>u.kind==='villager').length+(current.kind==='villager'?1:0)<=villageCaps.villagers&&
       state.units.filter(armyMember).length+(current.kind!=='villager'?1:0)<=villageCaps.army){
       building.queue.shift();
-      const unit=makeUnit(++state.seq,current.kind,spawn.x,spawn.y);
-      unit.hp=unitHp(unit.kind,state.age);
+      const unit=makeUnit(++state.seq,current.kind,spawn.x,spawn.y,villageBirthLevel(state,current.kind));
+      unit.hp=villageUnitStats(unit,state.age).hp;
       state.units.push(unit);
     }else current.work=1;
   }
@@ -393,7 +420,8 @@ function contact(state,source,target,kind,enemy=false,fort=false){
 }
 function attackUnit(state,source,target,age=0,enemy=false,fort=false){
   const type=villageUnits[source.kind];
-  target.hp-=Math.round(type.attack*(1+age*.10)*(type.counter===villageUnits[target.kind].family?2.55:1));
+  target.hp-=Math.max(1,Math.round(villageUnitStats(source).attack*(1+age*.10)*
+    (type.counter===villageUnits[target.kind].family?2.55:1)*(1-villageUnitStats(target).armor)));
   contact(state,source,target,type.family,enemy,fort);
 }
 export function villageSquads(state){
@@ -433,7 +461,7 @@ function localArmy(state,board,paths){
   for(const tower of buildings.filter(b=>b.kind==='tower'&&ready(b))){
     const def=villageBuildings.tower,target=nearest(live(enemy),tower);
     if(target&&dist(tower,target)<=def.range){
-      target.hp-=def.attack+state.age*3;
+      target.hp-=Math.max(1,Math.round((def.attack+state.age*3)*(1-villageUnitStats(target).armor)));
       contact(state,tower,target,'tower');
     }
   }
@@ -495,13 +523,14 @@ function fightSiege(state){
     const focus=stages.includes(battle.focus)?battle.focus:nearest(stages.map(id=>({...siegeStructures[id],id})),unit).id;
     const point=siegeStructures[focus];
     if(hp(focus)>0&&siege&&dist(unit,point)<=def.range){
-      reduce(focus,Math.round(def.attack*def.buildingPower*(1+state.age*.12)));
+      reduce(focus,Math.round(villageUnitStats(unit).attack*def.buildingPower*(1+state.age*.12)));
       contact(state,unit,point,unit.kind,false,true);
-      if(def.splash)for(const guard of live(battle.guards))if(dist(guard,point)<=def.splash)guard.hp-=def.attack;
+      if(def.splash)for(const guard of live(battle.guards))if(dist(guard,point)<=def.splash)
+        guard.hp-=Math.round(villageUnitStats(unit).attack*(1-villageUnitStats(guard).armor));
     }else if(foe&&def.family!=='siege'&&dist(foe,unit)<=def.range){attackUnit(state,unit,foe,state.age,false,true);}
     else if(foe&&def.family!=='siege'&&(battle.focus==='guards'||dist(unit,foe)<4)){move(unit,foe,def.speed,fortBoard,paths);}
     else if(!siege&&focus==='center'&&dist(unit,point)<=def.range+1){
-      reduce(focus,Math.round(def.attack*.75));
+      reduce(focus,Math.round(villageUnitStats(unit).attack*.75));
       contact(state,unit,point,def.family,false,true);
     }else{
       const goal=battle.gate>0?{x:62,y:point.y}:point;
@@ -521,7 +550,10 @@ function fightSiege(state){
   }
   for(let i=0;i<2;i++)if(battle.towers[i]>0){
     const point=siegeStructures['tower'+i],target=nearest(army(),point);
-    if(target&&dist(point,target)<=14){target.hp-=10+site.age*3;contact(state,point,target,'tower',true,true);}
+    if(target&&dist(point,target)<=14){
+      target.hp-=Math.max(1,Math.round((10+site.age*3)*(1-villageUnitStats(target).armor)));
+      contact(state,point,target,'tower',true,true);
+    }
   }
   battle.guards=live(battle.guards);
   if(!battle.center){

@@ -1,4 +1,4 @@
-import { hasVillageBuilding,createVillage } from './map-village-rts.js';
+import { hasVillageBuilding,createVillage,villageUnitStats } from './map-village-rts.js';
 import { academyMaterials,isAcademyMaterial,isVillageResource,territoryGateMap,territoryHomeMap,villageDay } from './map-village-economy.js';
 import { resourceNames,villageBuildings,villageUnits } from './map-village-rts-data.js';
 
@@ -93,7 +93,7 @@ function makeSide(actor){
   const defenses=kind=>village.buildings.filter(b=>b.kind===kind&&!b.work).reduce((sum,b)=>sum+b.hp,0);
   const learned=actor.learned??{};
   const level=actor.level??1;
-  return {army:military(village).map(({id,hp,kind})=>({id,hp,kind})),
+  return {army:military(village).map(({id,hp,kind,level})=>({id,hp,kind,level})),age:village.age,
     hero:{hp:Math.max(240,260+level*18),max:Math.max(240,260+level*18),power:10+level*1.9,
       mp:80+level*3,ready:0,role:actor.role,skillRanks:learned,x:60,y:61},
     gate:defenses('gate')+Math.floor(defenses('wall')*.28),tower:defenses('tower'),
@@ -106,7 +106,9 @@ function damageArmy(source,target,power,second){
     return priority(a)-priority(b)||a.id-b.id;
   });
   while(line.length&&remainder>0){
-    const u=line[0],hit=Math.min(u.hp,remainder);u.hp-=hit;remainder-=hit;
+    const u=line[0],incoming=1-villageUnitStats(u).armor;
+    const hit=Math.min(u.hp,remainder*incoming);
+    u.hp-=hit;remainder-=hit/incoming;
     if(u.hp<=.00001){u.hp=0;line.shift();}
   }
   // Heroes can still contest once their formations are depleted.
@@ -115,9 +117,9 @@ function damageArmy(source,target,power,second){
 }
 const armyDps=(side,other)=>{
   const family=villageUnits[other.army.find(u=>u.hp>0)?.kind]?.family;
-  return side.army.reduce((p,u)=>u.hp>0?p+villageUnits[u.kind].attack*(family&&villageUnits[u.kind].counter===family?1.65:1):p,0);
+  return side.army.reduce((p,u)=>u.hp>0?p+villageUnitStats(u).attack*(family&&villageUnits[u.kind].counter===family?1.65:1):p,0);
 };
-const siegeDps=side=>side.army.reduce((p,u)=>u.hp>0?p+(villageUnits[u.kind].buildingPower??0)*villageUnits[u.kind].attack:p,0);
+const siegeDps=side=>side.army.reduce((p,u)=>u.hp>0?p+(villageUnits[u.kind].buildingPower??0)*villageUnitStats(u).attack:p,0);
 const sideOf=(war,id)=>war.attacker===id?'attack':'defend';
 function walkSiegeHero(hero,side,gate){
   if(hero.hp<=0||!hero.to)return;
@@ -260,7 +262,7 @@ export function applyVillageNetwork(network,actors,self,action,now,zone){
       const target=action.targetType==='building'?null:foe.village.units.find(u=>u.id===action.target)??
         military(foe.village)[0];
       if(target){
-        target.hp-=15+me.level*1.8;
+        target.hp-=(15+me.level*1.8)*(1-villageUnitStats(target).armor);
         foe.village.units=foe.village.units.filter(u=>u.hp>0);
         dirty(foe);
       }

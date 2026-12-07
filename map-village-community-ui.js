@@ -1,9 +1,9 @@
 import { activeVillageSiege,cleanVillageNetwork,commodityName,relations,villageMarketOffers,villageRelation } from './map-village-network.js';
-import { academyCost,academyMaterials,marketVillageResources } from './map-village-economy.js';
-import { hasVillageBuilding } from './map-village-rts.js';
+import { academyCost,academyMaterials,marketVillageResources,militaryTechnology } from './map-village-economy.js';
+import { hasVillageBuilding,villageResearchQuote,villageUnitStats } from './map-village-rts.js';
+import { lootItems } from './map-loot-catalog.js';
 import { passivesFor,skillsFor } from './map-hero-skills.js';
 import { worldNumber } from './map-world-regions.js';
-import { villageUnits } from './map-village-rts-data.js';
 
 const byId=id=>document.getElementById(id);
 const number=n=>Math.floor(n).toLocaleString('zh-TW');
@@ -66,7 +66,7 @@ export function mountVillageCommunity({session,loot,roleAt,stats,announce,bridge
         const gap=(u)=>Math.hypot(u.x-selectedHeroX,u.y-selectedHeroY);
         const aiming=foes.filter(u=>gap(u)<21),firing=towers.filter(u=>gap(u)<villageRange);
         const using=aiming.length?aiming:foes.slice(0,5);
-        guest.hp=Math.max(0,guest.hp-(using.reduce((sum,u)=>sum+villageUnits[u.kind].attack,0)*.28+firing.length*11));
+        guest.hp=Math.max(0,guest.hp-(using.reduce((sum,u)=>sum+villageUnitStats(u).attack,0)*.28+firing.length*11));
         if(!guest.hp)bridge.message('敵對守軍集火擊退你。請返回野外入口。');
       }
     }
@@ -192,6 +192,18 @@ export function mountVillageCommunity({session,loot,roleAt,stats,announce,bridge
   function academy({row,command}){
     const village=bridge.state();
     if(!hasVillageBuilding(village,'academy')){row('村莊研究院','先在自己的領地完工研究院。');return;}
+    row('軍事科技','完訓的新兵繼承當下等級。既有部隊維持原有等級。');
+    for(const [family,tech] of Object.entries(militaryTechnology)){
+      const {level,cost}=villageResearchQuote(village,family);
+      const enough=cost&&village.resources.wood>=cost.wood&&village.resources.stone>=cost.stone&&loot.wallet>=cost.coins&&
+        Object.entries(cost.items).every(([id,n])=>loot.countItem(id)>=n);
+      const requirements=cost?'木頭 '+number(cost.wood)+' · 石頭 '+number(cost.stone)+' · 潮紋幣 '+number(cost.coins)+' · '+
+        Object.entries(cost.items).map(([id,n])=>lootItems[id].name+' '+loot.countItem(id)+'／'+n).join(' · '):'已達 Lv.10';
+      row(tech.name+' · Lv.'+level,requirements,command(cost?'研究 Lv.'+(level+1):'已滿級',()=>{
+        bridge.researchMilitary(family,tech.name);
+      },{disabled:!enough,id:'village-tech-'+family}));
+    }
+    row('職業被動','可消耗各文明研究素材習得或提升專屬被動。');
     const role=roleAt();
     for(const skill of passivesFor(role)){
       const rank=loot.skillProgress(role.id,skill.id).rank,cost=academyCost(rank+1);
@@ -216,9 +228,10 @@ export function mountVillageCommunity({session,loot,roleAt,stats,announce,bridge
       const march=Math.min(1,Math.max(0,(seconds(Date.now())-battle.at)/35));
       const attacking=battle.sides.attack,defending=battle.sides.defend;
       const defenderHp=new Map(defending.army.map(unit=>[unit.id,unit.hp]));
-      const units=target.units.filter(unit=>!defenderHp.has(unit.id)||defenderHp.get(unit.id)>0);
+      const units=target.units.filter(unit=>!defenderHp.has(unit.id)||defenderHp.get(unit.id)>0)
+        .map(unit=>defenderHp.has(unit.id)?{...unit,hp:defenderHp.get(unit.id)}:unit);
       const inbound=attacking.army.filter(u=>u.hp>0).map((u,i)=>({...u,id:10_000_000+u.id,
-        x:33+march*23-(i%5)*1.25,y:49+Math.floor(i/5)*2.1,order:'hold'}));
+        x:33+march*23-(i%5)*1.25,y:49+Math.floor(i/5)*2.1,order:'hold',age:attacking.age??0}));
       const buildings=target.buildings.filter(b=>!(b.kind==='gate'&&!defending.gate||b.kind==='tower'&&!defending.tower))
         .map(b=>b.kind==='center'?{...b,hp:defending.center}:b);
       return {...target,time:battle.tick,units,buildings,raid:{kind:'siege',units:inbound},avatars:[

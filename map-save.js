@@ -12,10 +12,11 @@ import { masteryState,skillLearningVersion,knowsSkill } from './map-skill-master
 import { loadHuntPreferences } from './map-hunt-settings.js';
 import { normalizeLootSave } from './map-loot.js';
 import { baseWarehouseSlots,maxWarehouseSlots,cleanCapacity } from './map-storage-capacity.js';
-import { cleanVillage,hasVillageBuilding } from './map-village-rts.js';
+import { cleanVillage,hasVillageBuilding,researchVillageMilitary } from './map-village-rts.js';
 import { applyVillageNetwork,activeVillageSiege,cleanVillageNetwork,localVillageActors } from './map-village-network.js';
 import { territoryHomeMap } from './map-village-economy.js';
 import { cleanTradeMarket } from './map-player-trade.js';
+import { spendItems } from './map-economy.js';
 
 import { cleanTomeLibrary } from './map-universal-tomes.js';
 import { cleanAccountResearch,ResearchQueueManager } from './map-research.js';
@@ -384,6 +385,19 @@ export class SaveManager {
       get research(){return thisManager.settleResearch();},
       commitResearch(next,research,revision){return commit({...data.modules,[lootKey]:JSON.stringify(next)},{},{research,revision});},
       commitVillage(villageRTS){return commit(data.modules,{villageRTS});},
+      researchVillageMilitary(family){
+        const village=structuredClone(data.villageRTS);
+        if(!village||activeVillageSiege(thisManager.account().villageNetwork,data.tradeIdentity))return {status:'locked'};
+        const loot=JSON.parse(data.modules[lootKey]);
+        const result=researchVillageMilitary(village,family,loot.wallet,
+          id=>loot.bag.reduce((total,stack)=>total+(stack.id===id?stack.quantity:0),0));
+        if(result.status!=='success')return result;
+        loot.wallet-=result.cost.coins;
+        for(const [id,cost] of Object.entries(result.cost.items))spendItems(loot.bag,key=>key===id,cost);
+        loot.bag=loot.bag.filter(stack=>stack.quantity>0);
+        commit({...data.modules,[lootKey]:JSON.stringify(loot)},{villageRTS:village});
+        return result;
+      },
       commitVillageFinance(villageRTS,mint=0,earnedWages=0){
         const next=structuredClone(villageRTS),loot=JSON.parse(data.modules[lootKey]);
         if(!Number.isSafeInteger(earnedWages)||earnedWages<0||loot.wallet<earnedWages)return {status:'funds'};

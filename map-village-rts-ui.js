@@ -1,4 +1,5 @@
-import { canAffordVillage,canPlaceVillageBuilding,createVillage,advanceVillage,hasVillageBuilding,villageOrder,villagePopulation,villageSquads } from './map-village-rts.js';
+import { canAffordVillage,canPlaceVillageBuilding,createVillage,advanceVillage,hasVillageBuilding,villageBirthLevel,villageOrder,
+  villagePopulation,villageSquads,villageUnitStats } from './map-village-rts.js';
 import { VillageScene } from './map-village-rts-art.js';
 import { mountVillageCommunity } from './map-village-community-ui.js';
 import { resourceNames,resourceNodes,villageAges,villageBuildings,villageCampaigns,villageCaps,
@@ -32,8 +33,20 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
   const community=mountVillageCommunity({session,loot,roleAt,stats,announce,bridge:{
     beforeNetwork:()=>!wageCharges||persist(),
     state:()=>village,reload:()=>{village=session.data.villageRTS;savePending=false;wageCharges=0;},
-    message:text=>{tradeMessage=text;},reset:()=>scene.reset(false),render,statsChanged,
+    message:text=>{tradeMessage=text;},reset:()=>scene.reset(false),render,statsChanged,researchMilitary,
   }});
+
+  function researchMilitary(family,name){
+    update(Date.now());
+    if(catchingUp||community.view!=='own'||community.war()||!persist())return;
+    try{
+      const result=session.researchVillageMilitary(family);
+      if(result.status==='success'){village=session.data.villageRTS;loot.refresh();sound?.('click');}
+      tradeMessage=result.status==='success'?'已完成 '+name+' Lv.'+result.level+'。':
+        {funds:'木頭、石頭或潮紋幣不足。',materials:'軍事圖紙或素材不足。'}[result.status]??'目前無法研究。';
+    }catch{tradeMessage='研究寫入失敗，請重試。';}
+    render();
+  }
 
   function persist(){
     if(!village)return true;
@@ -182,7 +195,9 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
       {pressed:b.id===active.id}));
     builds.append(strip);
     for(const [kind,def] of Object.entries(villageUnits))if(def.building===active.kind){
-      row(def.name,names(def.cost)+' · '+elapsed(def.seconds)+(def.age>village.age?' · '+villageAges[def.age].name:'')+
+      const level=villageBirthLevel(village,kind),stats=villageUnitStats({kind,level},village.age);
+      row(def.name+' · Lv.'+level,'攻 '+stats.attack+' · 生命 '+stats.hp+' · 減傷 '+Math.round(stats.armor*100)+'% · '+
+        names(def.cost)+' · '+elapsed(def.seconds)+(def.age>village.age?' · '+villageAges[def.age].name:'')+
         (def.counter?' · 剋制'+(def.counter==='ranged'?'遠攻':'騎兵'):def.buildingPower?' · 攻城專用':''),
         command('訓練',()=>issue({type:'train',id:active.id,kind}),{id:'village-train-'+kind,
           disabled:def.age>village.age||!canAffordVillage(village,def.cost)}));
@@ -209,7 +224,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
       }));
     if(!army.length)builds.append(element('p','目前沒有可指揮的部隊。新兵會自動加入巡邏。'));
     const list=element('div');list.className='village-quick';
-    for(const unit of army)list.append(command(villageUnits[unit.kind].name+' '+unit.id,()=>{
+    for(const unit of army)list.append(command(villageUnits[unit.kind].name+' Lv.'+(unit.level??1)+' #'+unit.id,()=>{
       if(selected.units.has(unit.id))selected.units.delete(unit.id);else selected.units.add(unit.id);
       render();
     },{pressed:selected.units.has(unit.id)}));
@@ -256,7 +271,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
   }
   function rewardsPane(){
     if(!village.rewards.length)builds.append(element('p','目前沒有待領的遠征戰利品。'));
-    for(const reward of village.rewards)row(villageCampaigns[reward.site].name,'稀有裝備箱 ×1 · 通用典籍殘頁 ×2',
+    for(const reward of village.rewards)row(villageCampaigns[reward.site].name,'稀有裝備箱 ×1 · 強化粉末 ×6',
       command('領回角色背包',()=>{
         update(Date.now());
         if(catchingUp){render();return;}
@@ -353,7 +368,8 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
       }
       selected.building=hit.object.id;
       if(!hit.object.work)selected.worker=null;
-      setTab(hit.object.kind==='center'?'workers':['barracks','range','stable','workshop'].includes(hit.object.kind)?'train':'build');
+      setTab(hit.object.kind==='center'?'workers':hit.object.kind==='academy'?'academy':
+        ['barracks','range','stable','workshop'].includes(hit.object.kind)?'train':'build');
     }
   }
   function canvasPoint(event){

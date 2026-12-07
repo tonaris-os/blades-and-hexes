@@ -164,8 +164,8 @@ contribution.add('medic','priest','healing',500);
 contribution.add('attack','samurai','damage',300);
 assert.deepEqual(contribution.ranking().map(row=>row.id),['tank','attack','medic']);
 
-const highRisk=getRegion(worldMapId(180)),sample={level:56,family:'beast',rank:'normal',tier:'NORMAL'};
-const edgeRoll=()=>.021;
+const highRisk=getRegion(worldMapId(180)),sample={level:56,family:'beast',rank:'boss',tier:'MAP_BOSS'};
+const edgeRoll=()=>.35;
 const dropsAt=map=>rollLoot(sample,edgeRoll,map.id,'knight',0,null,0,false,map);
 const gearDrops=items=>items.some(item=>lootItems[item.id]?.kind==='equipment');
 assert.ok(gearDrops(dropsAt(highRisk)));

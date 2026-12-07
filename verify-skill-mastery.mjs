@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import {heroRoles,getHeroRole} from './map-hero-roles.js';
 import {skillsFor,passivesFor,passiveEffectsFor,starterSkillsFor} from './map-hero-skills.js';
 import {createSkillLoadouts} from './map-skill-loadout.js';
-import {manualList,manualDropRate,manualDropRates,rollManual,manualBonuses} from './map-skill-manuals.js';
+import {manualList,manualBonuses} from './map-skill-manuals.js';
+import {rollTomeDrop} from './map-loot-table-registry.js';
 import {bookForSkill,classBooks,duplicateBookPractice,masteryState,practiceReward,scaleCast} from './map-skill-mastery.js';
 import {createLootStore,lootStackKey,rollLoot} from './map-loot.js';
 import {createCombat} from './map-combat.js';
@@ -25,15 +26,14 @@ for(const role of heroRoles) {
 assert.equal(Object.keys(classBooks).length,154);
 assert.equal(manualList.length,30);
 const strongest={rank:'boss',bossTier:'world',type:{worldOrder:3}};
-assert.equal(manualDropRate(strongest),.0125);
-const tiers=Object.values(manualDropRates);
-assert.ok(tiers.every((chance,i)=>!i||chance<tiers[i-1]));
-for(const [rank,rate] of Object.entries(manualDropRates)){
-  assert.equal(rollManual({bodyTier:rank},()=>rate),null);
-  assert.ok(rollManual({bodyTier:rank},()=>rate*.5));
+for(const tier of ['normal','elite'])assert.equal(rollTomeDrop(tier,60,()=>0),null);
+for(const [tier,amount] of [['small',1],['grand',3],['world',5]]){
+  const draws=[0,.95,0];
+  const item=rollTomeDrop(tier,60,()=>draws.shift());
+  assert.equal(manualList.find(manual=>manual.id===item.id).amount,amount);
 }
 assert.equal(rollLoot({...strongest,level:60,family:'drake'},()=>0,'zone-01-field-5','mage')
-  .filter(item=>/^(stat_manual_|skillbook_)/.test(item.id)).length,2);
+  .filter(item=>item.id.startsWith('skillbook_')).length,1);
 const shield=starterSkillsFor(mage)[1];
 assert.equal(gear.set(mage,6,ice.id),false);
 assert.equal(gear.set(mage,6,shield.id),true);
@@ -90,15 +90,14 @@ assert.equal(inventory.skillProgress('mage',ice.id).rank,6);
 assert.equal(inventory.bookCount(ice.id),4);
 assert.equal(inventory.bookCount(fire.id),0);
 assert.equal(inventory.upgradeSkill('archer',wizard.id),'role');
+assert.equal(inventory.upgradeSkill('mage',wizard.id),'academy');
 for(let i=0;i<5;i++){
-  assert.equal(inventory.upgradeSkill('mage',wizard.id),'success');
   assert.equal(inventory.upgradeSkill('mage',bookManual),'success');
 }
-assert.equal(inventory.upgradeSkill('mage',wizard.id),'max');
-assert.equal(inventory.bookCount(wizard.id),0);
+assert.equal(inventory.bookCount(wizard.id),24);
 assert.deepEqual(manualBonuses(inventory.learnedManuals('mage')),{int:10});
 assert.deepEqual(inventory.learnedManuals('archer'),{});
-assert.ok(passiveEffectsFor(mage,id=>inventory.skillProgress('mage',id)?.rank).spell>6);
+assert.ok(!passiveEffectsFor(mage,id=>inventory.skillProgress('mage',id)?.rank).spell);
 inventory=createLootStore(storage,{storageKey:masterKey});
 assert.equal(inventory.skillProgress('mage',ice.id).rank,6);
 

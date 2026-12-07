@@ -743,6 +743,30 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
 
   return {
     update,cast,canPayMana,specAt:slot=>effectiveCast(slot)?.spec,visuals,summons,supportEffects,status,buff,boons,speedStages,afflictions,afflict,respond,interrupt,
+    castUniversal(tome,rank,hero,time){
+      const {mode,mana,duration,power}=tome.spell,breakControl=mode==='resolve'||mode==='aegis';
+      if(!player.hp||overloaded()||pending)return '現在無法施放秘技。';
+      if(!breakControl&&(!afflictions.can('skill',time)||time<(player.staggerUntil??0)))return '受到控制，暫時無法施放。';
+      if(!canPayMana(mana))return '法力不足。';
+      if(mode==='heal'&&(player.hp>=player.maxHp||afflictions.value('antiheal',time)>=1))return '目前無法回復生命。';
+      const rankBonus=(rank-1)*.02,role=roleAt().id,color='#e6d5fc';
+      const ends=time+duration+(duration?(rank-1)*500:0);
+      if(!sandboxRules?.infiniteMana)mp=Math.max(0,mp-mana);
+      if(breakControl){
+        player.staggerUntil=Math.min(player.staggerUntil??time,time);
+        respond({cleanse:'control',ward:'control',duration:ends-time},time,hero,role);
+      }
+      if(mode==='speed'||mode==='ward'||mode==='aegis'){
+        const buffType=mode==='speed'?'speed1':'guard';
+        buffs.set(tome.id,{type:buffType,name:tome.name,value:mode==='speed'?power:power+rankBonus,start:time,until:ends,role,color});
+        present(buffType==='guard'?'guard':'immunity',time,hero,{role,color,duration:1050});
+      }
+      if(mode==='heal'){
+        const amount=recover(hero,time,player.maxHp*(power+rankBonus)*(player.profile?.support??1));
+        if(amount)present('heal',time,hero,{role,color,amount,duration:950});
+      }
+      return null;
+    },
     restoreTomeMana(hero,time,amount){
       const before=mp;
       mp=Math.min(maxMp(),mp+amount);

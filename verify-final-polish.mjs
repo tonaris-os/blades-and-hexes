@@ -67,6 +67,11 @@ for(const unit of boars.slice(0,3)){
 const recipe=researchQuote('temper',1);
 assert.ok(bag.countItem(recipe.material)>=recipe.quantity);
 assert.ok(bag.countItem('enchant_dust')>=recipe.dust);
+const archive=begin(worldMapId(50));
+const guardian=archive.game.units.find(unit=>unit.tier===MonsterTier.REGION_BOSS);
+archive.go(guardian.approach??guardian,10);
+archive.game.allyHit(archive.ally,guardian,guardian.hp,100);
+settleGround(archive.zone);
 assert.ok(bag.countItem('tome_tyr')>=1);
 assert.equal(bag.learnTome('tyr').status,'success');assert.equal(bag.equipTome(0,'tyr').status,'success');
 const before=progression.profile(role);
@@ -76,7 +81,7 @@ const researched=progression.profile(role);
 assert.equal(researched.physicalPower,Math.round(before.physicalPower*1.02));
 assert.equal(openBag(buyer).researchBonuses.attack,.02);
 
-for(const [id,tier] of [['core-bamboo',MonsterTier.ELITE],[worldMapId(5),MonsterTier.MAP_BOSS],[worldMapId(50),MonsterTier.REGION_BOSS]]){
+for(const [id,tier] of [['core-bamboo',MonsterTier.ELITE],[worldMapId(5),MonsterTier.MAP_BOSS]]){
   const encounter=begin(id),unit=encounter.game.units.find(mob=>mob.hp&&mob.tier===tier);
   assert.ok(unit);
   encounter.go(unit.approach??unit,10);

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { SaveManager } from './map-save.js';
-import { createLootStore } from './map-loot.js';
+import { createLootStore,rollLoot } from './map-loot.js';
+import { lootItems } from './map-loot-catalog.js';
+import { shopOffers } from './map-shop.js';
+import { directTradeRestriction,tradeRestriction } from './map-player-trade.js';
+import { getRegion } from './map-world.js';
 import { LootTableRegistry,rollTomeDrop } from './map-loot-table-registry.js';
 import { getHeroRole } from './map-hero-roles.js';
 import { basicDamage } from './map-basic-strike.js';
@@ -9,9 +13,9 @@ import { createCombat } from './map-combat.js';
 import { heroProfile,heroXpAt,createHeroProgression } from './map-hero-progression.js';
 import { createHeroSkills } from './map-hero-skill-combat.js';
 import { poiseLimit } from './map-combat-mechanics.js';
-import { tomeCivilizations,tomeLootItems,tomeBonuses,tomeDamageBonus,tomeEffectLabels,universalTomes,getTome,tomeUpgradeCosts } from './map-universal-tomes.js';
+import { tomeCivilizations,tomeLootItems,tomeBonuses,tomeDamageBonus,tomeEffectLabels,universalTomes,universalSecrets,getTome,tomeUpgradeCosts } from './map-universal-tomes.js';
 
-const normal={name:'竹林野豬',hp:0,level:1,rank:'normal',family:'beast'};
+const boss={name:'地區首領',hp:0,level:18,rank:'boss',bossTier:'grand',family:'beast'};
 const stack=(id,quantity=1)=>({id,quantity,level:1,rarity:tomeLootItems[id]?.rarity??'common'});
 const data=new Map();
 const storage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key),
@@ -26,13 +30,33 @@ const emptyLibrary={unlockedTomes:{},equippedTomeSlots:[null,null,null,null]};
 assert.equal(universalTomes.length,30);
 assert.equal(new Set(universalTomes.map(tome=>tome.name)).size,30);
 assert.equal(new Set(universalTomes.map(tome=>tome.icon)).size,6);
-for(const group of Object.keys(tomeCivilizations))assert.equal(universalTomes.filter(tome=>tome.civilization===group).length,6);
-assert.equal(Object.keys(tomeLootItems).length,60);
+for(const group of new Set(universalTomes.map(tome=>tome.civilization)))assert.equal(universalTomes.filter(tome=>tome.civilization===group).length,6);
+assert.equal(Object.keys(tomeLootItems).length,2*(universalTomes.length+universalSecrets.length));
 assert.ok(universalTomes.every(tome=>Object.keys(tome.effects).every(key=>tomeEffectLabels[key])));
 const rates=['normal','elite','small','grand','world'].map(tier=>LootTableRegistry.chance(tier,1).tome);
-assert.ok(rates.every((value,index)=>index===0||value>rates[index-1]));
+assert.deepEqual(rates,[0,0,.015,.06,.18]);
+assert.deepEqual(['normal','elite','small','grand','world'].map(tier=>LootTableRegistry.chance(tier,60).tome),[0,0,.03,.10,.30]);
 assert.equal(rollTomeDrop('normal',1,()=>.01),null);
 assert.equal(rollTomeDrop('world',60,()=>0).id,cards[0].book);
+for(const [tier,expected] of [['small',.03],['grand',.10],['world',.30]]){
+  assert.equal(rollTomeDrop(tier,60,()=>expected),null);
+  const chosen=[expected-1e-8,.7,0];
+  assert.equal(rollTomeDrop(tier,60,()=>chosen.shift()).id,universalSecrets.find(item=>item.dropTier===tier).book);
+}
+for(const tier of ['normal','elite']){
+  const lower=rollLoot({tier:tier.toUpperCase(),level:60,family:'beast',element:'亡靈'},()=>0,'core-bamboo','knight',10,null,10,true);
+  assert.ok(lower.every(stack=>['currency','material'].includes(lootItems[stack.id].kind)||
+    lootItems[stack.id].kind==='manual'&&lootItems[stack.id].role));
+  assert.ok(lower.every(stack=>!/^tome_|^stat_manual_|^enchant_.+_cursed/.test(stack.id)));
+}
+const harbor=getRegion('core-harbor');
+const merchant={id:'merchant',harbor:true};
+assert.ok(shopOffers(merchant,harbor,'knight').every(offer=>!offer.item.bossOnly));
+for(const id of [cards[0].book,cards[0].page,universalSecrets[0].book,'stat_manual_str_1','grand_heal_scroll']){
+  assert.equal(tradeRestriction({id}),null);
+  assert.equal(directTradeRestriction({id}),'auctionOnly');
+  assert.equal(createLootStore(null,{initialWallet:999}).purchase({item:lootItems[id],unitPrice:1},1,{npc:merchant,region:harbor}),'invalid');
+}
 
 const seed={wallet:9000,bagCapacity:60,bag:[stack(cards[0].book,3),...cards.slice(1).map(tome=>stack(tome.book))]};
 session.storage.setItem(key,JSON.stringify(seed));
@@ -43,7 +67,7 @@ for(const tome of cards)assert.equal(loot.learnTome(tome.id).rank,1);
 assert.equal(loot.countItem(cards[0].book),0);
 assert.equal(loot.countItem(cards[0].page),2);
 assert.equal(loot.learnTome('tyr').status,'known');
-loot.drop(normal,'core-bamboo',{x:12,y:12},'knight',0,1);
+loot.drop(boss,'core-bamboo',{x:12,y:12},'knight',0,1);
 time+=600;
 const picked=loot.collect('core-bamboo',{x:12,y:12}).items;
 assert.ok(picked.some(item=>item.id===cards[0].page));
@@ -120,6 +144,21 @@ function skillTest(role,build,{random=()=>0,initialMp=90}={}){
     positionAt:mob=>mob,safe:()=>false,clear:()=>true,hurt(){},notify(){},initialMp,random});
   function run(ms){for(let time=0;time<=ms;time+=25)engine.update(time,hero);}
   return {player,engine,run};
+}
+for(const tome of universalSecrets){
+  const trial=skillTest('mage',profile('mage'));
+  const before=trial.player.hp;
+  if(tome.spell.mode==='resolve'||tome.spell.mode==='aegis')
+    trial.engine.afflict({type:'silence',duration:2200},0,hero,0,{forced:true});
+  assert.equal(trial.engine.castUniversal(tome,5,hero,10),null);
+  assert.equal(trial.engine.mp,90-tome.spell.mana);
+  if(tome.spell.mode==='speed')assert.ok(trial.engine.speedStages(200));
+  if(tome.spell.mode==='heal')assert.ok(trial.player.hp>before);
+  if(tome.spell.mode==='ward'||tome.spell.mode==='aegis')assert.ok(trial.engine.buff('guard',200)>=tome.spell.power);
+  if(tome.spell.mode==='resolve'||tome.spell.mode==='aegis'){
+    assert.ok(trial.engine.afflictions.can('skill',200));
+    assert.equal(trial.engine.afflict({type:'silence',duration:2200},200,hero,0),'immune');
+  }
 }
 const standard=skillTest('mage',profile('mage'));
 const hermetic=skillTest('mage',profile('mage','hermes','equivalence','orrery'));
@@ -207,14 +246,14 @@ if(process.argv.includes('--browser')){
     assert.equal(await page.locator('[data-item="'+cards[0].page+'/common/1"]').count(),1);
     await tap('#loot-dialog button[aria-label="關閉戰利品"]');
     await tap('#tome-open');
-    assert.match(await page.locator('#tome-state').textContent(),/收錄 4/);
-    assert.equal(await page.locator('#tome-tabs button').count(),5);
+    assert.match(await page.locator('#tome-state').textContent(),/典籍 4/);
+    assert.equal(await page.locator('#tome-tabs button').count(),6);
     const visibleNames=new Set();
     for(const id of Object.keys(tomeCivilizations)){
       await tap('[data-tome-group="'+id+'"]');
       for(const name of await page.locator('#tome-shelf [data-tome-id]').evaluateAll(cards=>cards.map(card=>card.dataset.tomeId)))visibleNames.add(name);
     }
-    assert.equal(visibleNames.size,30);
+    assert.equal(visibleNames.size,35);
     await tap('[data-tome-group="norse"]');
     for(const [i,tome] of cards.entries()){
       await tap('[data-tome-id="'+tome.id+'"]');

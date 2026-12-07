@@ -6,7 +6,7 @@ import { classBooks } from './map-skill-mastery.js';
 import { tomeLootItems } from './map-universal-tomes.js';
 import { riftScrolls } from './map-rift-rewards.js';
 import { forgeCores } from './map-equipment-system.js';
-import { academyMaterials } from './map-village-economy.js';
+import { academyMaterials,militaryTechnology } from './map-village-economy.js';
 
 export { lootOrigins } from './map-loot-variants.js';
 
@@ -28,20 +28,23 @@ export const lootItems = {
   ...tomeLootItems,
   ...riftScrolls,
   insight_page:{id:'insight_page',name:'素質研習殘頁',kind:'material',level:1,rarity:'rare',icon:22,
-    description:'湊齊三張可在秘術工坊兌換指定的單一素質技能書。'},
+    description:'舊版收藏素材。單一素質技能書現由三階以上首領掉落。'},
   swift_draught:{id:'swift_draught',name:'加速術藥水',kind:'consumable',effect:'swiftness',level:1,rarity:'uncommon',icon:1,
     description:'綠水。提供 5 分鐘第一段加速，攻速與移速各提高 20%。可與第二段加速疊加。'},
   brave_draught:{id:'brave_draught',name:'勇敢藥水',kind:'consumable',effect:'swiftness',level:1,rarity:'rare',icon:1,
     description:'近戰專用。提供 5 分鐘第二段加速，攻速與移速各提高 12%。可與第一段加速疊加。'},
   ranger_biscuit:{id:'ranger_biscuit',name:'精靈餅乾',kind:'consumable',effect:'swiftness',level:1,rarity:'rare',icon:1,
     description:'弓箭手專用。提供 5 分鐘第二段加速，攻速與移速各提高 12%。可與第一段加速疊加。'},
-  grand_heal_scroll:{id:'grand_heal_scroll',name:'高級治癒術卷軸',kind:'consumable',effect:'adventure',level:1,rarity:'rare',icon:1,
+  grand_heal_scroll:{id:'grand_heal_scroll',name:'高級治癒術卷軸',kind:'consumable',effect:'adventure',level:1,rarity:'rare',icon:1,bossOnly:true,
     description:'以治療魔法回復最大生命的 35%。'},
-  sanctuary_scroll:{id:'sanctuary_scroll',name:'聖結界卷軸',kind:'consumable',effect:'adventure',level:1,rarity:'rare',icon:15,
+  sanctuary_scroll:{id:'sanctuary_scroll',name:'聖結界卷軸',kind:'consumable',effect:'adventure',level:1,rarity:'rare',icon:15,bossOnly:true,
     description:'8 秒內受到的傷害降低 50%。'},
   ...economyItems,
   ...Object.fromEntries(Object.entries(academyMaterials).map(([id,material])=>[id,{id,name:material.name,kind:'material',icon:21,weight:.05,
     description:material.source+'掉落。可在村莊研究院研究職業被動，或在村莊市場交易。'}])),
+  ...Object.fromEntries(Object.values(militaryTechnology).map(({name,blueprint,material})=>[blueprint,
+    {id:blueprint,name:name+'圖紙',kind:'material',icon:22,weight:.04,
+      description:academyMaterials[material].source+'掉落。用於村莊研究院研發'+name+'。'}])),
   ...Object.fromEntries(Object.entries(forgeCores).map(([id,core])=>[id,{id,name:core.name,kind:'material',icon:22,weight:.1,
     description:'鐵匠專用的鍛造核心，僅由 '+core.source+' 掉落。'}])),
   research_hourglass:{id:'research_hourglass',name:'秘術沙漏',kind:'material',icon:22,weight:0,
@@ -104,6 +107,10 @@ export const lootItems = {
 
 export const currencyId = 'tide_coin';
 export const consumablePool = ['red_potion', 'blue_potion', 'antidote', 'herb_bundle', 'ward_scroll'];
+export const isBossManuscript=id=>{
+  const item=lootItems[id];
+  return Boolean(item?.bossOnly||item?.tomeId||Object.hasOwn(manualItems,id));
+};
 
 // Each family resolves to one item ID; rarity is rolled separately.
 export const familyMaterial = {
@@ -121,6 +128,8 @@ export const materialRarityWeights = {
 
 export function rareDropStyle(stack){
   const item=lootItems[stack.id];
+  if(item?.kind==='tome'||item?.kind==='tomePage'||item?.bossOnly)
+    return {rarity:item.rarity==='common'?'rare':item.rarity,color:'#e7d2ff'};
   if(item?.kind==='manual')return {rarity:'epic',color:item.color};
   if(/^enchant_(?:(?:weapon|armor)_)?blessed$/.test(stack.id))return {rarity:'legendary',color:'#ffe2a1'};
   if(Object.hasOwn(forgeCores,stack.id))return {rarity:stack.rarity,color:rarityInfo[stack.rarity].color};

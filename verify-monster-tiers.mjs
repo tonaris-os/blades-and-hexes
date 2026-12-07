@@ -28,7 +28,8 @@ assert.equal(avoidsTier({tier:WORLD_BOSS},false),false);
 assert.equal(avoidsTier({tier:MAP_BOSS},true),false);
 assert.equal(lootRank({tier:REGION_BOSS}),'grand');
 assert.equal(LootTableRegistry.chance(WORLD_BOSS,55).fragments[0],4);
-assert.ok(LootTableRegistry.chance(ELITE,30).gear>LootTableRegistry.chance(NORMAL,30).gear);
+assert.equal(LootTableRegistry.chance(NORMAL,30).gear+LootTableRegistry.chance(ELITE,30).gear,0);
+assert.ok(LootTableRegistry.chance(MAP_BOSS,30).gear>0);
 
 let wall=10_000;
 const storage=memory(), registry=createBossRegistry(storage,{now:()=>wall,random:()=>.413,worldRegions:regions});

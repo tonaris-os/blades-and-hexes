@@ -11,7 +11,6 @@ import { equipmentComparison,equipmentNotes,equipmentRequirements } from './map-
 import { itemWeight } from './map-economy.js';
 import { getHeroRole } from './map-hero-roles.js';
 import { lootIcon } from './map-loot-art.js';
-import { manualDropRate } from './map-skill-manuals.js';
 import { mountBookmarkPane } from './map-bookmark-ui.js';
 
 const byId = id => document.getElementById(id);
@@ -159,20 +158,21 @@ export function mountLootPane({
       const numbers=document.createElement('p'),rarity=document.createElement('p'),gearRates=document.createElement('p');
       const table=LootTableRegistry.chance(tier,Math.max(1,Math.min(60,Number(level.value)||1)));
       const bounds = lootQuantities(tier, level.value, world.value);
-      const bookRate=percent(manualDropRate({bodyTier:tier,type:{worldOrder:world.value}}));
       title.textContent = lootRankNames[tier];
       card.dataset.rank = tier;
       numbers.className = 'loot-rate-numbers';
       numbers.textContent = '潮紋幣 '+percent(table.coin)+'（' + range(bounds.coins) + '）' +
         '　素材 ' + percent(table.material) + '（' + range(bounds.material) + '）' +
         '　消耗品 ' + percent(table.supplies) + '（' + range(bounds.consumable) + '）' +
-        '　素質書 '+bookRate+'　職業書 '+percent(table.books);
+        '　共用書籍／典籍 '+percent(table.tome)+'　職業書 '+percent(table.books);
       rarity.textContent = lootRarities.map((key, i) =>
         rarityInfo[key].name+' '+percent(table.quality[i]/10000)).join('　');
       gearRates.textContent='裝備 '+percent(table.gear)+' · 普通武防卷 '+percent(table.scroll)+' · 祝福武防卷 '+
-        percent(table.blessed)+' · 防爆符 '+percent(table.protection)+' · 覺醒碎片 '+percent(table.mythic)+'。裝備命中後的品質機率如下。';
+        percent(table.blessed)+' · 防爆符 '+percent(table.protection)+' · 覺醒碎片 '+percent(table.mythic)+
+        (table.gear?'。裝備命中後的品質機率如下。':'。');
       card.open = firstRender ? tier === 'normal' : openRanks.has(tier);
-      card.append(title,numbers,gearRates,rarity);
+      card.append(title,numbers,gearRates);
+      if(table.gear)card.append(rarity);
       return card;
     });
     container.replaceChildren(...fragments);

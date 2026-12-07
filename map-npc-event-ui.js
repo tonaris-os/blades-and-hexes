@@ -49,7 +49,7 @@ export function mountNpcEvents({loot,validAt,onChanged}){
       title.textContent='緊急救援';
       const potion=loot.redWater();
       const aid=button('救治遠征軍',()=>act(()=>loot.rescueScout(where,person),result=>
-        '救援完成 · '+result.gold+' 潮紋幣 · '+result.xp+' 經驗 · '+lootItems[result.page].name));
+        '救援完成 · '+result.gold+' 潮紋幣 · '+result.xp+' 經驗'));
       aid.id='npc-rescue';
       aid.disabled=!potion||loot.hasRescued(person.id);
       content.append(item('p',loot.hasRescued(person.id)?'遠征軍已得到救治。':

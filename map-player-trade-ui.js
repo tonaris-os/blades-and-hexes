@@ -6,13 +6,14 @@ import { gearTemplate,armorLabels,slotsFor,tierOf } from './map-equipment-system
 import { equipmentComparison,equipmentNotes } from './map-equipment-ui.js';
 import { getHeroRole,heroRoles } from './map-hero-roles.js';
 import { PlayerTradeSystem,listingFee,marketAverage,matchesMarketFilter,maxListingPrice,
-  tradeCategories,tradeCategory,tradeKey,tradeRestriction } from './map-player-trade.js';
+  directTradeRestriction,tradeCategories,tradeCategory,tradeKey,tradeRestriction } from './map-player-trade.js';
 
 const byId=id=>document.getElementById(id);
 const fmt=value=>Number(value).toLocaleString('zh-TW');
 const title=item=>gearLabel(item)??lootItems[item.id].name;
 const notices={storage:'存檔未完成。物品和金額保持原狀。',stale:'交易狀態已更新，請重新確認。',locked:'裝備已上鎖。',
-  soulbound:'靈魂綁定的物品無法交易。',equipped:'請先卸下這件裝備。',weight:'背包負重不足。',capacity:'背包數量或金額超過上限。',
+  soulbound:'靈魂綁定的物品無法交易。',auctionOnly:'通用秘笈與典籍只能透過拍賣行轉售。',
+  equipped:'請先卸下這件裝備。',weight:'背包負重不足。',capacity:'背包數量或金額超過上限。',
   duplicate:'此帳號已持有這件裝備。',full:'寄售欄位已滿。',funds:'潮紋幣不足。',quantity:'可用數量不足。',
   invalid:'請檢查數量、金額與交易內容。',empty:'目前沒有待領貨款。',waiting:'已確認，等待對方確認。'};
 const timing=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
@@ -234,7 +235,7 @@ export function mountPlayerTrade({loot,roleAt,prepare,onChange,sound}){
       }));
     }
     const peer=loot.tradeMarket.peer;
-    const options=loot.bag.filter(item=>!tradeRestriction(item)&&(!item.uid||!loot.gearOwner(item.uid)));
+    const options=loot.bag.filter(item=>!directTradeRestriction(item)&&(!item.uid||!loot.gearOwner(item.uid)));
     const before=chooser.value;
     chooser.replaceChildren(new Option('選擇背包物品',''),...options.map(item=>new Option(title(item)+' ×'+item.quantity,tradeKey(item))));
     if(options.some(item=>tradeKey(item)===before))chooser.value=before;

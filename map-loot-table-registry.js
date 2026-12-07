@@ -1,13 +1,14 @@
 import { MonsterTierConfig } from './map-monster-tiers.js';
 import { armorClasses,equipStatus,equipmentItems,forgeCores } from './map-equipment-system.js';
 import { worldBlocks,worldNumber } from './map-world-regions.js';
-import { tomeDropRates,universalTomes } from './map-universal-tomes.js';
+import { secretRarity,tomeDropRates,universalSecrets,universalTomes } from './map-universal-tomes.js';
+import { manualList } from './map-skill-manuals.js';
 import { booksByTier } from './map-skill-mastery.js';
 
 const tables={
-  normal:{coin:.65,coinFactor:[1,1],piles:1,material:[.04,.08],supplies:.04,gear:[.012,.02],
+  normal:{coin:.65,coinFactor:[1,1],piles:1,material:[.04,.08],supplies:0,gear:[0,0],
     books:[.0008,.0015],scroll:[.001,.003],blessed:[0,0],dust:.025,protection:0,mythic:0,fragments:[0,0],quality:[8800,1170,30,0,0,0]},
-  elite:{coin:1,coinFactor:[5,8],piles:1,material:[.18,.25],supplies:.10,gear:[.08,.12],
+  elite:{coin:1,coinFactor:[5,8],piles:1,material:[.18,.25],supplies:0,gear:[0,0],
     books:[.004,.008],scroll:[.008,.015],blessed:[0,0],dust:.13,protection:0,mythic:0,fragments:[0,0],quality:[3100,4800,2000,100,0,0]},
   small:{coin:1,coinFactor:[25,40],piles:5,material:[.30,.40],supplies:.18,gear:[.28,.35],
     books:[.03,.05],scroll:[.04,.07],blessed:[.015,.015],dust:.30,protection:.04,mythic:.08,fragments:[1,2],quality:[0,2450,5500,2000,50,0]},
@@ -30,7 +31,7 @@ export const LootTableRegistry={
     tier=MonsterTierConfig[tier]?.loot??tier;
     const row=tables[tier]??tables.normal;
     const ratio=(Math.max(1,Math.min(60,Number(level)||1))-1)/59;
-    return {...row,tome:tomeDropRates[tier]??tomeDropRates.normal,quality:row.quality.slice(),
+    return {...row,tome:levelRate(tomeDropRates[tier]??tomeDropRates.normal,ratio),quality:row.quality.slice(),
       gear:levelRate(row.gear,ratio),material:levelRate(row.material,ratio),books:levelRate(row.books,ratio),
       scroll:levelRate(row.scroll,ratio),blessed:levelRate(row.blessed,ratio)};
   },
@@ -70,10 +71,22 @@ export function rollClassBook(tier,level,random,luck=1){
   return {...stack(book.id),rarity:book.rarity};
 }
 
-export function rollTomeDrop(tier,level,random,luck=1){
-  if(random()>=Math.min(1,LootTableRegistry.chance(tier,level).tome*luck))return null;
-  const book=pick(universalTomes,random()).book;
-  return {...stack(book),rarity:'rare'};
+const sharedPools=Object.fromEntries(['small','grand','world'].map(tier=>{
+  const manuscripts=universalSecrets.filter(tome=>tome.dropTier===tier)
+    .map(tome=>({...stack(tome.book),rarity:secretRarity[tier]}));
+  const manuals=manualList.filter(item=>tier==='small'?item.amount<=2:tier==='grand'?item.amount===3||item.amount===4:item.amount===5)
+    .map(item=>({...stack(item.id),rarity:item.rarity}));
+  const volumes=universalTomes.map(tome=>tier==='small'?stack(tome.page):{...stack(tome.book),rarity:'rare'});
+  if(tier==='grand')manuscripts.push(...['grand_heal_scroll','sanctuary_scroll'].map(id=>({...stack(id),rarity:'rare'})));
+  return [tier,[volumes,manuscripts,manuals]];
+}));
+export function rollTomeDrop(tier,level,random){
+  tier=MonsterTierConfig[tier]?.loot??tier;
+  if(!Object.hasOwn(sharedPools,tier))return null;
+  const pool=sharedPools[tier],rate=LootTableRegistry.chance(tier,level).tome;
+  if(random()>=rate)return null;
+  const category=random();
+  return {...pick(pool[category<.55?0:category<.90?1:2],random())};
 }
 
 export function rollEquipmentDrops(tier,level,role,worldOrder,random,luck=1){
@@ -92,7 +105,7 @@ export function rollEquipmentDrops(tier,level,role,worldOrder,random,luck=1){
     drops.push(stack(random()<.5?'enchant_weapon':'enchant_armor'));
   }
   if(eligible(row.blessed))drops.push(stack(random()<.5?'enchant_weapon_blessed':'enchant_armor_blessed'));
-  if(tier!=='normal'&&eligible(row.scroll*.14))
+  if(Object.hasOwn(sharedPools,tier)&&eligible(row.scroll*.14))
     drops.push(stack(random()<.5?'enchant_weapon_cursed':'enchant_armor_cursed'));
   if(eligible(row.dust))drops.push(stack('enchant_dust',1+Math.floor(level/24)+(tier==='world'?3:tier==='grand'?2:tier==='small'?1:0)));
   if(eligible(row.protection))drops.push(stack('enchant_protection',tier==='world'?2:1));

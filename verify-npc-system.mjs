@@ -96,7 +96,7 @@ const before=scout&&one.countItem('red_potion');
 const reward=one.rescueScout(field,scout);
 assert.equal(reward.status,'success');
 assert.equal(one.countItem('red_potion'),before-1);
-assert.ok(reward.page.startsWith('tome_page_'));
+assert.equal(reward.page,undefined);
 assert.equal(one.rescueScout(field,scout).status,'claimed');
 const progression=createHeroProgression(slot1.storage,undefined,undefined,{npcXpFor:()=>one.npcXp});
 assert.equal(progression.profile(getHeroRole('knight')).xp,80+reward.xp);

@@ -146,7 +146,7 @@ rows.setItem=setItem;
 assert.equal(loot.claimVillageReward('siege-1800000000-5').status,'success');
 assert.equal(loot.claimVillageReward('siege-1800000000-5').status,'invalid');
 assert.equal(loot.openVillageCache('knight').gear.rarity,'rare');
-assert.equal(loot.countItem('tome_page_testudo'),2);
+assert.equal(loot.countItem('enchant_dust'),6);
 assert.deepEqual([session.data.level,session.data.exp,session.data.equippedItems,session.data.currentZoneId],
   [before.level,before.exp,before.equippedItems,before.currentZoneId]);
 assert.equal(saves.open(2).data.villageRTS,null);

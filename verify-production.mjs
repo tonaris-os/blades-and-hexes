@@ -611,9 +611,11 @@ try{
     for(const [slot,name] of [[1,'訪問者'],[2,'守方角色']]){
       saves.create(slot,'knight',name);const s=saves.open(slot);
       s.bind(()=>({currentZoneId:zone.id,gridX:npc.approach.x,gridY:npc.approach.y}));
-      s.dismissTutorial();s.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:1750,bag:[]}));
+      s.dismissTutorial();s.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:1750,bag:slot===1?
+        [{id:'military_infantry_plan',level:1,rarity:'common',quantity:1},{id:'academy_rune',level:1,rarity:'common',quantity:1}]:[],
+        ...(slot===1?{unlockedTomes:{swift_art:1},equippedTomeSlots:['swift_art',null,null,null]}:{})}));
       const data=createVillage(Date.now(),()=>.25);data.age=2;
-      data.resources={food:60,wood:80,gold:20,stone:40};
+      data.resources={food:60,wood:80,gold:20,stone:60};
       for(const [kind,x,y] of [['market',55,64],['academy',54,57],['gate',66,60],['tower',67,56]])
         data.buildings.push({id:++data.seq,kind,x,y,hp:170,work:0,queue:[]});
       for(let i=0;i<(slot===1?30:2);i++){
@@ -642,9 +644,12 @@ try{
   await territory.getByRole('button',{name:'返回訪問名冊'}).tap();
   await territory.getByRole('button',{name:'進入自己的領地'}).tap();
   await territory.locator('[data-village-tab=academy]').tap();
+  await territory.locator('#village-tech-infantry').tap();
+  await territory.getByText('步兵鍛造 · Lv.1',{exact:true}).waitFor();
   await territory.locator('#village-academy-knight-passive-1').tap();
   const studied=await territory.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')));
   assert.equal(studied.learnedSkills['knight-passive-1'].rank,1);
+  assert.equal(studied.villageRTS.militaryTech.infantry,1);
   assert.equal(studied.version,'0.9.0');
   await territory.locator('#village-leave').tap();
   await talkBorder();
@@ -656,6 +661,13 @@ try{
   await territory.clock.setFixedTime(new Date(epoch+35_000));
   await territory.waitForFunction(()=>document.querySelector('#village-siege-clock').textContent.includes('29：55'));
   await territory.locator('#village-siege-cast').tap();
+  await territory.locator('#village-leave').tap();
+  const menu=territory.locator('#hud-drawer-toggle');
+  if(await menu.getAttribute('aria-expanded')!=='true')await menu.tap();
+  await territory.locator('#tome-open').tap();
+  await territory.locator('[data-tome-group=secrets]').tap();
+  await territory.locator('#tome-cast-secret').tap();
+  await territory.locator('#tome-library').waitFor({state:'hidden'});
   assert.deepEqual(territoryErrors,[]);
   await territory.close();
   if(process.env.XUANCHAO_VFX_QA){

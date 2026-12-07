@@ -1,7 +1,7 @@
 import { researchHourglass,ResearchQueueManager } from './map-research.js';
 import { baseBagSlots,maxBagSlots,baseWarehouseSlots,maxWarehouseSlots,cleanCapacity,storageExpansion } from './map-storage-capacity.js';
-import { MonsterTier,MonsterTierConfig,monsterTier,tierConfig } from './map-monster-tiers.js';
-import { currencyId, consumablePool, familyMaterial, lootItems, materialRarityWeights, rarityInfo,rareDropStyle } from './map-loot-catalog.js';
+import { MonsterTierConfig,monsterTier,tierConfig } from './map-monster-tiers.js';
+import { currencyId, consumablePool, familyMaterial, isBossManuscript,lootItems, materialRarityWeights, rarityInfo,rareDropStyle } from './map-loot-catalog.js';
 
 import { LootTableRegistry,baseCoinFactors,rollClassBook,rollEquipmentDrops,rollForgingMaterials,rollTomeDrop } from './map-loot-table-registry.js';
 export { LootTableRegistry };
@@ -11,24 +11,23 @@ import { awakenGear,bagWeight,bulkGear,encumbrance,equipGear,equippedIds,exchang
 import { potionFamily } from './map-auto-combat.js';
 import { getHeroRole } from './map-hero-roles.js';
 import { rollVariant } from './map-loot-variants.js';
-import { manualItems, rollManual } from './map-skill-manuals.js';
+import { manualItems } from './map-skill-manuals.js';
 import { bookForSkill,cleanTraining,duplicateBookPractice,knowsSkill,masteryState,practiceReward } from './map-skill-mastery.js';
 import { shopMaxQuantity } from './map-shop.js';
 import { shopBuyback } from './map-shop-buyback.js';
 import { statResetRules } from './map-hero-progression.js';
 import { bookmarkKey, bookmarkLimit, bookmarkName, cleanBookmarks, isBookmarkPoint } from './map-bookmarks.js';
 
-import { cleanTomeLibrary,getTome,tomeSlotsFor,tomeUpgradeCosts,universalTomes } from './map-universal-tomes.js';
+import { cleanTomeLibrary,getTome,tomeSlotsFor,tomeUpgradeCosts } from './map-universal-tomes.js';
 
 import { cleanStations,stationId } from './map-carriage-stations.js';
 import { cleanNpcProgress,harborQuest,isEquipmentSmith,marketOffers,fieldEventSchedule,harborSkillBookPrice } from './map-npc-system.js';
 import { cleanTradeMarket,receiveTradeItem,soulbound } from './map-player-trade.js';
 import { cleanHardRules, cleanAlignment, deathConsequence, incrementAchievement, monsterAlignment,
-  offlineRewards, pantheonPrayer, penitence, replenishVitality, trainingPityLimit, vitalityBonus, vitalityCap } from './map-dev08.js';
+  offlineRewards, pantheonPrayer, penitence, replenishVitality, vitalityBonus, vitalityCap } from './map-dev08.js';
 import { pvpLootBonus } from './map-world-regions.js';
 import { hasteStages } from './map-hero-movement.js';
-import { villageCampaigns } from './map-village-rts-data.js';
-import { academyCost,academyDrop } from './map-village-economy.js';
+import { academyCost,academyDrop,militaryBlueprintDrop } from './map-village-economy.js';
 import { academyOnly } from './map-hero-skills.js';
 import { hasVillageBuilding } from './map-village-rts.js';
 
@@ -141,6 +140,7 @@ export function rollLoot(mob,random=Math.random,regionId="",roleId,luck=0,pity=n
   const riskBonus=regionData?.core?.zone==='PVP_BOSS_ZONE'?1+pvpLootBonus:1;
   const dropMultiplier=(1+Math.min(.25,Math.max(0,luck)))*(1+research)*blessing*riskBonus;
   const tier = lootRank(mob);
+  const boss=!['normal','elite'].includes(tier);
   const level = Math.min(60, Math.max(1, Math.round(mob.level ?? 1)));
   const table=LootTableRegistry.chance(tier,level);
   const materialRarities=materialRarityWeights[tier]??materialRarityWeights.normal;
@@ -168,18 +168,15 @@ export function rollLoot(mob,random=Math.random,regionId="",roleId,luck=0,pity=n
     const count = quantity(bounds.material, random);
     result.push(item ? entry(item, count) : { id, rarity, quantity: count, level: 1 });
   }
-  if (random() < Math.min(1,table.supplies*dropMultiplier)) {
-    const options = tier === 'normal' ? consumablePool.filter(id => id !== 'ward_scroll') : consumablePool;
+  if (table.supplies>0&&random() < Math.min(1,table.supplies*dropMultiplier)) {
     const item = variant('consumable', rolledRarity(materialRarities, random));
     const count = quantity(bounds.consumable, random);
-    result.push(item ? entry(item, count) : { id: pick(options, random), rarity: 'common', quantity: count, level: 1 });
+    result.push(item ? entry(item, count) : { id: pick(consumablePool, random), rarity: 'common', quantity: count, level: 1 });
   }
-  const book=rollManual(mob,random,(1+research)*blessing,tier);
-  if(book)result.push(book);
   const classBook=rollClassBook(tier,level,random,dropMultiplier);
   if(classBook)result.push(classBook);
   result.push(...rollEquipmentDrops(tier,level,roleId,mob.type?.worldOrder,random,dropMultiplier));
-  const tome=rollTomeDrop(tier,level,random,dropMultiplier);
+  const tome=rollTomeDrop(tier,level,random);
   if(tome)result.push(tome);
   const hourglassRate={normal:.002,elite:.012,small:.045,grand:.10,world:.25}[tier];
   if(random()<hourglassRate*(1+research))result.push({id:researchHourglass,rarity:'rare',level:1,quantity:1});
@@ -187,12 +184,14 @@ export function rollLoot(mob,random=Math.random,regionId="",roleId,luck=0,pity=n
     mob.family==='beast'?'beast_fang':mob.family==='crawler'?'crawler_shell':null;
   const researchMaterialRate={normal:.025,elite:.09,small:.16,grand:.23,world:.35}[tier];
   if(researchMaterial&&random()<researchMaterialRate*(1+research))result.push({id:researchMaterial,rarity:'common',level:1,quantity:1});
-  if(random()<(tier==='normal'?.016:.07)*dropMultiplier)
+  if(boss&&random()<.07*dropMultiplier)
     result.push({id:random()<.5?'return_scroll':'blink_scroll',rarity:'common',level:1,quantity:1});
-  if(level>=16&&tier!=='normal'&&random()<.025*dropMultiplier)
+  if(boss&&level>=16&&random()<.025*dropMultiplier)
     result.push({id:'expedition_pass',rarity:'common',level:1,quantity:1});
   const academy=academyDrop(regionId,tier,random,dropMultiplier);
   if(academy)result.push(academy);
+  const military=militaryBlueprintDrop(regionId,tier,random,dropMultiplier);
+  if(military)result.push(military);
   return [...result,...rollForgingMaterials(regionId,tier,level,random,dropMultiplier).map(item=>
     item.rarity==='common'&&materialYield&&random()<materialYield?{...item,quantity:item.quantity*2}:item)];
 }
@@ -703,11 +702,9 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         if(Object.hasOwn(npc.rescued,event.id))return {status:'claimed'};
         if(!spendItems(draft.bag,id=>potionFamily(lootItems[id])==='hp',1))return {status:'potion'};
         const tier=region.core?.levels[0]??1, xp=65+tier*5,gold=48+tier*3;
-        const page=universalTomes[Math.min(universalTomes.length-1,Math.floor(random()*universalTomes.length))].page;
-        grantItem(draft.bag,page,1);
         draft.wallet=Math.min(maxCoinBalance,draft.wallet+gold);
         draft.npcProgress={...npc,xp:Math.min(maxCoinBalance,npc.xp+xp),rescued:{...npc.rescued,[event.id]:event.expires}};
-        return {status:'success',xp,gold,page};
+        return {status:'success',xp,gold};
       });
     },
     buyBlackMarket(region,event,id){
@@ -733,7 +730,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       if(!reward||!accountVault.commitVillageReward)return {status:'invalid'};
       return changeMarket(draft=>{
         grantItem(draft.bag,'village_siege_cache',1);
-        grantItem(draft.bag,getTome(villageCampaigns[reward.site].page).page,2);
+        grantItem(draft.bag,'enchant_dust',6);
         return {status:'success'};
       },next=>accountVault.commitVillageReward(next,id));
     },
@@ -876,17 +873,6 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         return {status:'success',restored};
       });
     },
-    tradeInsight(id){
-      return changeMarket(draft=>{
-        if(!Object.hasOwn(manualItems,id))return {status:'invalid'};
-        if(!spendItems(draft.bag,key=>key==='insight_page',3))return {status:'materials'};
-        const info=manualItems[id];
-        const existing=draft.bag.find(row=>row.id===id);
-        if(existing)existing.quantity++;
-        else draft.bag.push({id,rarity:info.rarity,level:info.level,quantity:1});
-        return {status:'success'};
-      });
-    },
     useSwiftness(key,role){
       return changeMarket(draft=>{
         const stack=draft.bag.find(row=>lootStackKey(row)===key);
@@ -916,7 +902,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         const rules=deathConsequence(draft.hardRules.alignment);
         draft.hardRules=incrementAchievement(draft.hardRules,'deaths');
         if(random()>=rules.dropChance)return {status:'success',count:0,drops:[]};
-        const available=draft.bag.filter(row=>!row.favoriteLocked&&!soulbound(row)&&
+        const available=draft.bag.filter(row=>!row.favoriteLocked&&!soulbound(row)&&!isBossManuscript(row.id)&&
           (rules.materialOnly?lootItems[row.id]?.kind==='material':Boolean(lootItems[row.id])));
         const count=Math.min(available.length,1+Math.floor(random()*rules.maxDrops));
         if(!count)return {status:'success',count,drops:[]};
@@ -962,11 +948,6 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       const research=researchAt();
       const items=rollLoot(mob,random,region,roleId,luck,pity,research.loot??0,blessed,regionData,research.materialYield).map(item=>
         equipmentItems[item.id]?EquipmentGenerator.generate(item.id,item.level,item.rarity,{random,role:roleId}):item);
-      if(monsterTier(mob)===MonsterTier.ELITE){
-        const missedBook=items.some(row=>Object.hasOwn(manualItems,row.id))?0:state.hardRules.trainingPity+1;
-        if(missedBook>=trainingPityLimit)items.push({id:'insight_page',rarity:'rare',level:1,quantity:1});
-        state={...state,hardRules:{...state.hardRules,trainingPity:missedBook%trainingPityLimit}};
-      }
       const pityCounters={...state.pity};
       if(key){
         if(pityMaterial(items,rule))delete pityCounters[key];
@@ -1100,7 +1081,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
     },
     purchase(offer,quantity,{npc,region,role}={}) {
       const item = offer?.item;
-      if (!item || lootItems[item.id] !== item || (!['consumable','manual'].includes(item.kind)&&item.id!=='expedition_pass') ||
+      if (!item || lootItems[item.id] !== item || item.bossOnly || (!['consumable','manual'].includes(item.kind)&&item.id!=='expedition_pass') ||
         !Number.isSafeInteger(quantity) || quantity < 1 || quantity > shopMaxQuantity ||
         !Number.isSafeInteger(offer.unitPrice) || offer.unitPrice < 1) return 'invalid';
       if(item.kind==='manual'&&(npc?.id!=='merchant'||region?.id!=='core-harbor'||harborSkillBookPrice(role,item)!==offer.unitPrice))

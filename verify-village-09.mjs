@@ -4,8 +4,9 @@ import { createLootStore } from './map-loot.js';
 import { heroRoles } from './map-hero-roles.js';
 import { passivesFor } from './map-hero-skills.js';
 import { booksByTier } from './map-skill-mastery.js';
-import { academyCost,academyMaterials,academyDrop,territoryHomeMap,villageDay } from './map-village-economy.js';
-import { advanceVillage,createVillage,villageOrder,villageReserve,villageSquads } from './map-village-rts.js';
+import { academyCost,academyMaterials,academyDrop,militaryBlueprintDrop,militaryResearchCost,militaryTechnology,
+  territoryHomeMap,villageDay } from './map-village-economy.js';
+import { advanceVillage,createVillage,villageOrder,villageReserve,villageSquads,villageUnitStats } from './map-village-rts.js';
 import { resourceNodes,villageBuildings,villageUnits } from './map-village-rts-data.js';
 import { activeVillageSiege,advanceVillageWar,villageRelation,cleanVillageNetwork } from './map-village-network.js';
 import { createLayout } from './map-layout.js';
@@ -33,6 +34,7 @@ for(let map=1;map<=200;map++){
   const id=worldMapId(map);
   const loot=academyDrop(id,'elite',()=>0,1);
   assert.equal(loot.id,Object.keys(academyMaterials)[Math.floor((map-1)/50)]);
+  assert.equal(militaryBlueprintDrop(id,'normal',()=>0).id,Object.values(militaryTechnology)[Math.floor((map-1)/50)].blueprint);
   const guard=map<=10?createLayout(getRegion(id)).npcs.find(npc=>npc.id==='territory-guard'):null;
   if(map<=10)assert.ok(guard&&findPath(createLayout(getRegion(id)),getRegion(id).spawn,guard.approach),id);
 }
@@ -60,6 +62,7 @@ function building(village,kind,x,y){
 function seed(strong){
   const village=createVillage(now,()=>.4);village.age=3;
   village.resources={food:83,wood:92,gold:40,stone:35};
+  if(!strong)village.militaryTech.infantry=6;
   for(const [kind,x,y] of [['market',53,63],['academy',53,58],['mint',62,66],['gate',65,62],['tower',67,56]])
     building(village,kind,x,y);
   for(let i=0;i<(strong?50:2);i++){
@@ -127,6 +130,7 @@ const loser=saves.inspect(2).data;
 assert.equal(loser.villageRTS.age,0);
 assert.equal(loser.villageRTS.buildings.length,1);
 assert.equal(loser.villageRTS.units.length,0);
+assert.deepEqual(loser.villageRTS.militaryTech,{infantry:0,ranged:0,cavalry:0,siege:0});
 assert.equal(loser.gold,806);
 assert.equal(loser.inventoryItems.find(item=>item.id==='academy_rune').quantity,2);
 assert.equal(villageOrder(loser.villageRTS,{type:'rebuild'}),'success');
@@ -148,4 +152,49 @@ assert.equal(cleanVillageNetwork().notices.length,0);
 const envelope=JSON.parse(atob(await saves.export(1)));
 assert.equal(envelope.version,'0.9.0');
 assert.equal((await saves.previewImport(btoa(JSON.stringify({...envelope,version:'0.8.0'})),3)).version,'0.9.0');
+
+saves.create(3,'archer','兵種科技');
+const academy=saves.open(3),foundation=createVillage(now,()=>.42);
+foundation.age=3;
+foundation.resources={wood:8500,stone:8500,food:5000,gold:0};
+for(const [kind,x,y] of [['academy',53,58],['barracks',57,53],['range',63,54],['stable',67,59],['workshop',72,63],['house',54,64]])
+  building(foundation,kind,x,y);
+foundation.nextRaid+=500;
+const army=[['infantry','sword'],['ranged','crossbow'],['cavalry','knight'],['siege','onager']];
+for(const [family,kind] of army)
+  assert.equal(villageOrder(foundation,{type:'train',kind,id:foundation.buildings.find(b=>b.kind===militaryTechnology[family].building).id}),'success');
+academy.commitVillage(foundation);
+assert.equal(academy.researchVillageMilitary('infantry').status,'funds');
+academy.storage.setItem(lootKey,JSON.stringify({wallet:40000,bag:[]}));
+assert.equal(academy.researchVillageMilitary('infantry').status,'materials');
+const supplies=[...Object.keys(academyMaterials),...Object.values(militaryTechnology).map(tech=>tech.blueprint)];
+academy.storage.setItem(lootKey,JSON.stringify({wallet:40000,bag:supplies.map(id=>({id,level:1,rarity:'common',quantity:40}))}));
+rejectSlots=true;
+assert.throws(()=>academy.researchVillageMilitary('infantry'),/interrupted projection/);
+rejectSlots=false;
+assert.equal(saves.open(3).data.villageRTS.militaryTech.infantry,0);
+let expectedCoins=40000,expectedWood=foundation.resources.wood,expectedStone=foundation.resources.stone;
+for(const [index,[family]] of army.entries()){
+  for(let rank=1;rank<=index+6;rank++){
+    const cost=militaryResearchCost(family,rank);
+    expectedCoins-=cost.coins;expectedWood-=cost.wood;expectedStone-=cost.stone;
+    assert.equal(academy.researchVillageMilitary(family).level,rank);
+  }
+}
+assert.equal(academy.data.gold,expectedCoins);
+assert.equal(academy.data.villageRTS.resources.wood,expectedWood);
+assert.equal(academy.data.villageRTS.resources.stone,expectedStone);
+const afterTraining=structuredClone(saves.open(3).data.villageRTS);
+now+=40_000;advanceVillage(afterTraining,now);
+academy.commitVillage(afterTraining);
+for(const [index,[family,kind]] of army.entries()){
+  const recruit=saves.open(3).data.villageRTS.units.find(u=>u.kind===kind);
+  const rank=index+6;
+  assert.equal(recruit.level,rank);
+  assert.equal(recruit.hp,villageUnitStats(recruit,3).hp);
+  assert.ok(villageUnitStats(recruit).attack>villageUnits[kind].attack&&villageUnitStats(recruit).armor>0);
+}
+for(let rank=7;rank<=10;rank++)assert.equal(academy.researchVillageMilitary('infantry').level,rank);
+assert.equal(academy.researchVillageMilitary('infantry').status,'locked');
+assert.equal(saves.open(3).data.villageRTS.units.find(u=>u.kind==='sword').level,6);
 console.log('DEV 0.9 territory entrance, Taipei reset, payroll, mint, 44 academy passives, squads, dual-slot escrow, timed diplomacy siege, atomic winner and loser journals, and signed legacy import verified.');

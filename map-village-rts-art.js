@@ -1,4 +1,4 @@
-import { footprint,siegeStructures,villageReserve,villageTerrain } from './map-village-rts.js';
+import { footprint,siegeStructures,villageReserve,villageTerrain,villageUnitStats } from './map-village-rts.js';
 import { resourceNodes,villageBuildings,villageCampaigns,villageCenter,villageFlag,villageSize,villageUnits } from './map-village-rts-data.js';
 import { getHeroRole } from './map-hero-roles.js';
 import { paintHero } from './map-hero-art.js';
@@ -247,7 +247,15 @@ export class VillageScene{
       this.motion.set(unit.id,draw);
       plot(draw,(x,y)=>{
         person(c,x,y,unit,hostile,selected.units.has(unit.id),time,moving);
-        if(hostile||selected.units.has(unit.id)||unit.hp<villageUnits[unit.kind].hp)life(c,x,y-30,unit.hp,villageUnits[unit.kind].hp,21);
+        const trained=unit.kind!=='villager'&&villageUnits[unit.kind].building!=='enemy';
+        const max=villageUnitStats(unit,unit.age??(hostile?campaign?villageCampaigns[campaign.site].age:0:state.age)).hp;
+        if(trained||hostile||selected.units.has(unit.id)||unit.hp<max)life(c,x,y-30,unit.hp,max,21);
+        if(trained){
+          c.save();c.font='bold 9px sans-serif';c.textAlign='center';c.lineWidth=2.5;
+          c.strokeStyle='#171622';c.fillStyle=(unit.level??1)>1?'#ffe0a0':'#d8e1f0';
+          const label='Lv.'+(unit.level??1);
+          c.strokeText(label,x,y-34);c.fillText(label,x,y-34);c.restore();
+        }
       },{type:hostile?'enemy':'unit',object:unit,radius:12});
     }
     for(const avatar of state.avatars??[])plot(avatar,(x,y)=>{
