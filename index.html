@@ -16,7 +16,7 @@
 </head>
 <body>
   <h1 class="sr-only">萬神紀元：刃與咒</h1>
-  <button type="button" id="balance-version" class="balance-version" aria-label="版本 DEV 0.8，連點五次開啟測試面板">DEV 0.8</button>
+  <button type="button" id="balance-version" class="balance-version" aria-label="版本 DEV 0.9，連點五次開啟測試面板">DEV 0.9</button>
   <dialog id="balance-console" class="trade-dialog balance-dialog" aria-labelledby="balance-title">
     <header class="trade-heading"><div><p>PANTHEON: BLADES &amp; HEXES · 開發者工具</p><h2 id="balance-title">GM 測試沙盒</h2></div>
       <form method="dialog"><button aria-label="關閉 GM 測試沙盒">×</button></form></header>
@@ -263,6 +263,7 @@
         <button type="button" id="carriage-dismount">跳下馬車</button>
       </section>
       <p id="loot-notice" class="loot-notice" role="status" hidden></p>
+      <p id="territory-siege-hud" class="territory-siege-clock" role="status" hidden></p>
       <p id="loot-full-warning" class="loot-full-warning" role="alert" hidden></p>
       <div id="rare-loot-flash" aria-hidden="true"></div>
       <div class="game-bottom">
@@ -534,6 +535,7 @@
           <span>石頭 <b id="village-stone">0</b></span>
         </div>
         <div class="village-metrics"><span id="village-population"></span><span id="village-arrival"></span></div>
+        <p id="village-siege-clock" class="territory-siege-clock" role="status" hidden></p>
       </header>
       <aside class="village-navigation" aria-label="戰場鏡頭">
         <canvas id="village-radar" width="120" height="120" aria-label="領地小地圖"></canvas>
@@ -558,6 +560,10 @@
           <button type="button" data-village-tab="army">指揮</button>
           <button type="button" data-village-tab="war">攻城</button>
           <button type="button" data-village-tab="rewards">戰利品</button>
+          <button type="button" data-village-tab="diplomacy">外交</button>
+          <button type="button" data-village-tab="market">市場</button>
+          <button type="button" data-village-tab="academy">研究院</button>
+          <button type="button" data-village-tab="finance">鑄幣</button>
         </nav>
         <div id="village-contents"></div>
         <small id="village-offline"></small>

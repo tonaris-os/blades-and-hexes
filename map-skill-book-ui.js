@@ -1,4 +1,4 @@
-import { passivesFor,skillsFor } from './map-hero-skills.js';
+import { academyOnly,passivesFor,skillsFor } from './map-hero-skills.js';
 import { describeCondition, skillBacklash, skillConditions, skillLuckyCondition } from './map-skill-conditions.js';
 import { counterDescription, counterFor } from './map-hero-afflictions.js';
 import { loadoutPresets } from './map-skill-loadout.js';
@@ -45,7 +45,8 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
     const maxed=progress.rank===progress.max;
     const availableBooks=loot.bookCount(item.id);
     const book=bookForSkill(item.id), source=bookSources[book?.bookTier];
-    const progressText=maxed?'已滿級':[
+    const academy=academyOnly(role,item.id);
+    const progressText=maxed?'已滿級':academy?'在自己的村莊研究院使用怪物掉落素材學習與升級':[
       progress.practiceCost?'熟練度 '+num.format(progress.practice)+' / '+num.format(progress.practiceCost):null,
       progress.books?'同名書 '+availableBooks+' / '+progress.books:null,
       !progress.rank&&source?source+'／拍賣行':null,
@@ -87,7 +88,7 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
     }
     const info=make('small',progressText);info.className='skill-mastery-progress';
     text.append(info);
-    if(!maxed){
+    if(!maxed&&!academy){
       const increase=make('button',progress.rank?'升級':'學習');
       increase.type='button';increase.dataset.upgradeSkill=item.id;
       increase.setAttribute('aria-label',(progress.rank?'升級 ':'學習 ')+item.name);

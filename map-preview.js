@@ -546,6 +546,7 @@ function updateRouteButton() {
 
 const carriage=new CarriageSystem({world:getRegion,layoutAt:createLayout});
 const village=mountVillageRTS({session:slotSession,loot,announce:announceCarriage,sound:id=>gameAudio.play(id,120),
+  roleAt:()=>heroRole,stats:()=>progression.profile(heroRole),statsChanged:refreshHeroLoadout,
   enter(){
     held.clear();joystick.cancel();stopHunt();stopManualAttack();clearGroundAim();
     points=[];step=destination=pathJob=worldNavigation=null;
@@ -2203,6 +2204,7 @@ function upgradeSkill(id,key=null){
   }
   if(result==='trained')return '已研讀同名書，熟練度 +'+duplicateBookPractice+'。';
   return {role:'這本技能書屬於其他職業。',max:'技能已達最高級。',practice:'熟練度不足。',books:'同名技能書數量不足。',
+    academy:'職業被動只能在自己的村莊研究院學習或升級。',
     breakthrough:'同名書已保留，請到技能冊用熟練度與同名書突破。',
     practiceFull:'熟練度已達可累積上限，技能書已保留。',
     storage:'目前無法儲存升級結果，請重試。'}[result]??'目前無法升級。';
@@ -2601,6 +2603,10 @@ byId('sanctuary-revive')?.addEventListener('click',reviveAtChurch);
 
 function showTownNpc(npc) {
   if(!canTalkTo(npc,2)){setStatus('請靠近仍在此處的 NPC。');return false;}
+  if(npc.id==='territory-guard'){
+    if(slotSession&&village.openBorder(region.id))return true;
+    setStatus('請使用角色欄位進入領地名冊。');return false;
+  }
   if(npc.id==='steward'){
     if(slotSession&&village.open())return true;
     setStatus(slotSession?'領地存檔目前無法寫入。':'請從角色大廳選擇角色後再進入領地。');return false;
@@ -3482,6 +3488,7 @@ if(sandbox){
   visibleInterval(persistAdventure,autosaveMs);
   village.background();
   visibleInterval(()=>village.background(),autosaveMs);
+  visibleInterval(()=>village.worldClock(),1000);
   visibleInterval(refreshResearch,1000);
   window.addEventListener('storage',refreshResearch);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshResearch();});

@@ -28,6 +28,9 @@ import { cleanHardRules, cleanAlignment, deathConsequence, incrementAchievement,
 import { pvpLootBonus } from './map-world-regions.js';
 import { hasteStages } from './map-hero-movement.js';
 import { villageCampaigns } from './map-village-rts-data.js';
+import { academyCost,academyDrop } from './map-village-economy.js';
+import { academyOnly } from './map-hero-skills.js';
+import { hasVillageBuilding } from './map-village-rts.js';
 
 export const lootRankNames=Object.fromEntries(Object.values(MonsterTierConfig).map(row=>[row.loot,row.label]));
 export const lootRarities = Object.keys(rarityInfo);
@@ -188,6 +191,8 @@ export function rollLoot(mob,random=Math.random,regionId="",roleId,luck=0,pity=n
     result.push({id:random()<.5?'return_scroll':'blink_scroll',rarity:'common',level:1,quantity:1});
   if(level>=16&&tier!=='normal'&&random()<.025*dropMultiplier)
     result.push({id:'expedition_pass',rarity:'common',level:1,quantity:1});
+  const academy=academyDrop(regionId,tier,random,dropMultiplier);
+  if(academy)result.push(academy);
   return [...result,...rollForgingMaterials(regionId,tier,level,random,dropMultiplier).map(item=>
     item.rarity==='common'&&materialYield&&random()<materialYield?{...item,quantity:item.quantity*2}:item)];
 }
@@ -510,6 +515,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       return applied?gain:0;
     },
     upgradeSkill(roleId,id,bookStackKey=null){
+      if(academyOnly(roleId,id))return 'academy';
       const stored=canSync?fetch():null;
       if(stored)state=stored;
       const current=masteryState(roleId,id,state.training[roleId]?.[id]);
@@ -534,6 +540,20 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       const record={rank,practice:normalized};
       const training={...state.training,[roleId]:{...state.training[roleId],[id]:record}};
       return commit({...state,bag,training})?(duplicate?'trained':'success'):'storage';
+    },
+    researchVillagePassive(roleId,id){
+      if(accountVault?.data.classId!==roleId||!academyOnly(roleId,id)||
+        !hasVillageBuilding(accountVault.data.villageRTS,'academy'))return {status:'academy'};
+      return changeMarket(draft=>{
+        const progress=masteryState(roleId,id,draft.training[roleId]?.[id]);
+        const cost=academyCost(progress.rank+1);
+        if(!cost)return {status:'max'};
+        for(const [material,count] of Object.entries(cost))
+          if(!spendItems(draft.bag,key=>key===material,count))return {status:'materials'};
+        const rank=progress.rank+1;
+        draft.training={...draft.training,[roleId]:{...draft.training[roleId],[id]:{rank,practice:0}}};
+        return {status:'success',rank};
+      });
     },
     get unlockedStations(){return state.unlockedStations.slice();},
     unlockStation(id){

@@ -100,7 +100,7 @@ assert.equal(progression.profile(knight).xp,beforeXp-xpLoss);
 assert.equal(loot.deathDrop('core-bamboo',start).status,'success');
 
 const code=await box.export(1), envelope=JSON.parse(Buffer.from(code,'base64').toString());
-assert.equal(envelope.version,'0.8.0');
+assert.equal(envelope.version,'0.9.0');
 assert.equal(envelope.sha256,createHash('sha256').update(envelope.payload).digest('hex'));
 assert.equal((await box.previewImport(code,2)).alignment,-3000);
 const altered=JSON.parse(Buffer.from(envelope.payload,'base64').toString());

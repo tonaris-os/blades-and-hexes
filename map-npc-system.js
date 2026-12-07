@@ -1,6 +1,20 @@
 import { findPath } from './map-path.js';
 import { booksByTier } from './map-skill-mastery.js';
 import { worldMapId } from './map-world-regions.js';
+import { territoryGateMap } from './map-village-economy.js';
+
+export function territorySentry(region,cell,existing){
+  if(!territoryGateMap(region.id))return null;
+  for(const [dx,dy] of [[3,2],[-3,2],[3,-2],[-3,-2],[2,3],[-2,3]]){
+    const x=region.spawn.x+dx,y=region.spawn.y+dy;
+    if(cell(x,y).blocked||existing.some(n=>n.x===x&&n.y===y))continue;
+    const approach={x,y:y+Math.sign(-dy)};
+    if(cell(approach.x,approach.y).blocked||existing.some(n=>n.x===approach.x&&n.y===approach.y))continue;
+    return {id:'territory-guard',name:'亞克・邊境守衛',title:'領地入口守衛',mark:'旗',x,y,approach,facing:16,
+      reply:'此處可訪問各方領地。向敵對領地宣戰，請在對方領地所屬地圖登記。'};
+  }
+  return null;
+}
 
 export const harborServices=Object.freeze({
   smith:{name:'赫菲斯托斯・鋼心',title:'鐵匠',culture:'greek',origin:'希臘鍛造神裔',mark:'⚒',reply:'帶上怪物掉落的材料，我能鍛造神兵，也能強化、轉移或分解裝備。'},

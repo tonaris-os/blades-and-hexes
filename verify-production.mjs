@@ -118,7 +118,7 @@ try{
   assert.equal(await page.locator('#hero-nameplate').textContent(),'港鎮試航');
   await page.locator('#hardcore-hud').waitFor({state:'visible'});
   assert.match(await page.locator('#hardcore-hud').textContent(),/白名 0.*活力 120\/120/);
-  assert.equal(await page.locator('#balance-version').textContent(),'DEV 0.8');
+  assert.equal(await page.locator('#balance-version').textContent(),'DEV 0.9');
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')).classId),'knight');
   assert.deepEqual(await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')).learnedSkills)),
     ['knight-cast-1','knight-cast-2']);
@@ -552,12 +552,15 @@ try{
   await rts.locator('#village-job-wood').tap();
   await rts.clock.setFixedTime(new Date(epoch+38_000));
   await rts.waitForFunction(()=>+document.querySelector('#village-wood').textContent>=35);
+  await rts.locator('#village-worker-2').selectOption('stone');
+  await rts.clock.setFixedTime(new Date(epoch+68_000));
+  await rts.waitForFunction(()=>+document.querySelector('#village-stone').textContent>=9);
   await rts.locator('[data-village-tab=build]').tap();
   await rts.locator('#village-build-house').tap();
   const board=rts.locator('#village-field'),view=await board.boundingBox();
   await board.tap({position:{x:view.width/2-25,y:view.height*.48+112.5}});
   assert.equal((await rtsSave()).villageRTS.buildings.some(b=>b.kind==='house'),true);
-  await rts.clock.setFixedTime(new Date(epoch+60_000));
+  await rts.clock.setFixedTime(new Date(epoch+90_000));
   await rts.waitForFunction(()=>document.querySelector('#village-population').textContent.includes('住屋 1/11'));
   await rts.locator('#village-collapse').tap();
   await rts.locator('[data-village-tab=workers]').tap();
@@ -594,6 +597,67 @@ try{
   assert.equal(displaced.currentZoneId,'core-harbor');
   assert.deepEqual(rtsErrors,[]);
   await rts.close();
+
+  const territory=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const territoryErrors=[];
+  territory.on('pageerror',error=>territoryErrors.push(error.message));
+  await territory.clock.setFixedTime(new Date(epoch));
+  await territory.goto(origin+'/');
+  const neighbor=await territory.evaluate(async assets=>{
+    const [{SaveManager},{createLayout},{getRegion},{createVillage},{villageUnits}]=await Promise.all(
+      ['map-save.js','map-layout.js','map-world.js','map-village-rts.js','map-village-rts-data.js'].map(file=>import(assets+file)));
+    const saves=new SaveManager(localStorage),zone=getRegion('pantheon-005');
+    const npc=createLayout(zone).npcs.find(n=>n.id==='territory-guard');
+    for(const [slot,name] of [[1,'訪問者'],[2,'守方角色']]){
+      saves.create(slot,'knight',name);const s=saves.open(slot);
+      s.bind(()=>({currentZoneId:zone.id,gridX:npc.approach.x,gridY:npc.approach.y}));
+      s.dismissTutorial();s.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:1750,bag:[]}));
+      const data=createVillage(Date.now(),()=>.25);data.age=2;
+      data.resources={food:60,wood:80,gold:20,stone:40};
+      for(const [kind,x,y] of [['market',55,64],['academy',54,57],['gate',66,60],['tower',67,56]])
+        data.buildings.push({id:++data.seq,kind,x,y,hp:170,work:0,queue:[]});
+      for(let i=0;i<(slot===1?30:2);i++){
+        const kind=slot===1?'trebuchet':'militia';
+        data.units.push({id:++data.seq,kind,x:62+i%5,y:59+i%3,hp:villageUnits[kind].hp,order:'hold',step:0});
+      }
+      s.commitVillage(data);
+    }
+    return saves.open(2).data.tradeIdentity;
+  },region);
+  await territory.goto(origin+'/play/territory#play-1');
+  const talkBorder=async()=>{
+    const menu=territory.locator('#hud-drawer-toggle');
+    if(await menu.getAttribute('aria-expanded')!=='true')await menu.tap();
+    await territory.locator('.hud-navigation summary').tap();
+    await territory.locator('#exit-select').selectOption('npc-territory-guard');
+    await territory.locator('#route-exit').tap();
+    await territory.locator('#village-rts[open]').waitFor();
+  };
+  await talkBorder();
+  await territory.getByLabel('選擇領地').selectOption(neighbor);
+  await territory.getByLabel('外交關係').selectOption('ally');
+  await territory.locator('#village-visit-target').tap();
+  await territory.getByText('守方角色 · 同盟',{exact:true}).waitFor();
+  await territory.getByRole('button',{name:'購買',exact:true}).first().tap();
+  await territory.getByRole('button',{name:'返回訪問名冊'}).tap();
+  await territory.getByRole('button',{name:'進入自己的領地'}).tap();
+  await territory.locator('[data-village-tab=academy]').tap();
+  await territory.locator('#village-academy-knight-passive-1').tap();
+  const studied=await territory.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')));
+  assert.equal(studied.learnedSkills['knight-passive-1'].rank,1);
+  assert.equal(studied.version,'0.9.0');
+  await territory.locator('#village-leave').tap();
+  await talkBorder();
+  await territory.getByLabel('選擇領地').selectOption(neighbor);
+  await territory.getByLabel('外交關係').selectOption('hostile');
+  await territory.locator('#village-declare').tap();
+  await territory.locator('#village-siege-clock').waitFor({state:'visible'});
+  assert.match(await territory.locator('#village-siege-clock').textContent(),/攻城準備/);
+  await territory.clock.setFixedTime(new Date(epoch+35_000));
+  await territory.waitForFunction(()=>document.querySelector('#village-siege-clock').textContent.includes('29：55'));
+  await territory.locator('#village-siege-cast').tap();
+  assert.deepEqual(territoryErrors,[]);
+  await territory.close();
   if(process.env.XUANCHAO_VFX_QA){
     const effectsPage=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
     const effectsErrors=[];
@@ -717,7 +781,7 @@ try{
     console.log('DPR 2 portrait Canvas VFX benchmark',JSON.stringify(stats));
     await effectsPage.close();
   }
-  console.log('Production HTTP/PWA, mobile combat and transport, shrine revival, smith and warehouse, and mobile RTS founding, placement and background records verified.');
+  console.log('Production HTTP/PWA, mobile combat, transport and economy, and RTS mobile founding, diplomacy, academy and timed siege verified.');
 }finally{
   await phone?.close();
   await browser?.close();

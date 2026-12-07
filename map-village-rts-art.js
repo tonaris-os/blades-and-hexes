@@ -1,5 +1,7 @@
-import { footprint,siegeStructures,villageTerrain } from './map-village-rts.js';
+import { footprint,siegeStructures,villageReserve,villageTerrain } from './map-village-rts.js';
 import { resourceNodes,villageBuildings,villageCampaigns,villageCenter,villageFlag,villageSize,villageUnits } from './map-village-rts-data.js';
+import { getHeroRole } from './map-hero-roles.js';
+import { paintHero } from './map-hero-art.js';
 
 const variants=[
   ['#90745a','#a98e6b','#3d3b2f','#84644b','#ae8860'],
@@ -213,7 +215,10 @@ export class VillageScene{
     const campaign=state.campaign;
     const palette=enemy&&campaign?regionTints[campaign.site]:variants[state.age];
     if(!enemy){
-      for(const resource of resourceNodes)plot(resource,(x,y)=>resourceProp(c,resource,x,y,time),{type:'resource',object:resource,radius:27});
+      for(const resource of resourceNodes)plot(resource,(x,y)=>{
+        c.save();if(!villageReserve(state,resource))c.globalAlpha=.40;
+        resourceProp(c,resource,x,y,time);c.restore();
+      },{type:'resource',object:resource,radius:27});
       plot(villageFlag,(x,y)=>flag(c,x,y,false,time),{type:'flag',object:villageFlag,radius:19});
       for(const b of state.buildings)plot(b,(x,y)=>{
         if(selected.building===b.id)oval(c,x,y,25,9,'#d8bc7e99');
@@ -245,6 +250,13 @@ export class VillageScene{
         if(hostile||selected.units.has(unit.id)||unit.hp<villageUnits[unit.kind].hp)life(c,x,y-30,unit.hp,villageUnits[unit.kind].hp,21);
       },{type:hostile?'enemy':'unit',object:unit,radius:12});
     }
+    for(const avatar of state.avatars??[])plot(avatar,(x,y)=>{
+      oval(c,x,y+2,17,6,avatar.enemy?'#cf6260aa':'#e3c77ebb');
+      const casting=avatar.cast>=state.time-1;
+      paintHero(c,getHeroRole(avatar.role),x,y,{scale:.78,action:casting?'attack':'idle',
+        frame:casting?Math.floor(time/85)%4:0,marker:false,fallen:avatar.hp<=0});
+      life(c,x,y-66,avatar.hp,avatar.max??avatar.hp,43);
+    });
     rows.sort((a,b)=>a.y-b.y);
     for(const row of rows)row.draw(row.x,row.y);
     if(this.effectSecond!==state.time){this.effectSecond=state.time;this.effectAt=time;}

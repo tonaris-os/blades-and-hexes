@@ -16,6 +16,7 @@ const looks={
   researcher:['mage','#716890','#314148','#e3ca90'],
   auction:['alchemist','#ac9362','#4f3d4d','#edd794'],
   steward:['knight','#8e805b','#40584e','#f0cb8e'],
+  'territory-guard':['knight','#887a60','#3e514b','#e0c17c'],
   blackmarket:['ninja','#465470','#222837','#85b6b0'],
   scout:['greatsword','#916458','#3f4a4c','#b6aa84'],
   'sanctuary-priest':['priest','#a78555','#4d455c','#f0cc87'],
@@ -38,6 +39,14 @@ function paintNpcPose(ctx,kind,heading,x,y,scale){
 }
 
 export function paintTownNpc(ctx,npc,x,y,player,scale=1,now=0){
+  if(npc.id==='territory-guard'){
+    ctx.save();ctx.translate(x-20*scale,y-5*scale);ctx.scale(scale,scale);
+    ctx.fillStyle='#534732';ctx.fillRect(-1,-47,3,47);
+    ctx.fillStyle='#3c4941';ctx.fillRect(-14,-44,29,17);
+    ctx.strokeStyle='#d1b27b';ctx.strokeRect(-14,-44,29,17);
+    ctx.fillStyle='#ead6a7';ctx.font='bold 8px sans-serif';ctx.textAlign='center';ctx.fillText('領地',0,-33);
+    ctx.restore();
+  }
   const kind=npc.kind??npc.id, skin=Object.hasOwn(looks,kind)?kind:'guide';
   const aim=Math.hypot(player.x-npc.x,player.y-npc.y)<=4
     ?heroHeadingOf(player.x-npc.x,player.y-npc.y,npc.facing??16):npc.facing??16;

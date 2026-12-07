@@ -1,0 +1,255 @@
+import { activeVillageSiege,cleanVillageNetwork,commodityName,relations,villageMarketOffers,villageRelation } from './map-village-network.js';
+import { academyCost,academyMaterials,marketVillageResources } from './map-village-economy.js';
+import { hasVillageBuilding } from './map-village-rts.js';
+import { passivesFor,skillsFor } from './map-hero-skills.js';
+import { worldNumber } from './map-world-regions.js';
+import { villageUnits } from './map-village-rts-data.js';
+
+const byId=id=>document.getElementById(id);
+const number=n=>Math.floor(n).toLocaleString('zh-TW');
+const seconds=n=>Math.floor(n/1000);
+const timer=n=>String(Math.floor(n/60)).padStart(2,'0')+'：'+String(n%60).padStart(2,'0');
+const titleFor=n=>String(worldNumber(n)??0).padStart(3,'0');
+const labels={gate:'請在對手所屬地圖的入口守衛處宣戰；雙方須為敵對且目前可開戰。',army:'請先在領地訓練至少一名軍隊單位。',
+  materials:'素材不足。',coins:'潮紋幣不足。',capacity:'背包或庫存空間不足。',locked:'領地目前正在備戰或攻城。',
+  market:'請使用已完工市場，並確認庫存及數量。',invalid:'目前無法執行。'};
+
+export function mountVillageCommunity({session,loot,roleAt,stats,announce,bridge}){
+  const home=()=>session.data.tradeIdentity;
+  let directory={network:cleanVillageNetwork(),actors:[]},guest=null,view='own',gateZone=null,lastNotice=0;
+  try{directory=session.villageDirectory();lastNotice=directory.network.notices.at(-1)?.id??0;}catch{/* Account UI can retry later. */}
+  let lastRead=0,lastStep=0,lastGuest=0,warTarget=null,chosen=null,skillId=null,commodity='academy_rune';
+  let count=1,price=100,selectedHeroX=65,selectedHeroY=64;
+  const actors=()=>directory.actors;
+  const actor=id=>actors().find(row=>row.id===id);
+  const war=()=>activeVillageSiege(directory.network,home());
+  const relation=id=>villageRelation(directory.network,home(),id);
+  const target=()=>actor(chosen)??actors().find(row=>row.id!==home());
+  function refresh(now=Date.now()){
+    lastRead=now;
+    try{
+      if(session.syncVillageFromNetwork()){bridge.reload();loot.refresh();}
+      directory=session.villageDirectory();
+    }catch{return;}
+    const latest=directory.network.notices.at(-1);
+    if(latest?.id>lastNotice){lastNotice=latest.id;announce(latest.text);}
+  }
+  function run(action,{quiet=false}={}){
+    try{
+      if(!bridge.beforeNetwork())return null;
+      const result=session.villageNetworkCommand(action,bridge.state());
+      if(result.status==='success'){
+        bridge.reload();loot.refresh();refresh();
+        if(!quiet)bridge.message(result.protected?'對方已轉為敵對。未開戰時建築受到領地結界保護。':'操作已完成。');
+        return result;
+      }
+      if(!quiet)bridge.message(labels[result.status]??'目前無法完成。');
+    }catch{if(!quiet)bridge.message('無法寫入領地帳本，請重新登入後重試。');}
+    return null;
+  }
+  function pulse(now){
+    const before=war();
+    if(now-lastRead>=((before||guest)?3000:15000))refresh(now);
+    if(!before&&seconds(now)-directory.network.caravanBought>=45&&directory.network.listings.some(row=>
+      row.seller===home()&&seconds(now)-(row.at??seconds(now))>=45)&&now-lastStep>=12000){
+      lastStep=now;run({kind:'caravan'},{quiet:true});
+    }
+    const current=war();
+    if(current&&seconds(now)>current.tick&&now-lastStep>=2500){
+      lastStep=now;run({kind:'tick'},{quiet:true});
+    }
+    if(view==='visit'&&guest&&now-lastGuest>=1800){
+      lastGuest=now;
+      const host=actor(guest.id),foes=host?.village?.units.filter(u=>u.kind!=='villager'&&u.order!=='expedition')??[];
+      const towers=host?.village?.buildings.filter(b=>b.kind==='tower'&&!b.work)??[];
+      if(relation(guest.id)==='hostile'&&(foes.length||towers.length)){
+        const gap=(u)=>Math.hypot(u.x-selectedHeroX,u.y-selectedHeroY);
+        const aiming=foes.filter(u=>gap(u)<21),firing=towers.filter(u=>gap(u)<villageRange);
+        const using=aiming.length?aiming:foes.slice(0,5);
+        guest.hp=Math.max(0,guest.hp-(using.reduce((sum,u)=>sum+villageUnits[u.kind].attack,0)*.28+firing.length*11));
+        if(!guest.hp)bridge.message('敵對守軍集火擊退你。請返回野外入口。');
+      }
+    }
+    const visible=war(),text=clockText(visible,now);
+    for(const id of ['village-siege-clock','territory-siege-hud']){
+      const label=byId(id);
+      if(label){label.hidden=!visible;label.textContent=text;}
+    }
+    return Boolean(current||guest);
+  }
+  const villageRange=12;
+  function clockText(value,now){
+    if(!value)return '';
+    const delta=seconds(now);
+    return delta<value.at?'攻城準備 '+timer(value.at-delta):'正式攻城 '+timer(Math.max(0,value.end-delta));
+  }
+  function openAt(zone){
+    gateZone=zone;view='roster';guest=null;refresh();
+    chosen=actors().find(row=>row.id!==home()&&row.zone===zone&&row.village)?.id??null;
+  }
+  function clear(){
+    view='own';guest=null;gateZone=null;
+  }
+  function visit(host){
+    if(!host?.village)return;
+    selectedHeroX=65;selectedHeroY=64;
+    const profile=stats();
+    guest={id:host.id,hp:profile?.maxHp??450,max:profile?.maxHp??450};lastGuest=0;
+    view='visit';bridge.reset();bridge.message('已進入 '+host.name+' 的領地。');
+    pulse(Date.now());bridge.render();
+  }
+  function rowOptions(list,selected,update,label){
+    const input=document.createElement('select');input.setAttribute('aria-label',label);
+    input.append(...list.map(([id,name])=>new Option(name,id)));
+    if(selected!=null)input.value=selected;
+    input.addEventListener('change',()=>{update(input.value);bridge.render();});
+    return input;
+  }
+  function amountField(label,value,update,max){
+    const input=document.createElement('input');
+    input.type='number';input.value=String(value);input.min='1';input.max=String(max);input.inputMode='numeric';
+    input.setAttribute('aria-label',label);
+    input.addEventListener('input',()=>{update(input.valueAsNumber);});
+    return input;
+  }
+  function market({row,command,builds},seller){
+    const self=home(),owner=actor(seller??self);
+    const canList=hasVillageBuilding(bridge.state(),'market');
+    const canBuy=canList||hasVillageBuilding(owner?.village,'market')&&relation(owner.id)!=='hostile';
+    if(!canBuy){row('村莊市場','先興建自己的市場，或拜訪同盟／中立領地的市場。');return;}
+    const form=document.createElement('div');form.className='village-quick';
+    form.append(amountField('交易數量',count,n=>count=n,1000));
+    if(canList&&view!=='visit'){
+      const goods=[...Object.keys(academyMaterials),...marketVillageResources];
+      form.append(rowOptions(goods.map(id=>[id,commodityName(id)]),commodity,id=>commodity=id,'寄售品項'),
+        amountField('每份潮紋幣',price,n=>price=n,1e6),
+        command('上架寄售',()=>{run({kind:'list',item:commodity,count,price});bridge.render();}));
+    }
+    builds.append(form);
+    for(const offer of villageMarketOffers(directory.network,Date.now())){
+      const name=offer.name??actor(offer.seller)?.name??'其他領地';
+      row(commodityName(offer.kind),name+' · '+number(offer.count)+' 份 · 每份 '+number(offer.price)+' 潮紋幣',offer.seller===self?
+        command('下架',()=>{run({kind:'cancel',id:offer.id});bridge.render();}):
+        command('購買',()=>{run({kind:'buy',id:offer.id,count,market:seller??self});bridge.render();}));
+    }
+  }
+  function roster(context){
+    const {row,command,builds}=context,me=home(),host=target();
+    const rows=actors().filter(row=>row.id!==me&&row.village);
+    if(!rows.length){row('領地名冊','目前沒有已開墾的其他領地。');return;}
+    builds.append(rowOptions(rows.map(row=>[row.id,titleFor(row.zone)+' · '+row.name]),host?.id,
+      id=>chosen=id,'選擇領地'));
+    if(!host)return;
+    row(host.name,titleFor(host.zone)+' 號野外入口 · '+relations[relation(host.id)],
+      command('進入村莊',()=>visit(host),{id:'village-visit-target'}));
+    builds.append(rowOptions(Object.entries(relations),relation(host.id),id=>run({kind:'relation',to:host.id,relation:id}),'外交關係'));
+    row('正式攻城登記','請在 '+titleFor(host.zone)+' 號守衛處登記，備戰 30 秒後開啟結界。',
+      command('登記宣戰',()=>{
+        if(run({kind:'declare',to:host.id})){view='war';bridge.reset();}
+        bridge.render();
+      },{id:'village-declare',disabled:gateZone!==host.zone||relation(host.id)!=='hostile'||Boolean(war())}));
+  }
+  function visitPane(context){
+    const {row,command}=context,host=actor(guest?.id);
+    if(!host){row('領地訪問','對方的村莊目前無法讀取。');return;}
+    const status=relation(host.id);
+    row(host.name+' · '+relations[status],'角色生命 '+number(guest.hp)+'／'+number(guest.max)+(status==='hostile'?' · 守軍集火中':''),
+      command('返回訪問名冊',()=>{view='roster';guest=null;bridge.reset();bridge.render();}));
+    if(status==='ally')row('協同守城',host.village.raid?'盟軍正在遭受入侵。':'目前沒有入侵軍。',
+      command('協助攻擊入侵者',()=>{run({kind:'visit',to:host.id,move:'assist'});bridge.render();},
+        {disabled:!host.village.raid||!guest.hp}));
+    else row('攻擊訪問目標',warTarget?warTarget.name:'可點選村民、守軍或建築。攻擊中立領地會立刻轉為敵對。',
+      command('發動攻擊',()=>{
+        if(guest.hp)run({kind:'visit',to:host.id,move:'attack',target:warTarget?.id,targetType:warTarget?.kind});
+        bridge.render();
+      },{disabled:!guest.hp}));
+    if(status!=='hostile')market(context,host.id);
+  }
+  function siegePane({row,command,builds}){
+    const battle=war();
+    if(!battle){row('正式攻城戰','在野外領地守衛登記宣戰。');return;}
+    const attacker=actor(battle.attacker),defender=actor(battle.defender),side=battle.attacker===home()?'attack':'defend';
+    const ours=battle.sides[side],enemy=battle.sides[side==='attack'?'defend':'attack'];
+    const before=Date.now()/1000<battle.at;
+    row(attacker?.name+' 對 '+defender?.name,clockText(battle,Date.now())+' · 守方城鎮中心 '+number(battle.sides.defend.center),
+      command('前往攻城結界',()=>{view='war';bridge.reset();bridge.render();},{id:'village-formal-front'}));
+    row('聯軍與 RPG 角色','我方軍隊 '+ours.army.filter(u=>u.hp>0).length+'／50 · RPG 生命 '+number(ours.hero.hp)+' · MP '+number(ours.hero.mp)+
+      ' · 對方軍隊 '+enemy.army.filter(u=>u.hp>0).length+' · 點擊地面移動 RPG 角色。');
+    row('攻城目標','城門 '+number(battle.sides.defend.gate)+' · 箭塔 '+number(battle.sides.defend.tower),
+      command(ours.target==='army'?'命令部隊攻城':'集中打擊敵軍',()=>{
+        run({kind:'focus',target:ours.target==='army'?'structure':'army'});bridge.render();
+      },{disabled:before||side==='defend'}));
+    const available=skillsFor(roleAt()).filter(skill=>loot.knowsSkill(roleAt().id,skill.id));
+    const skill=available.find(s=>s.id===skillId)??available[0];
+    if(skill){
+      builds.append(rowOptions(available.map(item=>[item.id,item.name]),skill.id,id=>skillId=id,'攻城角色技能'),
+        command('施放 '+skill.name,()=>{
+          run({kind:'cast',skill:skill.id,support:skill.category!=='attack'});bridge.render();
+        },{disabled:before||ours.hero.hp<=0||ours.hero.mp<Math.max(1,Math.ceil(skill.mana??12))||
+          ours.hero.ready>Date.now()/1000,id:'village-siege-cast'}));
+    }
+  }
+  function academy({row,command}){
+    const village=bridge.state();
+    if(!hasVillageBuilding(village,'academy')){row('村莊研究院','先在自己的領地完工研究院。');return;}
+    const role=roleAt();
+    for(const skill of passivesFor(role)){
+      const rank=loot.skillProgress(role.id,skill.id).rank,cost=academyCost(rank+1);
+      const material=cost?Object.entries(cost).map(([id,n])=>commodityName(id)+' '+loot.countItem(id)+'／'+n).join(' · '):'已達 Lv.5';
+      row(skill.name+' · '+(rank?'Lv.'+rank:'未學會'),material,command(rank?'升級':'研究',()=>{
+        const result=loot.researchVillagePassive(role.id,skill.id);
+        bridge.message(result.status==='success'?'已研究 '+skill.name+' Lv.'+result.rank+'。':labels[result.status]??'研究未完成。');
+        if(result.status==='success')bridge.statsChanged();
+        bridge.render();
+      },{disabled:!cost||Object.entries(cost).some(([id,n])=>loot.countItem(id)<n),id:'village-academy-'+skill.id}));
+    }
+    row('研究素材產地','001–050 符文石 · 051–100 樹心 · 101–150 黑曜結晶 · 151–200 深淵魔核');
+  }
+  function manaHero(unit,side,x,y){
+    return {...unit,x,y,enemy:side,role:unit.role??'knight'};
+  }
+  function presentation(village){
+    const battle=war();
+    if(view==='war'&&battle){
+      const target=actor(battle.defender)?.village??village;
+      if(!target)return null;
+      const march=Math.min(1,Math.max(0,(seconds(Date.now())-battle.at)/35));
+      const attacking=battle.sides.attack,defending=battle.sides.defend;
+      const defenderHp=new Map(defending.army.map(unit=>[unit.id,unit.hp]));
+      const units=target.units.filter(unit=>!defenderHp.has(unit.id)||defenderHp.get(unit.id)>0);
+      const inbound=attacking.army.filter(u=>u.hp>0).map((u,i)=>({...u,id:10_000_000+u.id,
+        x:33+march*23-(i%5)*1.25,y:49+Math.floor(i/5)*2.1,order:'hold'}));
+      const buildings=target.buildings.filter(b=>!(b.kind==='gate'&&!defending.gate||b.kind==='tower'&&!defending.tower))
+        .map(b=>b.kind==='center'?{...b,hp:defending.center}:b);
+      return {...target,time:battle.tick,units,buildings,raid:{kind:'siege',units:inbound},avatars:[
+        manaHero(attacking.hero,true,attacking.hero.x??42+march*16,attacking.hero.y??62),
+        manaHero(defending.hero,false,defending.hero.x??66,defending.hero.y??62),
+      ]};
+    }
+    if(view==='visit'&&guest){
+      const host=actor(guest.id)?.village;
+      if(!host)return village;
+      const danger=relation(guest.id)==='hostile',engage=Math.min(.83,(Date.now()-lastGuest)/2800+.40);
+      const units=host.units.map(u=>danger&&u.kind!=='villager'&&u.order!=='expedition'?
+        {...u,x:u.x+(selectedHeroX-u.x)*engage,y:u.y+(selectedHeroY-u.y)*engage}:u);
+      return {...host,units,avatars:[manaHero({...guest,role:roleAt().id},false,selectedHeroX,selectedHeroY)]};
+    }
+    return village;
+  }
+  return {openAt,clear,pulse,refresh,roster,academy,siegePane,market,presentation,war,
+    get view(){return view;},get guest(){return guest;},get gateZone(){return gateZone;},
+    openWar(){view='war';bridge.reset();bridge.render();},
+    returnOwn(){view='own';guest=null;bridge.reset();bridge.render();},
+    setPoint(point,hit){
+      if(view==='war'&&war()){run({kind:'move',x:point.x,y:point.y},{quiet:true});return;}
+      if(view!=='visit'||!guest?.hp)return;
+      if(hit?.type==='unit'||hit?.type==='building'){
+        warTarget={kind:hit.type,id:hit.object.id,name:hit.object.kind};
+      }else{
+        selectedHeroX=Math.max(3,Math.min(116,point.x));selectedHeroY=Math.max(3,Math.min(116,point.y));
+      }
+      bridge.render();
+    },
+    pane(context){if(view==='visit')visitPane(context);else if(view==='war')siegePane(context);else roster(context);},
+  };
+}

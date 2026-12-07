@@ -1,7 +1,7 @@
 export const villageSize=120;
 export const villageCenter={x:60,y:60};
 export const villageCaps={villagers:6,army:50,buildings:280};
-export const resourceNames={food:'食物',wood:'木材',gold:'黃金',stone:'石頭'};
+export const resourceNames={food:'肉類',wood:'木頭',gold:'原礦黃金',stone:'石頭'};
 export const resourceNodes=[
   {id:'berries',name:'漿果叢',kind:'food',x:50,y:55},
   {id:'orchard',name:'野果林',kind:'food',x:74,y:72},
@@ -13,7 +13,7 @@ export const resourceNodes=[
   {id:'granite',name:'玄石礦場',kind:'stone',x:77,y:78},
 ];
 const build=(name,age,w,h,hp,seconds,cost,rest={})=>({name,age,w,h,hp,seconds,cost,...rest});
-export const villageBuildings={
+const rawVillageBuildings={
   center:build('城鎮中心',0,4,4,425,0,{}, {housing:1,depot:['food','wood','gold','stone']}),
   house:build('居住房屋',0,2,2,95,12,{wood:35},{housing:10}),
   lumber:build('伐木場',0,2,2,120,16,{wood:45},{depot:['wood']}),
@@ -27,15 +27,24 @@ export const villageBuildings={
   tower:build('箭塔',1,2,2,200,19,{wood:35,stone:65},{attack:13,range:12}),
   wall:build('石牆',1,1,1,155,5,{stone:8}),
   gate:build('城門',1,2,1,260,10,{wood:15,stone:28}),
+  mint:build('鑄幣廠',1,3,2,150,24,{wood:70,stone:45}),
+  academy:build('研究院',1,3,3,195,25,{wood:90,stone:55}),
+  market:build('村莊市場',1,3,3,180,24,{wood:80,stone:40}),
 };
+export const villageBuildings=Object.fromEntries(Object.entries(rawVillageBuildings).map(([id,def])=>{
+  if(id==='center')return [id,def];
+  const {gold=0,wood=8,stone=Math.ceil(wood*.23),...more}=def.cost;
+  return [id,{...def,cost:{...more,wood,stone:stone+gold}}];
+}));
 export const villageAges=[
   {name:'黑暗時代',cost:{},requires:[],seconds:0},
-  {name:'封建時代',cost:{food:160,gold:35},requires:['house','mill','barracks'],seconds:32},
-  {name:'城堡時代',cost:{food:300,gold:150},requires:['range','stable','mine'],seconds:45},
-  {name:'帝王時代',cost:{food:550,gold:320},requires:['workshop','tower','gate'],seconds:65},
+  {name:'封建時代',cost:{food:160,stone:35,wood:20},requires:['house','mill','barracks'],seconds:32},
+  {name:'城堡時代',cost:{food:300,stone:120,wood:75},requires:['range','stable','mine'],seconds:45},
+  {name:'帝王時代',cost:{food:550,stone:240,wood:150},requires:['workshop','tower','gate'],seconds:65},
 ];
 const train=(name,building,age,family,hp,attack,range,speed,seconds,cost,rest={})=>
-  ({name,building,age,family,hp,attack,range,speed,seconds,cost,...rest});
+  ({name,building,age,family,hp,attack,range,speed,seconds,
+    cost:Object.fromEntries(Object.entries(cost).map(([id,n])=>[id==='gold'?'stone':id,n])),...rest});
 export const villageUnits={
   villager:train('村民','center',0,'civil',42,2,1,2.8,16,{food:40}),
   militia:train('民兵','barracks',0,'infantry',54,8,1.25,2.8,15,{food:28,gold:8},{upgrade:'sword'}),

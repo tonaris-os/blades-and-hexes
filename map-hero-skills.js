@@ -86,6 +86,7 @@ const catalog=Object.fromEntries(Object.entries(kits).map(([role,base])=>{
 }));
 export function skillsFor(role) {return catalog[role?.id??role]?.casts??[];}
 export function passivesFor(role) {return catalog[role?.id??role]?.passive??[];}
+export const academyOnly=(role,id)=>passivesFor(role).some(skill=>skill.id===id);
 
 // Skill IDs stay stable across save, loot, and animation registries.
 const bookProgression={

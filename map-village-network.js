@@ -1,0 +1,307 @@
+import { hasVillageBuilding,createVillage } from './map-village-rts.js';
+import { academyMaterials,isAcademyMaterial,isVillageResource,territoryGateMap,territoryHomeMap,villageDay } from './map-village-economy.js';
+import { resourceNames,villageBuildings,villageUnits } from './map-village-rts-data.js';
+
+export const siegeDuration=1800, siegePreparation=30;
+export const relations={ally:'同盟',neutral:'中立',hostile:'敵對'};
+const names=['銀楓商隊','鳴砂戍團','玄羽寨主'];
+const peerIds=names.map((_,i)=>'caravan-'+(i+1));
+const military=village=>village.units.filter(u=>u.kind!=='villager'&&u.order!=='expedition');
+const blank=()=>({food:0,wood:0,gold:0,stone:0});
+const validOwner=id=>typeof id==='string'&&/^[a-z0-9-]{1,80}$/.test(id);
+const textId=(a,b)=>[a,b].sort().join(':');
+const item=(id,quantity)=>({id,quantity,level:1,rarity:'common'});
+const validAmount=(n,max=1e9)=>Number.isSafeInteger(n)&&n>0&&n<=max;
+const knownCommodity=id=>isAcademyMaterial(id)||isVillageResource(id);
+const seconds=stamp=>Math.floor(stamp/1000);
+export const commodityName=id=>academyMaterials[id]?.name??resourceNames[id];
+export const villageRelation=(network,a,b)=>a===b?'ally':network.relations[textId(a,b)]??'neutral';
+
+export function cleanVillageNetwork(raw={}){
+  const list=value=>Array.isArray(value)?value:[];
+  return {seq:Number.isSafeInteger(raw?.seq)?Math.max(0,raw.seq):0,
+    relations:Object.fromEntries(Object.entries(raw?.relations??{}).filter(([id,relation])=>
+      id.split(':').length===2&&id.split(':').every(validOwner)&&Object.hasOwn(relations,relation)).slice(-100)),
+    peers:Object.fromEntries(peerIds.filter(id=>raw?.peers?.[id]?.village).map(id=>[id,raw.peers[id]])),
+    listings:list(raw?.listings).filter(row=>row&&validOwner(row.seller)&&knownCommodity(row.kind)&&validAmount(row.count)&&
+      validAmount(row.price)&&validAmount(row.id)).slice(-75),
+    caravanSales:raw?.caravanSales&&Number.isSafeInteger(raw.caravanSales.day)?
+      {day:raw.caravanSales.day,counts:Object.fromEntries(Object.entries(raw.caravanSales.counts??{}).filter(([id,n])=>
+        knownCommodity(id)&&validAmount(n,20)))}:{day:0,counts:{}},
+    caravanBought:Number.isSafeInteger(raw?.caravanBought)?Math.max(0,raw.caravanBought):0,
+    wars:list(raw?.wars).filter(row=>row&&validOwner(row.attacker)&&validOwner(row.defender)&&row.attacker!==row.defender&&
+      Number.isSafeInteger(row.at)&&row.end===row.at+siegeDuration&&['attack','defend',null].includes(row.result)&&
+      row.sides?.attack&&row.sides?.defend).slice(-24),
+    notices:list(raw?.notices).filter(row=>row&&Number.isSafeInteger(row.id)&&typeof row.text==='string').slice(-24)};
+}
+function announcement(network,text){
+  network.notices.push({id:++network.seq,text});network.notices=network.notices.slice(-24);
+}
+function addBuilding(village,kind,x,y){
+  village.buildings.push({id:++village.seq,kind,x,y,hp:villageBuildings[kind].hp,work:0,queue:[]});
+}
+function peerVillage(id,now){
+  const i=peerIds.indexOf(id),village=createVillage(now,()=>.24+i*.11);
+  village.age=i===2?3:2;
+  village.resources={food:155+60*i,wood:230+90*i,gold:90+40*i,stone:160+i*45};
+  for(const [kind,x,y] of [['house',55,56],['market',56,63],['barracks',64,53],['gate',66,61],
+    ['tower',66,57],['tower',66,66],['wall',66,63],['house',55,66],['academy',62,67]])addBuilding(village,kind,x,y);
+  const kinds=['spear','crossbow','knight','sword','archer','ram'].filter(k=>villageUnits[k]);
+  for(let j=0;j<10+i*5;j++){
+    const kind=kinds[j%kinds.length];village.units.push({id:++village.seq,kind,x:61+j%5,y:58+j%6,hp:villageUnits[kind].hp,order:'patrol',step:j%4});
+  }
+  return village;
+}
+export function localVillageActors(network,local,now){
+  const actors=new Map(local.map(row=>[row.id,row]));
+  for(const [i,id] of peerIds.entries()){
+    const saved=network.peers[id];
+    actors.set(id,{id,name:names[i],zone:territoryHomeMap(i+2),role:['knight','archer','samurai'][i],level:18+i*10,
+      village:structuredClone(saved?.village??peerVillage(id,now)),wallet:saved?.wallet??2000,bag:structuredClone(saved?.bag??[]),peer:true});
+  }
+  return actors;
+}
+function changeItem(actor,id,count){
+  if(isVillageResource(id)){
+    if(!actor.village||actor.village.resources[id]+count<0||actor.village.resources[id]+count>1e9)return false;
+    actor.village.resources[id]+=count;return true;
+  }
+  const stack=actor.bag.find(row=>row.id===id&&row.rarity==='common'&&row.level===1);
+  if(count<0&&(!stack||stack.quantity<-count))return false;
+  if(stack){
+    if(!Number.isSafeInteger(stack.quantity+count))return false;
+    stack.quantity+=count;
+    if(!stack.quantity)actor.bag.splice(actor.bag.indexOf(stack),1);
+  }else{
+    if(actor.bag.length>=(actor.bagCapacity??200))return false;
+    actor.bag.push(item(id,count));
+  }
+  return true;
+}
+export function villageMarketOffers(network,now){
+  const day=villageDay(seconds(now)),used=network.caravanSales.day===day?network.caravanSales.counts:{};
+  const caravan=[...Object.keys(academyMaterials),...Object.keys(resourceNames).filter(isVillageResource)].map((kind,index)=>({
+    id:'caravan:'+kind,seller:'caravan',name:'遠洋商隊',kind,count:(index<4?8:20)-(used[kind]??0),
+    price:[95,135,225,345,16,23,29][index],
+  })).filter(row=>row.count);
+  return [...network.listings,...caravan];
+}
+const active=(network,id)=>network.wars.find(w=>!w.result&&(w.attacker===id||w.defender===id));
+export const activeVillageSiege=active;
+function makeSide(actor){
+  const village=actor.village;
+  const defenses=kind=>village.buildings.filter(b=>b.kind===kind&&!b.work).reduce((sum,b)=>sum+b.hp,0);
+  const learned=actor.learned??{};
+  const level=actor.level??1;
+  return {army:military(village).map(({id,hp,kind})=>({id,hp,kind})),
+    hero:{hp:Math.max(240,260+level*18),max:Math.max(240,260+level*18),power:10+level*1.9,
+      mp:80+level*3,ready:0,role:actor.role,skillRanks:learned,x:60,y:61},
+    gate:defenses('gate')+Math.floor(defenses('wall')*.28),tower:defenses('tower'),
+    center:village.buildings.find(b=>b.kind==='center').hp,last:0,target:'army'};
+}
+function damageArmy(source,target,power,second){
+  let remainder=power;
+  const line=target.army.filter(u=>u.hp>0).sort((a,b)=>{
+    const priority=u=>villageUnits[u.kind].family==='siege'?2:villageUnits[u.kind].family==='ranged'?1:0;
+    return priority(a)-priority(b)||a.id-b.id;
+  });
+  while(line.length&&remainder>0){
+    const u=line[0],hit=Math.min(u.hp,remainder);u.hp-=hit;remainder-=hit;
+    if(u.hp<=.00001){u.hp=0;line.shift();}
+  }
+  // Heroes can still contest once their formations are depleted.
+  if(target.hero.hp>0&&remainder>0)target.hero.hp=Math.max(0,target.hero.hp-remainder);
+  source.last=second;
+}
+const armyDps=(side,other)=>{
+  const family=villageUnits[other.army.find(u=>u.hp>0)?.kind]?.family;
+  return side.army.reduce((p,u)=>u.hp>0?p+villageUnits[u.kind].attack*(family&&villageUnits[u.kind].counter===family?1.65:1):p,0);
+};
+const siegeDps=side=>side.army.reduce((p,u)=>u.hp>0?p+(villageUnits[u.kind].buildingPower??0)*villageUnits[u.kind].attack:p,0);
+const sideOf=(war,id)=>war.attacker===id?'attack':'defend';
+function walkSiegeHero(hero,side,gate){
+  if(hero.hp<=0||!hero.to)return;
+  const x=side==='attack'&&gate>0?Math.min(62,hero.to.x):hero.to.x;
+  const dx=x-hero.x,dy=hero.to.y-hero.y;
+  const travel=Math.hypot(dx,dy);
+  if(travel<=2.7){hero.x=x;hero.y=hero.to.y;}
+  else{hero.x+=dx/travel*2.7;hero.y+=dy/travel*2.7;}
+}
+export function advanceVillageWar(war,now){
+  const until=Math.min(war.end,seconds(now));
+  if(war.result||until<=war.tick)return;
+  const {attack,defend}=war.sides;
+  while(war.tick<until&&!war.result){
+    war.tick++;
+    if(war.tick<=war.at)continue;
+    walkSiegeHero(attack.hero,'attack',defend.gate);
+    walkSiegeHero(defend.hero,'defend',defend.gate);
+    const pressure=armyDps(attack,defend),response=armyDps(defend,attack);
+    const heroPower=side=>side.hero.hp>0?side.hero.power:0;
+    const stage=defend.gate>0?'gate':defend.tower>0?'tower':'center';
+    const siege=siegeDps(attack);
+    if(attack.target!=='army'||!defend.army.some(u=>u.hp>0)){
+      defend[stage]=Math.max(0,defend[stage]-(siege+(stage==='center'?pressure*.25+heroPower(attack)*.18:0))*.018);
+    }
+    damageArmy(attack,defend,(pressure+heroPower(attack)*.6)*(defend.gate>0?.018:.06)*(attack.target==='army'?1:.48),war.tick);
+    damageArmy(defend,attack,(response+heroPower(defend)*.7+Math.min(90,defend.tower*.12))*(defend.gate>0?.056:.062),war.tick);
+    if(defend.center<=0)war.result='attack';
+    else if(!attack.army.some(u=>u.hp>0)||war.tick>=war.end)war.result='defend';
+  }
+}
+function resetDefeated(actor,stamp){
+  const prior=actor.village;
+  const rebuilt=createVillage(stamp,()=>.31);
+  Object.assign(rebuilt,{units:[],rebuild:true,wageDebt:0,losses:prior.losses+1,victories:prior.victories,rewards:prior.rewards,
+    lastEvent:{text:'攻城戰敗。文明退回黑暗時代，請在城鎮中心安置首位村民。',loss:prior.losses+1,at:seconds(stamp)}});
+  actor.village=rebuilt;
+}
+function settleWar(network,actors,war,now,changed){
+  if(!war.result||war.settled)return;
+  const winnerKey=war.result==='attack'?war.attacker:war.defender;
+  const loserKey=winnerKey===war.attacker?war.defender:war.attacker;
+  const winner=actors.get(winnerKey),loser=actors.get(loserKey);
+  if(!winner?.village||!loser?.village)return;
+  const resources={...loser.village.resources};
+  network.listings=network.listings.filter(offer=>{
+    if(offer.seller!==loser.id||!isVillageResource(offer.kind))return true;
+    resources[offer.kind]+=offer.count;return false;
+  });
+  const won=war.sides[war.result];
+  const troops=new Map(won.army.map(u=>[u.id,Math.ceil(u.hp)]));
+  winner.village.units=winner.village.units.flatMap(u=>!troops.has(u.id)?[u]:troops.get(u.id)>0?[{...u,hp:troops.get(u.id),order:'patrol'}]:[]);
+  if(war.result==='defend'){
+    const center=winner.village.buildings.find(b=>b.kind==='center');
+    center.hp=Math.max(1,Math.ceil(won.center));
+    if(!won.gate)winner.village.buildings=winner.village.buildings.filter(b=>b.kind!=='gate');
+    if(!won.tower)winner.village.buildings=winner.village.buildings.filter(b=>b.kind!=='tower');
+  }
+  resetDefeated(loser,now);
+  for(const kind of Object.keys(blank()))winner.village.resources[kind]+=resources[kind];
+  winner.village.time=seconds(now);
+  winner.village.nextRaid=Math.max(winner.village.nextRaid,seconds(now)+120);
+  winner.village.lastEvent={text:'攻城戰勝利，已接收 '+loser.name+' 的全部領地庫存。',at:seconds(now),loss:0};
+  war.settled=true;war.claim=resources;
+  changed.add(winnerKey);changed.add(loserKey);
+  announcement(network,winner.name+' 擊敗 '+loser.name+'，接收全部領地庫存。');
+}
+
+export function applyVillageNetwork(network,actors,self,action,now,zone){
+  const changed=new Set(),me=actors.get(self);
+  if(!me)return {status:'invalid',changed};
+  const stamp=seconds(now);
+  const done=value=>({status:'success',changed,...value});
+  const fail=status=>({status,changed});
+  const foe=actors.get(action.to);
+  const dirty=actor=>changed.add(actor.id);
+  const atMarket=id=>hasVillageBuilding(actors.get(id)?.village,'market')&&!active(network,id);
+  if(action.kind==='caravan'){
+    if(stamp-network.caravanBought<45||active(network,self))return fail('none');
+    const quotes=Object.fromEntries(villageMarketOffers(network,now).filter(row=>row.seller==='caravan').map(row=>[row.kind,row.price]));
+    const offer=network.listings.find(row=>row.seller===self&&stamp-(row.at??stamp)>=45&&row.price<=quotes[row.kind]*1.12);
+    if(!offer)return fail('none');
+    const buyer=actorCaravan(actors,stamp),count=Math.min(offer.count,3,Math.floor(buyer.wallet/offer.price));
+    if(!count)return fail('none');
+    const result=applyVillageNetwork(network,actors,buyer.id,{kind:'buy',id:offer.id,count},now,buyer.zone);
+    if(result.status==='success')network.caravanBought=stamp;
+    return result;
+  }
+  if(['tick','cast','focus','move'].includes(action.kind)){
+    const war=active(network,self);
+    if(!war)return fail('none');
+    if(action.kind==='tick'&&stamp<=war.tick)return fail('none');
+    advanceVillageWar(war,now);
+    if(!war.result&&stamp>=war.at){
+      const side=sideOf(war,self),unit=war.sides[side];
+      if(action.kind==='focus'&&['army','structure'].includes(action.target))unit.target=action.target;
+      if(action.kind==='move'&&[action.x,action.y].every(n=>Number.isInteger(n)&&n>=2&&n<=116)){
+        unit.hero.to={x:action.x,y:action.y};
+      }
+      if(action.kind==='cast'){
+        const mana=validAmount(action.mana,90)?action.mana:12;
+        if(unit.hero.ready>stamp||unit.hero.hp<=0||unit.hero.mp<mana)return done({war});
+        unit.hero.mp-=mana;unit.hero.ready=stamp+6;unit.hero.cast=stamp;
+        const enemy=war.sides[side==='attack'?'defend':'attack'];
+        if(action.support)unit.hero.hp=Math.min(unit.hero.max,unit.hero.hp+unit.hero.power*2.1);
+        else damageArmy(unit,enemy,unit.hero.power*(2.1+Math.min(1,(unit.hero.skillRanks[action.skill]?.rank??0)*.10)),stamp);
+      }
+    }
+    settleWar(network,actors,war,now,changed);
+    return done({war});
+  }
+  if(action.kind==='relation'){
+    if(!foe||foe===me||!Object.hasOwn(relations,action.relation)||active(network,self)||active(network,foe.id))return fail('invalid');
+    network.relations[textId(self,foe.id)]=action.relation;
+    return done();
+  }
+  if(action.kind==='declare'){
+    if(!foe?.village||!me.village||foe===me||villageRelation(network,self,foe.id)!=='hostile'||!territoryGateMap(zone)||zone!==foe.zone||
+      active(network,self)||active(network,foe.id)||[me,foe].some(actor=>actor.village.campaign))return fail('gate');
+    if(!military(me.village).length)return fail('army');
+    const war={id:++network.seq,attacker:self,defender:foe.id,at:stamp+siegePreparation,end:stamp+siegePreparation+siegeDuration,
+      tick:stamp,result:null,settled:false,sides:{attack:makeSide(me),defend:makeSide(foe)}};
+    war.sides.attack.hero.x=47;war.sides.defend.hero.x=66;
+    war.sides.attack.target='structure';
+    network.wars=[...network.wars.filter(w=>!w.result),...network.wars.filter(w=>w.result).slice(-12),war];
+    announcement(network,me.name+' 已在野外入口向 '+foe.name+' 宣戰。30 秒後開戰，戰時 30 分鐘。');
+    return done({war});
+  }
+  if(action.kind==='visit'){
+    if(!foe?.village||foe===me||active(network,self)||active(network,foe.id))return fail('locked');
+    const relation=villageRelation(network,self,foe.id);
+    if(action.move==='assist'&&relation==='ally'&&foe.village.raid?.units.length){
+      const threat=foe.village.raid.units[0];threat.hp-=21+me.level*2;
+      foe.village.raid.units=foe.village.raid.units.filter(u=>u.hp>0);
+      if(!foe.village.raid.units.length)foe.village.raid=null;
+      dirty(foe);return done();
+    }
+    if(action.move==='attack'&&relation!=='ally'){
+      network.relations[textId(self,foe.id)]='hostile';
+      const target=action.targetType==='building'?null:foe.village.units.find(u=>u.id===action.target)??
+        military(foe.village)[0];
+      if(target){
+        target.hp-=15+me.level*1.8;
+        foe.village.units=foe.village.units.filter(u=>u.hp>0);
+        dirty(foe);
+      }
+      return done({protected:!target});
+    }
+    return fail('invalid');
+  }
+  if(action.kind==='list'){
+    if(!atMarket(self)||!knownCommodity(action.item)||!validAmount(action.count,1000)||!validAmount(action.price,1e6)||
+      network.listings.length>=75)return fail('market');
+    if(!changeItem(me,action.item,-action.count))return fail('materials');
+    network.listings.push({id:++network.seq,seller:self,kind:action.item,count:action.count,price:action.price,at:stamp});
+    dirty(me);return done();
+  }
+  if(action.kind==='cancel'){
+    const row=network.listings.find(r=>r.id===action.id&&r.seller===self);
+    if(!row||active(network,self)||!changeItem(me,row.kind,row.count))return fail('capacity');
+    network.listings=network.listings.filter(r=>r!==row);dirty(me);return done();
+  }
+  if(action.kind==='buy'){
+    const row=villageMarketOffers(network,now).find(r=>r.id===action.id);
+    const access=atMarket(self)||atMarket(action.market)&&villageRelation(network,self,action.market)!=='hostile';
+    const seller=row&&actors.get(row.seller);
+    if(!access||!row||row.seller===self||!validAmount(action.count,row.count)||seller&&active(network,seller.id))return fail('market');
+    const cost=action.count*row.price;
+    if(me.wallet<cost)return fail('coins');
+    if(seller&&!Number.isSafeInteger(seller.wallet+cost))return fail('capacity');
+    if(!changeItem(me,row.kind,action.count))return fail('capacity');
+    me.wallet-=cost;
+    if(seller){seller.wallet+=cost;dirty(seller);}
+    if(row.seller==='caravan'){
+      const day=villageDay(stamp);
+      if(network.caravanSales.day!==day)network.caravanSales={day,counts:{}};
+      network.caravanSales.counts[row.kind]=(network.caravanSales.counts[row.kind]??0)+action.count;
+    }else{
+      const remaining=row.count-action.count;
+      network.listings=network.listings.flatMap(item=>item.id!==row.id?[item]:remaining?[{...item,count:remaining}]:[]);
+    }
+    dirty(me);return done();
+  }
+  return fail('invalid');
+}
+
+function actorCaravan(actors,stamp){return actors.get(peerIds[Math.floor(stamp/45)%peerIds.length]);}

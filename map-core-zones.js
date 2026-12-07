@@ -4,7 +4,7 @@ import { placeTownPeople } from './map-town-npcs.js';
 import { zoneCivilizations } from './map-civilizations.js';
 import { transportFacilities,transportInfrastructure } from './map-transport-layout.js';
 import { insideSanctuary,sanctuarySite } from './map-sanctuary.js';
-import { frontierBlacksmith,sanctuaryWarden } from './map-npc-system.js';
+import { frontierBlacksmith,sanctuaryWarden,territorySentry } from './map-npc-system.js';
 
 export const coreZoneIds=['core-harbor','core-bamboo','core-crypt','core-lava','core-abyss'];
 export const mainTownId=coreZoneIds[0];
@@ -168,8 +168,11 @@ export function createCoreLayout(region){
   if(smith)npcs.push(smith);
   const station=makeCarriageStation(region,raw,[...npcs,...workers]);
   if(station)npcs.push(station.carter);
+  const territory=territorySentry(region,raw,npcs);
+  if(territory)npcs.push(territory);
   for(const npc of [...npcs,...workers])layoutNpcs.set(key(npc.x,npc.y),npc);
-  const isSafeArea=(x,y)=>safe||Boolean(sanctuaryAt(x,y))||atCarriageCamp(station,x,y)||facilities.some(({kind,anchor})=>
+  const isSafeArea=(x,y)=>safe||Boolean(sanctuaryAt(x,y))||Boolean(territory&&Math.hypot(x-territory.x,y-territory.y)<2.25)||
+    atCarriageCamp(station,x,y)||facilities.some(({kind,anchor})=>
     kind!=='smuggler'&&Math.abs(anchor.x-x)<=3&&Math.abs(anchor.y-y)<=2);
   const flagsAt=(cell,x,y)=>tileFlags(cell,core.zone,isSafeArea(x,y));
   function getCell(x,y){

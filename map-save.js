@@ -12,7 +12,9 @@ import { masteryState,skillLearningVersion,knowsSkill } from './map-skill-master
 import { loadHuntPreferences } from './map-hunt-settings.js';
 import { normalizeLootSave } from './map-loot.js';
 import { baseWarehouseSlots,maxWarehouseSlots,cleanCapacity } from './map-storage-capacity.js';
-import { cleanVillage } from './map-village-rts.js';
+import { cleanVillage,hasVillageBuilding } from './map-village-rts.js';
+import { applyVillageNetwork,activeVillageSiege,cleanVillageNetwork,localVillageActors } from './map-village-network.js';
+import { territoryHomeMap } from './map-village-economy.js';
 import { cleanTradeMarket } from './map-player-trade.js';
 
 import { cleanTomeLibrary } from './map-universal-tomes.js';
@@ -20,7 +22,7 @@ import { cleanAccountResearch,ResearchQueueManager } from './map-research.js';
 import { releaseVersion } from './map-dev08.js';
 import { canonicalOutlawPoint,canonicalRespawnPoint,cleanDeathReport,insideSanctuary,resolveSanctuaryRespawn,resurrectionSicknessMs,sanctuarySite } from './map-sanctuary.js';
 
-export const saveVersion=11;
+export const saveVersion=12;
 const checksummedSaveVersion=8;
 const accountKey='xuanchao-account-v1';
 export const autosaveMs=30_000;
@@ -168,6 +170,7 @@ function saveRecord(input, slot, now){
     unlockedStations:savedLoot.unlockedStations,inventoryItems:savedLoot.bag.map(saveItem),bagCapacity:savedLoot.bagCapacity,
     migrationWarehouse:savedLoot.migrationWarehouse.map(saveItem),currentZoneId:zone.id,gridX:validPosition?gridX:zone.spawn.x,
     villageRTS:cleanVillage(source.villageRTS,now),
+    villageExternalRevision:uint(source.villageExternalRevision),
     gridY:validPosition?gridY:zone.spawn.y,tutorialStep,tutorialSeen:tutorialStep===tutorialLength,updatedAt:uint(source.updatedAt,now),
     revision:uint(source.revision),
     modules:{...modules,[activeHeroKey]:id,[nk]:characterName,[pk]:JSON.stringify(progress),
@@ -224,7 +227,9 @@ export class SaveManager {
   raw(slot){
     requireSlot(slot);
     const storage=this.requireStorage(),{saved:account}=this.accountEnvelope();
-    return account?.pending?.slot===slot&&typeof account.pending.raw==='string'?account.pending.raw:storage.getItem(slotKey(slot));
+    if(account?.pending?.slot===slot&&typeof account.pending.raw==='string')return account.pending.raw;
+    const journals=account?.pending?.other;
+    return (Array.isArray(journals)?journals.find(row=>row.slot===slot)?.raw:null)??storage.getItem(slotKey(slot));
   }
 
   inspect(slot){
@@ -238,13 +243,17 @@ export class SaveManager {
 
   account(){
     const {raw,saved}=this.accountEnvelope();
-    if(raw===null)return {revision:0,sharedStorage:[],warehouseCapacity:baseWarehouseSlots,tradeMarket:cleanTradeMarket(),...cleanAccountResearch(),pending:null};
+    if(raw===null)return {revision:0,sharedStorage:[],warehouseCapacity:baseWarehouseSlots,tradeMarket:cleanTradeMarket(),
+      villageNetwork:cleanVillageNetwork(),...cleanAccountResearch(),pending:null};
     if(!saved||!Array.isArray(saved.sharedStorage))fail('帳號共用倉庫存檔無法讀取。');
     const transaction=saved.pending;
     if(transaction&&(!slotIds.includes(transaction.slot)||typeof transaction.raw!=='string'))fail('共用倉庫轉移紀錄無法讀取。');
+    if(transaction?.other&&(!Array.isArray(transaction.other)||transaction.other.some(row=>!slotIds.includes(row.slot)||typeof row.raw!=='string')))
+      fail('領地交易紀錄無法讀取。');
     return {revision:uint(saved.revision),sharedStorage:normalizeLootSave({warehouse:saved.sharedStorage},this.now()).warehouse,
       warehouseCapacity:cleanCapacity(saved.warehouseCapacity,baseWarehouseSlots,maxWarehouseSlots),
-      tradeMarket:cleanTradeMarket(saved.tradeMarket),...cleanAccountResearch(saved),pending:transaction??null};
+      tradeMarket:cleanTradeMarket(saved.tradeMarket),villageNetwork:cleanVillageNetwork(saved.villageNetwork),
+      ...cleanAccountResearch(saved),pending:transaction??null};
   }
 
   settleAccount(account){
@@ -254,6 +263,8 @@ export class SaveManager {
     }
     if(!account.pending)return;
     const storage=this.requireStorage(),{slot,raw}=account.pending;
+    for(const row of account.pending.other??[])
+      if(storage.getItem(slotKey(row.slot))!==row.raw)storage.setItem(slotKey(row.slot),row.raw);
     if(storage.getItem(slotKey(slot))!==raw)storage.setItem(slotKey(slot),raw);
     storage.setItem(accountKey,JSON.stringify({...account,pending:null}));
   }
@@ -267,18 +278,21 @@ export class SaveManager {
     return {revision:next.revision,...result.account};
   }
 
-  writeShared(slot,draft,expectedRaw,{items,market,research,revision,capacity}){
+  writeShared(slot,draft,expectedRaw,{items,market,research,revision,capacity,villageNetwork,other=[]}){
     const storage=this.requireStorage();
     const current=this.account();
-    if(current.revision!==revision||this.raw(slot)!==expectedRaw)fail('帳號資料已更新，請重新確認。');
+    if(current.revision!==revision||this.raw(slot)!==expectedRaw||other.some(row=>this.raw(row.slot)!==row.expected))
+      fail('帳號資料已更新，請重新確認。');
     const warehouseCapacity=cleanCapacity(capacity??current.warehouseCapacity,baseWarehouseSlots,maxWarehouseSlots);
     if((items?.length??current.sharedStorage.length)>warehouseCapacity)fail('共用倉庫已滿。');
     this.settleAccount(current);
     const updated=saveRecord({...draft,updatedAt:this.now(),revision:uint(parse(expectedRaw)?.revision)+1},slot,this.now());
     const raw=JSON.stringify(updated);
     // A single browser storage write makes both sides of the transfer authoritative.
+    const others=other.map(row=>({slot:row.slot,raw:JSON.stringify(saveRecord({...row.draft,updatedAt:this.now(),
+      revision:uint(parse(row.expected)?.revision)+1},row.slot,this.now()))}));
     const account={revision:revision+1,sharedStorage:items??current.sharedStorage,warehouseCapacity,tradeMarket:market??current.tradeMarket,
-      ...cleanAccountResearch(research??current),pending:{slot,raw}};
+      villageNetwork:villageNetwork??current.villageNetwork,...cleanAccountResearch(research??current),pending:{slot,raw,other:others}};
     storage.setItem(accountKey,JSON.stringify(account));
     try{this.settleAccount(account);}catch{ /* The journal is already durable and is retried on the next write. */ }
     return {updated,raw};
@@ -352,6 +366,15 @@ export class SaveManager {
       },
     };
     const thisManager=this;
+    function villageActors(network,includeVillage){
+      const ready=thisManager.list().filter(entry=>entry.state==='ready').map(({slot:rowSlot,data:row})=>{
+        const loot=JSON.parse(row.modules[lootKey]);
+        return {slot:rowSlot,id:row.tradeIdentity,name:row.characterName,zone:territoryHomeMap(rowSlot),role:row.classId,
+          level:row.level,learned:row.learnedSkills,village:rowSlot===slot&&includeVillage!==undefined?structuredClone(includeVillage):row.villageRTS,
+          wallet:loot.wallet,bag:loot.bag,bagCapacity:loot.bagCapacity,row,loot,expected:thisManager.raw(rowSlot)};
+      });
+      return localVillageActors(network,ready,thisManager.now());
+    }
     return {
       slot,storage,get data(){return data;},
       get sharedStorage(){const account=thisManager.account();return {items:account.sharedStorage,capacity:account.warehouseCapacity,revision:account.revision};},
@@ -361,6 +384,57 @@ export class SaveManager {
       get research(){return thisManager.settleResearch();},
       commitResearch(next,research,revision){return commit({...data.modules,[lootKey]:JSON.stringify(next)},{},{research,revision});},
       commitVillage(villageRTS){return commit(data.modules,{villageRTS});},
+      commitVillageFinance(villageRTS,mint=0,earnedWages=0){
+        const next=structuredClone(villageRTS),loot=JSON.parse(data.modules[lootKey]);
+        if(!Number.isSafeInteger(earnedWages)||earnedWages<0||loot.wallet<earnedWages)return {status:'funds'};
+        loot.wallet-=earnedWages;
+        if(mint){
+          if(!Number.isSafeInteger(mint)||mint<1||mint>100||!hasVillageBuilding(next,'mint')||
+            next.resources.gold<mint*10||!Number.isSafeInteger(loot.wallet+mint*100))return {status:'invalid'};
+          next.resources.gold-=mint*10;loot.wallet+=mint*100;
+        }
+        const paid=next.wageDebt>0&&loot.wallet>=next.wageDebt?next.wageDebt:0;
+        if(paid){loot.wallet-=paid;next.wageDebt=0;}
+        commit({...data.modules,[lootKey]:JSON.stringify(loot)},{villageRTS:next});
+        return {status:'success',paid:earnedWages+paid,coins:mint*100};
+      },
+      villageDirectory(){
+        const network=thisManager.account().villageNetwork;
+        return {network,actors:[...villageActors(network).values()].map(({row,loot,expected,bag,...info})=>info)};
+      },
+      syncVillageFromNetwork(){
+        const stored=thisManager.raw(slot);
+        if(stored===raw||!stored)return false;
+        const updated=saveRecord(checked(parse(stored)),slot,thisManager.now());
+        if(updated.tradeIdentity!==data.tradeIdentity||updated.villageExternalRevision<=data.villageExternalRevision||
+          Object.keys(updated.modules).some(key=>key!==lootKey&&updated.modules[key]!==data.modules[key]))return false;
+        raw=stored;data=updated;
+        return true;
+      },
+      villageNetworkCommand(action,villageRTS){
+        if(action.kind==='cast'){
+          const spec=skillsFor(data.classId).find(skill=>skill.id===action.skill);
+          if(!spec||!data.learnedSkills[spec.id]?.rank)return {status:'invalid'};
+          action={...action,support:spec.category!=='attack',mana:Math.min(90,Math.max(1,Math.ceil(spec.mana??12)))};
+        }
+        const account=thisManager.account(),network=account.villageNetwork,actors=villageActors(network,villageRTS);
+        const self=actors.get(data.tradeIdentity);
+        const result=applyVillageNetwork(network,actors,data.tradeIdentity,action,thisManager.now(),
+          capture().currentZoneId??data.currentZoneId);
+        if(result.status!=='success')return result;
+        const others=[];
+        for(const id of result.changed){
+          const actor=actors.get(id);
+          if(actor.peer){network.peers[id]={village:actor.village,wallet:actor.wallet,bag:actor.bag};continue;}
+          actor.loot={...actor.loot,bag:actor.bag,wallet:actor.wallet};
+          if(actor.slot!==slot)others.push({slot:actor.slot,expected:actor.expected,draft:{...actor.row,villageRTS:actor.village,
+            villageExternalRevision:actor.row.villageExternalRevision+1,
+            modules:{...actor.row.modules,[lootKey]:JSON.stringify(actor.loot)}}});
+        }
+        const modules={...data.modules,[lootKey]:JSON.stringify({...self.loot,bag:self.bag,wallet:self.wallet})};
+        commit(modules,{villageRTS:self.village},{revision:account.revision,villageNetwork:network,other:others});
+        return result;
+      },
       commitVillageReward(next,id){
         const village=data.villageRTS;
         if(!village?.rewards.some(reward=>reward.id===id))fail('這份遠征戰利品已領取。');
@@ -413,7 +487,7 @@ export class SaveManager {
   async previewImport(code,slot){
     requireSlot(slot);
     let input=decode(code,maxEnvelopeSize);
-    if(input?.version===releaseVersion&&Object.hasOwn(input,'payload')){
+    if([releaseVersion,'0.8.0'].includes(input?.version)&&Object.hasOwn(input,'payload')){
       if(typeof input.payload!=='string'||!(/^[a-f0-9]{64}$/u).test(input.sha256??'')||
         input.sha256!==await backupChecksum(input.payload))fail('存檔校驗碼不符。');
       input=decode(input.payload);
@@ -438,9 +512,11 @@ export class SaveManager {
   }
 
   checkTradeEscrow(owner){
-    const {tradeMarket}=this.account();
+    const {tradeMarket,villageNetwork}=this.account();
     if(tradeMarket.offers.some(row=>row.seller===owner)||tradeMarket.history.some(row=>row.seller===owner&&!row.claimed))
       fail('請先下架寄售品並領取拍賣行貨款。');
+    if(villageNetwork.listings.some(row=>row.seller===owner)||activeVillageSiege(villageNetwork,owner))
+      fail('請先下架村莊市場寄售品並結束領地攻城戰。');
   }
 
   confirmation(slot){

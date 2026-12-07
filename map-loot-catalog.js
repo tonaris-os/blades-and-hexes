@@ -6,6 +6,7 @@ import { classBooks } from './map-skill-mastery.js';
 import { tomeLootItems } from './map-universal-tomes.js';
 import { riftScrolls } from './map-rift-rewards.js';
 import { forgeCores } from './map-equipment-system.js';
+import { academyMaterials } from './map-village-economy.js';
 
 export { lootOrigins } from './map-loot-variants.js';
 
@@ -39,6 +40,8 @@ export const lootItems = {
   sanctuary_scroll:{id:'sanctuary_scroll',name:'聖結界卷軸',kind:'consumable',effect:'adventure',level:1,rarity:'rare',icon:15,
     description:'8 秒內受到的傷害降低 50%。'},
   ...economyItems,
+  ...Object.fromEntries(Object.entries(academyMaterials).map(([id,material])=>[id,{id,name:material.name,kind:'material',icon:21,weight:.05,
+    description:material.source+'掉落。可在村莊研究院研究職業被動，或在村莊市場交易。'}])),
   ...Object.fromEntries(Object.entries(forgeCores).map(([id,core])=>[id,{id,name:core.name,kind:'material',icon:22,weight:.1,
     description:'鐵匠專用的鍛造核心，僅由 '+core.source+' 掉落。'}])),
   research_hourglass:{id:'research_hourglass',name:'秘術沙漏',kind:'material',icon:22,weight:0,

@@ -23,12 +23,12 @@ export const classBooks=Object.fromEntries(skillRoles.flatMap(role=>roleSkills(r
   const bookTier=skillBookTier(role,s);
   const item=Object.freeze({id,role,skillId:s.id,name:getHeroRole(role).name+'秘傳：'+s.name,kind:'manual',icon:22,level:1,
     rarity:passive?'rare':'epic',color:s.color,mark:passive?'被':'技',bookTier,
-    description:'限'+getHeroRole(role).name+'。首次使用領悟「'+s.name+'」Lv.1。'+
-      (passive?'同名書可用於被動升階。':'Lv.1～4 再使用可增加 '+duplicateBookPractice+' 熟練度，Lv.6～10 突破時消耗同名書。')});
+    description:passive?'舊版秘傳。此被動現於自己的村莊研究院學習，消耗各地怪物掉落的研究素材。':
+      '限'+getHeroRole(role).name+'。首次使用領悟「'+s.name+'」Lv.1。Lv.1～4 再使用可增加 '+duplicateBookPractice+' 熟練度，Lv.6～10 突破時消耗同名書。'});
   return [id,item];
 })));
 export const booksByTier=Object.freeze(Object.fromEntries(['starter','basic','intermediate','advanced','signature']
-  .map(tier=>[tier,Object.freeze(Object.values(classBooks).filter(book=>book.bookTier===tier))])));
+  .map(tier=>[tier,Object.freeze(Object.values(classBooks).filter(book=>book.bookTier===tier&&book.mark!=='被'))])));
 export const bookSources={
   starter:'一般怪掉落（可用於升階）',basic:'波卡洪塔斯・海風販售／一般怪掉落',intermediate:'精英怪掉落',advanced:'地圖首領掉落',signature:'地區／世界首領掉落',
 };
