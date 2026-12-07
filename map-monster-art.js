@@ -31,11 +31,11 @@ function loadSheet(key) {
   return loading;
 }
 
-export async function loadMonsterArt(sources) {
+export async function loadMonsterArt(sources,paintedSource) {
   for (const [key, url] of sources) sheetSources.set(key, url);
   await Promise.all([
     ...sources.filter(([key]) => !key.startsWith('boss')).map(([key]) => loadSheet(key)),
-    loadPaintedMonsterArt(new URL('./world-monster-painted.webp',import.meta.url).href),
+    loadPaintedMonsterArt(paintedSource),
   ]);
 }
 

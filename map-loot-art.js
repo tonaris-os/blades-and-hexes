@@ -1,12 +1,14 @@
 import { lootItems, rarityInfo,rareDropStyle } from './map-loot-catalog.js';
 import { additive,glow } from './map-vfx-drawing.js';
 import { gearLabel } from './map-equipment-rules.js';
-import { paintGearIcon } from './map-gear-icons.js';
-import { paintTomeIcon,tomeArtElement } from './map-tome-art.js';
+import { paintGearIcon,paintRelicIcon } from './map-gear-icons.js';
+import { paintSceneShadow,paintSceneSprite } from './map-scene-sprites.js';
+import { tomeArtElement } from './map-tome-art.js';
 import { paintManualBook } from './map-skill-manuals.js';
 import { lootLandingMs } from './map-loot.js';
 
 const columns = 6, rows = 4, tile = 96;
+const tomeTint={rune:'hue-rotate(25deg)',talisman:'sepia(.45)',palm:'hue-rotate(94deg)',relic:'saturate(.55) brightness(1.1)'};
 let atlas;
 
 export async function loadLootArt(source) {
@@ -63,8 +65,7 @@ export function paintGroundLoot(ctx,loot,widths,project,time,textScale=1){
       const y=floor-lift;
       const entry=lootItems[item.id], mark=entry.icon, tone=rarityInfo[item.rarity].color;
       ctx.save();
-      ctx.fillStyle='#131510ab';
-      ctx.beginPath();ctx.ellipse(x,floor+5,9,3,0,0,Math.PI*2);ctx.fill();
+      paintSceneShadow(ctx,x,floor+4,20,.78);
       const rare=rareDropStyle(item);
       if(rare&&t===1)lootBeam(ctx,x,floor,rare.rarity,rare.color,age);
       else if(!rare&&t===1&&age<lootLandingMs)additive(ctx,c=>{
@@ -72,8 +73,12 @@ export function paintGroundLoot(ctx,loot,widths,project,time,textScale=1){
         c.fillStyle=tone;c.fillRect(x-.75,floor-22,1.5,22);
       });
       if(entry.kind==='equipment')paintGearIcon(ctx,item.id,x-12,y-12,24,item);
-      else if(entry.tomeIcon)paintTomeIcon(ctx,entry.tomeIcon,x-12,y-12,24,entry.kind==='tomePage');
-      else if(entry.kind==='manual')paintManualBook(ctx,entry,x-12,y-12,24);
+      else if(entry.tomeIcon){
+        const cover=entry.kind==='tomePage'?'pages':entry.tomeIcon==='scroll'?'scroll':'manual';
+        paintRelicIcon(ctx,cover,x-12,y-12,24,tomeTint[entry.tomeIcon]);
+      }else if(entry.kind==='manual')paintRelicIcon(ctx,'manual',x-12,y-12,24);
+      else if(entry.travel||mark===15)paintRelicIcon(ctx,'scroll',x-12,y-12,24);
+      else if(entry.effect?.endsWith('_cache')||entry.effect==='quest_powder')paintSceneSprite(ctx,'chest',x,y+10,25,25);
       else ctx.drawImage(atlas,mark%columns*tile,Math.floor(mark/columns)*tile,tile,tile,x-12,y-12,24,24);
       ctx.font='700 '+10*textScale+'px "Microsoft JhengHei", sans-serif';
       ctx.textAlign='center';ctx.strokeStyle='#17170f';ctx.lineWidth=3*textScale;ctx.fillStyle=tone;

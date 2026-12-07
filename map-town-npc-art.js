@@ -1,7 +1,6 @@
 import { getHeroRole } from './map-hero-roles.js';
-import { heroAtlas,heroHeadingOf } from './map-hero-art.js';
-import { paintHeroLocomotion } from './map-hero-locomotion-rig.js';
-import { HeroGait } from './map-class-gait.js';
+import { heroHeadingOf,paintHero } from './map-hero-art.js';
+import { paintSceneShadow,paintSceneSprite } from './map-scene-sprites.js';
 import { offscreenSurface } from './map-render-viewport.js';
 
 const looks={
@@ -19,35 +18,30 @@ const looks={
   'territory-guard':['knight','#887a60','#3e514b','#e0c17c'],
   blackmarket:['ninja','#465470','#222837','#85b6b0'],
   scout:['greatsword','#916458','#3f4a4c','#b6aa84'],
+  ship:['samurai','#456e74','#34454c','#d5b77f'],
+  airship:['alchemist','#8d7056','#425f62','#e0b36a'],
+  smuggler:['ninja','#745d63','#403044','#ce9a71'],
   'sanctuary-priest':['priest','#a78555','#4d455c','#f0cc87'],
 };
 const npcSprites=new Map(),markerSprites=new Map();
 function paintNpcPose(ctx,kind,heading,x,y,scale){
   const [id,metal,cloth,trim]=looks[kind]??looks.guide,role=getHeroRole(id);
-  const step=new HeroGait().advance(role,0,{heading,reduced:true});
-  const grips=step.config.weaponPose;
-  const left={...grips.left,type:kind==='guard'?'shield':null};
-  const keep=['smith','healer','teleporter','guard','sanctuary-priest'].includes(kind);
-  const right={...grips.right,type:keep?grips.right.type:null};
-  const gait={...step,config:{...step.config,weaponPose:{left,right}}};
-  const display=scale*.76,size=display*.93;
-  ctx.save();ctx.translate(x,y);
-  ctx.fillStyle='#1317156f';ctx.beginPath();ctx.ellipse(0,1,13*display,4*display,0,0,Math.PI*2);ctx.fill();
-  ctx.scale(size,size);
-  paintHeroLocomotion(ctx,role,gait,{source:heroAtlas(),appearance:{body:{metal,cloth,trim}}});
-  ctx.restore();
+  paintHero(ctx,role,x,y,{facing:heading,scale:scale*.55,marker:false,reduced:true,appearance:{body:{metal,cloth,trim}}});
 }
 
 export function paintTownNpc(ctx,npc,x,y,player,scale=1,now=0){
+  if(npc.id==='quest_board'){
+    paintSceneShadow(ctx,x,y,33*scale);
+    paintSceneSprite(ctx,'signpost',x,y+3*scale,61*scale,66*scale);
+    return;
+  }
   if(npc.id==='territory-guard'){
     ctx.save();ctx.translate(x-20*scale,y-5*scale);ctx.scale(scale,scale);
-    ctx.fillStyle='#534732';ctx.fillRect(-1,-47,3,47);
-    ctx.fillStyle='#3c4941';ctx.fillRect(-14,-44,29,17);
-    ctx.strokeStyle='#d1b27b';ctx.strokeRect(-14,-44,29,17);
-    ctx.fillStyle='#ead6a7';ctx.font='bold 8px sans-serif';ctx.textAlign='center';ctx.fillText('領地',0,-33);
+    paintSceneSprite(ctx,'signpost',0,0,36,44);
+    ctx.fillStyle='#ead6a7';ctx.font='bold 8px sans-serif';ctx.textAlign='center';ctx.fillText('領地',0,-45);
     ctx.restore();
   }
-  const kind=npc.kind??npc.id, skin=Object.hasOwn(looks,kind)?kind:'guide';
+  const kind=npc.transport??npc.kind??npc.id, skin=Object.hasOwn(looks,kind)?kind:'guide';
   const aim=Math.hypot(player.x-npc.x,player.y-npc.y)<=4
     ?heroHeadingOf(player.x-npc.x,player.y-npc.y,npc.facing??16):npc.facing??16;
   const heading=Math.round(aim/8)*8%64;

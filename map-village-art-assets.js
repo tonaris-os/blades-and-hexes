@@ -14,30 +14,39 @@ const sheetNames={
 };
 const cell=160;
 const sprites=new Map(),surfaces=[],variants=new Map();
-let loading;
+const loading=new Map();
 export function villageArtCanvas(w,h){
   if(typeof OffscreenCanvas==='function')return new OffscreenCanvas(w,h);
   const canvas=document.createElement('canvas');
   canvas.width=w;canvas.height=h;return canvas;
 }
-export function loadVillageArt(){
-  loading??=Promise.all(Object.entries(sheetFiles).map(async ([kind,file])=>{
+function loadSheet(kind,source){
+  if(loading.has(kind))return loading.get(kind);
+  const promise=(async()=>{
     const image=new Image();
-    image.src=new URL(file,import.meta.url);
+    image.src=source??new URL(sheetFiles[kind],import.meta.url);
     await image.decode();
     if(kind==='ground'){
       const size=image.naturalWidth/2;
+      if(!Number.isInteger(size)||image.naturalHeight!==size*2)throw new Error('Invalid village ground atlas');
       for(let i=0;i<4;i++){
         const tex=villageArtCanvas(size,size);
         tex.getContext('2d').drawImage(image,(i%2)*size,Math.floor(i/2)*size,size,size,0,0,size,size);
         surfaces.push(tex);
       }
-    }else for(const [i,name] of sheetNames[kind].entries())sprites.set(name,{
-      image,x:(i%4)*cell,y:Math.floor(i/4)*cell,
-    });
-  }));
-  return loading;
+    }else{
+      const names=sheetNames[kind];
+      if(image.naturalWidth!==4*cell||image.naturalHeight!==Math.ceil(names.length/4)*cell)
+        throw new Error('Invalid village '+kind+' atlas');
+      for(const [i,name] of names.entries())sprites.set(name,{image,x:(i%4)*cell,y:Math.floor(i/4)*cell});
+    }
+  })();
+  loading.set(kind,promise);
+  return promise;
 }
+export const loadVillageUnitArt=(source,field)=>Promise.all([loadSheet('units',source),loadSheet('field',field)]);
+export const loadVillageArt=()=>Promise.all(Object.keys(sheetFiles).map(kind=>
+  loadSheet(kind,document.body.getAttribute('data-village-'+kind+'-art')??undefined)));
 export const villageSurfaces=()=>surfaces;
 export function paintVillageSprite(ctx,name,x,y,size,{flip=false,shade=''}={}){
   const art=sprites.get(name);

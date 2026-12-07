@@ -7,6 +7,9 @@ import { BiomeAtmosphere,daylightAt,multiplyNight,setDaylightMode } from './map-
 import { visibleGridBounds,intersectsViewport,RenderBudget } from './map-render-viewport.js';
 import { isoTilemap,depthOrder,overheadOpacity } from './map-isometric-tilemap.js';
 import { paintCoreProp,corePropSize,paintFieldRune,paintReturnLight,paintCachedCoreProp } from './map-core-art.js';
+import { loadSceneSprites,paintSceneShadow,paintSceneSprite } from './map-scene-sprites.js';
+import { loadGearIconArt } from './map-gear-icons.js';
+import { loadVillageUnitArt,paintVillageSprite } from './map-village-art-assets.js';
 import { paintRadar,radarCamera } from './map-region-radar.js';
 import { MonsterTier,MonsterTierConfig,avoidsTier,monsterTier } from './map-monster-tiers.js';
 import { mountBountyBoard,mountEncounterHud,mountStrainHud } from './map-monster-ui.js';
@@ -137,7 +140,6 @@ const npcPortrait = byId('npc-portrait').getContext('2d');
 const kindLabel = { settlement: '城鎮', field: '野外', dungeon: '地城' };
 const regionLabel=map=>map.core?(map.core.zone==='SAFE_ZONE'?'城鎮':map.core.zone==='PVP_BOSS_ZONE'?'首領區':'練功區'):
   map.capital?'首都':kindLabel[map.kind];
-const citizenClothes = [['#9a6c50', '#734e3a', '#49372f'], ['#ac925d', '#7a6745', '#4f442f'], ['#7b7899', '#58556f', '#3b354a']];
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const defaultHint = matchMedia('(pointer: coarse)').matches ? '輕點地面移動' : '點地面或用 WASD／方向鍵移動';
 const sceneColors = {
@@ -1156,92 +1158,22 @@ function displayMovement(profile,now=performance.now()){
 
 function drawGateway(node,now) {
   const { gate, sx, sy, seed } = node;
-  if(gate.mode==='portal'){paintFieldRune(ctx,sx,sy,'harbor',now);return;}
-  if (gate.mode === 'ferry') paintStructure(ctx, 'dock', sx, sy, seed);
-  else if (gate.mode === 'stairs') drawSprite({ prop: 'world-stairs', sx, sy, seed });
-  else paintStructure(ctx, 'signpost', sx - 12, sy + 3, seed);
+  if(gate.mode==='portal'){
+    paintFieldRune(ctx,sx,sy,'harbor',now);
+    paintSceneSprite(ctx,'portal',sx,sy+5,84,84);
+  }else if(gate.mode==='ferry')paintSceneSprite(ctx,'dock',sx,sy+4,77,49);
+  else if(gate.mode==='stairs')drawSprite({prop:'world-stairs',sx,sy,seed});
+  else paintSceneSprite(ctx,'signpost',sx-12,sy+3,39,42,{flip:Boolean(seed&1)});
 }
 
-function drawExplorer(sx, sy, now, citizenSeed, gait) {
-  const citizen = citizenSeed !== undefined;
-  const stride = citizen ? gait?.stride ?? 0 : step ? Math.sin(now / 48) * 2 : 0;
-  const lift = Math.abs(stride) * .43;
-  ctx.save();
-  ctx.translate(sx, sy);
-  ctx.scale(1, .38);
-  const shadow = ctx.createRadialGradient(0, 1, 1, 0, 1, 16);
-  shadow.addColorStop(0, '#1a192283');
-  shadow.addColorStop(1, '#1a192200');
-  ctx.fillStyle = shadow;
-  ctx.fillRect(-16, -16, 32, 32);
-  ctx.restore();
-  ctx.save();
-  ctx.translate(sx, sy - lift);
-  ctx.scale(citizen ? gait?.heading ?? (citizenSeed & 1 ? 1 : -1) : heading, 1);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  const tunic = ctx.createLinearGradient(-7, -24, 6, -8);
-  const colors = citizen ? citizenClothes[(citizenSeed >>> 0) % citizenClothes.length] : ['#668e7c', '#3d6460', '#213936'];
-  tunic.addColorStop(0, colors[0]);
-  tunic.addColorStop(.5, colors[1]);
-  tunic.addColorStop(1, colors[2]);
-  for (const direction of [-1, 1]) {
-    const off = stride * direction;
-    ctx.strokeStyle = direction < 0 ? '#1a2529' : '#2c3938';
-    ctx.lineWidth = 3.7;
-    ctx.beginPath();
-    ctx.moveTo(direction * 3, -10);
-    ctx.quadraticCurveTo(direction * 3.5 + off, -5, direction * 3.4 + off, -1 + direction * off * .28);
-    ctx.lineTo(direction * 3.4 + off + 2.4, -1 + direction * off * .28);
-    ctx.stroke();
-  }
-  ctx.fillStyle = tunic;
-  ctx.strokeStyle = '#243732';
-  ctx.lineWidth = .85;
-  ctx.beginPath();
-  ctx.moveTo(-7, -9);
-  ctx.quadraticCurveTo(-5, -18, -7, -21);
-  ctx.quadraticCurveTo(-5, -26, 1, -25);
-  ctx.quadraticCurveTo(7, -24, 6, -19);
-  ctx.lineTo(8, -10);
-  ctx.quadraticCurveTo(3, -7, -7, -9);
-  ctx.fill();
-  ctx.stroke();
-  ctx.strokeStyle = '#b39e75';
-  ctx.lineWidth = 1.1;
-  ctx.beginPath();
-  ctx.moveTo(-4, -23);
-  ctx.quadraticCurveTo(-1, -18, 4, -13);
-  ctx.lineTo(-4, -12);
-  ctx.stroke();
-  ctx.strokeStyle = citizen ? colors[1] : '#5b7b6c';
-  ctx.lineWidth = 3.8;
-  ctx.beginPath();
-  ctx.moveTo(4, -22);
-  ctx.quadraticCurveTo(7, -18, 8 + stride * .45, -14);
-  ctx.stroke();
-  ctx.fillStyle = '#b58462';
-  ctx.beginPath();
-  ctx.ellipse(8 + stride * .45, -13, 1.8, 2.05, -.46, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#392d2a';
-  ctx.beginPath();
-  ctx.ellipse(-.4, -28.7, 4.8, 5.7, -.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#d1a17a';
-  ctx.beginPath();
-  ctx.ellipse(1.4, -27.7, 3.5, 4.4, -.29, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#574032';
-  ctx.beginPath();
-  ctx.moveTo(-4, -27);
-  ctx.quadraticCurveTo(-6, -34, .8, -34.2);
-  ctx.quadraticCurveTo(5, -33.8, 4.4, -30.7);
-  ctx.quadraticCurveTo(.2, -32.6, -1.6, -26.8);
-  ctx.fill();
-  ctx.fillStyle = '#554334';
-  ctx.fillRect(3, -28.6, .8, .7);
-  ctx.restore();
+function drawExplorer(sx,sy,now,seed,gait){
+  const stride=gait?.stride??0;
+  const walking=now&&Math.abs(stride)>.16;
+  const bob=walking?Math.abs(stride)*.35:0;
+  const name=walking&&Math.floor((now+seed%170)/175)%2?'walkStep':'villager';
+  const colors=['','sepia(.27) saturate(1.14)','hue-rotate(21deg) brightness(.97)'];
+  paintSceneShadow(ctx,sx,sy,25);
+  paintVillageSprite(ctx,name,sx,sy-bob,57,{flip:(gait?.heading??1)<0,shade:colors[(seed>>>0)%colors.length]});
 }
 
 function placePedestrians(foreground, camera, now, width, height,view) {
@@ -3736,6 +3668,9 @@ const heroArtReady=Promise.all([
 if(saveManager&&!slotSession)await heroArtReady;
 else await Promise.all([heroArtReady,
   loadLootArt(document.body.dataset.lootArt ?? './loot-icons-shop.webp'),
+  loadSceneSprites(document.body.dataset.sceneArt ?? './world-scene-atlas.webp'),
+  loadGearIconArt(document.body.dataset.itemRelicArt ?? './item-relic-atlas.webp'),
+  loadVillageUnitArt(document.body.dataset.villageUnitsArt,document.body.dataset.villageFieldArt),
   loadValleyTreeArt(document.body.dataset.treeArt ?? './valley-trees.png'),
   loadValleyPlantArt(document.body.dataset.plantArt ?? './valley-plants.webp'),
   loadValleyHouseArt(document.body.dataset.houseArt ?? './valley-houses.png'),
@@ -3750,7 +3685,8 @@ else await Promise.all([heroArtReady,
     document.body.dataset.capitalMarketArt ?? './capital-market.webp'),
   loadWorldPropArt(document.body.dataset.worldPropsArt ?? './world-props.webp'),
   loadMonsterArt(monsterSpriteKeys.map(key => [key,
-    document.body.getAttribute('data-monster-' + key + '-art') ?? './world-monster-' + key + '-32.webp'])),
+    document.body.getAttribute('data-monster-' + key + '-art') ?? './world-monster-' + key + '-32.webp']),
+    document.body.dataset.monsterPaintedArt ?? './world-monster-painted.webp'),
 ]);
 function resizeRenderSurface(){
   ratio=region?.core||portraitHud.matches&&combat?renderBudget.resolution(width,height,devicePixelRatio):Math.min(devicePixelRatio,2.5);

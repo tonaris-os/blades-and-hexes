@@ -61,16 +61,62 @@ async function portraitDimensions(page){
   assert.ok(deck.y+deck.height<supply[0].y&&supply[0].y+36<=footer.y);
 }
 
+async function verifySpriteArt(browser,region){
+  const artPage=await browser.newPage();
+  await artPage.goto(origin+'/');
+  const art=await artPage.evaluate(async assets=>{
+    const [scene,gear,equipment,wagon,spawns,raster,sheets]=await Promise.all(
+      ['map-scene-sprites.js','map-gear-icons.js','map-equipment-system.js','map-carriage-art.js',
+        'map-zone-spawn-registry.js','map-monster-raster.js','map-monster-sheets.js'].map(name=>import(assets+name)));
+    await Promise.all([scene.loadSceneSprites(assets+'world-scene-atlas.webp'),gear.loadGearIconArt(assets+'item-relic-atlas.webp')]);
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=scene.sceneCell;
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    function pixels(paint){
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      paint();
+      const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+      const colors=new Set();
+      for(let i=0;i<data.length;i+=4)if(data[i+3]>200)
+        colors.add((data[i]>>4)*256+(data[i+1]>>4)*16+(data[i+2]>>4));
+      return colors.size;
+    }
+    const weakFrames=scene.sceneSpriteNames.filter(name=>pixels(()=>scene.paintSceneSprite(ctx,name,96,183,192))<5);
+    const missingGear=Object.values(equipment.EquipmentRegistry).filter(item=>!gear.paintGearIcon(ctx,item.id,0,0,96)).map(item=>item.id);
+    const wagons=Array.from({length:8},(_,direction)=>pixels(()=>wagon.paintCarriage(ctx,96,160,{facing:direction*4,moving:true,now:700})));
+    const zones=Object.values(spawns.ZoneSpawnRegistry);
+    const leaders=zones.flatMap(zone=>[zone.MAP_BOSS,zone.REGION_BOSS].filter(Boolean)).concat(spawns.pantheonWorldBosses);
+    const missingMonsters=zones.flatMap(zone=>[...zone.normal,...zone.elites]).concat(leaders)
+      .map(type=>type.art??type.sheet)
+      .filter(key=>key!=='jiangshi-original'&&!raster.hasPaintedMonster(key)&&!sheets.monsterSpriteKeys.includes(key));
+    return {weakFrames,missingGear,wagons,missingMonsters,zones:zones.length,leaders:leaders.length};
+  },region);
+  await artPage.close();
+  assert.deepEqual(art.weakFrames,[],'All scene cells must render with material shading');
+  assert.deepEqual(art.missingGear,[],'Every equipment template must resolve to a drawn atlas icon');
+  assert.deepEqual(art.missingMonsters,[],'World spawn art must resolve to an original or painted sprite');
+  assert.equal(art.zones,200);
+  assert.equal(art.leaders,47);
+  assert.ok(art.wagons.every(colors=>colors>16),'All eight wagon directions must render');
+}
+
 try{
   const home=await fetch(origin+'/');
   assert.equal(home.status,200);
   const html=await home.text();
   const region=/<script type="module" src="(\/assets\/[^/]+\/)map-preview\.js"/.exec(html)?.[1];
   assert.ok(region,'Browser imports must use the fingerprinted static directory');
+  const serviceWorker=await (await fetch(origin+'/service-worker.js')).text();
+  for(const atlas of ['world-scene-atlas.webp','item-relic-atlas.webp','world-monster-painted.webp']){
+    const response=await fetch(origin+region+atlas);
+    assert.equal(response.status,200);
+    assert.match(response.headers.get('Content-Type'),/image\/webp/);
+    if(atlas!=='world-monster-painted.webp')assert.ok(serviceWorker.includes(region+atlas));
+  }
   const relicStyles=region+'map-relic-ui.css';
   assert.ok(html.includes('href="'+relicStyles+'"'),'The fingerprinted HUD stylesheet is linked');
   assert.match((await fetch(origin+relicStyles)).headers.get('Content-Type'),/text\/css/);
-  assert.ok((await (await fetch(origin+'/service-worker.js')).text()).includes(relicStyles));
+  assert.ok(serviceWorker.includes(relicStyles));
   assert.equal(await (await fetch(origin+'/play')).text(),html);
   assert.equal(await (await fetch(origin+'/play/refresh')).text(),html);
   assert.equal((await fetch(origin+region+'WORLD-HEROES.WEBP')).status,404);
@@ -202,6 +248,7 @@ try{
 
   await phone.close();phone=undefined;
   browser=await chromium.launch({executablePath:process.env.XUANCHAO_CHROME});
+  await verifySpriteArt(browser,region);
   const portrait=await browser.newPage({viewport:{width:320,height:568},isMobile:true,hasTouch:true});
   const portraitErrors=[];
   portrait.on('pageerror',error=>portraitErrors.push(error.message));

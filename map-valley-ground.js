@@ -376,11 +376,26 @@ export function paintWorldGround(ctx, layout, bounds, origin, viewport, region) 
 
 const staticLayers=new Map();
 let activeCoreLayer=null, idleGroundQueued=false;
-const draftColors={
-  grass:'#536347',meadow:'#637454',plaza:'#8e8770',road:'#77664b',dirt:'#64574a',stone:'#74726b',
-  water:'#254757','shallow-water':'#507572',timber:'#776046',basalt:'#4c4745',lava:'#a53d20',
-  ruins:'#48474b',gravel:'#5c5554',rockmass:'#2a292a',
-};
+const draftTiles=new Map();
+
+function draftTile(id){
+  let tile=draftTiles.get(id);
+  if(tile)return tile;
+  const size=32,pixels=worldTexture(id);
+  const texture=offscreenSurface(size,size),c=texture.getContext('2d');
+  const texels=c.createImageData(size,size);
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const from=(y*8*TILE+x*8)*4,to=(y*size+x)*4;
+    texels.data.set(pixels.subarray(from,from+4),to);
+  }
+  c.putImageData(texels,0,0);
+  tile=offscreenSurface(50,26);
+  const raster=tile.getContext('2d');
+  raster.setTransform(24.5,-12.25,24.5,12.25,.5,13);
+  raster.drawImage(texture,0,0,1,1);
+  draftTiles.set(id,tile);
+  return tile;
+}
 
 function makeStaticLayer(layout,region){
   const density=.58, columns=Math.ceil(region.width/CHUNK),rows=Math.ceil(region.height/CHUNK);
@@ -410,16 +425,14 @@ export function primeCoreGround(layout,region){
 function draftChunk(layer,index){
   const {ctx,left,top,density,layout,columns}=layer;
   const u=index%columns*CHUNK,v=Math.floor(index/columns)*CHUNK;
-  const groups=new Map();
-  for(let y=v;y<v+CHUNK;y++)for(let x=u;x<u+CHUNK;x++){
-    const cell=layout.getCell(x,y), color=draftColors[cell.terrain]??'#495344';
-    let path=groups.get(color);
-    if(!path){path=new Path2D();groups.set(color,path);}
-    const px=(x+y)*24,py=(y-x)*12-(cell.height??0);
-    path.moveTo(px-24.3,py);path.lineTo(px,py-12.3);path.lineTo(px+24.3,py);path.lineTo(px,py+12.3);path.closePath();
-  }
+  const samples=worldSamples(layout,u,v,layer.region).kinds;
   ctx.save();ctx.setTransform(density,0,0,density,-left,-top);
-  for(const [color,path] of groups){ctx.fillStyle=color;ctx.fill(path);}
+  for(let y=v;y<v+CHUNK;y++)for(let x=u;x<u+CHUNK;x++){
+    const cell=layout.getCell(x,y);
+    const material=samples[(y-v+2)*SAMPLE_SIDE+x-u+2];
+    const px=(x+y)*24,py=(y-x)*12-(cell.height??0);
+    ctx.drawImage(draftTile(material),px-25,py-13);
+  }
   ctx.restore();
   layer.preview.add(index);
   layer.visibleRevision++;

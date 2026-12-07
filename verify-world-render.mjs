@@ -7,7 +7,8 @@ import {createPathSearch,findPath} from './map-path.js';
 import {isoTilemap} from './map-isometric-tilemap.js';
 import {getRegion} from './map-world.js';
 import {carriageStationIds} from './map-carriage-stations.js';
-import {heroXpAt} from './map-hero-progression.js';
+import {heroXpAt,statLayoutVersion,xpCurveVersion} from './map-hero-progression.js';
+import {skillsFor} from './map-hero-skills.js';
 
 const before=process.argv.includes('--baseline'),proof=process.argv.includes('--proof');
 const shallowZone=getRegion('core-bamboo'), shallow=createLayout(shallowZone);
@@ -47,6 +48,9 @@ const {chromium}=createRequire(import.meta.url)('C:/Program Files/WindowsApps/Op
 const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
 const initial=new URL('./玄潮群島-角色大廳試玩.html',import.meta.url).href;
 const measurements=[], faults=[];
+const skills=skillsFor('taoist');
+const spellBar=[skills[0].id,skills.find(skill=>skill.summon).id,skills[4].id,skills[3].id];
+const learnedSkills=Object.fromEntries(spellBar.map(id=>[id,{rank:1,practice:0}]));
 let summonBattle;
 function digest(samples,started,ended){
   const frames=samples.filter(entry=>entry.time>=started&&entry.time<=ended);
@@ -83,11 +87,13 @@ try{
   }
   for(const [i,id] of carriageStationIds.entries()){
     const zone=getRegion(id);
-    await page.evaluate(({id,x,y,xp})=>{
+    await page.evaluate(({id,x,y,xp,statVersion,xpCurveVersion,hotbarSlots,learnedSkills})=>{
       localStorage.setItem('xuanchao-save-slot-v2:1',JSON.stringify({
         saveVersion:7,classId:'taoist',characterName:'沉瀾',exp:xp,currentZoneId:id,gridX:x,gridY:y,tutorialSeen:true,
+        statVersion,xpCurveVersion,hotbarSlots,learnedSkills,
         baseStats:{spi:90,vit:24,int:33,dex:20},inventoryItems:[{id:'red_potion',quantity:24}]}));
-    },{id,x:zone.spawn.x,y:zone.spawn.y,xp:heroXpAt(before?45:52)});
+    },{id,x:zone.spawn.x,y:zone.spawn.y,xp:heroXpAt(before?45:52),
+      statVersion:statLayoutVersion,xpCurveVersion,hotbarSlots:spellBar,learnedSkills});
     await page.evaluate(()=>{location.hash='play-1';});
     await page.reload();
     await page.waitForFunction(name=>document.querySelector('#region-name')?.textContent===name,zone.name);

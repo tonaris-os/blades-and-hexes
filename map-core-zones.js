@@ -120,7 +120,7 @@ export function createCoreLayout(region){
         if(biome==='fjord'&&!blocked){terrain=n>.12?'snow':'stone';if(n>.95)prop='rock';}
         if(biome==='megalith'&&Math.abs(Math.hypot(dx-11,dy+9)-6)<.65){prop='core-megalith';blocked=true;}
         if((biome==='arena'||biome==='marble')&&Math.abs(dx-12)<10&&Math.abs(dy)<7&&!blocked){
-          terrain='plaza';if(Math.abs(dy)===5&&dx%5===0){prop='column';blocked=true;}
+          terrain='plaza';if(Math.abs(dy)===5&&dx%5===0){prop='core-colonnade';blocked=true;}
         }
       }
     }else if(map==='lava'){
@@ -129,12 +129,15 @@ export function createCoreLayout(region){
       if(rift&&!road){terrain='lava';blocked=true;}
       else if(road)terrain='stone';
       else if(n>.73)terrain='gravel';
-      if(!road&&!blocked&&n>.95){prop=n>.98?'core-crystal':'rock';blocked=true;}
+      if(!road&&!blocked&&n>.95){
+        prop=biome==='pyramid'&&n>.99?'core-pyramid':biome==='obsidian'&&n>.99?'core-pantheon-altar':n>.98?'core-crystal':'rock';
+        blocked=true;
+      }
     }else {
       const plaza=Math.abs(x-landmark.x)<=12&&Math.abs(dy)<=10;
       terrain=plaza||road?'stone':'ruins';
       if(!plaza&&!road&&n<.15){terrain='rockmass';blocked=true;}
-      if(!road&&!blocked&&(Math.abs(dy)===8&&dx%6===0||!plaza&&n>.98)){prop='core-chain';blocked=true;}
+      if(!road&&!blocked&&(Math.abs(dy)===8&&dx%6===0||!plaza&&n>.98)){prop=(biome==='pyramid'||biome==='sunken')&&dx%12===0?'core-obelisk':'core-chain';blocked=true;}
       if(plaza&&!road&&!prop&&Math.abs(dy)===4&&(x-landmark.x)%6===0)prop='core-torch';
       if((biome==='pyramid'||biome==='sunken'||biome==='altar')&&!road&&Math.abs(x-landmark.x)<2&&dy===-5){
         prop=x===landmark.x?'core-pyramid':'core-torch';blocked=true;

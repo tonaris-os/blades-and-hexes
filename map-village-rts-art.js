@@ -2,6 +2,7 @@ import { footprint,siegeStructures,villageBuildingMax,villageReserve,villageTerr
 import { resourceNodes,villageBuildings,villageCampaigns,villageCenter,villageFlag,villageSize,villageUnits } from './map-village-rts-data.js';
 import { getHeroRole } from './map-hero-roles.js';
 import { heroHeadingOf,heroMotionFrame,paintHero } from './map-hero-art.js';
+import { getPaintedMonsterFrame,paintedAnchor,paintedCellSize } from './map-monster-raster.js';
 
 import { loadVillageArt,paintVillageSprite,villageArtCanvas } from './map-village-art-assets.js';
 import { VillageGround,villageIsoX as isoX,villageIsoY as isoY } from './map-village-ground-art.js';
@@ -174,7 +175,17 @@ function person(c,x,y,unit,enemy,selected,time,motion,reduced){
   shadow(c,x,y+2,siege?40:mount?32:22,siege?14:8);
   if(selected)oval(c,x,y+2,siege?18:12,siege?6:4,'#e6c98577');
   const name=civil?workerSprite(unit,reduced?0:time+stamp,motion):unitArt[unit.kind];
-  paintVillageSprite(c,name,x+dx,y-bob,size,{flip:motion.facing<0,
+  const wild=unit.kind==='demon'?(unit.monsterLevel>=45?'tentacle':'salamander'):unit.kind==='raider'?'scout':null;
+  const action=motion.attacking?'melee':motion.moving?'walk':'idle';
+  const painted=wild&&getPaintedMonsterFrame(wild,{action,phase:motion.attacking?Math.min(.99,motion.attackAge/420):(time%550)/550});
+  if(painted){
+    c.save();c.translate(x+dx,y-bob);if(motion.facing<0)c.scale(-1,1);
+    const height=unit.monsterLevel>=45?76:60;
+    c.imageSmoothingEnabled=false;
+    c.drawImage(painted.image,painted.sx,painted.sy,paintedCellSize,paintedCellSize,
+      -height/2,-height*paintedAnchor/paintedCellSize,height,height);
+    c.restore();
+  }else paintVillageSprite(c,name,x+dx,y-bob,size,{flip:motion.facing<0,
     shade:armorShades[unit.kind]??(enemy?'sepia(.52) saturate(1.44) hue-rotate(330deg)':unit.medal>=3?'brightness(1.13) saturate(1.18)':'')});
   if(!reduced&&((civil&&motion.working&&['build','repair'].includes(unit.job))||(siege&&motion.moving)))
     dust(c,x-6*motion.facing,y,0.58,time,3);
