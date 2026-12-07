@@ -1,4 +1,4 @@
-import { dodgeFromAgility } from './map-combat-mechanics.js';
+import { defenseReduction,dodgeFromAgility } from './map-combat-mechanics.js';
 import { basicStrikeType } from './map-strike-effects.js';
 
 export function buildBasicStrike(role,profile,origin,target,time,haste=0,side=0){
@@ -35,9 +35,8 @@ export function basicDamage(profile,armor,{crit=0,fracture=0,exposed=0,power=0,r
   const magic=profile.attackType==='magic';
   const critical=attackCritical(profile,crit,random,throwing);
   const penetration=(profile.passives.penetration??0)+(magic?profile.tomes?.magicPenetration??0:0);
-  const effectiveArmor=Math.max(0,armor*(1-fracture)-(magic?0:profile.armorBreak??0));
-  const defense=(magic?.41:.55)*(1-Math.min(.80,penetration));
-  const loss=Math.max(4,Math.round((profile.power-effectiveArmor*defense)*(1+exposed)*(1+power)*(critical?attackCritMultiplier(profile,magic&&!throwing):1)));
+  const reduction=defenseReduction(armor,profile.level,{fracture,penetration,armorBreak:magic?0:profile.armorBreak});
+  const loss=Math.max(1,Math.round(profile.power*(1-reduction)*(1+exposed)*(1+power)*(critical?attackCritMultiplier(profile,magic&&!throwing):1)));
   return {loss,critical,magic};
 }
 

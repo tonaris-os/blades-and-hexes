@@ -64,7 +64,7 @@ save.set(masterKey,JSON.stringify({training:{mage:{[ice.id]:{rank:5,practice:0}}
 ]}));
 let inventory=createLootStore(storage,{storageKey:masterKey});
 assert.equal(inventory.skillProgress('mage',fire.id).rank,0);
-assert.equal(inventory.addPractice('mage',new Set([fire.id]),{level:1},1),0);
+assert.equal(inventory.addPractice('mage',new Map([[fire.id,1]])),0);
 const fireKey=lootStackKey(book(fire.id,1));
 assert.equal(inventory.upgradeSkill('mage',fire.id,fireKey),'success');
 assert.equal(inventory.skillProgress('mage',fire.id).rank,1);
@@ -73,18 +73,19 @@ assert.equal(inventory.skillProgress('mage',fire.id).practice,duplicateBookPract
 assert.equal(inventory.upgradeSkill('mage',ice.id,lootStackKey(book(ice.id,1))),'breakthrough');
 assert.equal(inventory.upgradeSkill('mage',ice.id),'practice');
 assert.equal(inventory.bookCount(ice.id),5);
-for(const [delta,expected] of [[0,1],[1,.8],[2,.6],[3,.4],[4,.2],[5,.01],[29,.01]]){
-  assert.equal(practiceReward({level:35+delta},35),expected);
-  assert.equal(practiceReward({level:35-delta},35),expected);
+for(const level of [1,13,35,60]){
+  assert.equal(practiceReward({level,rank:'normal'}),1);
+  assert.equal(practiceReward({level,rank:'elite'}),2);
+  assert.equal(practiceReward({level,tier:'WORLD_BOSS'}),2);
 }
-const amount=inventory.addPractice('mage',new Set([ice.id]),{...strongest,bodyTier:'world3',level:60},1);
-assert.equal(amount,.01);
+const amount=inventory.addPractice('mage',new Map([[ice.id,2]]));
+assert.equal(amount,2);
 assert.equal(inventory.upgradeSkill('mage',ice.id),'practice');
 const high=JSON.parse(save.get(masterKey));
-high.training.mage[ice.id].practice=masteryState('mage',ice.id,{rank:5}).practiceCost-.8;
+high.training.mage[ice.id].practice=masteryState('mage',ice.id,{rank:5}).practiceCost-1;
 save.set(masterKey,JSON.stringify(high));
 inventory=createLootStore(storage,{storageKey:masterKey});
-inventory.addPractice('mage',new Set([ice.id]),{level:34},35);
+inventory.addPractice('mage',new Map([[ice.id,1]]));
 assert.equal(inventory.upgradeSkill('mage',ice.id),'success');
 assert.equal(inventory.skillProgress('mage',ice.id).rank,6);
 assert.equal(inventory.bookCount(ice.id),4);
@@ -125,9 +126,12 @@ const realBar=createSkillLoadouts();
 const battle=createCombat(region,layout,0,null,practiceLoot,mage,undefined,realBar.get);
 battle.update(0,origin);
 for(const mob of battle.units)mob.nextAction=Infinity;
-const target=battle.units.find(mob=>battle.canAttackFrom(origin,mob));
+const target=battle.units.find(mob=>mob.rank==='normal'&&battle.canAttackFrom(origin,mob));
 assert.ok(target);
-target.hp=1;target.nextAction=5000;battle.select(target);
+for(const mob of battle.units){
+  if(mob!==target){mob.hp=0;mob.respawn=Infinity;}
+}
+battle.select(target);
 assert.ok(battle.castSkill(0,origin,50).spec);
 const ownTimer=battle.skills.readyAt(0);
 const startingAttack=starterSkillsFor(mage)[0];
@@ -135,7 +139,13 @@ assert.ok(realBar.set(mage,6,startingAttack.id));
 assert.equal(battle.skills.readyAt(6),ownTimer);
 assert.equal(battle.skills.readyAt(0),0);
 for(let time=70;time<2000;time+=40)battle.update(time,origin);
-assert.ok(practiceLoot.skillProgress('mage',startingAttack.id).practice>0);
-assert.match(battle.status,/熟練度/);
-console.log('11 loadouts; 154 class skills; 30 stat manuals; exact drop and mastery costs; all 5 passive ranks; matched books; rank 10; live kill mastery; cooldown survives swapping.');
+assert.ok(target.hp>0);
+assert.equal(practiceLoot.skillProgress('mage',startingAttack.id).practice,1);
+target.tier='ELITE';
+target.hp=1;
+assert.ok(battle.castSkill(6,origin,6200).spec);
+for(let time=6210;time<8200;time+=40)battle.update(time,origin);
+assert.equal(target.hp,0);
+assert.equal(practiceLoot.skillProgress('mage',startingAttack.id).practice,3);
+console.log('11 loadouts; 154 class skills; 30 stat manuals; rank 10; live mastery before death and no duplicate kill credit; cooldown survives swapping.');
 

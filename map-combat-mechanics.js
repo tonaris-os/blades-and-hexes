@@ -63,6 +63,11 @@ export const armorBreakFromStrength=str=>str*.5;
 export const dotFromIntelligence=int=>1+int*.006;
 export const statusDurationReductionFromVitality=vit=>Math.min(.60,Math.floor(vit/10)*.03);
 
+export function defenseReduction(defense,attackerLevel,{fracture=0,armorBreak=0,penetration=0}={}){
+  const effective=Math.max(0,defense*(1-fracture)-armorBreak)*(1-Math.min(.80,Math.max(0,penetration)));
+  return effective/(effective+80+12*Math.max(1,attackerLevel??1));
+}
+
 export function statusFamily(type,condition){
   if(condition.control||curseTypes.has(type))return type;
   return null;

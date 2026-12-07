@@ -89,19 +89,19 @@ const mapLeaders={
   ],
 };
 const regionalLeaders={
-  50:['tide-maw','九尾妖狐・玉藻前','warg',18,'火','east','tamamo','sovereign'],
-  100:['ghost-admiral','冥界死神男爵・薩麥迪','priest',34,'亡靈','atlantic','samedi','occult'],
-  150:['ash-drake','焚天羽蛇炎龍・魁札爾科亞特爾','drake',48,'火','mexica','quetzal','sovereign'],
-  195:['cerberus','冥界三頭地獄犬・刻耳柏洛斯','warg',54,'亡靈','greek','cerberus','sovereign'],
+  50:['tide-maw','九尾妖狐・玉藻前','warg',18,'火','east','tamamo','sovereign',1.12],
+  100:['ghost-admiral','冥界死神男爵・薩麥迪','priest',34,'亡靈','atlantic','samedi','occult',1.15],
+  150:['ash-drake','焚天羽蛇炎龍・魁札爾科亞特爾','drake',48,'火','mexica','quetzal','sovereign',1.18],
+  195:['cerberus','冥界三頭地獄犬・刻耳柏洛斯','warg',54,'亡靈','greek','cerberus','sovereign',1.16],
 };
 const mapLeaderArt=(block,index)=>block==='east'&&index===2?'boss-small-crab':'map-'+block+'-'+index;
 const moveNames={crab:['spike','礁甲刺擊'],warg:['pounce','猛獸橫襲'],general:['hammerfall','碎地重擊'],
   priest:['crownThorns','冥棘穿刺'],drake:['dragonClaw','巨翼橫斬']};
 const bossArchetypes={crab:'bulwark',general:'bulwark',warg:'skirmisher',priest:'occult',drake:'sovereign'};
-function expeditionLeader(id,name,family,level,element,culture,art,archetype=bossArchetypes[family]){
+function expeditionLeader(id,name,family,level,element,culture,art,archetype=bossArchetypes[family],weight){
   return leader(id,name,family,level,element,culture,moveNames[family],
     [element==='火'?'flameBreath':'dirge',element==='火'?'祭壇焰息':'古印封咒'],{art,archetype,
-      behavior:id==='tide-maw'?'foxSovereign':undefined});
+      weight,behavior:id==='tide-maw'?'foxSovereign':undefined});
 }
 
 export const pantheonWorldBosses=Object.freeze([

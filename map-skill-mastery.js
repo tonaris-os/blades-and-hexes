@@ -1,6 +1,7 @@
 import { skillsFor,passivesFor,starterSkillsFor,skillBookTier } from './map-hero-skills.js';
 import { manualItems } from './map-skill-manuals.js';
 import { getHeroRole } from './map-hero-roles.js';
+import { MonsterTier,monsterTier } from './map-monster-tiers.js';
 
 export const castSkillCap=10;
 export const passiveSkillCap=5;
@@ -69,10 +70,7 @@ export function cleanTraining(value) {
   return result;
 }
 
-export function practiceReward(mob,heroLevel){
-  const gap=Math.abs((mob.level??heroLevel)-heroLevel);
-  return Math.max(1,100-20*gap)/100;
-}
+export const practiceReward=mob=>monsterTier(mob)===MonsterTier.NORMAL?1:2;
 
 export function scaleCast(skill,rank){
   if(!skill||rank<=1)return skill;

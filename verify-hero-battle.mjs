@@ -117,7 +117,7 @@ for(const role of ['knight','ninja']){
   assert.ok(event,role+' incoming attack must emit '+type);
   if(role==='knight'){
     const armor=Math.max(0,combat.player.profile.armor-target.attrs.armorBreak);
-    const raw=(90*monsterMoves.melee.factor-armor*.61)*(getHeroRole(role).resistance??1);
+    const raw=90*monsterMoves.melee.factor*(1-armor/(armor+80+target.level*12))*(getHeroRole(role).resistance??1);
     assert.equal(event.amount,Math.max(2,Math.round(raw))-(hp-combat.player.hp));
   }else assert.equal(hp,combat.player.hp);
 }
@@ -214,7 +214,7 @@ function arrangeCondition(role,random=()=>.5,{loadout,progression}={}){
   target.cast={mob:target,kind:'melee',origin:{x:origin.x-.32,y:origin.y},dx:1,dy:0,move:monsterMoves.melee,hitAt:last+1,ends:last+200};
   combat.update(last+1,origin);
   const armor=Math.max(0,combat.player.profile.armor-target.attrs.armorBreak);
-  const expected=Math.round((90*monsterMoves.melee.factor*.81-armor*.61)*1.20*(getHeroRole('berserker').resistance??1));
+  const expected=Math.round(90*monsterMoves.melee.factor*.81*(1-armor/(armor+80+target.level*12))*1.20*(getHeroRole('berserker').resistance??1));
   assert.equal(hp-combat.player.hp,expected);
   assert.equal(combat.skills.selfCondition(last+2600),null);
 }

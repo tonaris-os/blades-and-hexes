@@ -14,7 +14,7 @@ import { potionFamily } from './map-auto-combat.js';
 import { getHeroRole } from './map-hero-roles.js';
 import { rollVariant } from './map-loot-variants.js';
 import { manualItems } from './map-skill-manuals.js';
-import { bookForSkill,cleanTraining,duplicateBookPractice,knowsSkill,masteryState,practiceReward } from './map-skill-mastery.js';
+import { bookForSkill,cleanTraining,duplicateBookPractice,knowsSkill,masteryState } from './map-skill-mastery.js';
 import { shopMaxQuantity } from './map-shop.js';
 import { shopBuyback } from './map-shop-buyback.js';
 import { statResetRules } from './map-hero-progression.js';
@@ -608,22 +608,24 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       const book=bookForSkill(id);
       return book?state.bag.reduce((total,stack)=>total+(stack.id===book.id?stack.quantity:0),0):0;
     },
-    addPractice(roleId,ids,mob,heroLevel){
-      if(!roleId||!ids.size)return 0;
-      const data={...state.training[roleId]}, gain=practiceReward(mob,heroLevel);
-      let applied=false;
-      for(const id of ids){
+    addPractice(roleId,awards){
+      if(!roleId||!awards.size)return 0;
+      const data={...state.training[roleId]};
+      let applied=0;
+      for(const [id,gain] of awards){
+        if(!Number.isSafeInteger(gain)||gain<=0)continue;
         const current=masteryState(roleId,id,data[id]);
         if(!current?.practiceCost)continue;
         const normalized=masteryState(roleId,id,{rank:current.rank,practice:current.practice+gain});
+        if(normalized.practice===current.practice)continue;
         data[id]={rank:current.rank,practice:normalized.practice};
-        applied=true;
+        applied+=normalized.practice-current.practice;
       }
       if(applied){
         state.training={...state.training,[roleId]:data};
         save();
       }
-      return applied?gain:0;
+      return applied;
     },
     upgradeSkill(roleId,id,bookStackKey=null){
       if(academyOnly(roleId,id))return 'academy';

@@ -1,4 +1,4 @@
-import { monsterBodyGrade,monsterBodyMultipliers } from './map-monster-tiers.js';
+import { monsterBodyGrade,monsterBodyMultipliers,monsterHpMultipliers } from './map-monster-tiers.js';
 import { accuracyFromDexterity,armorBreakFromStrength,attackSpeedFromAgility,criticalDamageFromDexterity,
   dodgeFromAgility,dotFromIntelligence,statusDurationReductionFromVitality } from './map-combat-mechanics.js';
 
@@ -16,41 +16,52 @@ export const monsterArchetypes=Object.freeze({
 const familyArchetype={wisp:'occult',beast:'skirmisher',crawler:'bulwark',sentinel:'bulwark',drake:'sovereign'};
 const familyStride={wisp:322,beast:342,crawler:367,sentinel:371,drake:363};
 const gradeScaling={
-  normal:[1,1,1,1,1,10],elite:[1.55,1.18,1.14,1.17,1.32,10],
-  small:[3.75,1.66,1.36,1.49,2.45,12],grand:[6.15,1.96,1.66,1.8,3.06,14],
-  world:[9.7,2.35,2.13,2.18,3.55,16],world2:[11.9,2.62,2.35,2.50,3.9,17],world3:[14.1,2.94,2.65,2.63,4.25,18],
+  normal:[1,1,1,1,10],elite:[1.18,1.14,1.17,1.32,10],
+  small:[1.66,1.36,1.49,2.45,12],grand:[1.96,1.66,1.8,3.06,14],
+  world:[2.35,2.13,2.18,3.55,16],world2:[2.62,2.35,2.50,3.9,17],world3:[2.94,2.65,2.63,4.25,18],
 };
 
-export function monsterAttributes(family,level,rank,{archetype,phase=1,hp=1,armorScale=1,magicArmorScale=1}={}){
+function monsterHealth(vit,level,archetype){
+  const minimum=284+Math.min(4,level-1)*6;
+  const base=Math.max(minimum,(23+vit*3.2)*3.45);
+  const reserve=archetype==='occult'?1.10:1;
+  if(level<=5)return Math.min(344+(level-1)*9,base*reserve);
+  return (base+Math.min(8,level-5)*111+Math.max(0,level-13)*37)*reserve;
+}
+
+export function monsterAttributes(family,level,rank,{archetype,phase=1,hp=1,armorScale=1,magicArmorScale=1,fieldTuning=true}={}){
   const grade=monsterBodyGrade(rank);
   const tierMultiplier=monsterBodyMultipliers[grade]??1;
-  const [bulk,offense,plating,casting,stability,leash]=gradeScaling[grade]??gradeScaling.normal;
+  const [offense,plating,casting,stability,leash]=gradeScaling[grade]??gradeScaling.normal;
   const key=Object.hasOwn(monsterArchetypes,archetype)?archetype:familyArchetype[family]??'sovereign';
   const model=monsterArchetypes[key];
   const rankLevel=Math.min(60,Math.max(1,Math.round(Number(level)||1)));
   const emphasis=phase===3?[1.35,1,1.40,1.08,1.16,1.1]:phase===2?[1,1,1,1.05,1.15,1.14]:[1,1,1,1,1,1];
   const stats=Object.fromEntries(monsterStatKeys.map((stat,i)=>[stat,
-    Math.round((model.base[i]+rankLevel*model.growth[i])*emphasis[i])*tierMultiplier]));
+    Math.round((model.base[i]+rankLevel*model.growth[i])*(stat==='vit'&&fieldTuning?1.10:1)*emphasis[i])*tierMultiplier]));
   // Tier scaling keeps large boss totals meaningful without saturating every percentage at its cap.
   const rate=(1+Math.log2(tierMultiplier)*.10)/tierMultiplier;
   const [str,vit,agi,dex,int,spi]=monsterStatKeys.map(stat=>stats[stat]/tierMultiplier);
   const speed=Math.min(.65,attackSpeedFromAgility(stats.agi*rate));
   const baseInterval=1860/(1+speed);
+  const dodge=dodgeFromAgility(stats.agi*rate);
+  const swiftDodge=dodge*2.15;
+  const evasion=key==='skirmisher'?Math.min(.60,swiftDodge-Math.max(0,swiftDodge-.37)*.40):Math.min(.75,dodge);
   return {...stats,archetype:key,tierMultiplier,
-    hp:Math.max(1,Math.round((23+vit*3.2)*bulk*hp)),
+    hp:Math.max(1,Math.round((fieldTuning?monsterHealth(vit,rankLevel,key):23+vit*3.2)*(monsterHpMultipliers[grade]??1)*hp)),
     maxMp:Math.round((18+int*2.4+spi*.8)*casting),
     mpRegen:Math.max(1,Math.round((1+spi*.25)*casting)),
     castRecoverySpeed:Math.min(.45,stats.spi*rate*.004),
     attack:Math.round((5+str*.82)*offense),
     rangedAttack:Math.round((5+dex*.87)*offense),
     focus:Math.round((5+int*.98)*casting),
-    armor:Math.round(vit*.45*plating*armorScale),
-    magicArmor:Math.round(spi*.47*plating*magicArmorScale),
+    armor:Math.round((fieldTuning?18+rankLevel*.66+vit*.77:vit*.45)*plating*armorScale),
+    magicArmor:Math.round((fieldTuning?16+rankLevel*.66+spi*.80:spi*.47)*plating*magicArmorScale),
     armorBreak:armorBreakFromStrength(str)*offense*.36,
     poise:Math.round((28+vit*2)*stability),
     debuffReduction:statusDurationReductionFromVitality(stats.vit*rate),
     statusSpirit:stats.spi*rate,
-    evasion:Math.min(.75,dodgeFromAgility(stats.agi*rate)*(key==='skirmisher'?2.15:1)),
+    evasion,
     accuracyBonus:accuracyFromDexterity(stats.dex*rate),
     attackSpeed:speed,
     critical:Math.min(.30,stats.agi*rate*.0018),

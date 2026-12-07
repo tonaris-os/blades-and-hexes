@@ -12,6 +12,24 @@ export const MonsterTierConfig=Object.freeze({
 });
 const legacy={normal:NORMAL,elite:ELITE,small:MAP_BOSS,grand:REGION_BOSS,world:WORLD_BOSS,boss:MAP_BOSS};
 export const monsterBodyMultipliers=Object.freeze({normal:1,elite:2,small:4,grand:8,world:16,world2:32,world3:64});
+export const monsterHpMultipliers=Object.freeze({normal:1,elite:3.65,small:5.6,grand:10,world:19,world2:24,world3:29});
+export const monsterKillXpMultiplier=2;
+
+export function fieldDamageScale(mob,basic){
+  const level=mob.level??1;
+  const starter=.33-.008*Math.min(4,level-1);
+  const midgame=.025*Math.max(0,1-Math.abs(level-13)/8);
+  const scale=starter+midgame+.033*Math.min(8,Math.max(0,level-5))+.0028*Math.min(17,Math.max(0,level-13));
+  const eliteWindow=monsterTier(mob)===ELITE?Math.min(1,Math.max(0,(30-level)/12)):0;
+  return scale*(basic?1+.11*eliteWindow:1.24*(1+.23*eliteWindow));
+}
+
+export function limitSameLevelBurst(damage,mob,attackerLevel,basic){
+  if(monsterTier(mob)!==NORMAL||Math.abs(attackerLevel-mob.level)>2)return damage;
+  const softLimit=mob.attrs.hp*(basic?.11:.20);
+  if(damage<=softLimit)return damage;
+  return Math.min(mob.attrs.hp*.29,softLimit+(damage-softLimit)*.45);
+}
 export function monsterBodyGrade(tier,worldOrder=1){
   return tier===WORLD_BOSS&&worldOrder>1?'world'+worldOrder:MonsterTierConfig[tier]?.loot??(tier==='boss'?'small':tier);
 }

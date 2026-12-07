@@ -47,7 +47,7 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
     const book=bookForSkill(item.id), source=bookSources[book?.bookTier];
     const academy=academyOnly(role,item.id);
     const progressText=maxed?'已滿級':academy?'在自己的村莊研究院使用怪物掉落素材學習與升級':[
-      progress.practiceCost?'熟練度 '+num.format(progress.practice)+' / '+num.format(progress.practiceCost):null,
+      progress.practiceCost?'熟練度 '+num.format(progress.practice)+' / '+num.format(progress.practiceCost)+' · 技能命中 +1／+2':null,
       progress.books?'同名書 '+availableBooks+' / '+progress.books:null,
       !progress.rank&&source?source+'／拍賣行':null,
     ].filter(Boolean).join(' · ');
