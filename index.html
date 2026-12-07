@@ -519,6 +519,58 @@
       <small>各類怪物每次擊殺的基礎機率。30 本等權重，已收錄的典籍在拾取時轉為同名殘頁。</small>
     </details>
   </dialog>
+  <dialog id="village-rts" aria-labelledby="village-map-title">
+    <div class="village-surface">
+      <canvas id="village-field" aria-label="專屬領地戰場。拖曳移動鏡頭，點選村民、資源或建築。"></canvas>
+      <header class="village-hud">
+        <div class="village-heading">
+          <div><h2 id="village-map-title">古文明專屬領地</h2><p id="village-age">黑暗時代</p></div>
+          <button type="button" id="village-leave">回潮汐港鎮</button>
+        </div>
+        <div class="village-resources" aria-label="領地資源">
+          <span>食物 <b id="village-food">0</b></span>
+          <span>木材 <b id="village-wood">0</b></span>
+          <span>黃金 <b id="village-gold">0</b></span>
+          <span>石頭 <b id="village-stone">0</b></span>
+        </div>
+        <div class="village-metrics"><span id="village-population"></span><span id="village-arrival"></span></div>
+      </header>
+      <aside class="village-navigation" aria-label="戰場鏡頭">
+        <canvas id="village-radar" width="120" height="120" aria-label="領地小地圖"></canvas>
+        <div>
+          <button type="button" id="village-far" aria-label="縮小">−</button>
+          <button type="button" id="village-center" aria-label="回到戰場中央">◎</button>
+          <button type="button" id="village-near" aria-label="放大">＋</button>
+        </div>
+        <button type="button" id="village-battle" hidden>觀看攻城前線</button>
+      </aside>
+      <section id="village-drawer" class="village-drawer" data-collapsed="false" aria-label="領地命令">
+        <p id="village-notice" role="status"></p>
+        <div class="village-drawer-head">
+          <span id="village-selection"></span>
+          <button type="button" id="village-clear">取消指令</button>
+          <button type="button" id="village-collapse" aria-controls="village-contents" aria-expanded="true">指揮選單</button>
+        </div>
+        <nav class="village-tabs" aria-label="建設與指揮分類">
+          <button type="button" data-village-tab="workers">村民</button>
+          <button type="button" data-village-tab="build">建造</button>
+          <button type="button" data-village-tab="train">募兵</button>
+          <button type="button" data-village-tab="army">指揮</button>
+          <button type="button" data-village-tab="war">攻城</button>
+          <button type="button" data-village-tab="rewards">戰利品</button>
+        </nav>
+        <div id="village-contents"></div>
+        <small id="village-offline"></small>
+      </section>
+      <section id="village-defeat" class="village-defeat" aria-label="領地戰敗" role="alert" hidden>
+        <div>
+          <h2>城鎮中心已被夷為平地</h2>
+          <p>文明火種熄滅，領地退回黑暗時代。城鎮中心與一名村民已在原址等候重建。</p>
+          <button type="button" id="village-defeat-ok">踏上復國之路</button>
+        </div>
+      </section>
+    </div>
+  </dialog>
   <dialog id="loot-dialog" aria-labelledby="loot-title">
     <header class="loot-heading">
       <h2 id="loot-title">戰利品</h2>
@@ -622,6 +674,7 @@
     </div>
     <p id="carriage-order" class="trade-feedback" role="status"></p>
     <button type="button" id="travel-walk">沿道路步行</button>
+    <button type="button" id="travel-village" hidden>搭車返回專屬領地</button>
   </dialog>
   <dialog id="auction-dialog" class="trade-dialog" aria-labelledby="auction-title">
     <header class="trade-heading">

@@ -12,6 +12,7 @@ import { masteryState,skillLearningVersion,knowsSkill } from './map-skill-master
 import { loadHuntPreferences } from './map-hunt-settings.js';
 import { normalizeLootSave } from './map-loot.js';
 import { baseWarehouseSlots,maxWarehouseSlots,cleanCapacity } from './map-storage-capacity.js';
+import { cleanVillage } from './map-village-rts.js';
 import { cleanTradeMarket } from './map-player-trade.js';
 
 import { cleanTomeLibrary } from './map-universal-tomes.js';
@@ -19,7 +20,7 @@ import { cleanAccountResearch,ResearchQueueManager } from './map-research.js';
 import { releaseVersion } from './map-dev08.js';
 import { canonicalOutlawPoint,canonicalRespawnPoint,cleanDeathReport,insideSanctuary,resolveSanctuaryRespawn,resurrectionSicknessMs,sanctuarySite } from './map-sanctuary.js';
 
-export const saveVersion=10;
+export const saveVersion=11;
 const checksummedSaveVersion=8;
 const accountKey='xuanchao-account-v1';
 export const autosaveMs=30_000;
@@ -166,6 +167,7 @@ function saveRecord(input, slot, now){
     trainingPity:savedLoot.hardRules.trainingPity,achievements:savedLoot.hardRules.achievements,
     unlockedStations:savedLoot.unlockedStations,inventoryItems:savedLoot.bag.map(saveItem),bagCapacity:savedLoot.bagCapacity,
     migrationWarehouse:savedLoot.migrationWarehouse.map(saveItem),currentZoneId:zone.id,gridX:validPosition?gridX:zone.spawn.x,
+    villageRTS:cleanVillage(source.villageRTS,now),
     gridY:validPosition?gridY:zone.spawn.y,tutorialStep,tutorialSeen:tutorialStep===tutorialLength,updatedAt:uint(source.updatedAt,now),
     revision:uint(source.revision),
     modules:{...modules,[activeHeroKey]:id,[nk]:characterName,[pk]:JSON.stringify(progress),
@@ -358,6 +360,13 @@ export class SaveManager {
       commitTrade(next,market,revision){return commit({...data.modules,[lootKey]:JSON.stringify(next)},{},{market,revision});},
       get research(){return thisManager.settleResearch();},
       commitResearch(next,research,revision){return commit({...data.modules,[lootKey]:JSON.stringify(next)},{},{research,revision});},
+      commitVillage(villageRTS){return commit(data.modules,{villageRTS});},
+      commitVillageReward(next,id){
+        const village=data.villageRTS;
+        if(!village?.rewards.some(reward=>reward.id===id))fail('這份遠征戰利品已領取。');
+        return commit({...data.modules,[lootKey]:JSON.stringify(next)},
+          {villageRTS:{...village,rewards:village.rewards.filter(reward=>reward.id!==id)}});
+      },
       commitCarriageTravel(next,currentZoneId,at){return commit({...data.modules,[lootKey]:JSON.stringify(next)},
         {currentZoneId,gridX:at.x,gridY:at.y});},
       bindSanctuary(point){

@@ -27,6 +27,7 @@ import { cleanHardRules, cleanAlignment, deathConsequence, incrementAchievement,
   offlineRewards, pantheonPrayer, penitence, replenishVitality, trainingPityLimit, vitalityBonus, vitalityCap } from './map-dev08.js';
 import { pvpLootBonus } from './map-world-regions.js';
 import { hasteStages } from './map-hero-movement.js';
+import { villageCampaigns } from './map-village-rts-data.js';
 
 export const lootRankNames=Object.fromEntries(Object.values(MonsterTierConfig).map(row=>[row.loot,row.label]));
 export const lootRarities = Object.keys(rarityInfo);
@@ -346,6 +347,18 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
     draft.bag=draft.bag.filter(stack=>stack.quantity>0);
     if(!fitsBag(draft)||!draft.bag.every(validItem))return {status:'capacity'};
     return commit(draft,null,write&&((next)=>write(next,result)))?result:{status:'storage'};
+  }
+
+  function openEquipmentCache(role,rarity,id){
+    if(!getHeroRole(role))return {status:'class'};
+    return changeMarket(draft=>{
+      if(!spendItems(draft.bag,key=>key===id,1))return {status:'missing'};
+      const level=gearLevelAt(role),candidates=Object.values(equipmentItems).filter(item=>equipStatus(item,{},role,level)==='success');
+      const gear=EquipmentGenerator.generate(pick(candidates,random).id,level,rarity,{random,role});
+      if(bagWeight(draft.bag)+itemWeight(gear.id)>Math.max(capacityAt(),bagWeight(state.bag))+1e-9)return {status:'weight'};
+      draft.bag.push(gear);
+      return {status:'success',gear};
+    });
   }
 
   return {
@@ -693,17 +706,16 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         return {status:'success'};
       });
     },
-    openEpicCache(role){
-      if(!getHeroRole(role))return {status:'class'};
+    openEpicCache(role){return openEquipmentCache(role,'epic','epic_cache');},
+    openVillageCache(role){return openEquipmentCache(role,'rare','village_siege_cache');},
+    claimVillageReward(id){
+      const reward=accountVault?.data.villageRTS?.rewards.find(row=>row.id===id);
+      if(!reward||!accountVault.commitVillageReward)return {status:'invalid'};
       return changeMarket(draft=>{
-        if(!spendItems(draft.bag,id=>id==='epic_cache',1))return {status:'missing'};
-        const level=gearLevelAt(role), candidates=Object.values(equipmentItems).filter(item=>equipStatus(item,{},role,level)==='success');
-        const template=candidates[Math.min(candidates.length-1,Math.floor(random()*candidates.length))];
-        const gear=EquipmentGenerator.generate(template.id,level,'epic',{random,role});
-        if(bagWeight(draft.bag)+itemWeight(gear.id)>Math.max(capacityAt(),bagWeight(state.bag))+1e-9)return {status:'weight'};
-        draft.bag.push(gear);
-        return {status:'success',gear};
-      });
+        grantItem(draft.bag,'village_siege_cache',1);
+        grantItem(draft.bag,getTome(villageCampaigns[reward.site].page).page,2);
+        return {status:'success'};
+      },next=>accountVault.commitVillageReward(next,id));
     },
     reforgeGear(uid,locked){
       return changeMarket(draft=>{

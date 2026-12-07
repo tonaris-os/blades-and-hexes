@@ -1691,3 +1691,60 @@ body:has(.game[data-portrait]) #combat-xp {position:absolute;width:1px;height:1p
 body:has(.game[data-portrait]) #hero-xp-percent::before {content:'(';}
 body:has(.game[data-portrait]) #hero-xp-percent::after {content:')';}
 body:has(.game[data-portrait]) #combat-xp-bar {height:4px;}
+
+#village-rts {width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#192826;color:#f2e9d5;overflow:hidden;}
+#village-rts::backdrop {background:#151d1c;}
+#village-rts [hidden] {display:none!important;}
+.village-surface {position:relative;width:100%;height:100%;isolation:isolate;overflow:hidden;}
+#village-field {position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair;}
+.village-hud {position:absolute;top:max(10px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));
+  right:max(12px,env(safe-area-inset-right));max-width:565px;padding:9px 11px;border:1px solid #aa93636b;
+  background:#172320ef;box-shadow:0 5px 24px #111b1780;border-radius:9px;}
+.village-heading,.village-metrics,.village-drawer-head {display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.village-heading h2 {margin:0;color:#f1d8a6;font-size:clamp(17px,3.1vw,24px);line-height:1.2;}
+.village-heading p {margin:3px 0 0;color:#bfc9ba;font-size:12px;}
+.village-resources {margin:8px 0 5px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;}
+.village-resources span {padding:5px 4px;display:flex;justify-content:space-between;gap:4px;white-space:nowrap;
+  border-radius:4px;background:#2d3a32;color:#cccfbc;font-size:clamp(9px,2.8vw,13px);}
+.village-resources b {color:#fae1af;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;}
+.village-metrics {color:#d1ddcd;font-size:11px;flex-wrap:wrap;}
+#village-arrival[data-danger=true] {color:#ff9d8f;}
+.village-navigation {position:absolute;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));
+  display:grid;justify-items:end;gap:4px;}
+.village-navigation canvas {width:104px;height:104px;border:1px solid #af9768;box-shadow:0 4px 12px #10221d;cursor:pointer;}
+.village-navigation div,.village-quick {display:flex;flex-wrap:wrap;gap:4px;}
+#village-rts button {color:#f0e3cb;border:1px solid #8f805b;border-radius:5px;background:#222e28;padding:5px 9px;
+  min-height:34px;cursor:pointer;font:inherit;font-size:12px;touch-action:manipulation;}
+#village-rts button[aria-pressed=true] {background:#59664b;color:#fff0c6;border-color:#d9bb82;}
+#village-rts button:disabled {opacity:.5;cursor:default;}
+#village-rts button:focus-visible {outline:2px solid #ead18d;outline-offset:2px;}
+.village-drawer {position:absolute;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+  width:min(calc(100% - 20px),740px);background:#162520f0;border:1px solid #a187576e;border-radius:10px;
+  box-shadow:0 8px 30px #101917dd;padding:7px 9px;}
+.village-drawer[data-collapsed=true] :is(.village-tabs,#village-contents,#village-offline) {display:none;}
+#village-notice {margin:0 0 5px;color:#eed1a0;font-size:12px;line-height:1.3;}
+#village-selection {flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:#c6d0bf;}
+.village-tabs {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;margin:6px 0;}
+.village-tabs button {padding-inline:3px!important;}
+#village-contents {max-height:min(31vh,260px);overflow:auto;overscroll-behavior:contain;display:grid;gap:4px;}
+#village-contents p,#village-offline {margin:3px 0;color:#b9c7b8;font-size:11px;}
+.village-row {display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #7e8e752e;padding:4px 0;}
+.village-row strong,.village-row small {display:block;}
+.village-row strong {font-size:13px;color:#f0e2c9;}
+.village-row small {font-size:11px;color:#c5c8b8;line-height:1.3;}
+.village-row button {flex:none;}
+.village-defeat {position:absolute;z-index:3;inset:0;display:grid;place-items:center;padding:20px;text-align:center;
+  background:#361818a6;box-shadow:inset 0 0 160px #d35e4577;}
+.village-defeat div {align-self:center;max-width:450px;padding:18px 22px;background:#26191aeb;border:1px solid #c17967;border-radius:10px;}
+.village-defeat h2 {color:#ffd2b4;}
+@media(max-width:710px){
+  .village-navigation {top:calc(max(10px,env(safe-area-inset-top)) + 124px);}
+  .village-navigation canvas {width:77px;height:77px;}
+  .village-navigation div button {min-width:27px;padding-inline:4px!important;}
+  .village-metrics {gap:3px 7px;}
+}
+@media(max-height:480px){
+  #village-contents {max-height:22vh;}
+  .village-heading h2 {font-size:15px;}
+  .village-hud {max-width:55vw;}
+}

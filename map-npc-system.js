@@ -11,6 +11,7 @@ export const harborServices=Object.freeze({
   researcher:{name:'奧古斯都・亞歷山大',title:'首席研究員',culture:'medieval',origin:'羅馬與亞歷山大圖書館學者',mark:'研',reply:'帶回群島各地的素材，替帳號角色解鎖永久研究成果。'},
   confessor:{name:'阿努比斯使者・瑪特',title:'萬國祭壇／贖罪祭司',culture:'egypt',origin:'古埃及秤心審判官',mark:'秤',reply:'萬國祭壇可祈禱補充活力。若你的正義為負，也可在此捐獻贖罪。'},
   auction:{name:'美第奇・金算盤',title:'拍賣行總管',culture:'medieval',origin:'文藝復興銀行家',mark:'秤',reply:'群島各地的貨在這裡買賣。寄售成功後，記得回來領款。'},
+  steward:{name:'伊莎貝爾・遠垣',title:'領地總管',culture:'medieval',origin:'萬國樞紐拓土官',mark:'旗',reply:'從城鎮中心與一名村民開始，開墾你的專屬領地。'},
 });
 export const carterProfile={name:'成吉思・老車輪',title:'驛站車伕',culture:'steppe',origin:'歐亞草原驛站使者',mark:'車'};
 export const blackMarketProfile={name:'黑鬍子・灰帆',title:'黑市走私商',culture:'atlantic',origin:'加勒比海與大西洋海盜',mark:'錢'};

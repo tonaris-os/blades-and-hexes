@@ -87,6 +87,7 @@ import { visibleInterval } from './map-runtime-clock.js';
 import { mountFirstSteps } from './map-first-steps.js';
 import { currencyId } from './map-loot-catalog.js';
 import { gameAudio } from './map-procedural-audio.js';
+import { mountVillageRTS } from './map-village-rts-ui.js';
 import { mountAudioSettings } from './map-audio-settings.js';
 import { economySound,paintEnchantedBasic,beginEnchantPass,finishEnchantPass } from './map-economy-fx.js';
 import { loadLootArt,paintGroundLoot,paintPickupFlights,pickupFlightMs } from './map-loot-art.js';
@@ -544,6 +545,14 @@ function updateRouteButton() {
 }
 
 const carriage=new CarriageSystem({world:getRegion,layoutAt:createLayout});
+const village=mountVillageRTS({session:slotSession,loot,announce:announceCarriage,sound:id=>gameAudio.play(id,120),
+  enter(){
+    held.clear();joystick.cancel();stopHunt();stopManualAttack();clearGroundAim();
+    points=[];step=destination=pathJob=worldNavigation=null;
+    parkScene();
+  },
+  exit:requestFrame,
+});
 const carriageHud=byId('carriage-hud'), carriageHp=byId('carriage-hp'), carriageNotice=byId('carriage-notice');
 const carriageStage=scene.closest('.game');
 const discountTransport=fee=>discountedFare(fee,activeResearch.fare);
@@ -552,6 +561,7 @@ const quoteRestriction=route=>route.kind==='carriage'&&!loot.unlockedStations.in
   boardingRule(route.kind,route.to,traveler());
 const transportFacility=kind=>layout?.facilities?.find(item=>item.kind===kind);
 const carriageUI=mountCarriageUI({loot,world:getRegion,discount:discountTransport,rule:quoteRestriction,
+  visitVillage:slotSession?()=>{const carter=layout.station?.carter;if(carter&&canTalkTo(carter,2))village.open();}:null,
   ready:kind=>{
     const npc=kind==='carriage'?layout?.station?.carter:transportFacility(kind)?.npc;
     return Boolean(npc&&!carriage.active&&!returnChannel.channel&&canTalkTo(npc,2));
@@ -2591,6 +2601,10 @@ byId('sanctuary-revive')?.addEventListener('click',reviveAtChurch);
 
 function showTownNpc(npc) {
   if(!canTalkTo(npc,2)){setStatus('請靠近仍在此處的 NPC。');return false;}
+  if(npc.id==='steward'){
+    if(slotSession&&village.open())return true;
+    setStatus(slotSession?'領地存檔目前無法寫入。':'請從角色大廳選擇角色後再進入領地。');return false;
+  }
   if(npc.id==='researcher'){
     if(slotSession)return researchLab.open();
     setStatus('請從角色大廳選擇帳號角色，才能進行研究。');return false;
@@ -3466,11 +3480,15 @@ if(sandbox){
     },onComplete(){setStatus('初次遠征完成。往前探索青苔淺灘，收集材料和裝備。');gameAudio.play('quest',180);},
   });
   visibleInterval(persistAdventure,autosaveMs);
+  village.background();
+  visibleInterval(()=>village.background(),autosaveMs);
   visibleInterval(refreshResearch,1000);
   window.addEventListener('storage',refreshResearch);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshResearch();});
   addEventListener('pagehide',persistAdventure);
+  addEventListener('pagehide',()=>village.background(true));
   document.addEventListener('visibilitychange',()=>{if(document.hidden)persistAdventure();});
+  document.addEventListener('visibilitychange',()=>village.background(document.hidden));
 }else{
   const startRegion=getRegion(mode.startRegion)??mainTown;
   const startLayout=createLayout(startRegion);

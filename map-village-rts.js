@@ -1,0 +1,513 @@
+import { findPath,traceWalkable } from './map-path.js';
+import { resourceNames,resourceNodes,villageAges,villageBuildings,villageCampaigns,villageCaps,
+  villageCenter,villageFlag,villageOfflineHours,villageRaidInterval,villageSize,villageUnits } from './map-village-rts-data.js';
+
+const blank=()=>({food:0,wood:0,gold:0,stone:0});
+const int=(n,min,max,fallback=min)=>Number.isSafeInteger(n)?Math.max(min,Math.min(n,max)):fallback;
+const coord=n=>Number.isFinite(n)?Math.max(1,Math.min(villageSize-2,n)):60;
+const pos=value=>({x:coord(value?.x),y:coord(value?.y)});
+const tile=point=>({x:Math.round(point.x),y:Math.round(point.y)});
+const key=(x,y)=>x+','+y;
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const ready=building=>building.hp>0&&building.work<=0;
+const own=(list,k)=>typeof k==='string'&&Object.hasOwn(list,k);
+const armyMember=unit=>unit.kind!=='villager';
+const bagResources=raw=>Object.fromEntries(Object.keys(resourceNames).map(id=>[id,int(raw?.[id],0,1_000_000_000)]));
+const nearest=(items,at)=>items.reduce((best,next)=>!best||dist(at,next)<dist(at,best)?next:best,null);
+const clockSeconds=stamp=>Math.max(0,Math.floor(stamp/1000));
+const workerJobs=new Set(['idle','food','wood','gold','stone','build']);
+const militaryOrders=new Set(['patrol','hold','move','expedition']);
+const buildingLimit=4000;
+
+export function villageTerrain(x,y,enemy=false){
+  if(x<1||y<1||x>=119||y>=119||(enemy?false:x<38&&Math.sin(y*.12)*4+x<30&&y>24&&y<103))return 'water';
+  if(!enemy&&x>103&&y<28&&((x*17+y*19)%11)<4)return 'rock';
+  return 'land';
+}
+const makeBuilding=(id,kind,x,y,hp=villageBuildings[kind].hp,work=0)=>({id,kind,x,y,hp,work,queue:[]});
+const makeUnit=(id,kind,x,y)=>({id,kind,x,y,hp:villageUnits[kind].hp,
+  ...(kind==='villager'?{job:'idle',mode:'to',work:0,cargo:0,target:0,node:null}:{order:'patrol',step:id%4,to:null})});
+function newVillage(time,seed){
+  return {version:1,time,seq:2,age:0,seed,resources:blank(),
+    buildings:[makeBuilding(1,'center',villageCenter.x,villageCenter.y)],units:[makeUnit(2,'villager',60,65)],
+    nextRaid:time+villageRaidInterval,raid:null,campaign:null,victories:[],rewards:[],losses:0,lastEvent:null};
+}
+export function createVillage(now=Date.now(),random=Math.random){
+  return newVillage(clockSeconds(now),Math.max(1,Math.floor(random()*0x7fffffff)));
+}
+
+function cleanUnits(raw,cap,take){
+  if(!Array.isArray(raw))return [];
+  return raw.filter(row=>row&&own(villageUnits,row.kind)&&take(row.kind)&&Number.isSafeInteger(row.id)&&row.id>0&&row.hp>0)
+    .slice(0,cap).map(row=>{
+      const {x,y}=pos(row),unit=makeUnit(int(row.id,1,1e9),row.kind,x,y);
+      unit.hp=int(row.hp,1,10000);
+      if(row.kind==='villager'){
+        unit.job=workerJobs.has(row.job)?row.job:'idle';
+        unit.mode=['to','work','back'].includes(row.mode)?row.mode:'to';
+        unit.work=int(row.work,unit.mode==='work'?1:0,20);unit.cargo=int(row.cargo,0,30);
+        if(own(resourceNames,row.carryKind))unit.carryKind=row.carryKind;
+        unit.target=int(row.target,0,1e9);
+        unit.node=resourceNodes.some(node=>node.id===row.node)?row.node:null;
+      }else{
+        unit.order=militaryOrders.has(row.order)?row.order:'patrol';
+        unit.step=int(row.step,0,3);unit.to=row.to?pos(row.to):null;
+      }
+      return unit;
+    });
+}
+
+export function cleanVillage(raw,now=Date.now()){
+  if(!raw||typeof raw!=='object')return null;
+  const stamp=clockSeconds(now),time=int(raw.time,0,stamp,stamp);
+  const data=newVillage(time,int(raw.seed,1,0x7fffffff,1));
+  data.seq=int(raw.seq,2,1e9);
+  data.age=int(raw.age,0,3);
+  data.losses=int(raw.losses,0,1e9);
+  data.resources=bagResources(raw.resources);
+  const seen=new Set();
+  const accept=id=>Number.isSafeInteger(id)&&id>0&&!seen.has(id)&&seen.add(id);
+  const buildings=(Array.isArray(raw.buildings)?raw.buildings:[]).filter(b=>b&&own(villageBuildings,b.kind)&&b.hp>0&&accept(b.id))
+    .slice(0,villageCaps.buildings).map(b=>{
+      const point=tile(pos(b)),def=villageBuildings[b.kind];
+      const entry=makeBuilding(b.id,b.kind,point.x,point.y,int(b.hp,1,buildingLimit),int(b.work,0,def.seconds));
+      entry.queue=(Array.isArray(b.queue)?b.queue:[]).filter(q=>
+        q&&((own(villageUnits,q.kind)&&villageUnits[q.kind].building===b.kind)||
+        (b.kind==='center'&&q.kind==='age'&&q.age===data.age+1&&q.age<4))).slice(0,8)
+        .map(q=>({kind:q.kind,age:q.age,work:int(q.work,1,90,1)}));
+      return entry;
+    });
+  if(buildings.some(b=>b.kind==='center'))data.buildings=buildings;
+  data.units=[...cleanUnits(raw.units,villageCaps.villagers,k=>k==='villager'),
+    ...cleanUnits(raw.units,villageCaps.army,k=>k!=='villager'&&villageUnits[k].building!=='enemy')].filter(unit=>accept(unit.id));
+  if(!data.units.length&&!Array.isArray(raw.units))data.units=[makeUnit(2,'villager',60,65)];
+  data.seq=Math.max(data.seq,...data.buildings.map(b=>b.id),...data.units.map(u=>u.id),2);
+  data.nextRaid=int(raw.nextRaid,time,time+3600,time+villageRaidInterval);
+  data.victories=Array.isArray(raw.victories)?[...new Set(raw.victories.filter(k=>own(villageCampaigns,k)))]:[];
+  data.rewards=Array.isArray(raw.rewards)?raw.rewards.filter(row=>row&&own(villageCampaigns,row.site)&&
+    typeof row.id==='string'&&/^siege-\d+-\d+$/.test(row.id)).slice(-100).map(({id,site})=>({id,site})):[];
+  if(raw.raid&&['raiders','demons','counter'].includes(raw.raid.kind)){
+    const units=cleanUnits(raw.raid.units,20,k=>villageUnits[k].building==='enemy');
+    if(units.length)data.raid={kind:raw.raid.kind,units};
+  }
+  if(raw.campaign&&own(villageCampaigns,raw.campaign.site)){
+    const row=raw.campaign,site=villageCampaigns[row.site];
+    const ids=[...new Set(Array.isArray(row.ids)?row.ids:[])].filter(id=>data.units.some(u=>u.id===id&&armyMember(u)));
+    if(ids.length)data.campaign={site:row.site,ids,started:int(row.started,0,time,time),
+      gate:int(row.gate,0,site.gate),towers:[0,1].map(i=>int(row.towers?.[i],0,site.tower)),
+      center:int(row.center,1,site.center),guards:cleanUnits(row.guards,20,k=>k!=='villager'),
+      focus:['gate','tower0','tower1','center','guards'].includes(row.focus)?row.focus:null};
+  }
+  for(const u of data.units)if(u.order==='expedition'&&!data.campaign?.ids.includes(u.id))u.order='patrol';
+  for(const u of [...data.raid?.units??[],...data.campaign?.guards??[]])data.seq=Math.max(data.seq,u.id);
+  if(raw.lastEvent&&typeof raw.lastEvent.text==='string')data.lastEvent={text:raw.lastEvent.text.slice(0,150),
+    loss:int(raw.lastEvent.loss,0,data.losses),at:int(raw.lastEvent.at,0,time)};
+  return data;
+}
+
+function buildingHp(kind,age){
+  return Math.round(villageBuildings[kind].hp*(1+age*(['wall','gate','tower'].includes(kind) ? .30 : .15)));
+}
+const unitHp=(kind,age)=>Math.round(villageUnits[kind].hp*(1+age*.08));
+const capacity=state=>Math.min(villageCaps.villagers+villageCaps.army,state.buildings.reduce((n,b)=>n+(ready(b)?villageBuildings[b.kind].housing??0:0),0));
+export function villagePopulation(state){
+  const jobs=state.buildings.flatMap(b=>b.queue).filter(q=>q.kind!=='age');
+  const villagers=state.units.filter(u=>!armyMember(u)).length;
+  return {villagers,army:state.units.length-villagers,housing:capacity(state),
+    queuedVillagers:jobs.filter(q=>q.kind==='villager').length,queuedArmy:jobs.filter(q=>q.kind!=='villager').length};
+}
+
+export function footprint(kind,x,y){
+  const {w,h}=villageBuildings[kind];
+  return {left:x-Math.floor(w/2),right:x+Math.ceil(w/2)-1,top:y-Math.floor(h/2),bottom:y+Math.ceil(h/2)-1};
+}
+function boundsCells(kind,x,y){
+  const {left,right,top,bottom}=footprint(kind,x,y);
+  const cells=[];
+  for(let a=left;a<=right;a++)for(let b=top;b<=bottom;b++)cells.push({x:a,y:b});
+  return cells;
+}
+export function canPlaceVillageBuilding(state,kind,x,y){
+  if(!own(villageBuildings,kind)||kind==='center'||!Number.isInteger(x)||!Number.isInteger(y)||
+    state.buildings.length>=villageCaps.buildings||dist(villageCenter,{x,y})>47||villageBuildings[kind].age>state.age)return false;
+  const occupied=new Set(state.buildings.flatMap(b=>boundsCells(b.kind,b.x,b.y).map(c=>key(c.x,c.y))));
+  return boundsCells(kind,x,y).every(p=>villageTerrain(p.x,p.y)==='land'&&!occupied.has(key(p.x,p.y))&&
+    !resourceNodes.some(resource=>dist(resource,p)<2)&&dist(villageFlag,p)>.5&&
+    !state.units.some(u=>u.order!=='expedition'&&dist(u,p)<.8));
+}
+export const canAffordVillage=(state,cost)=>Object.entries(cost).every(([id,n])=>state.resources[id]>=n);
+function spend(state,cost){
+  if(!canAffordVillage(state,cost))return false;
+  for(const [id,n] of Object.entries(cost))state.resources[id]-=n;
+  return true;
+}
+function deposit(state,items){
+  for(const [id,n] of Object.entries(items))state.resources[id]=Math.min(1e9,state.resources[id]+n);
+}
+function notify(state,text,loss=0){
+  state.lastEvent={text,at:state.time,loss};
+}
+function random(state){
+  state.seed=(Math.imul(48271,state.seed)>>>0)%0x7fffffff||1;
+  return state.seed/0x7fffffff;
+}
+const findCenter=state=>state.buildings.find(b=>b.kind==='center');
+const halt=worker=>Object.assign(worker,{job:'idle',mode:'to',work:0,target:0,node:null});
+const workerAt=(state,id)=>state.units.find(u=>u.kind==='villager'&&u.id===id);
+const live=(items)=>items.filter(item=>item.hp>0);
+
+export function villageOrder(state,order){
+  const {type,id,kind}=order;
+  const urban=state.buildings.find(b=>b.id===id);
+  const workers=state.units.filter(u=>u.kind==='villager');
+  const soldiers=state.units.filter(u=>armyMember(u)&&u.order!=='expedition'&&order.ids?.includes(u.id));
+  if(type==='job'){
+    if(!own(resourceNames,kind))return 'invalid';
+    const selected=id==='all'?workers:[workerAt(state,id)].filter(Boolean);
+    const farm=kind==='food'&&state.buildings.find(b=>b.id===order.farm&&b.kind==='farm'&&ready(b));
+    for(const worker of selected)Object.assign(worker,{job:kind,mode:worker.cargo?'back':'to',work:0,target:farm?.id??0,
+      node:resourceNodes.some(n=>n.id===order.node&&n.kind===kind)?order.node:null});
+    return selected.length?'success':'worker';
+  }
+  if(type==='build'){
+    const worker=workerAt(state,order.worker)??workers.find(u=>u.job!=='build');
+    if(!worker)return 'worker';
+    if(!canPlaceVillageBuilding(state,kind,order.x,order.y))return 'place';
+    const def=villageBuildings[kind];
+    if(!spend(state,def.cost))return 'funds';
+    const building=makeBuilding(++state.seq,kind,order.x,order.y,Math.ceil(def.hp/3),def.seconds);
+    state.buildings.push(building);
+    Object.assign(worker,{job:'build',target:building.id,work:0,mode:'to'});
+    return 'success';
+  }
+  if(type==='resume'){
+    const worker=workerAt(state,order.worker);
+    if(!urban?.work||!worker)return 'worker';
+    Object.assign(worker,{job:'build',target:urban.id,work:0,mode:'to'});
+    return 'success';
+  }
+  if(type==='train'){
+    const def=own(villageUnits,kind)&&villageUnits[kind];
+    if(!def||!urban||!ready(urban)||urban.kind!==def.building||state.age<def.age||urban.queue.length>=8)return 'locked';
+    const {villagers,army,housing,queuedVillagers,queuedArmy}=villagePopulation(state);
+    if(state.units.length+queuedVillagers+queuedArmy>=housing||(
+      kind==='villager'?villagers+queuedVillagers>=villageCaps.villagers:army+queuedArmy>=villageCaps.army))return 'cap';
+    if(!spend(state,def.cost))return 'funds';
+    urban.queue.push({kind,work:def.seconds});
+    return 'success';
+  }
+  if(type==='upgrade'){
+    const unit=soldiers[0],next=unit&&villageUnits[unit.kind].upgrade;
+    if(!next||state.age<villageUnits[next].age)return 'locked';
+    const readyCount=soldiers.filter(u=>u.kind===unit.kind);
+    if(!spend(state,{food:20*readyCount.length,gold:18*readyCount.length}))return 'funds';
+    for(const soldier of readyCount){
+      soldier.kind=next;
+      soldier.hp=unitHp(next,state.age);
+    }
+    return 'success';
+  }
+  if(type==='age'){
+    const center=findCenter(state),next=villageAges[state.age+1];
+    if(!next||!center||center.queue.length>=8||center.queue.some(q=>q.kind==='age')||
+      !next.requires.every(k=>state.buildings.some(b=>b.kind===k&&ready(b))))return 'locked';
+    if(!spend(state,next.cost))return 'funds';
+    center.queue.push({kind:'age',age:state.age+1,work:next.seconds});
+    return 'success';
+  }
+  if(type==='military'){
+    if(!soldiers.length||!['patrol','hold','move'].includes(kind))return 'army';
+    for(const unit of soldiers){unit.order=kind;unit.to=kind==='move'?pos(order.to):null;}
+    return 'success';
+  }
+  if(type==='siege'){
+    const site=own(villageCampaigns,kind)&&villageCampaigns[kind];
+    if(!site||state.campaign||state.age<site.age||state.rewards.length>=100)return 'locked';
+    if(!soldiers.some(u=>villageUnits[u.kind].family==='siege')||soldiers.length<3)return 'siege';
+    const ids=soldiers.slice(0,villageCaps.army).map((u,index)=>{
+      u.order='expedition';u.to=null;u.x=36-(villageUnits[u.kind].family==='siege'?4:0)-(index%3);
+      u.y=57+(index%8);return u.id;
+    });
+    state.campaign={site:kind,ids,started:state.time,gate:site.gate,towers:[site.tower,site.tower],center:site.center,focus:null,
+      guards:site.guards.map((unit,index)=>makeUnit(++state.seq,unit,70+index%4,53+index*2))};
+    notify(state,'遠征軍已抵達 '+site.name+'。先攻破城門，再拆除兩座箭塔。');
+    return 'success';
+  }
+  if(type==='focus'&&state.campaign&&['gate','tower0','tower1','center','guards'].includes(kind)){
+    state.campaign.focus=kind;return 'success';
+  }
+  return 'invalid';
+}
+
+function boardFor(state,raiders=false){
+  const blocked=new Set(state.buildings.filter(b=>b.hp>0&&(b.kind!=='gate'||raiders)&&b.kind!=='farm')
+    .flatMap(b=>boundsCells(b.kind,b.x,b.y).map(p=>key(p.x,p.y))));
+  return {getCell:(x,y)=>({blocked:villageTerrain(x,y)!=='land'||blocked.has(key(x,y))})};
+}
+function doorstep(board,kind,building,from){
+  const {left,right,top,bottom}=footprint(kind,building.x,building.y),cells=[];
+  for(let x=left-1;x<=right+1;x++)for(let y=top-1;y<=bottom+1;y++)
+    if((x===left-1||x===right+1||y===top-1||y===bottom+1)&&!board.getCell(x,y).blocked)cells.push({x,y});
+  return nearest(cells,from);
+}
+function move(unit,target,distance,board,paths){
+  if(!target)return false;
+  if(dist(unit,target)<.27)return true;
+  let travel=distance;
+  while(travel>.01){
+    let next=target;
+    if(board){
+      const start=tile(unit),end=tile(target),direct=dist(unit,target)<=travel?target:
+        {x:unit.x+(target.x-unit.x)*travel/dist(unit,target),y:unit.y+(target.y-unit.y)*travel/dist(unit,target)};
+      if(!traceWalkable(board,unit,direct)){
+        let route=paths.get(unit.id);
+        if(!route||route.x!==end.x||route.y!==end.y){
+          const nodes=findPath(board,start,end,undefined,700);
+          route={...end,nodes:nodes??[]};paths.set(unit.id,route);
+        }
+        while(route.nodes.length&&dist(unit,route.nodes[0])<.27)route.nodes.shift();
+        next=route.nodes[0];
+        if(!next||!traceWalkable(board,unit,next)){paths.delete(unit.id);return false;}
+      }
+    }
+    const span=dist(unit,next);
+    if(span<.01)return true;
+    const taken=Math.min(travel,span);
+    unit.x+=(next.x-unit.x)*taken/span;
+    unit.y+=(next.y-unit.y)*taken/span;
+    travel-=taken;
+    if(dist(unit,target)<.27)return true;
+  }
+  return false;
+}
+
+function workVillagers(state,board,paths){
+  const center=findCenter(state);
+  for(const worker of state.units.filter(u=>u.kind==='villager'&&u.hp>0)){
+    if(worker.job==='idle')continue;
+    const walk=target=>move(worker,target,villageUnits.villager.speed,board,paths);
+    if(worker.job==='build'){
+      const building=state.buildings.find(b=>b.id===worker.target&&b.hp>0&&b.work>0);
+      if(!building){halt(worker);continue;}
+      if(walk(doorstep(board,building.kind,building,worker))&&!--building.work){
+        building.hp=buildingHp(building.kind,state.age);halt(worker);
+        if(!['wall','gate'].includes(building.kind))notify(state,villageBuildings[building.kind].name+' 已完工。');
+      }
+      continue;
+    }
+    if(worker.mode==='back'){
+      const kind=worker.carryKind??worker.job;
+      const depot=nearest(state.buildings.filter(b=>ready(b)&&villageBuildings[b.kind].depot?.includes(kind)),worker)??center;
+      if(walk(doorstep(board,depot.kind,depot,worker))){
+        deposit(state,{[kind]:worker.cargo});
+        worker.cargo=0;worker.mode='to';worker.carryKind=null;
+      }
+      continue;
+    }
+    const farms=worker.job==='food'?state.buildings.filter(b=>b.kind==='farm'&&ready(b)):[];
+    const node=farms.find(b=>b.id===worker.target)??resourceNodes.find(n=>n.id===worker.node)??
+      nearest([...farms,...resourceNodes.filter(n=>n.kind===worker.job)],worker);
+    if(worker.mode==='to'&&walk(node)){worker.mode='work';worker.work=worker.job==='stone'?4:3;}
+    else if(worker.mode==='work'&&!--worker.work){
+      worker.cargo=worker.job==='wood'?18:worker.job==='food'?16:worker.job==='gold'?14:12;
+      worker.carryKind=worker.job;worker.mode='back';
+    }
+  }
+}
+
+function workQueues(state,board){
+  for(const building of state.buildings.filter(ready)){
+    const current=building.queue[0];
+    if(!current||--current.work>0)continue;
+    if(current.kind==='age'){
+      const old=state.age;
+      state.age=current.age;building.queue.shift();
+      for(const b of state.buildings.filter(ready))b.hp+=buildingHp(b.kind,state.age)-buildingHp(b.kind,old);
+      for(const u of state.units)u.hp+=unitHp(u.kind,state.age)-unitHp(u.kind,old);
+      notify(state,'已進入'+villageAges[state.age].name+'。');
+      continue;
+    }
+    const spawn=doorstep(board,building.kind,building,villageFlag);
+    if(spawn&&state.units.length<capacity(state)&&
+      state.units.filter(u=>u.kind==='villager').length+(current.kind==='villager'?1:0)<=villageCaps.villagers&&
+      state.units.filter(armyMember).length+(current.kind!=='villager'?1:0)<=villageCaps.army){
+      building.queue.shift();
+      const unit=makeUnit(++state.seq,current.kind,spawn.x,spawn.y);
+      unit.hp=unitHp(unit.kind,state.age);
+      state.units.push(unit);
+    }else current.work=1;
+  }
+}
+
+function contact(state,source,target,kind,enemy=false,fort=false){
+  if(state.impacts.length<54)state.impacts.push({from:{x:source.x,y:source.y},to:{x:target.x,y:target.y},kind,enemy,fort});
+}
+function attackUnit(state,source,target,age=0,enemy=false,fort=false){
+  const type=villageUnits[source.kind];
+  target.hp-=Math.round(type.attack*(1+age*.10)*(type.counter===villageUnits[target.kind].family?2.55:1));
+  contact(state,source,target,type.family,enemy,fort);
+}
+function localArmy(state,board,paths){
+  const enemy=state.raid?.units??[];
+  const buildings=state.buildings;
+  const edge=Math.min(33,Math.max(10,...buildings.map(b=>Math.ceil(dist(villageCenter,b))+4)));
+  const rounds=[{x:60-edge,y:60-edge},{x:60+edge,y:60-edge},{x:60+edge,y:60+edge},{x:60-edge,y:60+edge}];
+  const force=state.units.filter(u=>armyMember(u)&&u.order!=='expedition'&&u.hp>0);
+  for(const [index,soldier] of force.entries()){
+    const def=villageUnits[soldier.kind],target=nearest(live(enemy).filter(u=>dist(u,soldier)<18),soldier);
+    if(target&&dist(soldier,target)<=def.range){attackUnit(state,soldier,target,state.age);continue;}
+    if(target&&soldier.order!=='hold'){move(soldier,target,def.speed,board,paths);continue;}
+    if(soldier.order==='patrol'){
+      const corner=rounds[soldier.step];
+      const lane={x:corner.x+(index%5-2)*1.1,y:corner.y+(Math.floor(index/5)%5-2)*1.1};
+      if(move(soldier,lane,def.speed,board,paths))soldier.step=(soldier.step+1)%4;
+    }
+    if(soldier.order==='move'&&move(soldier,soldier.to,def.speed,board,paths)){soldier.order='hold';soldier.to=null;}
+  }
+  for(const tower of buildings.filter(b=>b.kind==='tower'&&ready(b))){
+    const def=villageBuildings.tower,target=nearest(live(enemy),tower);
+    if(target&&dist(tower,target)<=def.range){
+      target.hp-=def.attack+state.age*3;
+      contact(state,tower,target,'tower');
+    }
+  }
+}
+function raidStart(state,counter=false){
+  const dir=Math.floor(random(state)*4),edge=25;
+  const at=[{x:60,y:edge},{x:119-edge,y:60},{x:60,y:119-edge},{x:edge+8,y:60}][dir];
+  const demons=counter||random(state)>.55;
+  const count=counter?Math.min(17,6+state.age*3):Math.min(13,2+state.age*2+Math.floor(random(state)*3));
+  const units=Array.from({length:count},(_,i)=>{
+    const unit=makeUnit(++state.seq,demons?'demon':'raider',at.x+(i%5)-2,at.y+Math.floor(i/5));
+    if(counter)unit.hp+=20;
+    return unit;
+  });
+  const existing=state.raid?.units??[];
+  state.raid={kind:counter?'counter':demons?'demons':'raiders',units:[...existing,...units].slice(0,20)};
+  notify(state,counter?'遠征軍覆沒，敵對城寨已派軍反攻你的城鎮中心！':demons?'妖魔軍團正從領地邊緣進攻！':'發現海盜掠奪隊，守軍已開始迎敵！');
+}
+function fightRaid(state,board,paths){
+  if(!state.raid)return;
+  const units=state.units.filter(u=>armyMember(u)&&u.order!=='expedition'&&u.hp>0);
+  for(const enemy of live(state.raid.units)){
+    const def=villageUnits[enemy.kind];
+    const rival=nearest(units.filter(u=>u.hp>0&&dist(u,enemy)<7),enemy);
+    if(rival&&dist(rival,enemy)<def.range+.35){attackUnit(state,enemy,rival,0,true);continue;}
+    const landmark=nearest(state.buildings.filter(b=>b.hp>0),enemy);
+    if(!landmark)continue;
+    const gate=nearest(state.buildings.filter(b=>b.hp>0&&['wall','gate'].includes(b.kind)&&dist(b,enemy)<5.5),enemy);
+    const target=gate??landmark,edge=doorstep(board,target.kind,target,enemy);
+    if(edge&&dist(enemy,edge)<1.4){target.hp-=def.attack;contact(state,enemy,target,'infantry',true);}
+    else if(!move(enemy,rival??edge,def.speed,board,paths)&&gate&&dist(enemy,gate)<3)gate.hp-=def.attack;
+  }
+  state.raid.units=live(state.raid.units);
+  if(!state.raid.units.length){state.raid=null;notify(state,'襲擊已擊退。');}
+}
+
+export const siegeStructures={gate:{x:64,y:61},tower0:{x:76,y:53},tower1:{x:76,y:69},center:{x:89,y:61}};
+function fightSiege(state){
+  const battle=state.campaign;
+  if(!battle)return;
+  const site=villageCampaigns[battle.site];
+  const army=()=>state.units.filter(u=>u.hp>0&&battle.ids.includes(u.id));
+  const paths=new Map();
+  const fortBoard={getCell(x,y){
+    const border=(x===64&&y>=39&&y<=82)&&!(battle.gate<=0&&y>=59&&y<=63);
+    return {blocked:border||villageTerrain(x,y,true)!=='land'};
+  }};
+  const stages=battle.gate>0?['gate']:battle.towers.some(n=>n>0)?['tower0','tower1'].filter(k=>battle.towers[Number(k.at(-1))]>0):['center'];
+  const hp=id=>id==='gate'?battle.gate:id==='center'?battle.center:battle.towers[Number(id.at(-1))];
+  function reduce(id,power){
+    const value=Math.max(0,hp(id)-power);
+    if(id==='gate')battle.gate=value;
+    else if(id==='center')battle.center=value;
+    else battle.towers[Number(id.at(-1))]=value;
+  }
+  for(const unit of army()){
+    const def=villageUnits[unit.kind],siege=def.family==='siege';
+    const foe=nearest(live(battle.guards).filter(u=>dist(unit,u)<def.range+4),unit);
+    const focus=stages.includes(battle.focus)?battle.focus:nearest(stages.map(id=>({...siegeStructures[id],id})),unit).id;
+    const point=siegeStructures[focus];
+    if(hp(focus)>0&&siege&&dist(unit,point)<=def.range){
+      reduce(focus,Math.round(def.attack*def.buildingPower*(1+state.age*.12)));
+      contact(state,unit,point,unit.kind,false,true);
+      if(def.splash)for(const guard of live(battle.guards))if(dist(guard,point)<=def.splash)guard.hp-=def.attack;
+    }else if(foe&&def.family!=='siege'&&dist(foe,unit)<=def.range){attackUnit(state,unit,foe,state.age,false,true);}
+    else if(foe&&def.family!=='siege'&&(battle.focus==='guards'||dist(unit,foe)<4)){move(unit,foe,def.speed,fortBoard,paths);}
+    else if(!siege&&focus==='center'&&dist(unit,point)<=def.range+1){
+      reduce(focus,Math.round(def.attack*.75));
+      contact(state,unit,point,def.family,false,true);
+    }else{
+      const goal=battle.gate>0?{x:62,y:point.y}:point;
+      move(unit,goal,def.speed,fortBoard,paths);
+    }
+  }
+  for(const guard of live(battle.guards)){
+    const def=villageUnits[guard.kind],opponents=army();
+    const frontline=opponents.filter(u=>villageUnits[u.kind].family!=='siege'&&dist(u,guard)<12);
+    const target=nearest(frontline.length?frontline:opponents,guard);
+    if(!target)break;
+    if(dist(target,guard)<=def.range)attackUnit(state,guard,target,site.age,true,true);
+    else{
+      const goal=battle.gate>0&&target.x<64?{x:65,y:Math.max(53,Math.min(69,target.y))}:target;
+      move(guard,goal,def.speed,fortBoard,paths);
+    }
+  }
+  for(let i=0;i<2;i++)if(battle.towers[i]>0){
+    const point=siegeStructures['tower'+i],target=nearest(army(),point);
+    if(target&&dist(point,target)<=14){target.hp-=10+site.age*3;contact(state,point,target,'tower',true,true);}
+  }
+  battle.guards=live(battle.guards);
+  if(!battle.center){
+    for(const u of army()){u.order='patrol';u.x=65+u.id%3;u.y=64+u.id%4;}
+    deposit(state,site.resources);
+    state.rewards.push({site:battle.site,id:'siege-'+state.time+'-'+(++state.seq)});
+    if(!state.victories.includes(battle.site))state.victories.push(battle.site);
+    state.campaign=null;notify(state,'攻陷 '+site.name+'！戰利品與稱號已結算。');
+  }else if(!army().length){
+    state.campaign=null;raidStart(state,true);
+  }else if(!army().some(u=>villageUnits[u.kind].family==='siege')&&(battle.gate||battle.towers.some(Boolean))){
+    if(state.time-battle.started<150)return;
+    for(const u of army())u.hp=0;
+    state.campaign=null;raidStart(state,true);
+  }
+}
+
+function collapse(state){
+  const {victories,rewards,time,seed,losses,seq}=state;
+  Object.assign(state,newVillage(time,seed),{victories,rewards,losses:losses+1,seq});
+  notify(state,'你的城鎮中心已被夷為平地，文明火種熄滅，領地退回黑暗時代！',state.losses);
+}
+export function advanceVillage(state,now=Date.now(),maxSteps=Infinity){
+  const target=clockSeconds(now);
+  if(target<=state.time)return false;
+  const floor=target-villageOfflineHours*3600;
+  state.impacts=[];
+  if(floor>state.time){state.nextRaid+=floor-state.time;state.time=floor;}
+  let paths=new Map(),attackPaths=new Map(),board,raidBoard,buildingSignature='';
+  for(let steps=0;state.time<target&&steps<maxSteps;steps++){
+    state.impacts.length=0;
+    const town=state.buildings,hasActivity=state.raid||state.campaign||town.some(b=>b.queue.length)||
+      state.units.some(u=>u.job&&u.job!=='idle'||armyMember(u))||town.filter(ready).length>=3;
+    if(!hasActivity){state.time=target;state.nextRaid=target+villageRaidInterval;break;}
+    state.time++;
+    const signature=town.map(b=>b.id).join(',');
+    if(signature!==buildingSignature){
+      board=boardFor(state);raidBoard=boardFor(state,true);buildingSignature=signature;
+      paths=new Map();attackPaths=new Map();
+    }
+    if(state.time>=state.nextRaid){
+      state.nextRaid=state.time+villageRaidInterval+Math.floor(random(state)*120);
+      if(!state.raid&&town.filter(ready).length>=3)raidStart(state);
+    }
+    workVillagers(state,board,paths);
+    workQueues(state,board);
+    localArmy(state,board,paths);
+    fightRaid(state,raidBoard,attackPaths);
+    fightSiege(state);
+    if(!findCenter(state)?.hp||findCenter(state).hp<0){collapse(state);buildingSignature='';continue;}
+    state.units=live(state.units);
+    state.buildings=live(state.buildings);
+  }
+  return true;
+}

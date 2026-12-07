@@ -15,6 +15,7 @@ const looks={
   carter:['greatsword','#a08661','#3c5043','#caa46b'],
   researcher:['mage','#716890','#314148','#e3ca90'],
   auction:['alchemist','#ac9362','#4f3d4d','#edd794'],
+  steward:['knight','#8e805b','#40584e','#f0cb8e'],
   blackmarket:['ninja','#465470','#222837','#85b6b0'],
   scout:['greatsword','#916458','#3f4a4c','#b6aa84'],
   'sanctuary-priest':['priest','#a78555','#4d455c','#f0cc87'],

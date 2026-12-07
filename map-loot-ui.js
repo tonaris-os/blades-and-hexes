@@ -384,8 +384,8 @@ export function mountLootPane({
       if(result.status==='success')openRewardBox?.();
       showBag();refreshScene();return;
     }
-    if(item?.effect==='epic_cache'){
-      const result=loot.openEpicCache(roleAt());
+    if(['epic_cache','village_cache'].includes(item?.effect)){
+      const result=item.effect==='village_cache'?loot.openVillageCache(roleAt()):loot.openEpicCache(roleAt());
       feedback.textContent=result.status==='success'?'已取得 '+gearLabel(result.gear)+'。':
         result.status==='weight'?'背包負重不足。':economyMessage(result);
       if(result.status==='success')openRewardBox?.();

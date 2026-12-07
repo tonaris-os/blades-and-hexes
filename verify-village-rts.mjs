@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict';
+import { advanceVillage,canPlaceVillageBuilding,cleanVillage,createVillage,villageOrder,villagePopulation } from './map-village-rts.js';
+import { resourceNodes,villageAges,villageBuildings,villageCampaigns,villageCaps,villageUnits } from './map-village-rts-data.js';
+import { createLootStore } from './map-loot.js';
+import { getTome } from './map-universal-tomes.js';
+import { createLayout } from './map-layout.js';
+import { getRegion,mainTown } from './map-world.js';
+import { findPath } from './map-path.js';
+import { SaveManager } from './map-save.js';
+
+const start=1_800_000_000_000;
+const begin=()=>createVillage(start,()=>.37);
+const order=(state,type,options={})=>villageOrder(state,{type,...options});
+const second=(state,time)=>advanceVillage(state,start+time*1000);
+const sign=(state,kind,index=0)=>{
+  const def=villageUnits[kind];
+  return {id:++state.seq,kind,x:62+index%3,y:64+index%4,hp:Math.round(def.hp*(1+state.age*.08)),step:0,order:'patrol'};
+};
+function erected(state,kind,index=0){
+  const building={id:++state.seq,kind,x:63+index%5*3,y:46+Math.floor(index/5)*4,
+    hp:villageBuildings[kind].hp,work:0,queue:[]};
+  state.buildings.push(building);return building;
+}
+const treasury={food:5000,wood:5000,gold:5000,stone:5000};
+
+const original=begin(),harbor=createLayout(mainTown),steward=harbor.npcs.find(npc=>npc.id==='steward');
+assert.ok(steward&&findPath(harbor,mainTown.spawn,steward.approach));
+assert.deepEqual(original.buildings.map(row=>row.kind),['center']);
+assert.equal(original.units.length,1);
+assert.deepEqual(original.resources,{food:0,wood:0,gold:0,stone:0});
+assert.equal(order(original,'train',{id:1,kind:'villager'}),'cap');
+assert.equal(order(original,'build',{kind:'house',x:64,y:65}),'funds');
+assert.equal(order(original,'job',{id:2,kind:'wood'}),'success');
+second(original,35);
+assert.ok(original.resources.wood>=35);
+assert.ok(resourceNodes.some(n=>n.kind==='wood'));
+assert.equal(canPlaceVillageBuilding(original,'house',60,60),false);
+assert.equal(order(original,'build',{kind:'house',x:64,y:65,worker:2}),'success');
+assert.equal(original.buildings[1].work,12);
+second(original,59);
+assert.equal(original.buildings[1].work,0);
+assert.equal(villagePopulation(original).housing,11);
+assert.equal(order(original,'job',{id:2,kind:'food'}),'success');
+const serialized=structuredClone(original);
+second(original,100);
+const loaded=cleanVillage(serialized,start+100_000);
+second(loaded,100);
+assert.deepEqual(loaded.resources,original.resources);
+assert.ok(loaded.resources.food>=40);
+assert.equal(order(loaded,'train',{id:1,kind:'villager'}),'success');
+second(loaded,120);
+assert.equal(villagePopulation(loaded).villagers,2);
+assert.equal(villagePopulation(loaded).queuedVillagers,0);
+
+const levels=begin();levels.resources={...treasury};
+levels.nextRaid+=3600;
+assert.equal(order(levels,'age'),'locked');
+for(const [index,kind] of ['house','mill','barracks','range','stable','mine','workshop','tower','gate'].entries())erected(levels,kind,index);
+for(let i=1;i<4;i++){
+  assert.equal(order(levels,'age'),'success');
+  second(levels,levels.time-start/1000+villageAges[i].seconds);
+  assert.equal(levels.age,i);
+}
+assert.ok(levels.buildings.find(b=>b.kind==='gate').hp>villageBuildings.gate.hp);
+const barracks=levels.buildings.find(b=>b.kind==='barracks');
+assert.equal(order(levels,'train',{id:barracks.id,kind:'militia'}),'success');
+second(levels,levels.time-start/1000+20);
+const newRecruit=levels.units.find(u=>u.kind==='militia');
+assert.equal(newRecruit.order,'patrol');
+assert.equal(order(levels,'upgrade',{ids:[newRecruit.id]}),'success');
+assert.equal(newRecruit.kind,'sword');
+const fullyHoused=begin();fullyHoused.resources={...treasury};
+for(let i=0;i<6;i++)erected(fullyHoused,'house',i);
+const barr=erected(fullyHoused,'barracks',7);
+for(let i=1;i<villageCaps.villagers;i++)fullyHoused.units.push({id:++fullyHoused.seq,kind:'villager',x:61,y:61,hp:42,job:'idle'});
+for(let i=0;i<49;i++)fullyHoused.units.push(sign(fullyHoused,'militia',i));
+assert.equal(order(fullyHoused,'train',{id:1,kind:'villager'}),'cap');
+assert.equal(order(fullyHoused,'train',{id:barr.id,kind:'militia'}),'success');
+assert.equal(order(fullyHoused,'train',{id:barr.id,kind:'militia'}),'cap');
+
+const patrol=begin();patrol.age=2;patrol.nextRaid=patrol.time+1;
+for(let i=0;i<4;i++)erected(patrol,'tower',i);
+patrol.units.push(...Array.from({length:18},(_,i)=>sign(patrol,'knight',i)));
+second(patrol,1);
+assert.ok(patrol.raid?.units.length>=3);
+const marching=patrol.units.at(-1).x;
+second(patrol,90);
+assert.equal(patrol.raid,null);
+assert.notEqual(patrol.units.at(-1).x,marching);
+assert.equal(patrol.losses,0);
+
+for(const [site,def] of Object.entries(villageCampaigns)){
+  const state=begin();state.age=3;
+  const types=[...Array(6).fill('trebuchet'),...Array(10).fill('paladin'),...Array(8).fill('crossbow'),...Array(6).fill('sword')];
+  state.units.push(...types.map((kind,i)=>sign(state,kind,i)));
+  const ids=state.units.filter(u=>u.kind!=='villager').map(u=>u.id);
+  assert.equal(order(state,'siege',{kind:site,ids:ids.slice(6)}),'siege');
+  assert.equal(order(state,'siege',{kind:site,ids}),'success');
+  order(state,'focus',{kind:'center'});
+  for(let i=1;i<90&&state.campaign;i++){
+    second(state,i);
+    if(state.campaign?.gate||state.campaign?.towers.some(Boolean))assert.equal(state.campaign.center,def.center);
+  }
+  assert.equal(state.campaign,null);
+  assert.deepEqual(state.victories,[site]);
+  assert.equal(state.resources.gold,def.resources.gold);
+  assert.equal(state.rewards.length,1);
+  assert.ok(state.units.some(u=>u.order==='patrol'));
+  assert.ok(getTome(def.page));
+}
+const failure=begin();failure.age=2;
+failure.units.push(sign(failure,'ram'),sign(failure,'militia'),sign(failure,'militia'));
+assert.equal(order(failure,'siege',{kind:'shogun',ids:failure.units.slice(1).map(u=>u.id)}),'success');
+failure.units.filter(u=>u.order==='expedition').forEach(u=>{u.hp=0;});
+second(failure,1);
+assert.equal(failure.losses,0);
+assert.equal(failure.raid.kind,'counter');
+assert.ok(failure.buildings[0].hp>0);
+second(failure,220);
+assert.equal(failure.losses,1);
+assert.equal(failure.age,0);
+assert.deepEqual(failure.resources,{food:0,wood:0,gold:0,stone:0});
+assert.equal(failure.units.length,1);
+assert.equal(failure.buildings.length,1);
+assert.match(failure.lastEvent.text,/城鎮中心已被夷為平地/);
+
+const storage=()=>{
+  const rows=new Map();
+  return {getItem:key=>rows.get(key)??null,setItem:(key,value)=>rows.set(key,String(value))};
+};
+const rows=storage(),now=start+900_000,saves=new SaveManager(rows,{now:()=>now});
+saves.create(1,'knight','領地測試');
+saves.create(2,'mage','另一座領地');
+const session=saves.open(1);
+session.bind(()=>({currentZoneId:getRegion('core-bamboo').id,gridX:45,gridY:44}));
+session.commitVillage({...failure,rewards:[{id:'siege-1800000000-5',site:'roman'}],victories:['roman']});
+const before=session.data,loot=createLootStore(session.storage,{accountVault:session,gearLevelAt:()=>1});
+const setItem=rows.setItem;
+rows.setItem=(key,value)=>{if(key.startsWith('xuanchao-save-slot'))throw Error('storage');setItem(key,value);};
+assert.equal(loot.claimVillageReward('siege-1800000000-5').status,'storage');
+assert.equal(loot.countItem('village_siege_cache'),0);
+assert.equal(session.data.villageRTS.rewards.length,1);
+rows.setItem=setItem;
+assert.equal(loot.claimVillageReward('siege-1800000000-5').status,'success');
+assert.equal(loot.claimVillageReward('siege-1800000000-5').status,'invalid');
+assert.equal(loot.openVillageCache('knight').gear.rarity,'rare');
+assert.equal(loot.countItem('tome_page_testudo'),2);
+assert.deepEqual([session.data.level,session.data.exp,session.data.equippedItems,session.data.currentZoneId],
+  [before.level,before.exp,before.equippedItems,before.currentZoneId]);
+assert.equal(saves.open(2).data.villageRTS,null);
+const envelope=await saves.export(1);
+const imported=new SaveManager(storage(),{now:()=>now});
+await imported.import(envelope,1);
+assert.deepEqual(imported.open(1).data.villageRTS,session.data.villageRTS);
+console.log('RTS founding, transport NPC, 4 resources and ages, 6/50 quotas, patrol raids, three staged sieges, durable collapse and atomic RPG rewards passed.');

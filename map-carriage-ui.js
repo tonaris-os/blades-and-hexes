@@ -7,9 +7,10 @@ const errors={locked:'先步行靠近目的地驛站，才能購票。',funds:'�
   road:'目前找不到可行駛的路線。',busy:'請靠近站點或登船口。',red:'港務守衛攔下了紅名旅客。可走陸橋或向野外走私船長買票。',
   permit:'前往高危地區需要 Lv.25 或遠征通行證。'};
 
-export function mountCarriageUI({loot,world,ready,board,discount,rule,walk}){
+export function mountCarriageUI({loot,world,ready,board,discount,rule,walk,visitVillage}){
   const dialog=byId('carriage-dialog'), stations=byId('carriage-stations'), button=byId('travel-board');
   const charter=byId('travel-charter'), status=byId('carriage-order');
+  const village=byId('travel-village');
   let kind, origin, routes, selection, timer;
 
   function refreshQuote(){
@@ -43,10 +44,12 @@ export function mountCarriageUI({loot,world,ready,board,discount,rule,walk}){
   button.addEventListener('click',()=>book('scheduled'));
   charter.addEventListener('click',()=>book('charter'));
   byId('travel-walk').addEventListener('click',()=>{dialog.close();if(selection)walk(selection.to);});
+  village?.addEventListener('click',()=>{dialog.close();visitVillage?.();});
   dialog.addEventListener('close',()=>clearInterval(timer));
   return {open(id,service,npc,recommended){
     if(dialog.open||!ready(service))return false;
     origin=id;kind=service;
+    if(village)village.hidden=origin!=='core-harbor'||kind!=='carriage'||!visitVillage;
     routes=kind==='carriage'?linkedCarriageStations(origin).map(to=>({kind,from:origin,to,fare:stationFare(origin,to)})):
       vehicleRoutes(origin,kind);
     if(!routes.length)return false;
