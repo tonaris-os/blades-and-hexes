@@ -13,6 +13,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="./pwa-icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./pwa-icons/icon-192.png">
   <link rel="stylesheet" href="./map-preview.css">
+  <link rel="stylesheet" href="./map-relic-ui.css">
 </head>
 <body>
   <h1 class="sr-only">萬神紀元：刃與咒</h1>
@@ -217,7 +218,9 @@
         <div id="combat-target" class="combat-target" hidden>
           <button type="button" id="combat-target-toggle" aria-controls="combat-target-details" aria-expanded="false" aria-describedby="combat-target-hint">
             <span id="combat-target-name"></span>
-            <progress id="combat-target-hp" max="1" value="0" aria-label="鎖定目標生命"></progress>
+            <span class="relic-target-meter">
+              <progress id="combat-target-hp" max="1" value="0" aria-label="鎖定目標生命"></progress>
+            </span>
           </button>
           <span class="sr-only" id="combat-target-hint">點按或長按查看怪物偵察</span>
           <aside id="combat-target-details" aria-labelledby="combat-scout-title" hidden>
@@ -344,7 +347,9 @@
       <span id="combat-xp"></span>
       <span id="hero-xp-percent" aria-hidden="true"></span>
     </div>
-    <progress id="combat-xp-bar" aria-label="升級經驗" max="1" value="0"></progress>
+    <div class="relic-xp-track">
+      <progress id="combat-xp-bar" aria-label="升級經驗" max="1" value="0"></progress>
+    </div>
   </footer>
   <dialog id="region-map" aria-labelledby="region-map-title">
     <header class="loot-heading"><h2 id="region-map-title"></h2><form method="dialog"><button aria-label="關閉區域地圖">×</button></form></header>

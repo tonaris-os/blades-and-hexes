@@ -6,6 +6,7 @@ import { soldierMedals } from './map-village-honor.js';
 import { estimateEstate,estateTax } from './map-village-estate.js';
 import { VillageScene } from './map-village-rts-art.js';
 import { mountVillageCommunity } from './map-village-community-ui.js';
+import { worldBlockId } from './map-world-regions.js';
 import { armorClasses,armorLabels,eligibleVillageForge,equipmentBlueprint,equipmentPartName,
   equipmentSets,equipmentSlots,equipmentTiers,equipStatus,forgeCores,gearTemplate,mythicSetText } from './map-equipment-system.js';
 import { gearLabel } from './map-equipment-rules.js';
@@ -33,7 +34,7 @@ const element=(tag,text)=>{const node=document.createElement(tag);if(text)node.t
 const military=u=>u.kind!=='villager'&&u.order!=='expedition';
 const emptySelection=()=>({building:1,units:new Set(),worker:null});
 
-export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,stats,statsChanged,openQuests}){
+export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,zoneAt,stats,statsChanged,openQuests}){
   const dialog=byId('rts');
   if(!session||!dialog)return {open:()=>false,openBorder:()=>false,openHeroes:()=>false,openEstate:()=>false,openQuestTab:()=>false,canForge:()=>false,background(){},worldClock(){}};
   const canvas=byId('field'), scene=new VillageScene(canvas,byId('radar'));
@@ -618,6 +619,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
 
   function render(){
     if(!dialog.open)return;
+    dialog.dataset.relicCivilization=worldBlockId(community.displayedZone??zoneAt?.());
     renderRebuildCooldown(Date.now());
     const model=community.presentation(village);
     if(!model){

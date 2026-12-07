@@ -311,6 +311,10 @@ export function mountVillageCommunity({session,loot,roleAt,stats,announce,sound,
   }
   return {openAt,clear,pulse,refresh,roster,academy,siegePane,market,presentation,war,ownWar,
     get view(){return view;},get guest(){return guest;},get gateZone(){return gateZone;},
+    get displayedZone(){
+      const owner=view==='war'?war()?.defender:view==='visit'?guest?.id:view==='own'?home():null;
+      return actor(owner)?.zone??gateZone;
+    },
     openWar(){view='war';bridge.reset();bridge.render();},
     returnOwn(){view='own';guest=null;bridge.reset();bridge.render();},
     setPoint(point,hit){

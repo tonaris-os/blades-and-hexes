@@ -1,5 +1,5 @@
 import { ZoneManager,ReturnChannel,routeThroughPortals,transportNavigation,zoneCombatPower } from './map-zone-manager.js';
-import { worldBossMapId,worldMapId,worldNumber } from './map-world-regions.js';
+import { worldBlocks,worldBlockId,worldBossMapId,worldMapId,worldNumber } from './map-world-regions.js';
 import { ZoneSpawnRegistry,bossMapIds,pantheonWorldBosses } from './map-zone-spawn-registry.js';
 import { civilizations } from './map-civilizations.js';
 import { mountCivilizationAtlas } from './map-civilization-atlas.js';
@@ -580,7 +580,7 @@ function updateRouteButton() {
 
 const carriage=new CarriageSystem({world:getRegion,layoutAt:createLayout});
 const village=mountVillageRTS({session:slotSession,loot,announce:announceCarriage,sound:id=>gameAudio.play(id,120),
-  roleAt:()=>heroRole,stats:()=>progression.profile(heroRole),statsChanged:refreshHeroLoadout,
+  roleAt:()=>heroRole,zoneAt:()=>region?.id,stats:()=>progression.profile(heroRole),statsChanged:refreshHeroLoadout,
   openQuests(){villageQuestBoard=true;questJournal.open('daily');},
   enter(){
     held.clear();joystick.cancel();stopHunt();stopManualAttack();clearGroundAim();
@@ -887,6 +887,7 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   if (npcDialog.open) npcDialog.close();
   stopHunt();
   region = next;
+  scene.closest('.game').dataset.relicCivilization=worldBlockId(next.id);
   layout = nextLayout;
   gameAudio.enter(region);lastWagonSound=null;
   refreshAccountShortcuts();
@@ -1869,6 +1870,7 @@ function openRegionRadar(target=region){
   if(!region||carriage.onBoard||regionTransit||returnChannel.channel)return;
   held.clear();stopHunt();stopManualAttack();joystick.cancel();
   inspectedMap=target===region?null:{region:target,layout:createLayout(target)};
+  regionRadar.dataset.relicCivilization=worldBlockId(target.id);
   byId('region-map-title').textContent=target.name;
   const site=sanctuarySite(target);
   byId('region-map-rule').textContent=coreZoneLabel(target)+(site?' · '+site.name+' · HP／MP 自然回復 ×6':'');
@@ -3249,6 +3251,8 @@ function renderAtlas() {
     anchor.textContent='✚ 復活點 · '+respawnPoint.churchName;
   }
   const filter=atlasDistrict.value,query=atlasSearch.value.trim().toLocaleLowerCase();
+  atlas.dataset.relicCivilization=worldBlocks.find(block=>getRegion(worldMapId(block.first)).district===Number(filter))?.id
+    ??worldBlockId(region?.id);
   const level=Number(/^(?:lv\.?\s*(\d+)|(\d+)\s*級)$/i.exec(query)?.slice(1).find(Boolean));
   const bossOnly=Boolean(byId('atlas-boss-only')?.checked);
   const results=regions.filter(current=>{
@@ -3298,6 +3302,7 @@ function renderAtlas() {
     }
     const row=document.createElement('div'), preview=document.createElement('button');
     row.className='atlas-travel-row';
+    row.dataset.relicCivilization=worldBlockId(current.id);
     preview.type='button';preview.dataset.previewMap=current.id;preview.textContent='地形';
     preview.setAttribute('aria-label','查看 '+current.name+' 地形');
     button.append(name,kind);row.append(button,preview);

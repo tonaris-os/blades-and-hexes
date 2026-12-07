@@ -46,6 +46,10 @@ const specialNames={
   101:'黑曜火山・捷豹林道',120:'瑪雅星象台・羽蛇階梯',138:'特諾奇蒂特蘭・血祭熔爐',150:'太陽神殿・焚天祭壇',
   151:'深淵海溝・塞壬暗礁',172:'薩卡拉冥廊・聖甲蟲墓室',190:'帝王谷深淵・冥王聖殿',200:'萬神終焉祭壇',
 };
+export function worldBlockId(zoneId){
+  const number=worldNumber(zoneId);
+  return number===null?'capital':worldBlocks[Math.floor((number-1)/50)].id;
+}
 export function explorationName(number,block,band,column){
   return String(number).padStart(3,'0')+' '+(specialNames[number]??block.lands[band]+'・'+block.sites[column]);
 }

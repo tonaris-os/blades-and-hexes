@@ -179,8 +179,11 @@ export function mountHeroStats({ current, progress, onSpend, beforeOpen, resourc
     const xpText=heroXpLabel(profile);
     if(hudXp.textContent!==xpText) hudXp.textContent=xpText;
     const max=profile.next||1, current=profile.next?profile.current:1;
-    if(hudBar.max!==max) hudBar.max=max;
-    if(hudBar.value!==current) hudBar.value=current;
+    if(hudBar.max!==max||hudBar.value!==current){
+      hudBar.max=max;
+      hudBar.value=current;
+      hudBar.parentElement.style.setProperty('--relic-xp',hudBar.position*100+'%');
+    }
     const text=percent.format(Math.floor(current*10000/max)/10000);
     if(hudPercent.textContent!==text) hudPercent.textContent=text;
   }

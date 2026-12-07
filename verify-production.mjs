@@ -67,6 +67,10 @@ try{
   const html=await home.text();
   const region=/<script type="module" src="(\/assets\/[^/]+\/)map-preview\.js"/.exec(html)?.[1];
   assert.ok(region,'Browser imports must use the fingerprinted static directory');
+  const relicStyles=region+'map-relic-ui.css';
+  assert.ok(html.includes('href="'+relicStyles+'"'),'The fingerprinted HUD stylesheet is linked');
+  assert.match((await fetch(origin+relicStyles)).headers.get('Content-Type'),/text\/css/);
+  assert.ok((await (await fetch(origin+'/service-worker.js')).text()).includes(relicStyles));
   assert.equal(await (await fetch(origin+'/play')).text(),html);
   assert.equal(await (await fetch(origin+'/play/refresh')).text(),html);
   assert.equal((await fetch(origin+region+'WORLD-HEROES.WEBP')).status,404);
@@ -147,6 +151,14 @@ try{
   assert.equal(await page.locator('#hud-drawer #balance-version').count(),1);
   await page.locator('#atlas-toggle').tap();
   assert.equal(await page.locator('#atlas-results [data-region]').count(),201);
+  assert.equal(await page.locator('#atlas').getAttribute('data-relic-civilization'),'capital');
+  const marks=new Set();
+  for(const [zone,block] of [['core-bamboo','east'],['core-crypt','europe'],['core-lava','america'],['core-abyss','abyss']]){
+    const row=page.locator('#atlas-results .atlas-travel-row').filter({has:page.locator('[data-region="'+zone+'"]')});
+    assert.equal(await row.getAttribute('data-relic-civilization'),block);
+    marks.add(await row.locator('.atlas-row').evaluate(button=>getComputedStyle(button,'::before').backgroundImage));
+  }
+  assert.equal(marks.size,4,'Each civilization has a distinct map crest');
   await page.locator('#atlas-civilizations summary').tap();
   await page.locator('#atlas-culture').selectOption('美洲');
   await page.locator('#atlas-culture-entries').getByRole('heading',{name:/印加與安地斯/}).waitFor();
@@ -156,6 +168,7 @@ try{
   assert.equal(await page.locator('#atlas-results [data-region]').getAttribute('data-boss-tier'),'WORLD_BOSS');
   await page.locator('[data-preview-map="pantheon-200"]').tap();
   await page.locator('#region-map-title').waitFor();
+  assert.equal(await page.locator('#region-map').getAttribute('data-relic-civilization'),'abyss');
   assert.equal(await page.locator('#region-map-title').textContent(),'200 萬神終焉祭壇');
   assert.match(await page.locator('#radar-boss-roster').textContent(),/奧西里斯/);
   await page.getByRole('button',{name:'關閉區域地圖'}).tap();
@@ -216,6 +229,9 @@ try{
   await portrait.reload();
   await portrait.waitForFunction(()=>document.querySelector('[data-skill-slot="1"]')?.getAttribute('aria-label')==='迴旋盾擊');
   await portraitDimensions(portrait);
+  assert.equal(await portrait.locator('.game').getAttribute('data-relic-civilization'),'east');
+  assert.match(await portrait.locator('#hero-open').evaluate(node=>getComputedStyle(node,'::before').clipPath),/^polygon/);
+  assert.equal(await portrait.locator('.relic-xp-track').evaluate(node=>getComputedStyle(node,'::before').animationName),'relic-stardust');
   const cpBadge=portrait.locator('#hero-hud-cp');
   await cpBadge.tap();
   assert.match(await portrait.locator('#hero-power-total').textContent(),/戰力 CP [\d,]+/u);
@@ -787,6 +803,7 @@ try{
   await rts.locator('#exit-select').selectOption('npc-territory-guard');
   await rts.locator('#route-exit').tap();
   await rts.locator('#village-rts[open]').waitFor();
+  assert.equal(await rts.locator('#village-rts').getAttribute('data-relic-civilization'),'east');
   assert.equal(await rts.locator('#village-map-title').textContent(),'領地邊境入口');
   await rts.locator('#village-rebuild-cooldown').waitFor({state:'visible'});
   await rts.getByLabel('選擇領地').selectOption('caravan-2');

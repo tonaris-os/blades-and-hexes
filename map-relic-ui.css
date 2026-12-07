@@ -1,0 +1,298 @@
+/* Relic bronze finish. The base stylesheet owns layout and touch geometry. */
+:root {
+  --relic-serif: "Cinzel", "Noto Serif TC", "PMingLiU", "Songti TC", serif;
+  --relic-ink: #f2e5cd;
+  --relic-gold: #f2d394;
+  --relic-bronze: #8c6d3f;
+  --relic-seam: #ad87544a;
+  --relic-accent: #d9b477;
+  --relic-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='112' height='112'%3E%3Cfilter id='grain'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.58' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' opacity='.12' filter='url(%23grain)'/%3E%3C/svg%3E");
+  --relic-corner: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1 23 12 12 23 1 12Z' fill='%23231a10' stroke='%238c6d3f'/%3E%3Cpath d='M12 4 20 12 12 20 4 12Z' fill='none' stroke='%23c29958'/%3E%3Cpath d='M12 7 17 12 12 17 7 12Z' fill='%23c59b55'/%3E%3Cpath d='M12 9v6m-3-3h6' stroke='%23fae3a2'/%3E%3C/svg%3E");
+  --relic-seal: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='19' fill='none' stroke='%23d9b477' stroke-width='1.5'/%3E%3Cpath d='M24 2 29 19 46 24 29 29 24 46 19 29 2 24 19 19Z' fill='none' stroke='%23d9b477' stroke-width='1.5'/%3E%3Ccircle cx='24' cy='24' r='4' fill='%23d9b477'/%3E%3C/svg%3E");
+  --relic-stone: var(--relic-grain), radial-gradient(ellipse at 12% 0%, #95774b29, transparent 55%),
+    linear-gradient(145deg, #1e1b16fa, #141210fa 57%, #211b14fa);
+  --relic-glass: var(--relic-grain), linear-gradient(148deg, #242019ed, #15120fe8 58%, #1e1913e8);
+  --relic-cut: var(--relic-grain), linear-gradient(150deg, #272117f8, #17130ef6);
+  --relic-button: var(--relic-grain), linear-gradient(167deg, #594028 0%, #36271a 29%, #261d15 88%, #382718);
+  --relic-raised: inset 0 1px #e1bb794f, inset 0 -2px #0e0907b8, inset 1px 0 #b9874530, 0 1px 2px #080603a0;
+  --relic-frame: inset 0 0 8px #000d, inset 0 0 0 2px #15110c, inset 0 0 0 3px #b78d5449, 0 8px 25px #0b0805aa;
+  --relic-ruby: radial-gradient(ellipse at 76% 5%, #ffbb9d80 0%, transparent 65%),
+    linear-gradient(#d05d52 0%, #a32732 44%, #650f22 53%, #961e30 87%, #e0595a);
+  --relic-mana: radial-gradient(circle at 2px 2px, #cedeffb0 0 0.7px, transparent 1.3px) 0 0 / 13px 7px,
+    radial-gradient(circle at 5px 2px, #92e7fc99 0 0.6px, transparent 1.25px) 1px 2px / 17px 9px,
+    linear-gradient(#539bc9, #215484 44%, #142d58 55%, #2e6094 87%, #69b4d8);
+  --relic-sand: radial-gradient(circle at 3px 1px, #fff4c7 0 0.65px, transparent 1.2px) 0 0 / 11px 5px,
+    linear-gradient(104deg, transparent 30%, #fff0a9b0 45%, #fff9de 49%, #edbd6aa0 52%, transparent 67%) 100% 0 / 235% 100%,
+    linear-gradient(#ffe6a4, #b47c30 58%, #e9ba6c);
+  scrollbar-color: #86643c #17130f;
+}
+
+[data-relic-civilization="east"] {
+  --relic-accent: #b3c398;
+  --relic-seal: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none' stroke='%23b3c398' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 31h24a7 7 0 1 0-6-11 7 7 0 0 0-13 3 4 4 0 0 0-2 8m1 5h27a9 9 0 0 0 4-17 9 9 0 0 0-16-6m5 12a3 3 0 1 1 3 3h-7m14 12H16'/%3E%3C/svg%3E");
+}
+[data-relic-civilization="europe"] {
+  --relic-accent: #e0bd82;
+  --relic-seal: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none' stroke='%23e0bd82' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath id='l' d='M26 43C6 35 6 20 13 8M11 17C5 16 7 9 12 4c2 5 2 9-1 13Zm0 8C5 25 3 20 4 17c5 1 8 3 7 8Zm3 7C7 34 4 28 4 26c5-1 8 2 10 6Zm6 6c-6 4-10 1-13-2 5-3 9-2 13 2Zm-8-13c-2-5 2-10 6-11 0 5-2 9-6 11Zm4 8c-2-5 1-8 4-10 2 6 0 8-4 10Z'/%3E%3Cuse href='%23l' transform='translate(48 0) scale(-1 1)'/%3E%3Cpath d='m24 13 2 5 5 2-5 2-2 5-2-5-5-2 5-2z'/%3E%3C/svg%3E");
+}
+[data-relic-civilization="america"] {
+  --relic-accent: #e3a967;
+  --relic-seal: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none' stroke='%23e3a967' stroke-width='1.8' stroke-linejoin='round'%3E%3Ccircle cx='24' cy='24' r='15'/%3E%3Cpath d='M20 9V4h8v5m-8 30v5h8v-5m11-19h5v8h-5M9 20H4v8h5m22-18 4-4 6 6-4 4m0 16 4 4-6 6-4-4m-14 0-4 4-6-6 4-4m0-16-4-4 6-6 4 4m-1 17h4v-4h8v4h4v5H16Zm5-10h6m-7-3 4-2 4 2'/%3E%3C/svg%3E");
+}
+[data-relic-civilization="abyss"] {
+  --relic-accent: #b7b9de;
+  --relic-seal: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none' stroke='%23b7b9de' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 16c8-9 20-13 32-7M4 23c9-10 21-12 30-4l9-3-5 8h-6c-6 7-16 8-22 2l-6-3Zm19 6v12m8-16c0 7 9 7 9 12 0 3-5 5-7 2'/%3E%3Ccircle cx='22' cy='21' r='4'/%3E%3C/svg%3E");
+}
+
+/* The full-screen village dialog frames only its HUD and drawer, leaving the battlefield open. */
+:is(dialog:not(#village-rts), #village-rts .village-hud, #village-rts .village-drawer, #village-defeat > div, #combat-target-details) {
+  --relic-rivet-size: 14px;
+  --relic-rivet-offset: 5px;
+  color: var(--relic-ink);
+  border-color: var(--relic-bronze);
+  border-radius: 4px;
+  box-shadow: var(--relic-frame);
+  background:
+    var(--relic-corner) left var(--relic-rivet-offset) top var(--relic-rivet-offset) / var(--relic-rivet-size) var(--relic-rivet-size) no-repeat,
+    var(--relic-corner) right var(--relic-rivet-offset) top var(--relic-rivet-offset) / var(--relic-rivet-size) var(--relic-rivet-size) no-repeat,
+    var(--relic-corner) left var(--relic-rivet-offset) bottom var(--relic-rivet-offset) / var(--relic-rivet-size) var(--relic-rivet-size) no-repeat,
+    var(--relic-corner) right var(--relic-rivet-offset) bottom var(--relic-rivet-offset) / var(--relic-rivet-size) var(--relic-rivet-size) no-repeat,
+    var(--relic-stone);
+}
+:is(dialog, #village-rts)::backdrop { background: radial-gradient(ellipse at 50% 36%, #160e08a0, #080604df); }
+:is(dialog, .game, #atlas) :is(h2, h3, h4),
+:is(#hero-hud-level, #hero-hud-cp, #combat-role, #village-age, #hero-xp-level, #encounter-title, #combat-target-name) {
+  font-family: var(--relic-serif);
+  text-shadow: 0 1px 2px #000;
+}
+:is(dialog, #atlas) :is(h2, h3, h4) { color: var(--relic-gold); }
+:is(#loot-dialog,#character-equipment,#tome-library,#research-lab,#auction-dialog,#hud-settings) > header {
+  background: var(--relic-stone);
+  box-shadow: inset 0 -1px var(--relic-seam);
+  border-radius: 3px;
+}
+:where(dialog, #atlas, .game) :is(button, select, input:not([type="checkbox"], [type="radio"], [type="range"]), textarea) {
+  border-color: var(--relic-bronze);
+  color: var(--relic-ink);
+}
+:where(dialog, #atlas, .game) button {
+  background: var(--relic-button);
+  box-shadow: var(--relic-raised);
+  text-shadow: 0 1px 2px #000;
+}
+:is(dialog, #atlas, .game) :is(button, select, input, summary, textarea):focus-visible { outline-color: #f1cb7e; }
+:is(dialog, #atlas, .game) :is(input[type="checkbox"], input[type="range"], input[type="radio"]) { accent-color: #c9a463; }
+:is(#npc-dialog, #village-rts, #loot-dialog, #auction-dialog, #tome-library, #research-lab, #quest-journal) button,
+#research-lab button:not([aria-label]),
+:is(.trade-dialog, .save-dialog) button {
+  background: var(--relic-button);
+  border-color: var(--relic-bronze);
+  box-shadow: var(--relic-raised);
+}
+:is(dialog, .game, #atlas) :is(select, input[type="text"], input[type="search"], input[type="number"], textarea) {
+  background: var(--relic-cut);
+  box-shadow: inset 0 1px 5px #0009;
+}
+:is(dialog, #atlas) :is(button[aria-pressed="true"], button[aria-selected="true"], button[data-current="true"]) {
+  background: var(--relic-grain), linear-gradient(155deg,#614423,#37291b 62%,#2c2115);
+  border-color: #c8a76a;
+  color: #ffebbb;
+  box-shadow: inset 0 0 0 1px #e3b87751, inset 0 0 12px #a970302b;
+}
+:is(dialog, .game, #atlas) button:enabled:active {
+  box-shadow: inset 0 2px 4px #0b0604e8, inset 0 -1px #ac814350;
+}
+:is(dialog, #atlas) button:enabled:active:not([data-skill-slot]) { background-color: #20160e; filter: brightness(.90); }
+:is(dialog, #atlas) :is(.gear-paper, .gear-final, .gear-compare-card, .trade-record, .trade-order, .loot-detail,
+  .loot-filter-settings, .loot-rate-cards details, .civilization-atlas,
+  .shop-card, #npc-portrait, #npc-economy, #hero-power-details, #tome-detail, .research-projects,
+  .direct-side, .balance-section, .village-resources span),
+:is(#quest-rows, #research-techs) article {
+  background: var(--relic-cut);
+  border-color: var(--relic-seam);
+  box-shadow: inset 0 1px #d4ae6624;
+}
+#research-lab #research-tabs button[aria-pressed="true"] { background: var(--relic-button); border-color: #d1ad72; }
+.tome-growth thead { background: var(--relic-cut); }
+#loot-dialog :is(.loot-equipped > *, .loot-card) {
+  background: var(--relic-cut);
+  border-block-color: var(--relic-seam);
+  border-inline-end-color: var(--relic-seam);
+}
+#loot-dialog .loot-card[aria-pressed="true"] { background: var(--relic-button); border-color: var(--loot-rarity); }
+:is(#npc-dialog, #quest-journal, #character-equipment, #loot-dialog, #region-map) :is(hr, #npc-reply, .gear-paper-actions) {
+  border-color: var(--relic-seam);
+}
+
+/* Civilization marks are decorative, with no changes to panel size or available hit areas. */
+#atlas { background: var(--relic-stone); border-color: var(--relic-bronze); box-shadow: var(--relic-frame); }
+.atlas-heading h2::before, #region-map-title::before, #village-map-title::before,
+.atlas-travel-row > .atlas-row::before {
+  content: "";
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-inline-end: .34em;
+  vertical-align: -.14em;
+  background: var(--relic-seal) center / contain no-repeat;
+}
+.atlas-travel-row > .atlas-row::before { flex: 0 0 15px; height: 15px; margin: 0; align-self: flex-start; opacity: .82; }
+.atlas-travel-row > .atlas-row > span:first-of-type { flex: 1; min-width: 0; }
+.atlas-travel-row > .atlas-row > span:last-of-type { max-width: 38%; white-space: normal; text-align: end; color: var(--relic-accent); }
+:is(#region-map, #village-rts, #atlas) :is(#region-map-rule, #village-age, #atlas-summary) { color: var(--relic-accent); }
+:is(#region-map-canvas, #village-radar) { border-color: var(--relic-accent); }
+#atlas .atlas-heading, #region-map > header, #village-rts .village-heading {
+  box-shadow: inset 0 -1px color-mix(in srgb, var(--relic-accent) 43%, transparent);
+}
+
+/* Frames and meters use inner detail to keep the original HUD footprint. */
+.game :is(.hero-hud, .location, #encounter-hud, #quest-tracker, #new-player-guide, #return-channel,
+  #carriage-hud, #hud-drawer, .hud-navigation .exits, #combat-events, #boss-announcement),
+:is(#combat-power-toast, #territory-beacon) {
+  background: var(--relic-glass);
+  border-color: var(--relic-bronze);
+  border-radius: 4px;
+  box-shadow: inset 0 0 8px #000d, inset 0 0 0 2px #c59b5140, 0 2px 6px #130d0880;
+}
+.game[data-portrait] :is(#encounter-hud, #combat-target) { background: var(--relic-glass); }
+.game[data-portrait] #hud-drawer:not([hidden]) { background: var(--relic-stone); border-color: var(--relic-bronze); }
+.game .hero-hud {
+  background:
+    var(--relic-corner) left top / 8px 8px no-repeat, var(--relic-corner) right top / 8px 8px no-repeat,
+    var(--relic-corner) left bottom / 8px 8px no-repeat, var(--relic-corner) right bottom / 8px 8px no-repeat,
+    var(--relic-glass);
+}
+#hero-open {
+  --relic-octagon: polygon(24% 0, 76% 0, 100% 24%, 100% 76%, 76% 100%, 24% 100%, 0 76%, 0 24%);
+  border-color: transparent;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  isolation: isolate;
+}
+#hero-open::before, #hero-open::after {
+  content: "";
+  position: absolute;
+  clip-path: var(--relic-octagon);
+  pointer-events: none;
+}
+#hero-open::before {
+  inset: 0;
+  z-index: -2;
+  background: var(--relic-grain), conic-gradient(from 20deg, #9e7846, #50361e, #d4aa67, #7f5d34, #49301b, #e0b771, #9e7846);
+}
+#hero-open::after {
+  inset: 3px;
+  z-index: -1;
+  background: radial-gradient(ellipse at 50% 35%, color-mix(in srgb, var(--role-tone, #b28b57) 35%, #2b2112), #0d0c0c 79%);
+}
+#hero-hud-portrait { clip-path: var(--relic-octagon); }
+:is(#hero-hud-level, #hero-hud-cp) {
+  background: var(--relic-button);
+  border-color: #ae8850;
+  color: #ffdf9a;
+  box-shadow: inset 0 1px #f2c77a4d, 0 1px 1px #0009;
+}
+#combat-role {
+  padding-inline: 3px;
+  color: #ffe7b2;
+  background: linear-gradient(90deg, #805b352e, #9d764a50, #805b352e);
+  box-shadow: inset 0 1px #aa814a7a, inset 0 -1px #aa814a4d;
+  text-shadow: 0 1px 2px #000, 0 0 6px #b38149a0;
+}
+#minimap-toggle { border-color: var(--relic-bronze); background: var(--relic-cut); }
+.game .hud-meter { border-color: #98734e; box-shadow: inset 0 0 4px #000; }
+.game .hp-meter { --meter: var(--relic-ruby); background: #2b1616; }
+.game .mp-meter { --meter: var(--relic-mana); background: #182339; border-color: #6c8295; }
+#combat-target-toggle {
+  position: relative;
+  background: transparent;
+  box-shadow: inset 0 1px #a979464f, inset 0 -1px #a979464f;
+}
+.relic-target-meter {
+  position: relative;
+  flex: 0 0 70px;
+  min-width: 0;
+}
+.relic-target-meter::before, .relic-target-meter::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 50% auto auto -5px;
+  width: 6px;
+  height: 9px;
+  transform: translateY(-50%);
+  clip-path: polygon(0 50%, 100% 0, 77% 50%, 100% 100%);
+  background: linear-gradient(#b69564, #f1dfb7 48%, #95724a 55%, #e1c494);
+}
+.relic-target-meter::after { inset: 50% -5px auto auto; transform: translateY(-50%) scaleX(-1); }
+[data-portrait] .relic-target-meter { flex-basis: clamp(56px, 27vw, 120px); }
+#combat-target-hp { display: block; width: 100%; outline: 1px solid #b58b56; background: #3b2021; }
+#combat-target-hp::-webkit-progress-bar, #encounter-hp::-webkit-progress-bar { background: #3b2021; }
+#combat-target-hp::-webkit-progress-value, #encounter-hp::-webkit-progress-value { background: var(--relic-ruby); }
+#combat-target-hp::-moz-progress-bar, #encounter-hp::-moz-progress-bar { background: var(--relic-ruby); }
+#encounter-hud #encounter-poise::-webkit-progress-value { background: linear-gradient(#fff0ab, #b2732e 62%, #d6a958); }
+#encounter-hud #encounter-poise::-moz-progress-bar { background: linear-gradient(#fff0ab, #b2732e 62%, #d6a958); }
+:is(dialog, .game) :is(#return-progress, #travel-progress, #war-progress, meter) { accent-color: #c29a59; }
+
+/* Recessed stone cells and a sector shadow like the dial on an astrolabe. */
+.game[data-portrait] #combat-deck {
+  --portrait-rule: #907044c9;
+  outline: 1px solid #84683daf;
+  box-shadow: 0 2px 9px #100c07b3;
+}
+.game[data-portrait] #combat-deck :is([data-skill-slot], #combat-attack, [data-combat-supply]),
+.game[data-portrait] #combat-deck-controls button {
+  background: var(--relic-grain), linear-gradient(145deg, #2e2519f2, #15130fee 55%, #241b12eb);
+  box-shadow: inset 0 0 6px #0b0705cb, inset 0 0 0 1px #b2894b37;
+}
+.game #hero-skill-bar .skill-cooldown, .game .quick-potion::before {
+  background: conic-gradient(from -1deg, #e6bd7538 0 1deg, #100c08ce 1deg var(--cooldown,0deg), transparent 0);
+  mask-image: conic-gradient(#000 0 var(--cooldown,0deg), transparent 0);
+}
+.game #hero-skill-bar [data-skill-slot][aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px #e8b974, inset 0 0 7px 1px #ca8c4464;
+}
+.game[data-portrait] #combat-deck #hero-skill-bar [data-skill-slot][aria-pressed="true"] {
+  background: var(--relic-grain), radial-gradient(ellipse at 50% 61%, #472c13e8, #231b11f0 62%, #14110eee);
+  box-shadow: inset 0 0 0 1px #e8b974, inset 0 0 7px 1px #ca8c4464;
+}
+.game #hero-skill-bar .skill-auto-lock[aria-pressed="true"] { color: #ffe0a3; text-shadow: 0 0 4px #e6ae5a; }
+.game #hero-skill-bar .skill-mp { background: #151719f0; }
+.game :is(.game-shortcuts, .combat-potions) .hud-icon,
+.game[data-portrait] :is(.game-shortcuts, .combat-potions) .hud-icon,
+.game :is(.hud-tools .hud-icon, .combat-utility .hud-icon, .hud-navigation summary) {
+  background: var(--relic-button);
+  border-color: var(--relic-bronze);
+  box-shadow: var(--relic-raised);
+  color: var(--relic-gold);
+}
+.game[data-portrait] .game-shortcuts { background: #8c6d3f97; border-color: var(--relic-bronze); }
+.game :is(.game-shortcuts, .combat-potions, .hud-tools) button:enabled:active {
+  background: var(--relic-cut);
+  box-shadow: inset 0 2px 5px #080502, inset 0 -1px #c6975144;
+}
+.game :is(.game-shortcuts, .combat-potions, .hud-tools) button:enabled:active canvas { transform: translateY(1px); }
+.game #combat-auto[aria-pressed="true"] { box-shadow: inset 0 0 0 1px #b2cc89, inset 0 0 10px #7ea76775; }
+.game #combat-auto[data-paused="true"] { box-shadow: inset 0 0 0 1px #f2bd70, inset 0 0 9px #d2955075; }
+.game #combat-auto[data-boss-assist="true"] { box-shadow: inset 0 0 0 1px #ff9d63, inset 0 0 10px #de714b80; }
+body .hero-xp-footer, body:has(.game[data-portrait]) .hero-xp-footer {
+  background: var(--relic-cut);
+  color: #f1d59c;
+  border-color: var(--relic-bronze);
+}
+.relic-xp-track { position: relative; background: #2b2118; }
+.relic-xp-track::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--relic-xp, 0%);
+  background: var(--relic-sand);
+  animation: relic-stardust 3.6s linear infinite;
+  pointer-events: none;
+}
+#combat-xp-bar { opacity: 0; }
+@keyframes relic-stardust { to { background-position: 22px 0, 0 0, 0 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .relic-xp-track::before { animation: none; }
+}

@@ -67,19 +67,24 @@ async function collectModule(name,usedBy){
 }
 
 const index=(await readExact('index.html')).toString('utf8');
-const stylesheet=(await readExact('map-preview.css')).toString('utf8');
+const htmlLinks=[...index.matchAll(/\b(?:src|href)="(\.[^"]+)"/g)].map(match=>match[1]);
+const stylesheets=new Set(htmlLinks.filter(file=>file.endsWith('.css')).map(file=>resolveReference('index.html',file)));
 const workerTemplate=(await readExact('service-worker.js')).toString('utf8');
 const manifest=JSON.parse(await readExact('manifest.webmanifest'));
 const iconFiles=[...new Set([...manifest.icons.map(icon=>icon.src.slice(1)),'pwa-icons/apple-touch-icon.png'])];
 
-for(const [name,source] of [['index.html',index],['map-preview.css',stylesheet],['service-worker.js',workerTemplate]])
+for(const [name,source] of [['index.html',index],['service-worker.js',workerTemplate]])
   if(localMachine.test(source))throw Error(name+' contains a machine-local path');
-const htmlLinks=[...index.matchAll(/\b(?:src|href)="(\.[^"]+)"/g)].map(match=>match[1]);
 for(const file of htmlLinks)if(file!=='./')await readExact(resolveReference('index.html',file),'index.html');
-for(const [,url] of stylesheet.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)){
-  if(url.startsWith('#')||url.startsWith('data:'))continue;
-  if(/^[a-z]+:/i.test(url)||url.startsWith('//'))throw Error('map-preview.css depends on an external asset: '+url);
-  await addBrowserAsset(resolveReference('map-preview.css',url.trim()),'map-preview.css');
+for(const name of stylesheets){
+  const source=input.get(name).toString('utf8');
+  if(localMachine.test(source))throw Error(name+' contains a machine-local path');
+  for(const [,doubleQuoted,singleQuoted,bare] of source.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^"'()\s]+))\s*\)/g)){
+    const url=(doubleQuoted??singleQuoted??bare).trim();
+    if(url.startsWith('#')||url.startsWith('data:'))continue;
+    if(/^[a-z]+:/i.test(url)||url.startsWith('//'))throw Error(name+' depends on an external asset: '+url);
+    await addBrowserAsset(resolveReference(name,url),name);
+  }
 }
 for(const icon of iconFiles)await readExact(icon,'manifest.webmanifest');
 await collectModule('map-preview.js','index.html');
@@ -105,7 +110,7 @@ const artwork=assetFiles.map(([key,reference])=>'data-'+key+'-art="'+assetRoot+r
 let html=replaceOnce(index,'<body>','<body '+artwork.join(' ')+'>');
 for(const file of htmlLinks){
   const name=file==='./'?'':resolveReference('index.html',file);
-  const prefix=modules.has(name)||name==='map-preview.css'?assetRoot:'/';
+  const prefix=modules.has(name)||stylesheets.has(name)?assetRoot:'/';
   html=replaceOnce(html,'"'+file+'"','"'+prefix+name+'"');
 }
 html=replaceOnce(html,'<script type="module" src="'+assetRoot+'map-preview.js"></script>',
@@ -114,13 +119,13 @@ html=replaceOnce(html,'<script type="module" src="'+assetRoot+'map-preview.js"><
 const lobbyArt=assetFiles.filter(([key])=>['title','hero','pixel-battle','summon'].includes(key))
   .map(([,reference])=>assetRoot+resolveReference('index.html',reference));
 const shell=['/','/manifest.webmanifest',...iconFiles.map(file=>'/'+file),
-  ...[...modules,'map-preview.css'].map(file=>assetRoot+file),...lobbyArt];
+  ...[...modules,...stylesheets].map(file=>assetRoot+file),...lobbyArt];
 const worker=replaceOnce(replaceOnce(workerTemplate,"/* BUILD_VERSION */ ''",JSON.stringify(version)),
   '/* SHELL_FILES */ []',JSON.stringify(shell));
 const outputFiles=new Map([
   ['index.html',html],['manifest.webmanifest',input.get('manifest.webmanifest')],['service-worker.js',worker],
   ...iconFiles.map(file=>[file,input.get(file)]),
-  ...[...new Set([...modules,...browserAssets,'map-preview.css'])].map(file=>
+  ...[...new Set([...modules,...browserAssets,...stylesheets])].map(file=>
     [assetRoot.slice(1)+file,input.get(file)]),
 ]);
 
