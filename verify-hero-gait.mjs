@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {ClassGaitConfig, HeroGait, gaitDirection, gaitDirections} from './map-class-gait.js';
+import {solveHeroLocomotion} from './map-hero-locomotion-rig.js';
+import {heroRoles} from './map-hero-roles.js';
+import {joystickDirection} from './map-hero-joystick.js';
+
+assert.equal(Object.keys(ClassGaitConfig).length,11);
+const gaits=new Set();
+const items={
+  greatsword:[null,'greatsword'],samurai:['katana',null],knight:['shield','sword'],
+  berserker:['hammer','hammer'],ninja:['kunai','kunai'],archer:['bow',null],taoist:['talisman','peach'],
+  hexer:['bowl','skull'],alchemist:[null,'flask'],mage:[null,'staff'],priest:['book','scepter'],
+};
+for(const role of heroRoles){
+  const gait=new HeroGait();
+  const config=ClassGaitConfig[role.id];
+  gaits.add([config.strideFrequency,config.bodyBobAmp].join('/'));
+  for(let index=0;index<8;index++){
+    const pose=gait.advance(role,index*150,{heading:index*8,distance:1.14,moving:true});
+    assert.equal(pose.index,index);
+    const rig=solveHeroLocomotion(pose);
+    assert.equal(rig.arms.length,2);
+    assert.deepEqual(rig.arms.map(a=>a.type),items[role.id]);
+    for(const gear of rig.items){
+      const arm=rig.arms.find(a=>a.side===gear.side);
+      assert.equal(gear.anchor,arm.hand);
+      assert.ok(gear.anchor.x*gear.side>0);
+      assert.deepEqual(gear.grip,rig.project(arm.hand));
+      assert.ok([gear.tip.x,gear.tip.y,gear.depth].every(Number.isFinite));
+      if(gear.kind==='shield')assert.equal(gear.front,index<5);
+    }
+  }
+  const go=gait.advance(role,1310,{heading:56,distance:.7,moving:true});
+  const midway=gait.advance(role,1370,{heading:56});
+  assert.ok(midway.amp<go.amp&&midway.amp>0);
+  assert.equal(Object.hasOwn(midway,'lean'),false);
+  assert.equal(Object.hasOwn(midway,'twist'),false);
+  assert.equal(midway.phase,go.phase);
+  for(let time=1390;time<=2090;time+=20)gait.advance(role,time,{heading:56});
+  const stop=gait.pose(2090);
+  assert.equal(stop.amp,0);assert.equal(stop.index,7);
+  assert.equal(gait.advance(role,2110,{heading:0,distance:4,moving:true,reduced:true}).amp,0);
+}
+assert.equal(gaits.size,11);
+assert.equal(ClassGaitConfig.greatsword.bodyBobAmp,2);
+assert.equal(ClassGaitConfig.samurai.bodyBobAmp,1);
+assert.equal(ClassGaitConfig.archer.bodyBobAmp,3.5);
+assert.equal(joystickDirection(3,4),null);
+for(let k=0;k<8;k++){
+  const a=k*Math.PI/4;
+  assert.deepEqual(joystickDirection(20*Math.cos(a),20*Math.sin(a)),
+    {x:Math.round(Math.cos(a))+0,y:Math.round(Math.sin(a))+0});
+  assert.equal(gaitDirection(k*8+1),k);
+}
+{
+  const gait=new HeroGait();
+  const dry=gait.advance({id:'mage'},0,{heading:16});
+  const plant=solveHeroLocomotion({...dry,amp:1,phase:0}).items[0];
+  const lift=solveHeroLocomotion({...dry,amp:1,phase:Math.PI}).items[0];
+  assert.ok(plant.tail>lift.tail);
+}
+console.log('11 translation-only bob profiles, eased stops, and independent NPC rig hand attachments verified.');
+if(process.argv.includes('--unit'))process.exit();
+
+const {chromium}=createRequire(import.meta.url)('C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
+const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+const errors=[];page.on('pageerror',error=>errors.push(error.message));
+const url=pathToFileURL(resolve('玄潮群島-十一職成長試玩.html')).href;
+try {
+  await page.goto(url,{timeout:45000});
+  await page.locator('#hero-roster').waitFor();
+  const coverage=await page.evaluate(async ({samples,directions})=>{
+    const {HeroGait}=await import('@xuanchao/map-class-gait.js');
+    const {paintHero}=await import('@xuanchao/map-hero-art.js');
+    const board=document.createElement('canvas');
+    board.width=1028;board.height=1190;
+    const c=board.getContext('2d');c.fillStyle='#1e2928';c.fillRect(0,0,1028,1190);
+    c.fillStyle='#e6cf9c';c.font='bold 25px Microsoft JhengHei,sans-serif';c.fillText('刃與咒｜十一職八向步態',24,38);
+    c.font='14px Microsoft JhengHei,sans-serif';
+    for(let direction=0;direction<8;direction++)c.fillText(directions[direction],159+direction*105,75);
+    const proof=document.createElement('canvas');
+    proof.width=116;proof.height=103;
+    const p=proof.getContext('2d');
+    const result=[];
+    for(let row=0;row<samples.length;row++){
+      const role=samples[row];
+      const top=85+row*99;
+      c.fillStyle=row%2?'#273632':'#21302e';c.fillRect(13,top,1000,99);
+      c.fillStyle='#e5dabd';c.font='15px Microsoft JhengHei,sans-serif';c.fillText(role.name,27,top+54);
+      for(let direction=0;direction<8;direction++){
+        const engine=new HeroGait();
+        for(let n=0;n<18;n++)engine.advance(role,n*16,{distance:.105,moving:true,heading:direction*8});
+        const first=engine.pose(280);
+        p.clearRect(0,0,116,103);
+        paintHero(p,role,58,87,{facing:direction*8,gait:first,marker:false});
+        const pixels=p.getImageData(0,0,116,103).data.filter((_v,i)=>i%4===3&&_v>24).length;
+        const image=proof.toDataURL();
+        paintHero(c,role,166+direction*105,top+83,{facing:direction*8,gait:first,marker:false});
+        p.clearRect(0,0,116,103);
+        for(let n=18;n<35;n++)engine.advance(role,n*16,{distance:.136,moving:true,heading:direction*8});
+        paintHero(p,role,58,87,{facing:direction*8,gait:engine.pose(544),marker:false});
+        result.push({role:role.id,direction,pixels,changes:proof.toDataURL()!==image});
+      }
+    }
+    return {result,image:board.toDataURL().split(',')[1]};
+  },{samples:heroRoles,directions:gaitDirections});
+  assert.equal(coverage.result.length,88);
+  assert.ok(coverage.result.every(item=>item.pixels>800&&item.changes));
+  if(process.argv.includes('--proof')){
+    const {writeFile}=await import('node:fs/promises');
+    await writeFile('玄潮群島-十一職八向步態.png',Buffer.from(coverage.image,'base64'));
+  }
+  await page.locator('[data-role=knight]').click();
+  await page.locator('#hero-preview-motion').selectOption('walk');
+  await page.locator('#hero-facing').fill('48');
+  await page.locator('#hero-roster-enter').click();
+  await page.getByRole('button',{name:'世界地圖',exact:true}).click();
+  await page.locator('#atlas-search').fill('稜水谷');
+  await page.locator('[data-region="zone-05-field-5"]').click();
+  const coordinates=page.locator('#coordinates'), original=await coordinates.textContent();
+  const stick=page.locator('#hero-joystick');
+  assert.equal(await stick.isVisible(),false);
+  const cdp=await page.context().newCDPSession(page);
+  const x=76,y=Math.round(page.viewportSize().height*.60);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+  await stick.waitFor({state:'visible'});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+28,y}]});
+  await page.waitForFunction(initial=>document.getElementById('coordinates').textContent!==initial,original,{timeout:5000});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await stick.waitFor({state:'hidden'});
+  await page.waitForTimeout(420);
+  const stopped=await coordinates.textContent();
+  await page.waitForTimeout(350);
+  assert.equal(await coordinates.textContent(),stopped);
+  assert.deepEqual(errors,[]);
+  console.log('88 directed atlas poses rendered, with original art, translation-only movement and a live mobile joystick stop.');
+}finally{await browser.close();}
+

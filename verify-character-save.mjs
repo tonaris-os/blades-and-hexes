@@ -1,0 +1,223 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { SaveManager, autosaveMs } from './map-save.js';
+import { createHeroProgression,heroXpAt } from './map-hero-progression.js';
+import { getHeroRole } from './map-hero-roles.js';
+import { createLootStore } from './map-loot.js';
+import { createSkillLoadouts } from './map-skill-loadout.js';
+import { loadHuntPreferences } from './map-hunt-settings.js';
+import { getRegion } from './map-world.js';
+
+function memoryStorage(seed={}){
+  const values=new Map(Object.entries(seed));
+  return {
+    getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key),
+    key:index=>[...values.keys()][index],get length(){return values.size;},
+  };
+}
+const item=(id,quantity=1)=>({id,level:1,rarity:'common',quantity});
+const store=memoryStorage();
+const saves=new SaveManager(store);
+const knight=getHeroRole('knight');
+saves.migrateLegacy();
+assert.deepEqual(saves.list().map(slot=>slot.state),Array(4).fill('empty'));
+saves.create(1,knight.id,'白鷺·守潮');
+saves.create(2,knight.id,'墨潮');
+saves.create(3,'samurai','青葉');
+saves.create(4,'hexer','銅骨');
+assert.throws(()=>saves.create(5,'taoist','南渡'),/1～4/);
+assert.throws(()=>saves.create(2,'taoist','南渡'),/已有/);
+const one=saves.open(1), two=saves.open(2);
+const coords=getRegion('core-bamboo').spawn;
+one.bind(()=>({currentZoneId:'core-bamboo',gridX:coords.x,gridY:coords.y,currentHP:168,currentMP:15}));
+one.storage.setItem('xuanchao-role-progress-v1-knight',JSON.stringify({xp:heroXpAt(5),spent:[0,1,0,0,0,0],statVersion:3,xpCurveVersion:2}));
+const progression=createHeroProgression(one.storage);
+assert.equal(progression.profile(knight).level,5);
+assert.equal(saves.inspect(1).data.availableAP,19);
+assert.equal(saves.inspect(2).data.level,1);
+const hunt=loadHuntPreferences(one.storage);
+hunt.setRange('full');
+hunt.setPotion('hp',73);
+assert.equal(saves.inspect(1).data.autoCombatSettings.potions.hp,73);
+assert.equal(loadHuntPreferences(two.storage).potions.hp,60);
+const bars=createSkillLoadouts(one.storage);
+bars.setPreset(knight,'boss');
+const starter=bars.get(knight)[0].id;
+bars.set(knight,0,bars.get(knight)[1].id);
+assert.notEqual(saves.inspect(1).data.hotbarSlots[0],starter);
+assert.equal(saves.inspect(2).data.hotbarSlots[0],starter);
+const gear={...item('gear_weapon_knight'),uid:'example-gear',rarity:'rare',enchant:4,affixes:[{id:'attack',amount:3}]};
+one.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:400,bag:[gear,item('enchant_weapon'),item('blue_potion',3)],
+  equipped:{knight:{weapon:gear.uid}},training:{knight:{'knight-cast-1':{rank:2,practice:84}}}}));
+const inventory=createLootStore(one.storage,{random:()=>0});
+assert.equal(inventory.enchant(gear.uid,'standard',false,4).status,'success');
+assert.equal(saves.inspect(1).data.equippedItems.weapon.enchantLevel,5);
+const upgradedAffixes=saves.inspect(1).data.equippedItems.weapon.affixes;
+assert.equal(upgradedAffixes.length,2);
+assert.deepEqual(upgradedAffixes[0],gear.affixes[0]);
+assert.equal(saves.inspect(1).data.learnedSkills['knight-cast-1'].practice,84);
+assert.equal(saves.inspect(1).data.gold,345);
+assert.equal(saves.inspect(2).data.gold,0);
+assert.equal(saves.inspect(1).data.currentZoneId,'core-bamboo');
+assert.equal(saves.inspect(1).data.currentHP,168);
+const backup=saves.export(1);
+assert.throws(()=>saves.import(backup,4,'錯誤'),/覆寫/);
+assert.equal(saves.import(backup,4,'銅骨').characterName,'白鷺·守潮');
+assert.equal(saves.inspect(4).data.slotId,4);
+assert.equal(saves.inspect(4).data.currentMP,15);
+const portable=JSON.parse(Buffer.from(backup,'base64').toString('utf8'));
+delete portable.modules;
+delete portable.autoCombatSettings;
+portable.saveVersion=1;
+assert.deepEqual(saves.previewImport(Buffer.from(JSON.stringify(portable)).toString('base64'),4).equippedItems.weapon.affixes,upgradedAffixes);
+assert.equal(saves.previewImport(Buffer.from(JSON.stringify(portable)).toString('base64'),4).autoCombatSettings.potions.mp,25);
+assert.throws(()=>saves.import(Buffer.from('{"saveVersion":99,"classId":"knight"}').toString('base64'),3),/較新/);
+assert.throws(()=>saves.import('not-base64',3),/格式/);
+assert.equal(saves.inspect(3).data.characterName,'青葉');
+assert.throws(()=>saves.remove(1,'白鷺'),/保留/);
+const stale=saves.open(1);
+one.dismissTutorial();
+assert.throws(()=>stale.flush(),/另一個視窗/);
+saves.remove(1,'白鷺·守潮');
+assert.equal(saves.inspect(1).state,'empty');
+assert.throws(()=>one.flush(),/另一個視窗/);
+store.setItem('xuanchao-save-slot-v2:3','{broken');
+assert.equal(saves.inspect(3).state,'invalid');
+assert.throws(()=>saves.create(3,'knight','試試'),/已有/);
+saves.remove(3,saves.confirmation(3));
+
+const old=memoryStorage({'xuanchao-active-hero-v1':'taoist','xuanchao-hero-name-v1-taoist':'紫符',
+  'xuanchao-adventure-loot-v1':JSON.stringify({wallet:109,bag:[item('return_scroll',2)]})});
+const legacy=new SaveManager(old);
+legacy.migrateLegacy();
+assert.equal(legacy.inspect(1).data.characterName,'紫符');
+assert.equal(legacy.inspect(1).data.gold,109);
+assert.equal(legacy.inspect(1).data.tutorialSeen,true);
+legacy.remove(1,'紫符');legacy.migrateLegacy();
+assert.equal(legacy.inspect(1).state,'empty');
+console.log('Verified isolated slots, legacy migration, points, loadouts, loot, affixes, Unicode import/export, corruption and stale-session protection.');
+
+if(process.argv.includes('--browser')){
+  const {chromium}=createRequire(import.meta.url)('C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
+  const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+  const preview=new URL('./玄潮群島-角色大廳試玩.html',import.meta.url).href;
+  try{
+    const page=await browser.newPage({viewport:{width:844,height:390},hasTouch:true,isMobile:true});
+    page.setDefaultTimeout(20000);
+    const errors=[];
+    page.on('pageerror',error=>{errors.push(error.message);console.error(error.message);});
+    await page.addInitScript(()=>{
+      const setIntervalOriginal=window.setInterval;
+      window.setInterval=(fn,ms,...args)=>{
+        if(ms===30000)window.testAutosave=()=>fn(...args);
+        return setIntervalOriginal(fn,ms,...args);
+      };
+    });
+    const tap=id=>page.locator(id).tap();
+    const saved=id=>page.evaluate(slot=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:'+slot)),id);
+    await page.goto(preview,{timeout:65000});
+    await tap('#title-start');
+    assert.equal(await page.locator('.slot-card').count(),4);
+    await tap('[data-slot="1"] .slot-card');
+    assert.equal(await page.locator('[data-class-id]').count(),11);
+    await tap('[data-class-id="taoist"]');
+    assert.equal(await page.locator('.workspace').isVisible(),false);
+    assert.equal(await page.locator('.hero-xp-footer').isVisible(),false);
+    const directions=new Set();
+    for(let i=0;i<8;i++){
+      await tap('#creation-rotate');directions.add(await page.locator('#creation-facing').textContent());
+    }
+    assert.equal(directions.size,8);
+    await tap('#creation-walk');
+    assert.equal(await page.locator('#creation-walk').getAttribute('aria-pressed'),'true');
+    const stage=page.locator('#creation-canvas');
+    const crop=()=>stage.evaluate(canvas=>Array.from(canvas.getContext('2d').getImageData(145,74,110,78).data).join(','));
+    const walkingFrame=await crop();
+    await page.waitForTimeout(205);
+    assert.notEqual(await crop(),walkingFrame,'the walking pose advances while standing on the preview platform');
+    const createButton=await page.locator('#create-character-form button[type=submit]').boundingBox();
+    assert.ok(createButton.y+createButton.height<=390,'create button fits in the landscape viewport');
+    if(process.argv.includes('--proof'))await page.screenshot({path:'玄潮群島-角色大廳實測.png'});
+    await tap('#creation-skill');
+    assert.equal(await page.locator('#creation-demo h3').textContent(),'操屍術');
+    await page.waitForFunction(()=>Boolean(document.querySelector('#creation-demo [role="status"]').textContent));
+    await tap('#creation-demo [data-close-skill-preview]');
+    const previews={
+      greatsword:'沉星墜劍',samurai:'一刀居合・獅子猛進',knight:'銅牆鐵壁',berserker:'轟雷踏地',
+      ninja:'朧月連刃',archer:'散星箭雨',hexer:'骨印詛咒',alchemist:'灼晶連爆',mage:'落星火雨',priest:'晨星審決',
+    };
+    for(const [id,skill] of Object.entries(previews)){
+      await tap('[data-class-id="'+id+'"]');
+      await tap('#creation-skill');
+      assert.equal(await page.locator('#creation-demo h3').textContent(),skill);
+      await page.waitForFunction(()=>Boolean(document.querySelector('#creation-demo [role="status"]').textContent));
+      await tap('#creation-demo [data-close-skill-preview]');
+    }
+    await tap('[data-class-id="taoist"]');
+    await tap('#creation-random');
+    assert.ok(await page.locator('#creation-name').inputValue());
+    await page.locator('#creation-name').fill('潮生·道士');
+    await tap('#create-character-form button[type=submit]');
+    await page.locator('#new-player-guide').waitFor({state:'visible'});
+    assert.equal(await page.locator('#region-name').textContent(),'潮汐港鎮');
+    assert.equal((await saved(1)).classId,'taoist');
+    assert.equal((await saved(1)).characterName,'潮生·道士');
+    await tap('#dismiss-new-player');
+    assert.equal((await saved(1)).tutorialSeen,true);
+
+    const before=(await saved(1)).revision;
+    assert.equal(autosaveMs,30000);
+    await page.evaluate(()=>window.testAutosave());
+    assert.ok((await saved(1)).revision>before);
+    await tap('#hud-settings-open');
+    await page.locator('#hunt-range').selectOption('full');
+    assert.equal((await saved(1)).autoCombatSettings.range,'full');
+    await tap('#open-save-transfer');
+    await tap('#save-export');
+    const code=await page.locator('#save-code').inputValue();
+    assert.ok(code.length>100);
+    await page.locator('#save-import-slot').selectOption('3');
+    await tap('#save-import');
+    assert.equal((await saved(3)).characterName,'潮生·道士');
+    await tap('#save-transfer button[aria-label="關閉存檔備份"]');
+    await tap('#save-to-title');
+    await tap('#title-start');
+    await tap('[data-slot="2"] .slot-card');
+    await tap('[data-class-id="samurai"]');
+    await page.locator('#creation-name').fill('返潮');
+    await tap('#create-character-form button[type=submit]');
+    await page.locator('#new-player-guide').waitFor({state:'visible'});
+    assert.equal((await saved(2)).classId,'samurai');
+    assert.equal((await saved(2)).autoCombatSettings.range,'hold');
+    await page.reload();
+    await tap('#title-start');
+    await tap('[data-slot="1"] .slot-card');
+    await page.waitForFunction(()=>document.querySelector('#hero-nameplate')?.textContent==='潮生·道士');
+    assert.equal(await page.locator('#new-player-guide').isVisible(),false);
+    assert.equal((await saved(1)).autoCombatSettings.range,'full');
+
+    await tap('.hud-navigation summary');
+    await page.locator('#exit-select').selectOption('0');
+    await tap('#route-exit');
+    await page.waitForFunction(()=>document.querySelector('#region-name')?.textContent==='青苔淺灘',{},{timeout:30000});
+    await page.locator('#map-fade').waitFor({state:'hidden'});
+    assert.equal((await saved(1)).currentZoneId,'core-bamboo');
+    await page.reload();
+    await tap('#title-start');
+    assert.match(await page.locator('[data-slot="1"] .slot-description').textContent(),/青苔淺灘/);
+    await tap('[data-slot="1"] .slot-card');
+    await page.waitForFunction(()=>document.querySelector('#region-name')?.textContent==='青苔淺灘');
+    await page.reload();
+    await tap('#title-start');
+    await tap('[data-slot="2"] .slot-delete');
+    await page.locator('#delete-character-name').fill('誤刪');
+    await tap('#delete-character-form button[type=submit]');
+    assert.match(await page.locator('#delete-character-status').textContent(),/保留/);
+    await page.locator('#delete-character-name').fill('返潮');
+    await tap('#delete-character-form button[type=submit]');
+    assert.equal(await page.locator('[data-slot="2"]').getAttribute('data-state'),'empty');
+    assert.deepEqual(errors,[]);
+    console.log('Landscape touch lobby, 11 signature VFX demonstrations, eight headings, walking, timer, portal autosave, reload, settings backup, and confirmed deletion passed.');
+  }finally{await browser.close();}
+}
+

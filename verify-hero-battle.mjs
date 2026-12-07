@@ -1,0 +1,505 @@
+import assert from 'node:assert/strict';
+import { getRegion } from './map-world.js';
+import { MonsterTier } from './map-monster-tiers.js';
+import { createLayout } from './map-layout.js';
+import { createCombat, monsterMoves, positionAt, strikeCovers } from './map-combat.js';
+import { heroBodyRadius, actionTiming, poiseLimit } from './map-combat-mechanics.js';
+import { createAfflictions } from './map-hero-afflictions.js';
+import { skillsFor } from './map-hero-skills.js';
+import { createHeroProgression, heroXpAt, statLayoutVersion } from './map-hero-progression.js';
+import { getHeroRole } from './map-hero-roles.js';
+import { lootItems } from './map-loot-catalog.js';
+import { heroActionFrame } from './map-hero-art.js';
+import { comboSwingFrame, skillStrikeType, strikeContact, strikePoseTime } from './map-strike-effects.js';
+
+const origin={x:259,y:257};
+const region=getRegion('zone-01-field-5'),layout=createLayout(region);
+function arrange(role='archer'){
+  const combat=createCombat(region,layout,0,null,null,getHeroRole(role),undefined,null,{random:()=>.5});
+  combat.update(0,origin);
+  const target=combat.units.find(mob=>combat.canAttackFrom(origin,mob)&&Math.hypot(origin.x-mob.x,origin.y-mob.y)>2);
+  assert.ok(target);
+  combat.select(target);
+  return {combat,target};
+}
+{
+  const {combat,target}=arrange();
+  const hp=target.hp;
+  combat.attack(origin,1);
+  const strike=combat.heroStrike;
+  assert.ok(strike.releaseAt>strike.time && strike.hitAt>strike.releaseAt);
+  assert.equal(heroActionFrame(2,1,strike.releaseAt,strike.ends),0);
+  assert.equal(heroActionFrame(strike.releaseAt,1,strike.releaseAt,strike.ends),4);
+  assert.equal(combat.impacts.filter(hit=>hit.confirmed).length,0);
+  combat.update(strike.hitAt-1,origin);
+  assert.equal(target.hp,hp);
+  combat.update(strike.hitAt+1,origin);
+  assert.ok(target.hp<hp);
+  const hit=combat.impacts.find(event=>event.confirmed);
+  assert.equal(hit.role,'archer');
+  assert.equal(hit.time,strike.hitAt+1);
+}
+{
+  const {combat,target}=arrange();
+  combat.attack(origin,1);
+  const strike=combat.heroStrike;
+  const hp=target.hp;
+  target.x+=40;target.step=null;
+  combat.update(strike.hitAt+1,origin);
+  assert.equal(target.hp,hp);
+  assert.ok(combat.impacts.every(hit=>!hit.confirmed));
+  assert.match(combat.status,/未命中/);
+}
+{
+  const {combat,target}=arrange('hexer');
+  const result=combat.castSkill(0,origin,10);
+  assert.equal(result.spec.name,'骨印詛咒');
+  const movement=combat.skills.motion;
+  assert.equal(movement.releaseAt-10,result.spec.windup);
+  assert.strictEqual(combat.skills.status(target,'exposed',movement.releaseAt-2),0);
+  combat.update(movement.releaseAt-1,origin);
+  assert.ok(combat.impacts.every(event=>!event.confirmed));
+  combat.update(movement.releaseAt+1,origin);
+  assert.equal(combat.impacts.find(event=>event.confirmed)?.style,'bone');
+}
+{
+  const role=getHeroRole('greatsword'), combat=createCombat(region,layout,0,null,null,role,undefined,null,{random:()=>.5});
+  combat.update(0,origin);
+  const target=combat.units.find(mob=>combat.canAttackFrom({x:mob.x-1,y:mob.y},mob));
+  assert.ok(target);
+  const attacker={x:target.x-1,y:target.y};
+  combat.select(target);combat.attack(attacker,1);
+  const strike=combat.heroStrike, ready=combat.player.attackReady, hp=target.hp;
+  combat.update(strike.hitAt-1,attacker);
+  assert.equal(combat.heroContact,null);
+  assert.equal(target.hp,hp);
+  combat.update(strike.hitAt+1,attacker);
+  const hit=combat.impacts.find(entry=>entry.confirmed);
+  assert.equal(hit.presentation.type,'blade');
+  assert.equal(combat.heroContact.time,hit.time);
+  assert.equal(strikePoseTime(hit.time+10,combat.heroContact,strike.time),hit.time);
+  assert.equal(strikePoseTime(hit.time+10,combat.heroContact,strike.time+1),hit.time+10);
+  assert.equal(strikePoseTime(hit.time+180,combat.heroContact,strike.time),hit.time+180);
+  assert.equal(combat.player.attackReady,ready);
+  assert.ok(target.hp<hp);
+}
+{
+  const regular=strikeContact('hammer',{total:18,index:4});
+  const final=strikeContact('hammer',{total:18,index:17});
+  assert.ok(final.finisher&&final.stop>0&&final.intensity>regular.intensity);
+  assert.equal(regular.stop,0);
+  assert.equal(strikeContact('hammer',{actor:false}).stop,0);
+  assert.equal(skillStrikeType('taoist',{id:'taoist-cast-6',power:1}),'talisman');
+  assert.equal(skillStrikeType('mage',{id:'mage-cast-1',power:1}),undefined);
+  const motion={releaseAt:600,spec:{style:'blast',hits:18}};
+  assert.equal(comboSwingFrame(599,motion),null);
+  assert.notEqual(comboSwingFrame(605,motion),comboSwingFrame(725,motion));
+}
+for(const role of ['knight','ninja']){
+  const combat=createCombat(region,layout,0,null,null,getHeroRole(role),undefined,null,{random:()=>.5});
+  combat.update(0,origin);
+  const target=combat.units.find(mob=>mob.hp&&Math.hypot(mob.x-origin.x,mob.y-origin.y)<12);
+  assert.ok(target);
+  const slot=role==='knight'?1:2, result=combat.castSkill(slot,origin,10);
+  assert.ok(result.spec);
+  const time=10+result.spec.windup+30;
+  const hp=combat.player.hp;
+  target.attrs={...target.attrs,attack:90,leash:100};
+  target.cast={mob:target,kind:'melee',origin:{x:origin.x-.33,y:origin.y},dx:1,dy:0,move:monsterMoves.melee,hitAt:time,ends:time+200};
+  combat.update(time,origin);
+  const type=role==='knight'?'guardHit':'dodgeHit';
+  const event=combat.skills.supportEffects.find(effect=>effect.type===type);
+  assert.ok(event,role+' incoming attack must emit '+type);
+  if(role==='knight'){
+    const raw=(90*monsterMoves.melee.factor-combat.player.profile.armor*.61)*(getHeroRole(role).resistance??1);
+    assert.equal(event.amount,Math.max(2,Math.round(raw))-(hp-combat.player.hp));
+  }else assert.equal(hp,combat.player.hp);
+}
+function arrangeCondition(role,random=()=>.5,{loadout,progression}={}){
+  const combat=createCombat(region,layout,0,null,null,getHeroRole(role),progression,loadout?()=>loadout:null,{random});
+  combat.update(0,origin);
+  const target=combat.units.find(mob=>mob.hp&&mob.rank!=='boss'&&Math.hypot(mob.x-origin.x,mob.y-origin.y)<12);
+  assert.ok(target);
+  for(const mob of combat.units)mob.nextAction=Infinity;
+  Object.assign(target,{x:origin.x-.32,y:origin.y,hp:900,rank:'normal',active:true,cast:null,step:null,steadyUntil:0});
+  target.attrs={...target.attrs,hp:1000,armor:18,leash:100,attack:90};
+  combat.select(target);
+  return {combat,target};
+}
+{
+  const {combat,target}=arrangeCondition('hexer');
+  target.family='wisp';target.hp=425;
+  const spell=combat.castSkill(0,origin,10);
+  const time=10+spell.spec.windup;
+  target.nextAction=time;
+  combat.update(time,origin);
+  assert.equal(combat.skills.status(target,'antiheal',time),.30);
+  assert.equal(target.cast.kind,'renew');
+  const before=target.hp;
+  combat.update(target.cast.hitAt,origin);
+  assert.equal(target.hp-before,112);
+}
+{
+  const {combat,target}=arrangeCondition('mage');
+  target.step={x:origin.x+.32,y:origin.y,starts:0,ends:1000};
+  const spell=combat.castSkill(3,origin,10);
+  const time=10+spell.spec.windup;
+  target.nextAction=time;
+  target.nextSkill=Infinity;
+  combat.update(time,origin);
+  assert.equal(combat.skills.status(target,'root',time),1);
+  assert.equal(target.step,null);
+  assert.equal(target.cast.kind,'melee');
+}
+{
+  const {combat,target}=arrangeCondition('priest');
+  target.nextSkill=0;
+  const spell=combat.castSkill(3,origin,10);
+  const time=10+spell.spec.windup;
+  target.nextAction=time;
+  combat.update(time,origin);
+  assert.equal(combat.skills.status(target,'silence',time),1);
+  assert.equal(target.cast.kind,'melee');
+}
+{
+  const {combat,target}=arrangeCondition('knight');
+  const spell=combat.castSkill(0,origin,10);
+  const time=10+spell.spec.windup+50;
+  target.nextAction=time;target.nextSkill=Infinity;
+  combat.update(time,origin);
+  assert.equal(combat.skills.status(target,'disarm',time),1);
+  assert.equal(target.cast,null);
+}
+{
+  const {combat,target}=arrangeCondition('alchemist');
+  target.rank='boss';
+  target.tier=MonsterTier.MAP_BOSS;
+  const spell=combat.castSkill(1,origin,10);
+  const time=10+spell.spec.windup+80;
+  combat.update(time,origin);
+  assert.equal(combat.skills.status(target,'petrify',time),0);
+  assert.ok(combat.skills.supportEffects.some(effect=>effect.type==='resist'&&effect.mob===target));
+}
+{
+  const {combat,target}=arrangeCondition('samurai');
+  const spell=combat.castSkill(2,origin,10);
+  const first=10+spell.spec.windup;
+  for(let i=0;i<7;i++)combat.update(first+i*112,origin);
+  const hp=target.hp;
+  combat.update(first+4010,origin);
+  const ticks=combat.impacts.filter(impact=>impact.condition==='bleed');
+  assert.equal(ticks.length,4);
+  assert.equal(hp-target.hp,ticks.reduce((sum,impact)=>sum+impact.amount,0));
+  assert.equal(combat.skills.status(target,'bleed',first+4010),0);
+}
+{
+  const {combat,target}=arrangeCondition('berserker');
+  const spell=combat.castSkill(2,origin,10);
+  const first=10+spell.spec.windup;
+  for(let i=0;i<17;i++)combat.update(first+i*112,origin);
+  assert.equal(combat.skills.selfCondition(first+16*112),null);
+  const last=first+17*112;
+  combat.update(last,origin);
+  assert.equal(combat.skills.selfCondition(last)?.value,.20);
+  const hp=combat.player.hp;
+  target.cast={mob:target,kind:'melee',origin:{x:origin.x-.32,y:origin.y},dx:1,dy:0,move:monsterMoves.melee,hitAt:last+1,ends:last+200};
+  combat.update(last+1,origin);
+  const expected=Math.round((90*monsterMoves.melee.factor*.81-combat.player.profile.armor*.61)*1.20*(getHeroRole('berserker').resistance??1));
+  assert.equal(hp-combat.player.hp,expected);
+  assert.equal(combat.skills.selfCondition(last+2600),null);
+}
+{
+  let roll=.5;
+  const {combat,target}=arrangeCondition('ninja',()=>roll);
+  const spell=combat.castSkill(1,origin,10);
+  const time=combat.skills.visuals.at(-1).release+combat.skills.visuals.at(-1).flight+1;
+  assert.ok(spell.spec);
+  combat.update(time,origin);
+  assert.equal(combat.skills.status(target,'blind',time),.30);
+  const health=combat.player.hp;
+  target.cast={mob:target,kind:'melee',origin:{x:origin.x-.32,y:origin.y},dx:1,dy:0,move:monsterMoves.melee,hitAt:time+20,ends:time+200};
+  roll=.20;
+  combat.update(time+20,origin);
+  assert.equal(combat.player.hp,health);
+  assert.match(combat.status,/落空/);
+}
+function landMonsterMove(combat,target,kind,time){
+  target.cast={mob:target,kind,origin:{x:origin.x-.32,y:origin.y},target:{...origin},dx:1,dy:0,
+    move:monsterMoves[kind],hitAt:time,ends:time+200};
+  combat.update(time,origin);
+}
+{
+  const {combat,target}=arrangeCondition('knight');
+  landMonsterMove(combat,target,'pool',100);
+  assert.equal(combat.skills.afflictions.value('poison',100),1);
+  const before=combat.player.hp;
+  combat.update(4100,origin);
+  const ticks=combat.impacts.filter(hit=>String(hit.amount).includes('中毒'));
+  assert.equal(ticks.length,4);
+  assert.equal(combat.skills.afflictions.value('poison',4100),0);
+  assert.ok(combat.player.hp<before);
+}
+{
+  const {combat,target}=arrangeCondition('knight');
+  landMonsterMove(combat,target,'pool',100);
+  assert.equal(combat.useSupply(lootItems.antidote,150),true);
+  assert.equal(combat.skills.afflictions.value('poison',150),0);
+  assert.equal(combat.useSupply(lootItems.antidote,151),false);
+  landMonsterMove(combat,target,'pounce',400);
+  assert.equal(combat.skills.afflictions.value('bleed',400),0);
+  landMonsterMove(combat,target,'pounce',2151);
+  assert.equal(combat.skills.afflictions.value('bleed',2151),1);
+}
+{
+  const {combat,target}=arrangeCondition('priest');
+  target.attrs.attack=35;target.attrs.focus=20;
+  landMonsterMove(combat,target,'dirge',100);
+  assert.equal(combat.skills.afflictions.value('silence',100),1);
+  assert.equal(combat.skills.afflictions.value('antiheal',100),.30);
+  assert.match(combat.castSkill(0,origin,120).error,/受到控制/);
+  assert.equal(combat.castSkill(8,origin,130).spec.name,'恩典回光');
+  assert.equal(combat.skills.afflictions.value('silence',130),0);
+  assert.equal(combat.skills.afflictions.value('antiheal',130),0);
+  landMonsterMove(combat,target,'quake',1400);
+  assert.equal(combat.skills.afflictions.value('stagger',1400),0);
+  landMonsterMove(combat,target,'quake',2900);
+  assert.equal(combat.skills.afflictions.value('stagger',2900),1);
+  assert.equal(combat.roll(2901),false);
+  assert.equal(combat.roll(3800),true);
+}
+{
+  const {combat,target}=arrangeCondition('priest');
+  combat.player.profile={...combat.player.profile,passives:{controlResist:.20}};
+  landMonsterMove(combat,target,'quake',100);
+  const expiry=100+Math.round(850*.80*(1-combat.player.profile.vitalityReduction));
+  assert.equal(combat.skills.afflictions.value('stagger',expiry-1),1);
+  assert.equal(combat.skills.afflictions.value('stagger',expiry),0);
+}
+{
+  const {combat,target}=arrangeCondition('knight');
+  combat.castSkill(1,origin,50);
+  combat.update(410,origin);
+  landMonsterMove(combat,target,'frostBreath',800);
+  assert.equal(combat.skills.afflictions.value('root',800),0);
+  landMonsterMove(combat,target,'cinderRush',1100);
+  assert.equal(combat.skills.afflictions.value('burn',1100),1);
+  assert.ok(combat.skills.supportEffects.some(effect=>effect.type==='immunity'&&effect.blocked));
+}
+{
+  const {combat,target}=arrangeCondition('knight');
+  landMonsterMove(combat,target,'melee',100);
+  const damaged=combat.player.hp;
+  assert.equal(combat.toggleRest(200),false);
+  combat.update(5099,origin);
+  assert.equal(combat.player.hp,damaged);
+  combat.update(6100,origin);
+  const standing=combat.player.hp;
+  assert.equal(standing-damaged,Math.floor(combat.player.profile.healthRegen));
+  assert.equal(combat.toggleRest(6100),true);
+  combat.update(7100,origin);
+  assert.ok(combat.player.hp-standing>=Math.floor(combat.player.profile.restingHealthRegen));
+  assert.equal(combat.player.resting,true);
+  combat.update(7200,{x:origin.x+.1,y:origin.y});
+  assert.equal(combat.player.resting,false);
+}
+{
+  const {combat,target}=arrangeCondition('greatsword',()=>.01);
+  const spell=combat.castSkill(0,origin,10);
+  const hitAt=10+spell.spec.windup;
+  combat.update(hitAt,origin);
+  assert.ok(combat.impacts.some(hit=>hit.confirmed&&hit.critical));
+  assert.equal(combat.skills.status(target,'bleed',hitAt),1);
+}
+{
+  const {combat,target}=arrangeCondition('greatsword',()=>.98);
+  target.level=combat.player.level+15;
+  const spell=combat.castSkill(0,origin,10);
+  const hitAt=10+spell.spec.windup;
+  combat.update(hitAt,origin);
+  assert.equal(target.hp,900);
+  assert.equal(combat.skills.status(target,'stagger',hitAt),0);
+  assert.ok(combat.impacts.some(hit=>hit.amount==='未命中'));
+}
+{
+  const {combat,target}=arrangeCondition('mage');
+  const spell=combat.castSkill(3,origin,10);
+  assert.ok(spell.spec);
+  const motion=combat.skills.motion;
+  landMonsterMove(combat,target,'quake',200);
+  assert.equal(combat.skills.casting,false);
+  assert.ok(combat.player.staggerUntil>200);
+  assert.equal(combat.skills.takeMove(200)?.forced,true);
+  combat.update(10+spell.spec.windup,origin);
+  assert.equal(combat.impacts.filter(hit=>hit.confirmed&&hit.skillId===spell.spec.id).length,0);
+  assert.equal(motion.releaseAt,10+spell.spec.windup);
+}
+{
+  const {combat,target}=arrangeCondition('knight');
+  const spell=combat.castSkill(1,origin,10);
+  landMonsterMove(combat,target,'quake',150);
+  assert.equal(combat.skills.casting,true);
+  const release=10+spell.spec.windup;
+  assert.equal(combat.skills.motion.lock,release+actionTiming(spell.spec,'guard').recovery);
+  combat.update(release,origin);
+  assert.equal(combat.skills.buff('guard',release),.55);
+  assert.ok(combat.player.poiseLoad>0);
+  combat.update(release+1800,origin);
+  assert.ok(combat.player.poiseLoad<100);
+}
+{
+  const cast={move:{shape:'line',width:.25,size:2},origin:{x:0,y:0},dx:1,dy:0};
+  const edge={x:1,y:.51};
+  assert.equal(strikeCovers(cast,edge,heroBodyRadius(getHeroRole('knight'))),true);
+  assert.equal(strikeCovers(cast,edge,heroBodyRadius(getHeroRole('ninja'))),false);
+}
+{
+  const state=createAfflictions(()=>({}));
+  const stagger={type:'stagger',duration:1000};
+  assert.equal(state.apply(stagger,0,10),'applied');
+  assert.equal(state.apply(stagger,1600,10),'applied');
+  assert.equal(state.value('stagger',2099),1);
+  assert.equal(state.value('stagger',2100),0);
+  assert.equal(state.apply(stagger,3200,10),'immune');
+  assert.equal(state.apply({type:'root',duration:1000},3200,10),'applied');
+  assert.equal(state.apply(stagger,12000,10),'applied');
+  assert.equal(state.apply({type:'poison',duration:4000,factor:.30},14000,100),'applied');
+  assert.equal(state.apply({type:'poison',duration:6500,factor:.20},14100,100),'kept');
+  assert.equal(state.apply({type:'burn',duration:4000,factor:.20},14100,100),'applied');
+  assert.equal(state.active(14200).find(([type])=>type==='poison')[1].damage,30);
+  assert.equal(state.value('burn',14200),1);
+}
+{
+  const {combat,target}=arrangeCondition('taoist');
+  target.x=origin.x+2.3;
+  target.y=origin.y;
+  const cast=combat.castSkill(1,origin,20,{fighting:true,permit:mob=>mob===target});
+  assert.ok(cast.spec);
+  let time=40;
+  for(;time<2500&&combat.aggroTarget(target,origin,time)===origin;time+=40)combat.update(time,origin);
+  const pet=combat.aggroTarget(target,origin,time);
+  assert.ok(combat.skills.summons.includes(pet));
+  const before=pet.hp;
+  target.cast={mob:target,kind:'pool',origin:{x:target.x,y:target.y},target:{x:pet.x,y:pet.y},
+    dx:1,dy:0,move:{...monsterMoves.pool,size:.5},hitAt:time,ends:time+100};
+  combat.update(time,origin);
+  assert.ok(pet.hp<before);
+  combat.player.maxHp=500;
+  combat.player.hp=240;
+  const heal=combat.castSkill(9,origin,time+20);
+  assert.ok(heal.spec);
+  combat.update(time+20+heal.spec.windup,origin);
+  assert.ok(combat.player.hp>240);
+  assert.equal(combat.aggroTarget(target,origin,time+20+heal.spec.windup),origin);
+}
+{
+  const role=getHeroRole('samurai'), defense=skillsFor(role).find(item=>item.parry);
+  function duel(extraDex){
+    const storage={getItem:()=>JSON.stringify({xpCurveVersion:2,statVersion:statLayoutVersion,xp:heroXpAt(15),
+      spent:[0,0,0,extraDex,0,0]})};
+    return arrangeCondition('samurai',()=>.5,{loadout:[defense],progression:createHeroProgression(storage)});
+  }
+  const one=duel(0), two=duel(12);
+  for(const [battle,expectParry] of [[one,false],[two,true]]){
+    const {combat,target}=battle;
+    const result=combat.castSkill(0,origin,10);
+    const release=10+result.spec.windup;
+    assert.equal(combat.skills.visuals[0].release,release);
+    combat.update(release,origin);
+    const hp=combat.player.hp, foe=target.hp;
+    landMonsterMove(combat,target,'melee',release+170);
+    if(expectParry){
+      assert.equal(combat.player.hp,hp);
+      assert.ok(target.hp<foe);
+      landMonsterMove(combat,target,'melee',release+175);
+      assert.ok(combat.player.hp<hp);
+    }else assert.ok(combat.player.hp<hp);
+  }
+  assert.ok(two.combat.skills.motion.releaseAt<one.combat.skills.motion.releaseAt);
+}
+{
+  const state=createAfflictions(()=>({}),()=>.20,{resistChance:()=>.25,random:()=>.10});
+  assert.equal(state.apply({type:'poison',duration:4000,factor:.20},10,100),'immune');
+}
+{
+  function damage(id,low){
+    const {combat,target}=arrangeCondition(id);
+    if(low)combat.player.hp=Math.ceil(combat.player.maxHp*.18);
+    const before=target.hp;
+    combat.attack(origin,10,target);
+    combat.update(combat.heroStrike.hitAt+1,origin);
+    return before-target.hp;
+  }
+  assert.ok(damage('berserker',true)>damage('berserker',false)*1.25);
+  assert.equal(damage('greatsword',true),damage('greatsword',false));
+}
+{
+  for(const [role,remainsCasting] of [['knight',true],['berserker',true],['samurai',false],['ninja',false]]){
+    const {combat,target}=arrangeCondition(role);
+    assert.ok(combat.castSkill(0,origin,5).spec);
+    landMonsterMove(combat,target,'pounce',75);
+    assert.equal(combat.skills.casting,remainsCasting,role);
+    assert.equal(Boolean(combat.skills.takeMove(75)?.forced),!remainsCasting,role);
+  }
+}
+{
+  const role=getHeroRole('samurai');
+  const blade=skillsFor(role).find(item=>item.execute);
+  const {combat,target}=arrangeCondition('samurai',()=>.5,{loadout:[blade]});
+  target.hp=150;
+  const cut=combat.castSkill(0,origin,10);
+  combat.update(10+cut.spec.windup,origin);
+  assert.equal(target.hp,0);
+  assert.ok(combat.impacts.some(hit=>hit.amount==='居合處決'));
+}
+{
+  const role=getHeroRole('berserker');
+  const launch=skillsFor(role).find(item=>item.launch);
+  const {combat,target}=arrangeCondition('berserker',()=>.5,{loadout:[launch]});
+  target.x=origin.x-1.4;
+  const cast=combat.castSkill(0,origin,10);
+  combat.update(10+cast.spec.windup,origin);
+  assert.ok(target.step?.lift>0);
+}
+{
+  const potion=lootItems.red_potion;
+  const novice=arrangeCondition('alchemist').combat;
+  const study=createHeroProgression({getItem:()=>JSON.stringify({
+    xp:heroXpAt(20),xpCurveVersion:2,statVersion:statLayoutVersion,spent:[0,0,0,18,0,0],
+  })});
+  const expert=arrangeCondition('alchemist',()=>.5,{progression:study}).combat;
+  for(const combat of [novice,expert]){
+    combat.player.hp=15;
+    assert.equal(combat.useSupply(potion,40),true);
+    combat.player.hp=15;
+    assert.equal(combat.useSupply(potion,750),false);
+  }
+  assert.ok(expert.player.supplyReady<novice.player.supplyReady);
+  const time=expert.player.supplyReady;
+  assert.equal(novice.useSupply(potion,time),false);
+  assert.equal(expert.useSupply(potion,time),true);
+}
+{
+  const progression=createHeroProgression({getItem:()=>JSON.stringify({
+    xpCurveVersion:2,statVersion:statLayoutVersion,xp:heroXpAt(20),spent:[0,25,0,0,0,0],
+  })});
+  const {combat,target}=arrangeCondition('knight',()=>.5,{progression});
+  const force=poiseLimit(getHeroRole('knight'),combat.player.profile)-1;
+  function incoming(time){
+    combat.player.poiseLoad=force;
+    landMonsterMove(combat,target,'pounce',time);
+  }
+  const hp=combat.player.hp;
+  assert.equal(combat.player.poiseShields,1);
+  incoming(100);
+  assert.ok(combat.player.hp<hp);
+  assert.equal(combat.player.poiseShields,0);
+  assert.equal(combat.skills.takeMove(100),null);
+  incoming(650);
+  assert.equal(combat.skills.takeMove(650)?.forced,true);
+  combat.update(8660,origin);
+  assert.equal(combat.player.poiseShields,1);
+}
+console.log('Protective skills verified on real incoming casts, antidote charges, immunity expiry, natural ticks and learned-duration math.');
+console.log('Battle status checks passed for healing reduction, root vs melee, silence vs melee, disarm, boss immunity, bleed and backlash');
+console.log('Confirmed melee and ranged impacts, miss handling, pose-only contact hold, alternating strikes and combo finish verified.');
+

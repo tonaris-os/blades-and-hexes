@@ -1,0 +1,94 @@
+import { generateLootItems } from './map-loot-variants.js';
+import { manualItems } from './map-skill-manuals.js';
+import { economyItems } from './map-equipment-rules.js';
+import { classBooks } from './map-skill-mastery.js';
+import { tomeLootItems } from './map-universal-tomes.js';
+
+export { lootOrigins } from './map-loot-variants.js';
+
+// Loot is rolled only when an enemy dies. Rarity is a property of each drop,
+// rather than an intrinsic color on the item, so every family can scale by grade.
+export const rarityInfo = {
+  common: { name: '普通', color: '#d7dbe0' },
+  uncommon: { name: '精良', color: '#75d893' },
+  rare: { name: '稀有', color: '#6cbaff' },
+  epic: { name: '史詩', color: '#ca8cff' },
+  legendary: { name: '傳說', color: '#ffc867' },
+  mythic: { name: '神話', color: '#ffe6a9' },
+};
+
+export const lootItems = {
+  ...generateLootItems(),
+  ...manualItems,
+  ...classBooks,
+  ...tomeLootItems,
+  ...economyItems,
+  research_hourglass:{id:'research_hourglass',name:'秘術沙漏',kind:'material',icon:22,weight:0,
+    description:'在潮汐秘術研究所消耗一個，立即完成一項進行中的研究。'},
+  research_bone:{id:'research_bone',name:'亡靈骨粉',kind:'material',icon:19,weight:.08,
+    description:'亡靈與闇屬性怪物掉落，供秘術與咒印學研究使用。'},
+  hemostatic_herb:{id:'hemostatic_herb',name:'止血草',kind:'material',icon:4,weight:.12,description:'可代替旅人草包調製初階生命藥水。'},
+  basic_ore:{id:'basic_ore',name:'基礎礦石',kind:'material',icon:19,weight:.28,description:'青苔淺灘礦物，可製作防具強化卷軸。'},
+  fire_crystal:{id:'fire_crystal',name:'火晶石',kind:'material',icon:21,weight:.18,description:'黑曜火山島的高純度晶石，可兌換祝福強化卷軸。'},
+  tempered_sand:{id:'tempered_sand',name:'淬鍊鐵砂',kind:'material',icon:20,weight:.24,description:'黑曜火山島的礦砂，可兌換防爆保護符。'},
+  tide_coin: { id: 'tide_coin', name: '潮紋幣', kind: 'currency', icon: 0, description: '群島通行的金屬貨幣。' },
+  red_potion: { id: 'red_potion', name: '赤露藥水', kind: 'consumable', icon: 1, effect: 'heal', description: '恢復 45% 生命。' },
+  blue_potion: { id: 'blue_potion', name: '碧泉藥水', kind: 'consumable', icon: 2, effect: 'mana', description: '回復 35% 最大法力，並重置普攻和翻滾的基礎冷卻。' },
+  mid_red_potion:{id:'mid_red_potion',name:'赤露濃藥',kind:'consumable',icon:1,effect:'heal',effectData:{ratio:.60},description:'恢復 60% 最大生命。'},
+  mid_blue_potion:{id:'mid_blue_potion',name:'碧泉濃藥',kind:'consumable',icon:2,effect:'mana',effectData:{ratio:.50},description:'恢復 50% 最大法力。'},
+  high_red_potion:{id:'high_red_potion',name:'火晶赤露',kind:'consumable',icon:1,effect:'heal',effectData:{ratio:.72},description:'恢復 72% 最大生命。由秘術工坊調配。'},
+  high_blue_potion:{id:'high_blue_potion',name:'火晶碧泉',kind:'consumable',icon:2,effect:'mana',effectData:{ratio:.65},description:'恢復 65% 最大法力。由秘術工坊調配。'},
+  carriage_gift:{id:'carriage_gift',name:'商隊護送謝禮袋',kind:'consumable',icon:22,weight:0,effect:'carriage_gift',
+    description:'開封後隨機獲得潮紋幣、強化粉末或火晶藥水。'},
+  ...Object.fromEntries([['bronze','銅印'],['silver','銀印'],['gold','金印']].map(([grade,label])=>{
+    const id='world_cache_'+grade;
+    return [id,{id,name:label+'・世界首領戰利品箱',kind:'consumable',icon:22,weight:0,effect:'world_cache',personal:true,
+      description:'世界首領參戰獎勵，含傳說裝備、潮紋幣及神話覺醒碎片。獎勵依貢獻級別增加。'}];
+  })),
+  epic_cache:{id:'epic_cache',name:'走私史詩裝備箱',kind:'consumable',icon:22,effect:'epic_cache',
+    description:'開啟後取得一件符合本職業、依角色等級決定階級的隨機史詩裝備。'},
+  antidote: { id: 'antidote', name: '守護藥劑', kind: 'consumable', icon: 3, effect: 'ward', description: '解除中毒、出血與灼燒，免疫這三種狀態 2 秒，並減傷 25% 持續 6 秒。使用間隔 10 秒。' },
+  forget_potion: { id:'forget_potion',name:'忘卻藥水',kind:'consumable',icon:2,effect:'respec',description:'Lv.30 起可在素質面板消耗一瓶，重置目前職業的自由配點。由煉金術士調製。' },
+  herb_bundle: { id: 'herb_bundle', name: '旅人草包', kind: 'consumable', icon: 4, effect: 'heal', description: '恢復 25% 生命。' },
+  ward_scroll: { id: 'ward_scroll', name: '潮印護符卷', kind: 'consumable', icon: 15, effect: 'ward', description: '六秒內降低 25% 所受傷害。' },
+  return_scroll: { id: 'return_scroll', name: '回城卷軸', kind: 'consumable', icon: 15, travel: 'return',
+    description:'在野外或地城讀條 1.5 秒後返回潮汐港鎮中央廣場。受到攻擊會中斷讀條。' },
+  blink_scroll: { id: 'blink_scroll', name: '瞬間移動卷軸', kind: 'consumable', icon: 15, travel: 'blink',
+    description: '在野外使用後，隨機移到目前地圖另一處可行走的位置。' },
+  bookmark_scroll: { id: 'bookmark_scroll', name: '指定傳送卷軸', kind: 'consumable', icon: 15, travel: 'bookmark',
+    description: '在城鎮或野外使用，從記憶座標選擇目的地。確認後消耗一張。' },
+  boss_seal: { id: 'boss_seal', name: '首領封印匣', kind: 'material', icon: 22, description: '大首領和世界首領留下的密封素材。' },
+  wisp_shard: { id: 'wisp_shard', name: '幽光碎晶', kind: 'material', icon: 19, description: '靈體消散後留下的微光晶片。' },
+  wisp_essence: { id: 'wisp_essence', name: '幽焰精核', kind: 'material', icon: 21, description: '仍在緩慢跳動的靈焰。' },
+  beast_fur: { id: 'beast_fur', name: '荒獸絨皮', kind: 'material', icon: 16, description: '厚實柔韌的荒野獸皮。' },
+  beast_fang: { id: 'beast_fang', name: '荒獸尖牙', kind: 'material', icon: 17, description: '可磨製成武器的利牙。' },
+  crawler_shell: { id: 'crawler_shell', name: '潮行甲殼', kind: 'material', icon: 18, description: '潮行爬獸褪下的堅硬外殼。' },
+  crawler_shard: { id: 'crawler_shard', name: '礁甲碎片', kind: 'material', icon: 19, description: '帶有鹽霜的甲殼碎片。' },
+  sentinel_shard: { id: 'sentinel_shard', name: '守衛石片', kind: 'material', icon: 19, description: '刻著古老符紋的石片。' },
+  sentinel_core: { id: 'sentinel_core', name: '守衛靈核', kind: 'material', icon: 14, description: '驅動古代守衛的晶核。' },
+  drake_scale: { id: 'drake_scale', name: '飛龍鱗片', kind: 'material', icon: 20, description: '閃著金屬光澤的龍鱗。' },
+  drake_core: { id: 'drake_core', name: '飛龍焰核', kind: 'material', icon: 21, description: '封存著龍息餘溫的晶核。' },
+};
+
+export const currencyId = 'tide_coin';
+export const consumablePool = ['red_potion', 'blue_potion', 'antidote', 'herb_bundle', 'ward_scroll'];
+
+// Each family resolves to one item ID; rarity is rolled separately.
+export const familyMaterial = {
+  wisp: 'wisp_shard',
+  beast: 'beast_fur',
+  crawler: 'crawler_shell',
+  sentinel: 'sentinel_shard',
+  drake: 'drake_scale',
+};
+
+// Weights follow rarityInfo insertion order: common, uncommon, rare, epic,
+// legendary. Chances are independent 0..1 rolls; coin bounds are inclusive.
+export const lootRates = {
+  normal: { coins: [2, 7], material: 0.38, consumable: 0.08, rarities: [7600, 2000, 380, 20, 0] },
+  elite:  { coins: [10, 24], material: 0.7, consumable: 0.2, rarities: [4500, 3500, 1700, 280, 20] },
+  small:  { coins: [25, 50], material: 1, consumable: 0.4, rarities: [2500, 4000, 2800, 650, 50] },
+  grand:  { coins: [70, 130], material: 1, consumable: 0.65, rarities: [1000, 3000, 4000, 1700, 300] },
+  world:  { coins: [180, 320], material: 1, consumable: 1, rarities: [0, 1800, 4200, 3200, 800] },
+};
+

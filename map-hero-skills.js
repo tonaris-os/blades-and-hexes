@@ -1,0 +1,99 @@
+import { extraSkills, passiveSkills } from './map-hero-extra-skills.js';
+
+// Range and area use map tiles. Timings are milliseconds.
+const skill = (name, icon, kind, range, power, mp, cooldown, style, color, description, spec={}) =>
+  Object.freeze({name,icon,kind,range,power,mp,cooldown,style,color,description,windup:350,...spec});
+const sword='#ffc38b', ink='#c0e7ff', gold='#ffe38c', talisman='#f7bd4e', curse='#d28bff', poison='#a6ef59';
+const cyan='#a1e6ff', light='#fff4ad', green='#90e7b9', arrow='#ecc983', thunder='#b2ceff', shadow='#b7a4ff';
+
+const kits = {
+  greatsword: [
+    skill('裂嶺重斬','sword','cone',2.8,1.95,12,5100,'cleave',sword,'蓄力重斬前方敵人，並打斷普通怪。',{radius:2.8,stagger:780,windup:580}),
+    skill('破刃突進','dash','line',4.7,1.5,13,6900,'rush',sword,'沿直線突進，劍鋒穿過沿途敵人。',{width:.8,advance:3.8}),
+    skill('橫嶽反身','spin','selfRing',0,1.36,15,7500,'circular',sword,'以大劍橫掃身邊敵人，短暫減傷。',{radius:2.8,buff:{type:'guard',value:.30,duration:2400}}),
+    skill('沉星墜劍','quake','pool',3.2,2.8,23,13400,'meteor',sword,'沉肩劈地，範圍內造成重傷並擊退。',{radius:2.35,push:1.1,windup:680}),
+  ],
+  samurai: [
+    skill('九頭龍閃','rush','line',5,1.95,19,9100,'dragons',ink,'九道分開的龍影依序穿刺前方的敵人。',{width:.83,hits:9,windup:315}),
+    skill('一刀居合・獅子猛進','sword','target',3.2,2.4,16,7300,'lion','#ffcc78','拔刀命中顯化獅首。可處決生命低於 16% 的普通怪。',{stagger:420,windup:235,execute:true}),
+    skill('鬼斬','shadow','line',5.2,1.86,18,8500,'ghost','#c3a3ff','拖刀越過敵人，鬼影在沿途合計斬擊七次。',{hits:7,advance:5.5,width:1.02,windup:280}),
+    skill('波動連斬','arc','line',8,1.8,16,6500,'waves','#ffd362','三道火焰半月向前飛出，沿途皆可命中。',{hits:3,width:1.08,windup:355}),
+  ],
+  knight: [
+    skill('迴旋盾擊','shield','line',6.8,1.58,12,5800,'boomerang',gold,'金盾沿橢圓路線飛出並返回，可命中路徑上的多個敵人。',{width:1.32,windup:345}),
+    skill('銅牆鐵壁','shield','self',0,0,18,11800,'dome',gold,'三面金盾繞身公轉，半圓防護罩基礎減傷 55%，維持 3 秒，精神會強化防護。',{duration:3000,aura:true,buff:{type:'guard',value:.55,duration:3000}}),
+    skill('審判鎖鏈','chain','selfRing',0,.62,16,9500,'chains','#a8b2c9','同時勾住周圍最多十個敵人，普通怪與首領皆可拉近。',{radius:6.2,cap:10,pull:4.5}),
+    skill('嘲諷','voice','selfRing',0,0,14,13500,'shout',gold,'令周圍最多十個敵人維持仇恨十二秒。',{radius:6.5,cap:10,taunt:12000,duration:780}),
+  ],
+  taoist: [
+    skill('五雷轟頂','bolt','pool',6.3,1.95,17,7600,'thunder','#b0d9ff','符陣引下五道雷，打擊標記區域。',{radius:2.25,hits:5,windup:510}),
+    skill('操屍術','spirit','self',0,0,22,18000,'summon',talisman,'召出兩隻清裝殭屍，九十秒內跟隨並主動攻擊。',{summon:2,windup:630}),
+    skill('御靈術','wave','selfRing',0,2.62,21,9500,'spiritRing',talisman,'消耗一隻殭屍，十一道屍影向四周撲擊。',{radius:4.25,consume:1,stagger:680,windup:500}),
+    skill('斬誅斬辟滅符','paper','line',7.4,1.66,14,5400,'seals',talisman,'飛符穿過一列敵人，對亡靈與闇屬性造成額外傷害。',{width:.92,holy:1.5,windup:300}),
+  ],
+  hexer: [
+    skill('骨印詛咒','curse','target',9.25,.66,12,5800,'bone',curse,'頭骨施下骨印，八秒內使目標承受傷害提高 28%。',{debuff:{type:'exposed',value:.28,duration:8000}}),
+    skill('腐霧毒殺','flask','pool',8.4,.35,16,7900,'poison',poison,'銅缽噴出毒霧，命中敵人後每秒扣血，持續六秒。',{radius:2.2,dot:{name:'腐霧',factor:.29,duration:6000,color:poison}}),
+    skill('衰魂縛','chain','pool',8.8,.53,14,8700,'bind',curse,'衰魂法陣讓敵人攻擊力下降 25%、移速下降 35%，維持六秒。',{radius:2.4,debuff:{type:'weaken',value:.25,slow:.35,duration:6000}}),
+    skill('滅咒回祭','spirit','pool',9,1.50,21,12000,'hexburst','#ec92ed','爆開骨印或腐毒的敵人，傷害提高 50%。',{radius:2.35,markedBonus:1.5,windup:530}),
+  ],
+  mage: [
+    skill('霜潮暴雪','snow','pool',9.4,1.45,17,7500,'blizzard',cyan,'冰雪落入法陣，命中的敵人減速六秒。',{radius:2.9,hits:3,debuff:{type:'slow',value:.50,duration:6000},windup:505}),
+    skill('落星火雨','fire','pool',9,2.3,24,12500,'meteor','#ff9e6c','延遲後落下三枚火星，炸開大片範圍。',{radius:3.1,hits:3,windup:780}),
+    skill('引雷連鎖','bolt','pool',9.5,1.58,18,7200,'chainbolt','#b6c4ff','雷電從落點跳到附近敵人，上限五隻。',{radius:2.8,cap:5,windup:470}),
+    skill('冰環封步','snow','selfRing',0,.86,13,8400,'frostRing',cyan,'以自己為中心爆開冰環，定身限制移動，敵人仍可攻擊。',{radius:3.4,stagger:1750,debuff:{type:'slow',value:.35,duration:4200}}),
+  ],
+  priest: [
+    skill('聖詠治癒','cross','self',0,0,18,5600,'heal',light,'基礎恢復生命上限的 34%，並治療身邊隊友，受精神加成。',{heal:.34,partyRange:6.5}),
+    skill('聖域驅魔','sun','pool',8.5,1.56,18,8600,'exorcism',light,'聖光照向區域；亡靈與闇屬性敵人受到額外傷害。',{radius:2.5,holy:1.55,windup:500}),
+    skill('祝禱聖幕','shield','self',0,0,16,9600,'blessing',light,'六秒內減傷 35%。',{duration:6000,buff:{type:'guard',value:.35,duration:6000}}),
+    skill('晨星審決','cross','target',9.1,2.0,20,10300,'judgment','#ffe8bd','落下集中聖柱；命中亡靈與闇屬性的敵人時傷害提高。',{holy:1.6,windup:580}),
+  ],
+  alchemist: [
+    skill('裂酸瓶','flask','pool',6.4,.85,10,5400,'acid',green,'酸液飛向目標區，腐蝕敵人的護甲。',{radius:2,throwable:true,debuff:{type:'exposed',value:.20,duration:6000}}),
+    skill('石脊鍊成','stone','line',6.6,1.72,17,7800,'spires','#d9c4a1','沿地面連續升起三段岩脊，擊退命中敵人。',{width:1.04,hits:3,push:1.25,windup:500}),
+    skill('催化護膜','shield','self',0,0,14,9400,'crystal',green,'獲得五秒護膜，並恢復 12% 生命。',{duration:5000,heal:.12,buff:{type:'guard',value:.38,duration:5000}}),
+    skill('灼晶連爆','fire','pool',6.8,2.20,20,10600,'blast','#ffaf7f','標記區接連炸開，溫度使酸蝕目標額外受傷。',{radius:2.6,hits:3,volatile:true,markedBonus:1.32,windup:520}),
+  ],
+  archer: [
+    skill('破甲穿矢','arrow','line',11.2,1.75,13,6000,'pierce',arrow,'重箭沿直線穿過目標，護甲傷害抵扣減半。',{width:.54,armor:.50,windup:370}),
+    skill('絆網特種箭','net','pool',9.7,.68,12,7300,'net','#bce0b6','網箭在落點張開，纏住普通怪的腳，再以減速延長牽制。',{radius:2.1,stagger:1200,debuff:{type:'slow',value:.44,duration:5100}}),
+    skill('散星箭雨','wave','pool',9.2,1.92,19,9500,'arrowRain',arrow,'向上拋射，在目標區落下六段箭雨。',{radius:2.7,hits:6,windup:610}),
+    skill('震爆箭','fire','pool',9.4,2.12,19,10300,'blast','#ffae70','爆裂箭擊中落點並推開周圍敵人。',{radius:2.45,push:1.4,windup:435}),
+  ],
+  berserker: [
+    skill('狂擊','hammer','cone',2.85,2.28,13,5600,'bloodX','#ff756a','雙槌同時砸下，命中單一敵人時傷害額外提高 20%。',{radius:2.85,stagger:550,windup:530,focused:true}),
+    skill('迅雷雙擊','bolt','pool',4.8,1.98,15,7000,'thunder',thunder,'兩柄戰槌先後招來雷擊。',{radius:2.15,hits:2,windup:455}),
+    skill('八十八天・爆破','hammer','cone',3.15,3.05,23,12200,'blast','#ffa46e','雙槌朝前連續十八次猛攻，命中區連續爆炸。',{radius:3.15,hits:18,windup:465}),
+    skill('八十八天・鳴空','spin','line',7.2,2.30,22,11500,'hammerReturn',thunder,'交替投出雷槌與接回，五次沿雷徑打擊。',{width:1.1,hits:5,windup:470}),
+  ],
+  ninja: [
+    skill('霧渡影步','dash','line',5.2,1.5,12,6100,'ghost',shadow,'化為殘影掠過敵人，移動時短暫迴避。',{width:.65,advance:4.65,buff:{type:'dodge',value:1,duration:600},windup:185}),
+    skill('火遁・裂菱手裏劍','star','cone',4.9,1.10,10,4900,'shuriken','#ff8853','向前擲出三段火焰手裏劍並灼燒敵人。智力強化忍術。',{radius:4.9,hits:3,windup:205,ninjutsu:true,dotStyle:'emberCoat',dot:{factor:.11,duration:3000,color:'#ff8853'}}),
+    skill('替身煙幕','mist','self',0,0,14,9400,'smoke','#cbd7ee','用煙幕迴避攻擊 1.3 秒。',{duration:1300,buff:{type:'dodge',value:1,duration:1300},windup:210}),
+    skill('朧月連刃','sword','target',2.6,2.28,17,7600,'ghost','#dfb0ff','從近身死角出手，在目標身上留下七次斬擊。',{hits:7,stagger:650,windup:250}),
+  ],
+};
+
+const catalog=Object.fromEntries(Object.entries(kits).map(([role,base])=>{
+  const casts=[...base,...extraSkills[role]].map((item,index)=>Object.freeze({
+    ...item,id:role+'-cast-'+(index+1),category:item.power>0?'attack':'support',
+  }));
+  const passive=passiveSkills[role].map((item,index)=>Object.freeze({
+    ...item,id:role+'-passive-'+(index+1),category:'passive',
+  }));
+  return [role,{casts:Object.freeze(casts),passive:Object.freeze(passive)}];
+}));
+export function skillsFor(role) {return catalog[role?.id??role]?.casts??[];}
+export function passivesFor(role) {return catalog[role?.id??role]?.passive??[];}
+export function passiveEffectsFor(role,rankAt) {
+  const effects={};
+  for(const skill of passivesFor(role)){
+    const rank=rankAt(skill.id);
+    if(!rank)continue;
+    for(const [stat,value] of Object.entries(skill.mods))
+      effects[stat]=(effects[stat]??0)+value*(1+(rank-1)*.12);
+  }
+  return effects;
+}
+

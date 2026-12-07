@@ -1,0 +1,184 @@
+import { rarityInfo } from './map-loot-catalog.js';
+import { lootIcon } from './map-loot-art.js';
+import { gearLabel } from './map-equipment-rules.js';
+import { equipmentSlots,gearTemplate,armorLabels,tierOf,itemEquipmentStats,affixLabels,printAffix,mythicEffect,handLocked } from './map-equipment-system.js';
+import { skillsFor } from './map-hero-skills.js';
+import { paintHero } from './map-hero-art.js';
+import { HeroGait } from './map-class-gait.js';
+import { equipmentAppearance } from './map-equipment-appearance.js';
+import { economyMessage } from './map-economy-ui.js';
+
+const byId=id=>document.getElementById(id);
+const number=new Intl.NumberFormat('zh-TW',{maximumFractionDigits:2});
+const percent=new Intl.NumberFormat('zh-TW',{style:'percent',maximumFractionDigits:1});
+const percentStats=new Set(['critical','criticalDamage','attackSpeed','castHaste','statusChance','dotDamage','mitigation','basicDamage','cooldown','moveSpeed']);
+const names={...affixLabels,attack:'物理攻擊',magicAttack:'魔法攻擊',hp:'最大生命',basicDamage:'普攻傷害',
+  mitigation:'減傷',cooldown:'技能冷卻縮短',moveSpeed:'移動速度',karmaLimit:'反噬抵抗'};
+const baseStats=['attack','magicAttack','armor','magicArmor','hp'];
+
+function node(tag,text,className){
+  const element=document.createElement(tag);
+  if(text!==undefined)element.textContent=text;
+  if(className)element.className=className;
+  return element;
+}
+function action(label,handler){
+  const button=node('button',label);
+  button.type='button';button.addEventListener('click',handler);
+  return button;
+}
+const format=(key,value)=>percentStats.has(key)?percent.format(value):number.format(value);
+
+function itemHeading(stack,side){
+  const section=node('div',undefined,'gear-compare-card');
+  section.append(node('small',side));
+  if(!stack){section.append(node('strong','空欄位'));return section;}
+  const rarity=rarityInfo[stack.rarity], tier=tierOf(stack);
+  section.style.setProperty('--gear-grade',rarity.color);
+  const header=node('div',undefined,'gear-compare-name');
+  header.append(lootIcon(stack.id,stack),node('strong',gearLabel(stack)));
+  section.append(header,node('p',rarity.name+' · T'+tier.tier+' · 需求 Lv.'+tier.requiredLevel));
+  return section;
+}
+
+export function equipmentNotes(stack){
+  const entries=[];
+  if(stack.affixes.length)entries.push(node('p',stack.affixes.map(printAffix).join(' · ')));
+  const skill=stack.skillEnhancement;
+  if(skill){
+    const name=skillsFor(skill.classId).find(entry=>entry.id===skill.skillId)?.name??skill.skillId;
+    entries.push(node('p',name+' 威力／治療量 +'+percent.format(skill.amount),'gear-perk'));
+  }
+  const mythic=mythicEffect(stack.mythicEffect);
+  if(mythic)entries.push(node('p',mythic.name+' · '+mythic.text,'gear-mythic'));
+  return entries;
+}
+
+export function equipmentComparison(stack,worn,selectedSlot,sourceLabel='背包選擇'){
+  const wrapper=node('div',undefined,'gear-comparison');
+  const headers=node('div',undefined,'gear-compare-headers');
+  headers.append(itemHeading(stack,sourceLabel),itemHeading(worn,'已穿戴 · '+equipmentSlots[selectedSlot]));
+  const selected=itemEquipmentStats(stack), current=itemEquipmentStats(worn);
+  const keys=[...new Set([...baseStats,...Object.keys(selected),...Object.keys(current)])]
+    .filter(key=>key==='attack'||key==='magicAttack'||selected[key]||current[key]);
+  const table=node('table',undefined,'gear-compare-table');
+  const header=node('thead'), line=node('tr');
+  for(const value of ['屬性',sourceLabel==='背包選擇'?'背包':sourceLabel,'已穿戴','變化'])line.append(node('th',value));
+  header.append(line);table.append(header);
+  const body=node('tbody');
+  for(const key of keys){
+    const row=node('tr'), next=selected[key]??0, old=current[key]??0;
+    const change=Math.round((next-old)*1000)/1000;
+    const heading=node('th',names[key]);
+    heading.scope='row';
+    row.append(heading,node('td',format(key,next)),node('td',format(key,old)));
+    const delta=node('td',change===0?'—':(change>0?'▲ +':'▼ −')+format(key,Math.abs(change)));
+    if(change)delta.dataset.delta=change>0?'up':'down';
+    row.append(delta);body.append(row);
+  }
+  table.append(body);
+  wrapper.append(headers,table);
+  return wrapper;
+}
+
+export function equipmentRequirements(stack){
+  const item=gearTemplate(stack.id);
+  return [item.armorClass?armorLabels[item.armorClass]:null,item.twoHanded?'雙手武器':null,
+    '需求 Lv.'+tierOf(stack).requiredLevel].filter(Boolean).join(' · ');
+}
+
+export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,openBag}){
+  const dialog=byId('character-equipment'), slots=byId('gear-paper-slots');
+  const canvas=byId('gear-paper-canvas'), ctx=canvas.getContext('2d');
+  const portrait=new HeroGait(), reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  const details=byId('gear-paper-detail'), stats=byId('gear-derived'), feedback=byId('gear-feedback');
+  const headings=['東','東南','南','西南','西','西北','北','東北'];
+  let facing=8,selected='weapon',frame=0,appearance,role;
+
+  function renderStats(profile){
+    const rows=[
+      ['總物攻',profile.physicalPower],['總魔攻',profile.magicPower],['最大生命',profile.maxHp],
+      ['物理防禦',profile.armor],['魔法防禦',profile.magicArmor],['物理暴擊率',percent.format(profile.critical)],
+      ['魔法暴擊率',percent.format(profile.magicCritical)],['攻速加成',percent.format(profile.attackSpeed)],
+    ];
+    stats.replaceChildren(...rows.map(([title,value])=>{
+      const row=node('div');
+      row.append(node('dt',title),node('dd',typeof value==='number'?number.format(value):value));
+      return row;
+    }));
+    const {used,limit,state}=loot.load, meter=byId('gear-weight');
+    meter.max=limit;meter.value=Math.min(limit,used);
+    meter.dataset.weight=state;
+    byId('gear-weight-text').textContent=number.format(used)+'／'+number.format(limit)+
+      (state==='overloaded'?' · 超重':state==='heavy'?' · 接近上限':'');
+  }
+
+  function render(){
+    role=roleAt();
+    const gear=loot.gear(role.id), locked=handLocked(gear);
+    appearance=equipmentAppearance(gear);
+    byId('gear-role').textContent='Lv.'+profileAt().level+' '+role.name;
+    slots.replaceChildren(...Object.entries(equipmentSlots).map(([slot,label])=>{
+      const stack=gear[slot], blocked=slot==='offhand'&&locked;
+      const button=action('',()=>{
+        selected=slot;feedback.textContent='';render();slots.querySelector('[data-gear-slot="'+slot+'"]')?.focus({preventScroll:true});
+      });
+      button.className='gear-slot';
+      button.dataset.gearSlot=slot;
+      button.setAttribute('aria-pressed',String(slot===selected));
+      if(blocked)button.dataset.locked='true';
+      button.title=stack?label+' · '+gearLabel(stack):label;
+      if(stack){
+        button.style.setProperty('--gear-grade',rarityInfo[stack.rarity].color);
+        button.dataset.rarity=stack.rarity;
+        button.append(lootIcon(stack.id,stack),node('b','+'+stack.enchant,'gear-slot-flag'));
+      }else button.append(node('span',blocked?'雙手武器':'空','gear-slot-empty'));
+      button.append(node('small',label));
+      return button;
+    }));
+    const stack=gear[selected];
+    if(stack){
+      const strip=itemHeading(stack,equipmentSlots[selected]);
+      const remove=action('卸下',()=>{
+        const result=loot.equip(role.id,stack.uid,false);
+        feedback.textContent=result.status==='success'?'已卸下，裝備仍在背包。':economyMessage(result);
+        if(result.status==='success')onChanged();
+        render();
+      });
+      remove.id='gear-unequip';
+      strip.append(...equipmentNotes(stack),remove);
+      details.replaceChildren(strip);
+    }else details.replaceChildren(node('p',selected==='offhand'&&locked?'雙手武器使用中，此欄位已鎖定。':
+      equipmentSlots[selected]+'尚未穿戴裝備。'));
+    renderStats(profileAt());
+  }
+
+  function animate(now){
+    if(!dialog.open)return;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    const feet={x:canvas.width/2,y:canvas.height*.81};
+    const glow=ctx.createRadialGradient(feet.x,feet.y,3,feet.x,feet.y,61);
+    glow.addColorStop(0,'#7ccfca50');glow.addColorStop(1,'#7ccfca00');
+    ctx.save();ctx.translate(feet.x,feet.y);ctx.scale(1,.5);ctx.translate(-feet.x,-feet.y);
+    ctx.fillStyle=glow;ctx.beginPath();ctx.arc(feet.x,feet.y,59,0,Math.PI*2);ctx.fill();
+    ctx.strokeStyle='#87c5c17e';ctx.beginPath();ctx.arc(feet.x,feet.y,43,0,Math.PI*2);ctx.stroke();
+    ctx.restore();
+    const gait=portrait.advance(role,now,{heading:facing,reduced:reduced.matches});
+    paintHero(ctx,role,feet.x,feet.y,{facing,scale:1.49,gait,appearance,marker:false});
+    frame=requestAnimationFrame(animate);
+  }
+
+  function open(){
+    if(dialog.open)return;
+    beforeOpen();portrait.reset();selected='weapon';feedback.textContent='';
+    render();dialog.showModal();frame=requestAnimationFrame(animate);
+  }
+  byId('gear-open').addEventListener('click',open);
+  byId('gear-turn').addEventListener('click',()=>{
+    facing=(facing+8)%64;byId('gear-heading').textContent=headings[facing/8];
+  });
+  byId('gear-bag').addEventListener('click',()=>{dialog.close();openBag();});
+  byId('bag-gear-open').addEventListener('click',()=>{byId('loot-dialog').close();open();});
+  dialog.addEventListener('close',()=>cancelAnimationFrame(frame));
+}
+

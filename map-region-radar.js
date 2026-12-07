@@ -1,0 +1,87 @@
+import { drawSurfaceCrop,offscreenSurface } from './map-render-viewport.js';
+import { monsterTier,MonsterTier } from './map-monster-tiers.js';
+import { paintTierMarker } from './map-tier-markers.js';
+import { IsometricTilemap,ZoneFlag } from './map-isometric-tilemap.js';
+
+const palette={grass:'#476441',meadow:'#58724e',forest:'#395946',plaza:'#827e65',stone:'#6e7580',
+  water:'#244a5b','shallow-water':'#3b6371',dirt:'#655342',basalt:'#4d4750',lava:'#b44823',
+  gravel:'#696151',road:'#89765b',ruins:'#665a69',rockmass:'#313039',timber:'#926845',snow:'#a3a9b2'};
+
+export function radarCamera(canvas,region,center,overview){
+  const iso=new IsometricTilemap({width:overview?Math.min((canvas.width-25)/(region.width+region.height)*2,
+    (canvas.height-25)/(region.width+region.height)*4):6});
+  const camera={x:overview?region.width/2:center.x,y:overview?region.height/2:center.y,
+    screenX:canvas.width/2,screenY:canvas.height/2};
+  return {iso,camera};
+}
+
+
+const radarTerrain=new WeakMap();
+function coreRadarBackground(layout,region){
+  let cached=radarTerrain.get(layout);
+  if(cached)return cached;
+  const left=-5,top=-region.width*1.5-4;
+  const canvas=offscreenSurface(Math.ceil((region.width+region.height)*3)+10,Math.ceil((region.width+region.height)*1.5)+9);
+  const c=canvas.getContext('2d');
+  const groups=new Map(), masks=new Map();
+  function diamond(map,tone,x,y){
+    let path=map.get(tone);
+    if(!path){path=new Path2D();map.set(tone,path);}
+    path.moveTo(x-3.12,y);path.lineTo(x,y-1.57);path.lineTo(x+3.12,y);path.lineTo(x,y+1.57);path.closePath();
+  }
+  for(let y=0;y<region.height;y++)for(let x=0;x<region.width;x++){
+    const px=(x+y)*3-left,py=(y-x)*1.5-top;
+    const cell=layout.getCell(x,y), flags=layout.getFlags(x,y);
+    diamond(groups,palette[cell.bridge?'timber':cell.terrain]??'#454e3d',px,py);
+    const overlay=flags&ZoneFlag.SAFE_ZONE?'#7dfa963d':flags&ZoneFlag.PVP_BOSS_ZONE?'#ee446b48':cell.blocked?'#070d0f55':null;
+    if(overlay)diamond(masks,overlay,px,py);
+  }
+  for(const layer of [groups,masks])for(const [tone,path] of layer){c.fillStyle=tone;c.fill(path);}
+  cached={canvas,left,top};radarTerrain.set(layout,cached);return cached;
+}
+
+export function paintRadar(c,{region,layout,localLayout=layout,hero,units=[],allies=[],resources=[],fieldNpcs=[],bossRoster=[],now,overview=false,positionAt=unit=>unit}){
+  const {canvas}=c,{iso,camera}=radarCamera(canvas,region,hero,overview),w=canvas.width,h=canvas.height;
+  const size=overview?Math.max(1,Math.floor(Math.max(region.width,region.height)/115)):1;
+  const lowX=overview?0:Math.floor(hero.x)-20,highX=overview?region.width-1:Math.floor(hero.x)+20;
+  const lowY=overview?0:Math.floor(hero.y)-20,highY=overview?region.height-1:Math.floor(hero.y)+20;
+  const sx=iso.halfWidth*size,sy=iso.halfHeight*size;
+  c.fillStyle='#182321';c.fillRect(0,0,w,h);
+  if(region.core){
+    const [ox,oy]=iso.worldToScreen(0,0,camera);
+    drawSurfaceCrop(c,{...coreRadarBackground(localLayout,region),density:3/iso.halfWidth},ox,oy,w,h);
+  }else for(let y=lowY;y<=highY;y+=size)for(let x=lowX;x<=highX;x+=size){
+    const [px,py]=iso.worldToScreen(x,y,camera);
+    if(px< -sx||px>w+sx||py< -sy||py>h+sy)continue;
+    const cell=layout.getCell(x,y);
+    c.beginPath();c.moveTo(px-sx-.4,py);c.lineTo(px,py-sy-.2);c.lineTo(px+sx+.4,py);c.lineTo(px,py+sy+.2);c.closePath();
+    c.fillStyle=palette[cell.bridge?'timber':cell.terrain]??'#454e3d';c.fill();
+    const flags=localLayout.getFlags?.(x,y)??0;
+    if(flags&ZoneFlag.SAFE_ZONE||flags&ZoneFlag.PVP_BOSS_ZONE||cell.blocked){
+      c.fillStyle=flags&ZoneFlag.SAFE_ZONE?'#7dfa963d':flags&ZoneFlag.PVP_BOSS_ZONE?'#ee446b48':'#070d0f55';c.fill();
+    }
+  }
+  function marker(point,color,r=2){
+    const [x,y]=iso.worldToScreen(point.x,point.y,camera);
+    if(x<0||x>w||y<0||y>h)return;
+    c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill();
+  }
+  for(const portal of region.portals)marker(portal,'#ffd58a',3);
+  for(const npc of localLayout.npcs??[])marker(npc,'#93f19a',2.4);
+  for(const npc of fieldNpcs)marker(npc,'#f4c678',3);
+  for(const node of resources)marker(node,'#caaf76',1.5);
+  const unitsVisible=units.filter(unit=>unit.hp&&!unit.ai?.returning);
+  function enemy(point,tier,dim=false){
+    const [x,y]=iso.worldToScreen(point.x,point.y,camera);
+    if(x<0||x>w||y<0||y>h)return;
+    c.save();if(dim)c.globalAlpha=.38;
+    paintTierMarker(c,tier,x,y,now);c.restore();
+  }
+  for(const unit of unitsVisible)if(monsterTier(unit)===MonsterTier.NORMAL)enemy(positionAt(unit,now),MonsterTier.NORMAL);
+  for(const unit of unitsVisible){const tier=monsterTier(unit);if(tier!==MonsterTier.NORMAL)enemy(positionAt(unit,now),tier);}
+  if(overview)for(const row of bossRoster)if(row.point&&row.seconds>0)enemy(row.point,row.tier,true);
+  for(const ally of allies)if(ally.hp!==0)marker(ally.position??ally,'#6bd6ff',2.5);
+  marker(hero,'#fff8cb',3);
+  return {iso,camera};
+}
+

@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict';
+import {SaveManager} from './map-save.js';
+import {createLootStore,lootStackKey,rollLoot} from './map-loot.js';
+import {createHeroProgression,heroXpAt} from './map-hero-progression.js';
+import {getHeroRole,heroRoles} from './map-hero-roles.js';
+import {researchEffects,researchQuote} from './map-research.js';
+import {PlayerTradeSystem} from './map-player-trade.js';
+import {createCombat} from './map-combat.js';
+import {createBossRegistry} from './map-bosses.js';
+import {getRegion,regions} from './map-world.js';
+import {createLayout} from './map-layout.js';
+import {findPath} from './map-path.js';
+import {MonsterTier} from './map-monster-tiers.js';
+import {VFXManager} from './map-vfx-manager.js';
+import {combatAutoSlots} from './map-auto-combat.js';
+import {createSkillLoadouts} from './map-skill-loadout.js';
+
+let wall=1_800_000_000_000,roll=0;
+const files=new Map(),storage={getItem:key=>files.get(key)??null,setItem:(key,value)=>files.set(key,value),removeItem:key=>files.delete(key)};
+const clock=()=>wall, saves=new SaveManager(storage,{now:clock});
+const role=getHeroRole('knight');
+const coins='tide_coin';
+const stack=(id,quantity)=>({id,quantity,rarity:'common',level:1});
+for(const slot of [1,2]){
+  const data={saveVersion:7,classId:role.id,characterName:'試航者'+slot,exp:heroXpAt(54),gold:45_000,
+    inventoryItems:[stack('enchant_weapon',24)]};
+  saves.import(Buffer.from(JSON.stringify(data)).toString('base64'),slot);
+}
+const seller=saves.open(1),buyer=saves.open(2);
+const openBag=session=>createLootStore(session.storage,{now:clock,random:()=>roll,accountVault:session,gearLevelAt:()=>54,
+  researchAt:()=>researchEffects(session.research.accountResearchLevels),tomeContextAt:()=>({safe:true,level:54})});
+const bag=openBag(seller);
+const progression=createHeroProgression(seller.storage,undefined,undefined,{
+  researchFor:()=>bag.researchBonuses,gearFor:id=>bag.gear(id),tomesFor:()=>bag.tomeLibrary,
+});
+const registry=createBossRegistry(storage,{now:clock,random:()=>.33,worldRegions:regions});
+let sequence=0;
+function begin(id,spec=role){
+  const zone=getRegion(id),layout=createLayout(zone);
+  const ally={id:'practice-partner',hp:1000};let at=zone.spawn;
+  const game=createCombat(zone,layout,0,registry,bag,spec,progression,null,{
+    random:()=>.1,alliesAt:()=>[{player:ally,position:at,roleId:spec.id,loot:bag}],
+  });
+  game.update(0,at);
+  return {zone,game,ally,go(point,time){at=point;game.update(time,at);}};
+}
+function settleGround(zone){
+  wall+=1100;
+  const found=[];
+  for(const drop of bag.ground(zone.id))found.push(...bag.collect(zone.id,drop,drop.id));
+  assert.equal(bag.ground(zone.id).length,0);
+  assert.ok(found.some(item=>item.id===coins));
+  return found;
+}
+const beach=begin('core-bamboo');
+const {zone,game,ally}=beach;
+const boars=game.units.filter(unit=>unit.family==='beast'&&unit.tier===MonsterTier.NORMAL);
+assert.ok(boars.length>=3);
+for(const unit of boars.slice(0,3)){
+  beach.go(unit,100+sequence);
+  game.allyHit(ally,unit,unit.hp,105+sequence);
+  assert.equal(unit.hp,0);
+  settleGround(zone);
+  sequence+=100;
+}
+const recipe=researchQuote('temper',1);
+assert.ok(bag.countItem(recipe.material)>=recipe.quantity);
+assert.ok(bag.countItem('enchant_dust')>=recipe.dust);
+assert.ok(bag.countItem('tome_tyr')>=1);
+assert.equal(bag.learnTome('tyr').status,'success');assert.equal(bag.equipTome(0,'tyr').status,'success');
+const before=progression.profile(role);
+assert.equal(bag.researchTransaction('start','temper').status,'success');
+wall+=recipe.durationMs+1;
+const researched=progression.profile(role);
+assert.equal(researched.physicalPower,Math.round(before.physicalPower*1.02));
+assert.equal(openBag(buyer).researchBonuses.attack,.02);
+
+for(const [id,tier] of [['core-bamboo',MonsterTier.ELITE],['core-bamboo',MonsterTier.MAP_BOSS],['core-bamboo',MonsterTier.REGION_BOSS]]){
+  const encounter=begin(id),unit=encounter.game.units.find(mob=>mob.hp&&mob.tier===tier);
+  assert.ok(unit);
+  encounter.go(unit.approach??unit,10);
+  encounter.game.allyHit(encounter.ally,unit,unit.hp,100);
+  assert.equal(unit.hp,0);
+  settleGround(encounter.zone);
+}
+const deep=begin('core-abyss');
+const boss=deep.game.units.find(unit=>unit.tier===MonsterTier.WORLD_BOSS);
+deep.go(boss.approach,10);
+deep.game.allyHit(deep.ally,boss,Math.floor(boss.hp*.35),20);
+deep.go(boss.approach,190);assert.equal(boss.phase,2);
+deep.game.allyHit(deep.ally,boss,Math.floor(boss.attrs.hp*.38),210);
+deep.go(boss.approach,230);assert.equal(boss.phase,3);
+deep.game.allyHit(deep.ally,boss,boss.hp,250);
+const chest=bag.bag.find(item=>item.id==='world_cache_gold');
+assert.ok(chest);
+const sample={tier:MonsterTier.WORLD_BOSS,rank:'boss',family:'drake',level:chest.level,guaranteedLoot:'altar'};
+const rareRoll=Array.from({length:32},(_,i)=>i+1).find(rollAt=>{
+  let calls=0;
+  return rollLoot(sample,()=>++calls===rollAt?.99999:0,'core-abyss',role.id)
+    .some(item=>item.rarity==='mythic'&&item.id==='gear_weapon_knight');
+});
+assert.ok(rareRoll);
+let calls=0;
+const chestBag=createLootStore(seller.storage,{now:clock,accountVault:seller,gearLevelAt:()=>54,random:()=>++calls===rareRoll?.99999:0});
+const opened=chestBag.openWorldChest(lootStackKey(chest),role);
+assert.equal(opened.status,'success');
+const legendary=opened.gear;
+assert.equal(legendary.rarity,'legendary');
+assert.equal(legendary.requiredLevel<=54,true);
+assert.ok(chestBag.bag.some(item=>item.rarity==='mythic'));
+assert.ok(chestBag.countItem('mythic_shard')>=12);
+const souled=chestBag.bag.find(item=>item.uid&&item.rarity==='mythic');
+const offer=new PlayerTradeSystem(chestBag,{now:clock});
+assert.equal(offer.list(souled.uid,1,800).status,'soulbound');
+for(let level=0;level<20;level++)assert.deepEqual(chestBag.enchant(legendary.uid,'standard',false,level),{status:'success',level:level+1});
+const listing=offer.list(legendary.uid,1,900);
+assert.equal(listing.status,'success');
+const receiving=openBag(buyer), marketplace=new PlayerTradeSystem(receiving,{now:clock});
+assert.equal(marketplace.buy(listing.listing.id).status,'success');
+assert.equal(offer.claim().amount,900);
+assert.equal(receiving.equip(role.id,legendary.uid).status,'success');
+const restarted=new SaveManager(storage,{now:clock}).open(2);
+const restored=openBag(restarted);
+const item=restored.gear(role.id).weapon;
+assert.equal(item.uuid,legendary.uuid);
+assert.deepEqual(item.affixes,legendary.affixes);
+assert.equal(item.enchant,20);
+const grown=createHeroProgression(restarted.storage,undefined,undefined,{
+  gearFor:id=>restored.gear(id),researchFor:()=>restored.researchBonuses,
+});
+for(const hero of heroRoles){
+  const profile=grown.profile(hero),again=grown.profile(hero);
+  assert.deepEqual(profile,again);
+  for(const value of [...Object.values(profile.attributes),...Object.values(profile).filter(v=>typeof v==='number')])
+    assert.ok(Number.isFinite(value));
+}
+assert.ok(grown.profile(role).physicalPower>researched.physicalPower);
+console.log('Ground kills → materials, dust, tome → account research → five ranks and three world-boss phases → guaranteed legendary and mythic roll → +20 → auction, equip and persisted identity and affixes.');
+
+const taoist=getHeroRole('taoist'), stress=begin('core-crypt',taoist);
+const loadout=createSkillLoadouts().get(taoist);
+const start=stress.game.units.find(unit=>unit.tier===MonsterTier.NORMAL&&findPath(createLayout(stress.zone),stress.zone.spawn,unit));
+const at={x:start.x,y:start.y};
+const vfx=new VFXManager();
+
+for(let time=100;time<=30*60_000;time+=100){
+  wall+=100;
+  if(!stress.game.player.hp)stress.game.player.hp=stress.game.player.maxHp;
+  stress.go(at,time);
+  const selected=stress.game.huntTarget(at,time,unit=>unit.tier===MonsterTier.NORMAL,at,Infinity);
+  if(selected&&Math.hypot(selected.x-at.x,selected.y-at.y)<9){
+    if(time%300===0){
+      const slots=combatAutoSlots(stress.game,loadout,taoist,time,selected,true);
+      if(!slots.some(slot=>!stress.game.castSkill(slot,at,time,true).error))stress.game.attack(at,time,selected);
+    }
+  }
+  if(time%3000===0&&start.hp)stress.game.allyHit(stress.ally,start,start.hp,time);
+  vfx.sync(stress.game.skills.visuals,stress.game.impacts,stress.game.skills.supportEffects,time,stress.game.heroStrike);
+  if(time%500===0)bag.collect(stress.zone.id,at,null,true);
+  assert.equal(stress.game.loadedChunks,0,'Core ecology does not retain unused hunt chunks');
+  assert.ok(stress.game.casts.length<120&&stress.game.impacts.length<180&&bag.ground(stress.zone.id).length<1500);
+}
+const kills=stress.game.units.reduce((count,mob)=>count+mob.lootLife,0);
+assert.ok(kills>10);
+for(const pool of [vfx.particles,vfx.floating,vfx.afterimages]){
+  pool.each(Infinity);assert.equal(pool.size,0);
+}
+console.log('30 simulated combat minutes,',kills,'respawning kills, bounded drop/effect arrays, zero unused core chunks, and all pooled effects reclaimed.');
+

@@ -1,0 +1,3066 @@
+import { ZoneManager,ReturnChannel,gatherNodes } from './map-zone-manager.js';
+import { coreZoneIds } from './map-core-zones.js';
+import { BiomeAtmosphere,daylightAt,multiplyNight,setDaylightMode } from './map-biome-light.js';
+import { visibleGridBounds,intersectsViewport,RenderBudget } from './map-render-viewport.js';
+import { isoTilemap,depthOrder,overheadOpacity } from './map-isometric-tilemap.js';
+import { paintCoreProp,corePropSize,paintFieldRune,paintResource,paintReturnLight,paintCachedCoreProp } from './map-core-art.js';
+import { paintRadar,radarCamera } from './map-region-radar.js';
+import { MonsterTier,MonsterTierConfig,avoidsTier,tierConfig } from './map-monster-tiers.js';
+import { mountBountyBoard,mountEncounterHud } from './map-monster-ui.js';
+import { regions,getRegion,mainTown,returnTownFor,townTravelRoutes } from './map-world.js';
+import { randomScrollLanding } from './map-travel-scrolls.js';
+import { bookmarkKey, canBookmarkTile } from './map-bookmarks.js';
+import { createLayout } from './map-layout.js';
+import { createDistrictView } from './map-district.js';
+import { paintSurface } from './map-surfaces.js';
+import { paintBridge, paintStructure } from './map-scenery.js';
+import { paintNature } from './map-nature.js';
+import { loadValleyTreeArt, loadValleyPlantArt, paintValleyFlora } from './map-valley-flora.js';
+import { loadValleyHouseArt, loadWorldHouseArt, loadTownCenterArt, paintValleyHouse, worldHouseName } from './map-valley-houses.js';
+import { loadCapitalArt } from './map-capital-art.js';
+import { townNpcDialogue } from './map-town-npcs.js';
+import { paintTownNpc,paintNpcMarker } from './map-town-npc-art.js';
+import { harborServices,harborQuest,roamingMarket,fieldEventSchedule,createFieldNPC,npcQuestStatus,withinNpcReach,npcApproaches } from './map-npc-system.js';
+import { mountPlayerTrade } from './map-player-trade-ui.js';
+import { mountNpcEvents } from './map-npc-event-ui.js';
+import { loadTownWorkerArt, paintTownWorker } from './map-town-worker-art.js';
+import { loadValleyRockArt, paintValleyRock } from './map-valley-rocks.js';
+import { loadValleyGroundArt, loadWorldGroundArt, paintValleyGround,paintWorldGround,paintCoreGround,primeCoreGround } from './map-valley-ground.js';
+import { loadWorldPropArt, paintWorldProp, worldPropFrame, worldPropName } from './map-world-art.js';
+import { VALLEY_BRIDGE, loadValleyBridgeArt, paintValleyBridge, valleyBridgeFrontDepths, valleyBridgeLift } from './map-valley-bridge.js';
+import { paintValleyDetail } from './map-valley-props.js';
+import { canStep,createPathSearch,traceWalkable } from './map-path.js';
+import { CarriageSystem,expressDuration,carriageLanding } from './map-carriage-system.js';
+import { stationFare } from './map-carriage-stations.js';
+import { researchEffects,discountedFare } from './map-research.js';
+import { mountResearchLab } from './map-research-ui.js';
+import { paintCarriage,paintCarriagePost } from './map-carriage-art.js';
+import { mountCarriageUI } from './map-carriage-ui.js';
+import { createCombat, positionAt } from './map-combat.js';
+import { defaultHeroRole, getHeroRole, heroRoles } from './map-hero-roles.js';
+import { facingOf,facingVector } from './map-monster-facing.js';
+import { HeroGait } from './map-class-gait.js';
+import { BalanceSandboxManager,parseSandboxHash } from './map-balance-sandbox.js';
+import { mountBalanceConsole } from './map-balance-console.js';
+import { AutoPotionManager,combatAutoSlots } from './map-auto-combat.js';
+import { clampAim,groundTargetable,paintGroundTarget,paintTargetLock } from './map-ground-target.js';
+import { mountHeroJoystick } from './map-hero-joystick.js';
+import { heroHeadingOf, heroMotionFrame, loadHeroArt, loadSummonArt, paintHero, paintHeroPortrait } from './map-hero-art.js';
+import { installHudGlyphs, mountPlayerHud, startTaipeiClock } from './map-hud.js';
+import { huntRanges, huntRadius, loadHuntPreferences } from './map-hunt-settings.js';
+import { loadPixelBattle, paintPixelBasic, paintPixelHits } from './map-pixel-battle.js';
+import { paintPhysicalGround, paintPhysicalHits, paintPhysicalSwing } from './map-strike-effects.js';
+import { createSkillLoadouts } from './map-skill-loadout.js';
+import { mountSkillBook } from './map-skill-book-ui.js';
+import { mountSkillBar } from './map-skill-ui.js';
+import { paintSkillEffects } from './map-skill-fx.js';
+import { paintProtection, paintSupportGround, paintSupportEffects, paintSupportMarks, paintSupportPet } from './map-support-fx.js';
+import { counterFor } from './map-hero-afflictions.js';
+import { conditions } from './map-skill-conditions.js';
+import { managedBasic, VFXManager } from './map-vfx-manager.js';
+import { ProceduralActionAnimator } from './map-procedural-action-animator.js';
+
+import { mountHeroRoster } from './map-hero-ui.js';
+import { createHeroProgression, heroExpReward } from './map-hero-progression.js';
+import { mountHeroStats } from './map-hero-stat-ui.js';
+import { createBossRegistry } from './map-bosses.js';
+import { rovingBossTemplates } from './map-grand-boss-templates.js';
+import { smallBossTemplate } from './map-small-boss-templates.js';
+import { monsterSpriteKeys } from './map-monster-sheets.js';
+import { loadMonsterArt, monsterDrawSize, paintMonster, paintMonsterWarnings, paintMonsterCastBar, paintMonsterBursts } from './map-monster-art.js';
+
+import { lootItems } from './map-loot-catalog.js';
+import { createLootStore,lootStackKey } from './map-loot.js';
+import { mountEconomyPane } from './map-economy-ui.js';
+import { visibleInterval } from './map-runtime-clock.js';
+import { mountFirstSteps } from './map-first-steps.js';
+import { currencyId } from './map-loot-catalog.js';
+import { gameAudio } from './map-procedural-audio.js';
+import { mountAudioSettings } from './map-audio-settings.js';
+import { economySound,paintEnchantedBasic,carriageHooves,beginEnchantPass,finishEnchantPass } from './map-economy-fx.js';
+import { loadLootArt, paintGroundLoot } from './map-loot-art.js';
+import { mountTomeLibrary } from './map-tome-ui.js';
+import { mountEquipmentSheet } from './map-equipment-ui.js';
+import { equipmentAppearance } from './map-equipment-appearance.js';
+import { mountLootPane } from './map-loot-ui.js';
+import { shopName } from './map-shop.js';
+import { mountWarehouse } from './map-warehouse-ui.js';
+import { mountTeleport } from './map-teleport-ui.js';
+import { mountShop } from './map-shop-ui.js';
+
+import { SaveManager, activeHeroKey, heroNameKey, autosaveMs } from './map-save.js';
+import { mountSaveLobby, mountSaveSettings, mountSaveIndicator } from './map-save-lobby.js';
+
+const battleVFX=new WeakMap();
+const actionAnimator=new ProceduralActionAnimator();
+const byId = id => document.getElementById(id);
+const scene = byId('scene');
+const topPanels=[...scene.parentElement.querySelectorAll('.hero-hud, .location')];
+const hudObserver=new ResizeObserver(()=>{
+  const offset=Math.max(...topPanels.map(panel=>panel.offsetHeight))+8;
+  scene.parentElement.style.setProperty('--hud-tools-offset',offset+'px');
+  scene.parentElement.style.setProperty('--combat-target-offset',(offset+48)+'px');
+});
+for(const panel of topPanels)hudObserver.observe(panel);
+const ctx = scene.getContext('2d', { alpha: false });
+const mini = byId('minimap').getContext('2d', { alpha: false });
+const atlas = byId('atlas');
+const atlasSearch = byId('atlas-search');
+const atlasDistrict = byId('atlas-district');
+const atlasResults = byId('atlas-results');
+const exitSelect = byId('exit-select');
+const routeButton = byId('route-exit');
+const nearExit = byId('near-exit');
+const capitalOverview = byId('capital-overview');
+const workerRoster = byId('worker-roster');
+const smallBossCatalog = new Map(regions.map(map => [map.id, smallBossTemplate(map)]));
+const npcDialog = byId('npc-dialog');
+const npcPortrait = byId('npc-portrait').getContext('2d');
+const kindLabel = { settlement: '城鎮', field: '野外', dungeon: '地城' };
+const regionLabel=map=>map.core?(map.core.zone==='SAFE_ZONE'?'城鎮':map.core.zone==='PVP_BOSS_ZONE'?'首領區':'練功區'):
+  map.capital?'首都':kindLabel[map.kind];
+const citizenClothes = [['#9a6c50', '#734e3a', '#49372f'], ['#ac925d', '#7a6745', '#4f442f'], ['#7b7899', '#58556f', '#3b354a']];
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const defaultHint = matchMedia('(pointer: coarse)').matches ? '輕點地面移動' : '點地面或用 WASD／方向鍵移動';
+const sceneColors = {
+  coast: '#263530', forest: '#222d25', frost: '#26373e', desert: '#46372e',
+  mountain: '#2e2929', swamp: '#202d24', volcanic: '#302322', ruins: '#282b29',
+  autumn: '#372c25', jungle: '#1e2c23', steppe: '#323528', marsh: '#22342d',
+};
+
+let region, layout, districtView, harborView, gates = new Map(), landmarks = new Map();
+let player = { x: 0, y: 0 }, points = [], step = null, heading = 1, destination = null, pathJob=null;
+let heroFacing=8, heroPrayerAt=-Infinity, gaitPose=null;
+const locomotion=new HeroGait();
+let townDust=null,tpDustUntil=0;
+let frameRequested = false,sceneAnimation=0, width = 0, height = 0, scale = 1, ratio = 1;
+let currentMini = '';
+let surveyingCapital = false;
+let streetTimer;
+let visibleNpcs=[], visibleMonsters=[], visibleLoot=[], visibleResources=[], activeResources=[];
+let resourceUpdate=0,regionTransit=null,townVitals=null;
+let fieldNpcs=[],fieldEventKey='',lastMarket='',broadcastTimer,harborNav=null;
+let combat = null, combatPanelKey = '';
+const allies = {id:'jiangshi',color:'#e8bf6d'};
+const combatPanel = byId('combat-panel');
+const combatTarget = byId('combat-target');
+const combatLog = byId('combat-log');
+const bossStatus = byId('boss-status');
+const grandStatus = byId('grand-status');
+const worldStatus = byId('world-status');
+const grandDialog = byId('grand-dialog');
+const grandList = byId('grand-roster-list');
+const labConfig=parseSandboxHash(location.hash);
+const sandbox=labConfig?new BalanceSandboxManager(labConfig):null;
+const browserStorage=(()=>{
+  if(sandbox)return undefined;
+  try{return window.localStorage;}catch{return undefined;}
+})();
+const mode=document.body.dataset;
+const saveMode=!sandbox&&Boolean(mode.saveLobby||!['heroTrial','shopTrial','warehouseTrial','teleportTrial',
+  'scrollTrial','bookmarkTrial','startRegion'].some(key=>mode[key]));
+const saveManager=saveMode?new SaveManager(browserStorage,{status:mountSaveIndicator()}):null;
+let slotSession=null,lobbyError='';
+if(saveManager){
+  const requested=/^#play-([1-4])$/.exec(location.hash);
+  if(requested)history.replaceState(null,'',location.href.split('#')[0]);
+  try{saveManager.migrateLegacy();}catch(error){lobbyError=error.message;}
+  if(requested){
+    try{slotSession=saveManager.open(Number(requested[1]));}
+    catch(error){lobbyError=error.message;}
+  }
+  if(!slotSession){
+    document.querySelector('.workspace').hidden=true;
+    document.querySelector('.hero-xp-footer').hidden=true;
+  }
+}
+let cachedResearch=null,activeResearch=researchEffects();
+if(slotSession){
+  try{cachedResearch=slotSession.research;activeResearch=researchEffects(cachedResearch.accountResearchLevels);}catch{ /* Report the unavailable save in the lab. */ }
+}
+let fieldGuide;
+const localSave=sandbox?.storage??slotSession?.storage??(saveMode?undefined:browserStorage);
+const bossRegistry=createBossRegistry(localSave,{worldRegions:regions});
+const heroSaveKey=activeHeroKey;
+const zoneManager=new ZoneManager(localSave),returnChannel=new ReturnChannel();
+const mapFade=byId('map-fade'),returnReadout=byId('return-channel'),returnProgress=byId('return-progress');
+const regionRadar=byId('region-map'),regionRadarCanvas=byId('region-map-canvas');
+const skillLoadouts=createSkillLoadouts(localSave);
+let npcXpFor=()=>0,gearFor=()=>undefined,tomesFor=()=>null, manualsFor=()=>({}), skillRank=()=>0, resetReceiptFor=()=>0, payForReset=()=>({status:'funds'});
+const progression=createHeroProgression(localSave,id=>manualsFor(id),(role,id)=>skillRank(role,id),{
+  minimumTomeLevel:sandbox?35:0,researchFor:()=>activeResearch,npcXpFor:id=>npcXpFor(id),gearFor:id=>gearFor(id),tomesFor:id=>tomesFor(id),receiptFor:id=>resetReceiptFor(id),payReset:(id,method,receipt)=>payForReset(id,method,receipt),
+});
+let heroRole = defaultHeroRole;
+try { heroRole = getHeroRole(localSave?.getItem(heroSaveKey)) ?? defaultHeroRole; } catch { /* Use the default role. */ }
+const heroNameplate=byId('hero-nameplate');
+const characterNames=new Map();
+const nameKey=role=>heroNameKey(role.id);
+function nameFor(role) {
+  if(!characterNames.has(role.id)){
+    let name='';
+    try{name=localSave?.getItem(nameKey(role))??'';}catch{ /* Use the role name. */ }
+    characterNames.set(role.id,name);
+  }
+  return characterNames.get(role.id);
+}
+function refreshNameplate() {
+  heroNameplate.textContent=nameFor(heroRole)||heroRole.name;
+}
+const heroRoster = mountHeroRoster({
+  roles: heroRoles,
+  openFromHud:!slotSession&&!sandbox,
+  current: () => heroRole,
+  profileFor: role => progression.profile(role),
+  nameFor,
+  choose(role,enteredName) {
+    const name=[...enteredName.normalize('NFC').replace(/[\p{Cc}\p{Cf}]/gu,'').trim()].slice(0,20).join('');
+    characterNames.set(role.id,name);
+    try{localSave?.setItem(nameKey(role),name);}catch{ /* Keep the name for this session. */ }
+    heroRole = role;
+    refreshNameplate();
+    combat?.setRole(role);
+    stopManualAttack();clearGroundAim();
+    heroStats.refreshStatus();
+    stopHunt();
+    if(townVitals)adoptTownRole(progression.profile(role));
+    syncPlayerHud(role,progression.profile(role),combat?.player.hp??Math.floor(townVitals?.hp??progression.profile(role).maxHp),
+      combat?.skills.mp??Math.floor(townVitals?.mp??progression.profile(role).maxMp));
+    heroPrayerAt = -Infinity;
+    try { localSave?.setItem(heroSaveKey, role.id); } catch { /* Keep the current session selection. */ }
+    requestFrame();
+  },
+  beforeOpen() {
+    held.clear();
+    points = [];
+    step = destination = null;
+    requestFrame();
+  },
+});
+const heroDialog = byId('hero-roster');
+const heroStats=mountHeroStats({current:()=>heroRole, progress:progression,resources:()=>({
+  coins:loot.wallet,potions:loot.bag.reduce((n,item)=>n+(item.id==='forget_potion'?item.quantity:0),0),
+}),
+  onSpend() {combat?.refreshStats();syncPlayerHud(heroRole,progression.profile(heroRole),combat?.player.hp,combat?.skills.mp);flushCharacter();requestFrame();},
+  beforeOpen() {held.clear();points=[];destination=null;},
+});
+heroStats.refreshStatus();
+if(slotSession||sandbox){
+  const button=byId('hero-open');
+  button.title='角色素質';
+  button.setAttribute('aria-label','角色素質');
+  button.addEventListener('click',()=>heroStats.open());
+}
+const shopTrial = sandbox?null:document.body.dataset.shopTrial;
+const warehouseTrial = !sandbox&&document.body.dataset.warehouseTrial === 'true';
+const teleportTrial = !sandbox&&document.body.dataset.teleportTrial === 'true';
+const scrollTrial = !sandbox&&document.body.dataset.scrollTrial === 'true';
+const bookmarkTrial = !sandbox&&document.body.dataset.bookmarkTrial === 'true';
+const heroTrial = !sandbox&&document.body.dataset.heroTrial === 'true';
+const trialSaveKey = heroTrial ? 'xuanchao-hero-trial-v1' : bookmarkTrial ? 'xuanchao-bookmark-trial-v1' : scrollTrial ? 'xuanchao-scroll-trial-v1' : teleportTrial ? 'xuanchao-teleport-trial-v1' : warehouseTrial ? 'xuanchao-warehouse-trial-v1' : {
+  true: 'xuanchao-shop-trial-v1', prices: 'xuanchao-shop-prices-v1', buyback: 'xuanchao-shop-buyback-v1',
+}[shopTrial];
+const scrollTrialItems = bookmarkTrial ? ['return_scroll', 'blink_scroll', 'bookmark_scroll'] : ['return_scroll', 'blink_scroll'];
+const initialBag = scrollTrial || bookmarkTrial ? scrollTrialItems.map(id => ({ id, rarity: 'common', level: 1, quantity: 2 })) :
+  teleportTrial || warehouseTrial || shopTrial === 'buyback' ?
+  [{ id: 'sentinel_core', rarity: 'common', level: 1, quantity: 3 }] :
+  ['red_potion','blue_potion'].map((id,i)=>({id,rarity:'common',level:1,quantity:i?3:5}));
+gameAudio.bind();
+mountAudioSettings(gameAudio,localSave);
+const loot = createLootStore(localSave,{onRareDrop:economySound,capacityAt:()=>progression.profile(heroRole).weaponLoadLimit,
+  gearLevelAt:id=>progression.level(getHeroRole(id)),accountVault:slotSession,researchAt:()=>activeResearch,huntingAt:()=>Boolean(huntAnchor),
+  tomeContextAt:()=>({level:sandbox?Math.max(35,progression.profile(heroRole).level):progression.profile(heroRole).level,safe:tomeSafety()}),
+  initialBag,...(trialSaveKey?{storageKey:trialSaveKey,initialWallet:scrollTrial||bookmarkTrial?60:teleportTrial?100:40}:{})});
+manualsFor=id=>loot.learnedManuals(id);
+tomesFor=()=>loot.tomeLibrary;
+gearFor=id=>loot.gear(id);
+npcXpFor=id=>id===heroRole.id?loot.npcXp:0;
+resetReceiptFor=id=>loot.resetReceipt(id);
+payForReset=(id,method,receipt)=>loot.payStatReset(id,method,receipt);
+skillRank=(role,id)=>loot.skillProgress(role,id)?.rank??0;
+const skillBook=mountSkillBook({current:()=>heroRole,profileFor:role=>progression.profile(role),loadouts:skillLoadouts,learned:manualsFor,loot,
+  upgrade:upgradeSkill,refresh:requestFrame,beforeOpen(){held.clear();points=[];destination=null;}});
+skillBook.dialog.addEventListener('close',requestFrame);
+const shopPane = mountShop({ loot, refreshScene: requestFrame });
+const economyPane=mountEconomyPane({loot,refreshShop:()=>shopPane.refresh(),refreshScene:refreshHeroLoadout});
+const warehousePane = mountWarehouse({ loot, refreshScene: requestFrame });
+const teleportPane = mountTeleport({ loot, travel: teleportToTown });
+const npcEvents=mountNpcEvents({loot,validAt:npc=>canTalkTo(npc,2),onChanged(complete){
+  if(complete)gameAudio.play('quest',170);
+  refreshHeroLoadout();
+}});
+const playerTrade=mountPlayerTrade({loot,roleAt:()=>heroRole.id,onChange:refreshHeroLoadout,sound:economySound,prepare(){
+  held.clear();points=[];destination=null;stopHunt();stopManualAttack();joystick.cancel();
+}});
+const auctionButton=byId('auction-open');
+const researchButton=byId('research-open');
+const auctionAccessible=()=>loot.tradeAvailable&&(region?.kind==='settlement'||Boolean(activeResearch.remoteAuction));
+function refreshAccountShortcuts(){
+  auctionButton.hidden=!auctionAccessible();
+  researchButton.hidden=!slotSession;
+}
+auctionButton.addEventListener('click',()=>{
+  if(auctionAccessible()&&!regionTransit&&!returnChannel.channel&&combat?.player.hp!==0)playerTrade.open();
+});
+function refreshResearch(){
+  if(!slotSession)return null;
+  let next;
+  try{next=slotSession.research;}catch{return null;}
+  if(next.revision===cachedResearch?.revision)return cachedResearch;
+  const changed=JSON.stringify(next.accountResearchLevels)!==JSON.stringify(cachedResearch?.accountResearchLevels);
+  cachedResearch=next;
+  if(changed){
+    activeResearch=researchEffects(next.accountResearchLevels);
+    refreshAccountShortcuts();
+    if(region)refreshHeroLoadout();
+  }
+  return cachedResearch;
+}
+const researchLab=mountResearchLab({loot,available:()=>Boolean(slotSession&&region&&!regionTransit&&!carriage.active&&!returnChannel.channel),
+  read:refreshResearch,onChanged(){refreshResearch();requestFrame();},
+  onOpen(){held.clear();points=[];destination=null;pathJob=null;stopHunt();stopManualAttack();joystick.cancel();},
+});
+researchButton.addEventListener('click',researchLab.open);
+let bossOption, grandOption, worldOption, rosterTimer, rosterKey = '';
+const attackButton = byId('combat-attack'), huntButton=byId('combat-auto');
+const syncPlayerHud=mountPlayerHud(paintHeroPortrait);
+const huntPreferences=loadHuntPreferences(localSave);
+const avoidMajor=byId('auto-avoid-major');
+avoidMajor.checked=huntPreferences.avoidMajorBosses;
+avoidMajor.addEventListener('change',()=>{
+  huntPreferences.setAvoidMajorBosses(avoidMajor.checked);
+  if(huntAnchor||huntPaused)stopHunt();
+  flushCharacter();
+});
+const updateEncounterHud=mountEncounterHud();
+mountBountyBoard(loot,{canClaim:()=>region===mainTown&&!sandbox,onReward(claimed){
+  if(claimed)gameAudio.play('quest',170);
+  const profile=progression.profile(heroRole);
+  syncPlayerHud(heroRole,profile,townVitals?.hp,townVitals?.mp);
+  flushCharacter();requestFrame();
+}});
+let lastWorldResult=[],announcementTimer,radarBossTimer;
+const announcedBosses=new Map();
+const hudSettings=byId('hud-settings'), huntRange=byId('hunt-range');
+huntRange.value=huntPreferences.range;
+byId('hud-settings-open').addEventListener('click',()=>{
+  held.clear();
+  hudSettings.showModal();
+});
+huntRange.addEventListener('change',()=>{
+  huntPreferences.setRange(huntRange.value);
+  huntFoe=null;
+  if(autoPath){points=[];destination=null;autoPath=false;}
+  syncHuntButton();
+});
+installHudGlyphs();
+startTaipeiClock(byId('taipei-clock'));
+const strainByRole=new Map();
+let huntAnchor, huntFoe, huntBoss, huntPaused, huntNext=0, autoPath=false;
+const missedHuntTargets=new Map();
+const rollButton = byId('combat-roll');
+const potionButton=byId('combat-potion'),mpPotionButton=byId('combat-mp-potion');
+const targetSwitch=byId('combat-target-switch'),cancelAimZone=byId('cancel-ground-aim');
+let manualFoe=null,manualNext=0,manualPath=false,groundAim=null;
+const autoPotions=new AutoPotionManager({inventory:loot,preferences:huntPreferences,use:useQuickPotion,retreat:retreatFromHunt});
+for(const kind of ['hp','mp']){
+  const input=byId('auto-potion-'+kind), output=byId('auto-potion-'+kind+'-value');
+  input.value=huntPreferences.potions[kind];output.textContent=input.value+'%';
+  input.addEventListener('input',()=>{huntPreferences.setPotion(kind,Number(input.value));output.textContent=input.value+'%';});
+}
+for(const key of ['empty','weight']){
+  const input=byId('auto-return-'+key);input.checked=huntPreferences.potions[key];
+  input.addEventListener('change',()=>huntPreferences.setPotion(key,input.checked));
+}
+const restButton = byId('combat-rest');
+const prayerButton = byId('combat-prayer');
+const respawnButton = byId('combat-respawn');
+const syncSkillBar=mountSkillBar(slot=>castSkill(slot),toggleAutoSkill,{
+  start:startGroundAim,move:moveGroundAim,end:releaseGroundAim,cancel:clearGroundAim,
+});
+let portraitWorker = null;
+const held = new Set();
+const joystick=mountHeroJoystick(byId('hero-joystick'),{surface:scene,changed:requestFrame,start(){
+  if(!region||carriage.onBoard||combat?.player.hp===0||document.querySelector('dialog[open]')||atlas.dataset.open==='true')return false;
+  if(huntAnchor||huntPaused)stopHunt();
+  stopManualAttack();
+  held.clear();pathJob=null;points=[];destination=null;autoPath=false;
+  return true;
+}});
+mountTomeLibrary({loot,profileAt:()=>progression.profile(heroRole),safeAt:tomeSafety,
+  beforeOpen(){held.clear();points=[];destination=null;stopManualAttack();stopHunt();},
+  refresh:refreshHeroLoadout,
+});
+const lootPane = mountLootPane({
+  loot, combatAt: () => combat, profileAt:()=>progression.profile(heroRole),roleAt:()=>heroRole.id, openReset:()=>heroStats.open(true), useTravelScroll, learnManual, learnTome, beforeOpen:()=>{held.clear();fieldGuide?.advance('bag');},refreshScene:requestFrame, onEquipment:refreshHeroLoadout,
+  openRewardBox:requestFrame,useCombatPotion:useQuickPotion,onPickup:items=>{
+    if(items.some(item=>item.id===currencyId))gameAudio.play('coins',145);
+  },getBookmarkPoint: currentBookmarkPoint, bookmarkMapName: id => getRegion(id)?.name ?? '未知地圖', useBookmarkScroll,
+});
+mountEquipmentSheet({loot,roleAt:()=>heroRole,profileAt:()=>progression.profile(heroRole),
+  beforeOpen(){held.clear();points=[];destination=null;stopManualAttack();},
+  onChanged:refreshHeroLoadout,openBag:()=>byId('loot-open').click(),
+});
+lootPane.manual.addEventListener('click', () => {
+  if (combat?.player.hp) lootPane.collect(region.id, displayedPlayer(performance.now()));
+});
+const propCache = new Map();
+const staticDecorations=new WeakMap(), atmosphere=new BiomeAtmosphere(),renderBudget=new RenderBudget();
+
+function sortedKey(x, y) {
+  return x + ',' + y;
+}
+
+function hash(x, y, seed) {
+  const value = Math.imul(x ^ seed, 0x85ebca6b) ^ Math.imul(y, 0xc2b2ae35);
+  return (value ^ (value >>> 16)) >>> 0;
+}
+
+const valleyTrees = new Set(['valley-pine', 'valley-pine-young', 'valley-alder', 'valley-oak', 'valley-snag']);
+const smallValleyProps = new Set(['valley-fern', 'valley-reeds', 'valley-sedge', 'valley-flowers',
+  'valley-grass', 'valley-seedgrass', 'valley-pebbles']);
+const groundDecals = new Set(['valley-pebbles', 'meadow-grass', 'valley-grass', 'valley-seedgrass',
+  'valley-flowers', 'valley-garden', 'world-steppe-grass']);
+
+function propSprite(name, seed) {
+  seed &= name === 'valley-ridge' || valleyTrees.has(name) ? 3 : 7;
+  const key = name + ':' + seed;
+  const saved = propCache.get(key);
+  if (saved) {
+    propCache.delete(key);
+    propCache.set(key, saved);
+    return saved;
+  }
+  const grass = name === 'meadow-grass' || name === 'dry-grass';
+  const mountains = name === 'mountain';
+  const ridge = name === 'valley-ridge';
+  const tree = valleyTrees.has(name);
+  const worldFrame = worldPropFrame(name);
+  const highResolution = tree || (worldFrame?.[1] ?? 0) > 120 ? 2 : 3;
+  const [width, height, footY] = worldFrame ?? (tree ? [272, 232, 204] : name === 'valley-reeds' ? [84, 74, 54] :
+    smallValleyProps.has(name) ? [84, 62, 45] :
+    ridge ? [272, 168, 150] : grass ? [48, 36, 27] : mountains ? [192, 184, 160] : [176, 144, 120]);
+  const image = document.createElement('canvas');
+  image.width = width * highResolution;
+  image.height = height * highResolution;
+  const scratch = image.getContext('2d');
+  scratch.scale(highResolution, highResolution);
+  const origin = [width / 2, footY];
+  if (!paintWorldProp(scratch, name, ...origin, seed) && !paintValleyRock(scratch, name, ...origin, seed) &&
+      !paintValleyFlora(scratch, name, ...origin, seed) &&
+      !paintValleyDetail(scratch, name, ...origin)) {
+    paintNature(scratch, name, ...origin, seed);
+  }
+  if (propCache.size >= 88) propCache.delete(propCache.keys().next().value);
+  const item = { image, width, height, footY };
+  propCache.set(key, item);
+  return item;
+}
+
+function drawSprite({ prop, sx, sy, seed, submerged }) {
+  const { image, width, height, footY } = propSprite(prop, seed);
+  if (submerged) ctx.globalAlpha = .33;
+  ctx.drawImage(image, sx - width / 2, sy - footY, width, height);
+  if (submerged) ctx.globalAlpha = 1;
+}
+
+function setStatus(text) {
+  byId('hint').textContent = text;
+  byId('status').textContent = text;
+}
+
+function createHarborView(town, local) {
+  const ferry = town.portals.find(portal => portal.mode === 'ferry');
+  if (!ferry) return null;
+  const west = ferry.x < town.width / 2;
+  const sea = { terrain: 'water', blocked: true, prop: null };
+  return {
+    west,
+    getCell(x, y) {
+      if (west ? x < 0 : x >= town.width) return sea;
+      return local.getCell(x, y);
+    },
+  };
+}
+
+function updateCameraScale() {
+  const narrow = width < 760;
+  if (surveyingCapital) scale = Math.min(width / 1290, height / 810, .96);
+  else if (region?.capital) scale = narrow ? .86 : .96;
+  else scale = region?.design === 'valley' ? (narrow ? .88 : 1.06) : (narrow ? 1 : 1.3);
+}
+
+function serviceLabel(npc){
+  return (region===mainTown?{merchant:'雜貨商人',smith:'鐵匠鋪',healer:'煉金工坊',warehouse:'倉庫管理員',teleporter:'傳送師'}[npc.id]:null)??shopName(npc);
+}
+
+function updateRouteButton() {
+  routeButton.textContent = exitSelect.value.startsWith('npc-') ? '前往交談' :
+    exitSelect.value.startsWith('waypoint-') ? '走到地標' :
+      exitSelect.value.startsWith('encounter-') ? '前往遭遇' :
+        exitSelect.value.endsWith('-trail') ? '前往蹤跡' : '走到出口';
+}
+
+const carriage=new CarriageSystem({world:getRegion,layoutAt:createLayout});
+const carriageHud=byId('carriage-hud'), carriageHp=byId('carriage-hp'), carriageNotice=byId('carriage-notice');
+const carriageStage=scene.closest('.game');
+const fareForCarriage=(from,to)=>discountedFare(stationFare(from,to),activeResearch.fare);
+const carriageUI=mountCarriageUI({loot,world:getRegion,fare:fareForCarriage,
+  ready:()=>Boolean(layout?.station&&!carriage.active&&!step&&!regionTransit&&!returnChannel.channel&&combat?.player.hp!==0&&
+    withinNpcReach(player,layout.station.carter,2)),
+  start:startCarriage});
+let stationToast=0,visibleCarriagePost=null;
+
+function announceCarriage(text){
+  setStatus(text);carriageNotice.textContent=text;carriageNotice.hidden=false;
+  clearTimeout(stationToast);stationToast=setTimeout(()=>{carriageNotice.hidden=true;},3300);
+}
+
+function resetCarriageControls(){
+  pathJob=null;
+  stopHunt();stopManualAttack();clearGroundAim();clearReturnChannel();joystick.cancel();
+  held.clear();points=[];step=destination=null;harborNav=null;
+}
+
+function syncCarriageHud(){
+  const ride=carriage.current;
+  carriageStage.dataset.carriage=ride?.mode??'';
+  carriageHud.hidden=!ride||ride.mode==='express';
+  if(carriageHud.hidden)return;
+  carriageHud.dataset.mode=ride.mode;
+  carriageHp.hidden=!carriage.escort;
+  byId('carriage-dismount').textContent=carriage.escort?'放棄護送':'跳下馬車';
+  byId('carriage-retry').hidden=ride.mode!=='reward';
+  const count=combat?.escortRemaining??0;
+  byId('carriage-hud-title').textContent=ride.mode==='ambush'?'商隊遇襲！':ride.mode==='reward'?'護送完成 · 謝禮待領':'商隊巡迴';
+  byId('carriage-hud-detail').textContent=carriage.escort?'剩餘伏兵 '+count+' · 馬車 '+Math.ceil(ride.cart.hp)+'／'+ride.cart.maxHp:
+    '往 '+ride.goal.name+' · 第 '+(ride.legIndex+1)+'／'+ride.legs.length+' 段'+
+      (ride.pets.some(pet=>pet.hp&&pet.expires>performance.now())?' · 使魔隨行':'');
+  if(carriage.escort){carriageHp.max=ride.cart.maxHp;carriageHp.value=ride.cart.hp;}
+}
+
+function startCarriage(from,to,mode){
+  if(region.id!==from||carriage.active||!layout.station)return 'busy';
+  const now=performance.now();
+  if(mode==='express'){
+    if(!loot.unlockedStations.includes(to))return 'locked';
+    const trip=carriage.beginExpress(from,to,now);
+    if(!trip)return 'road';
+    const fare=loot.payCarriageFare(fareForCarriage(from,to),to,trip.at);
+    if(fare!=='success'){carriage.cancel();return fare;}
+    resetCarriageControls();mapFade.hidden=false;
+    mapFade.style.opacity='0';
+    carriageHooves();
+  }else{
+    const pets=heroRole.id==='taoist'?[...(combat?.skills.summons??[])]:[];
+    const ride=carriage.start(from,to,now,pets);
+    if(!ride)return 'road';
+    resetCarriageControls();
+    combat?.skills.cancelRole();
+    player={...ride.anchor};updatePlayerInterface();
+  }
+  syncCarriageHud();requestFrame();return 'success';
+}
+
+function discoverCarriageStation(){
+  if(carriage.active||!layout.station||loot.unlockedStations.includes(region.id))return;
+  if(Math.hypot(player.x-layout.station.post.x,player.y-layout.station.post.y)>3)return;
+  if(loot.unlockStation(region.id)==='success'){
+    announceCarriage('已解鎖新驛站 · '+region.name);
+    economySound('coins');
+  }
+}
+
+function carriagePets(ride,now){
+  if(!ride)return [];
+  const {x:dx,y:dy}=facingVector(ride.facing);
+  return ride.pets.filter(pet=>pet.hp&&pet.expires>now).map((pet,i)=>{
+    const spacing=1.6+i*.66, side=i%2?.37:-.37;
+    const point={x:ride.position.x-dx*spacing+dy*side,y:ride.position.y-dy*spacing-dx*side};
+    return {...pet,...point,moving:true,aim:{x:dx,y:dy}};
+  });
+}
+
+function restoreCarriagePets(ride,now){
+  if(!combat)return;
+  const pets=combat.skills.summons;
+  for(const [i,pet] of ride.pets.filter(pet=>pet.hp&&pet.expires>now).entries()){
+    if(pets.includes(pet))continue;
+    const at=carriageLanding(layout,player,region.portals,pets)??player;
+    Object.assign(pet,at,{moving:false,ready:Math.max(pet.ready,now+100+i*120)});
+    pets.push(pet);
+  }
+}
+function setCarriagePlayer(at){
+  if(at)player={x:at.x,y:at.y};
+  held.clear();points=[];step=destination=null;
+  updatePlayerInterface();
+}
+function dismountCarriage(){
+  const ride=carriage.current;
+  if(!ride||ride.mode==='express')return;
+  const now=performance.now();
+  if(carriage.escort){
+    const secured=ride.mode==='reward';
+    if(secured&&loot.awardCarriageEscort(ride.id)!=='success'){
+      announceCarriage('存檔尚未完成，請重試領取謝禮。');return;
+    }
+    carriage.cancel();combat?.clearCarriageAmbush(now);
+    announceCarriage(secured?'已領取護送謝禮並留在原地。':'已放棄本次護送。');
+  }else{
+    const at=carriageLanding(layout,ride.position,region.portals,combat?.units.filter(mob=>mob.hp)??[]);
+    if(!at){announceCarriage('此路段沒有安全落腳處，請稍候再跳車。');return;}
+    carriage.cancel();setCarriagePlayer(at);restoreCarriagePets(ride,now);
+    announceCarriage('已跳下馬車。');
+  }
+  syncCarriageHud();flushCharacter();requestFrame();
+}
+byId('carriage-dismount').addEventListener('click',dismountCarriage);
+byId('carriage-retry').addEventListener('click',()=>finishCarriageEscort(performance.now(),true));
+
+function finishCarriageEscort(now,retry=false){
+  const escort=carriage.escort;
+  if(!escort||(!retry&&escort.mode==='reward')||!combat)return;
+  const outcome=carriage.resolve({alive:combat.escortRemaining,playerAlive:combat.player.hp,
+    award:id=>loot.awardCarriageEscort(id),now});
+  if(outcome?.type==='failure'){
+    combat.clearCarriageAmbush(now);
+    setCarriagePlayer(player);
+    announceCarriage('護送失敗，商隊無法繼續行駛。');
+    flushCharacter();
+  }else if(outcome?.type==='victory'){
+    const ride=outcome.ride;
+    ride.pets=[...combat.skills.summons];
+    combat.skills.cancelRole();combat.clearCarriageAmbush(now);
+    resetCarriageControls();setCarriagePlayer(ride.anchor);
+    economySound('escort');
+    announceCarriage('護送成功！商隊護送謝禮袋已放入背包。');
+  }else if(outcome?.type==='pending')announceCarriage('存檔未完成，請重新領取護送謝禮。');
+  syncCarriageHud();if(outcome)requestFrame();
+}
+
+function advanceCarriage(now){
+  const before=carriage.current;
+  if(!before)return;
+  if(before.mode==='express'){
+    const part=Math.max(0,Math.min(1,(now-before.begin)/expressDuration));
+    mapFade.style.opacity=String(Math.min(1,part/.20,(1-part)/.20));
+  }
+  const result=carriage.update(now,progression.level(heroRole));
+  if(!result){
+    if(carriage.riding){
+      player={...carriage.current.anchor};
+      updatePlayerInterface();
+    }
+    return;
+  }
+  const {ride}=result;
+  if(result.type==='express'){
+    setupRegion(ride.region,ride.at,ride.layout);mapFade.style.opacity='0';mapFade.hidden=true;
+    announceCarriage('快車已抵達 '+ride.region.name+' 驛站。');
+  }else if(result.type==='cross'){
+    setupRegion(result.leg.region,result.at,result.leg.layout);
+    setStatus('商隊行經 '+result.leg.region.name+'。');
+  }else if(result.type==='arrive'){
+    setCarriagePlayer(result.at);restoreCarriagePets(ride,now);
+    announceCarriage('商隊已抵達 '+ride.goal.name+' 驛站。');
+    flushCharacter();
+  }else if(result.type==='ambush'){
+    const blocked=[...result.specs,...(combat?.units.filter(mob=>mob.hp)??[])];
+    const at=carriageLanding(layout,ride.position,region.portals,blocked,point=>!layout.isSafeArea(point.x,point.y))??ride.anchor;
+    setCarriagePlayer(at);restoreCarriagePets(ride,now);
+    if(combat?.startCarriageAmbush(result.specs,carriage.ally,player,now)){
+      announceCarriage('商隊遇襲！下車擊退伏兵，保護馬車。');
+    }else{
+      carriage.cancel();announceCarriage('伏擊未能開始，已安全下車。');
+    }
+  }
+  syncCarriageHud();
+}
+
+function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearBoss=false,revive=false,resumeVitals=null){
+  const reported=resumeVitals??(combat?{hp:combat.player.hp,mp:combat.skills.mp}:townVitals);
+  const vitals=revive?null:reported;
+  clearReturnChannel();
+  pathJob=null;
+  zoneManager.enter(next);
+  clearTimeout(streetTimer);
+  streetTimer = undefined;
+  visibleNpcs = [];
+  portraitWorker = null;
+  if (npcDialog.open) npcDialog.close();
+  stopHunt();
+  region = next;
+  layout = nextLayout;
+  gameAudio.enter(region);lastWagonSound=null;
+  refreshAccountShortcuts();
+  primeCoreGround(layout,region);
+  atmosphere.enter(region);
+  fieldNpcs=[];fieldEventKey='';
+  if(next.kind==='field')refreshFieldNpcs(loot.now());
+  districtView = sandbox?null:createDistrictView(region, layout);
+  harborView = createHarborView(region, layout);
+  surveyingCapital = false;
+  capitalOverview.hidden = !next.capital;
+  workerRoster.hidden = !layout.workers.length;
+  capitalOverview.setAttribute('aria-pressed', 'false');
+  capitalOverview.textContent = '城防全景';
+  updateCameraScale();
+  visibleLoot = [];
+  const entering=performance.now(), profile=progression.profile(heroRole);
+  combat=next.kind==='settlement'?null:createCombat(region,layout,entering,sandbox?null:bossRegistry,loot,heroRole,progression,skillLoadouts.get,
+    {strainByRole,zoneManager,participantId:loot.tradeOwner??'local-player',onBossRespawn:mob=>{
+      if(mob.coreSlot)announceBoss(mob.coreSlot);
+      else showBossAnnouncement(mob.name+' 已在 '+next.name+' 重生',mob.tier===MonsterTier.WORLD_BOSS);
+    },
+      onWorldSettlement(mob,rows){
+        lastWorldResult=rows;
+        const local=rows.find(row=>row.id===(loot.tradeOwner??'local-player'));
+        showBossAnnouncement(mob.name+' 已被擊敗'+(local?.delivered?' · 個人戰利品箱已入背包':''),true);
+        flushCharacter();
+      },
+      alliesAt:()=>carriage.ally?[carriage.ally]:[],initialHp:vitals?Math.floor(vitals.hp):undefined,initialMp:vitals?.mp,onLevel(){gameAudio.play('level',300);flushCharacter();},
+      sandbox:sandbox?.options(entering)});
+  byId('bounty-open').hidden=Boolean(sandbox);
+  updateEncounterHud([],player,entering);
+  townVitals=combat?null:{hp:Math.min(profile.maxHp,vitals?.hp??profile.maxHp),mp:Math.min(profile.maxMp,vitals?.mp??profile.maxMp),
+    maxHp:profile.maxHp,maxMp:profile.maxMp,stamp:entering};
+  resourceUpdate=0;activeResources=[];visibleResources=[];
+  heroPrayerAt=-Infinity;
+  locomotion.reset();gaitPose=null;townDust=null;tpDustUntil=0;
+  joystick.cancel();stopManualAttack();clearGroundAim();
+  const trialTrail = startNearBoss === 'world' ? combat?.worldTarget :
+    startNearBoss === 'grand' ? combat?.grandTarget : startNearBoss ? combat?.bossTarget : null;
+  if (trialTrail) at = trialTrail;
+  const initial = layout.getCell(at.x, at.y).blocked ? next.spawn : at;
+  player = { x: initial.x, y: initial.y };
+  bossOption = grandOption = worldOption = null;
+  combatPanel.hidden = !combat;
+  refreshNameplate();
+  syncPlayerHud(heroRole,profile,combat?.player.hp??Math.floor(townVitals?.hp??profile.maxHp),
+    combat?.skills.mp??Math.floor(townVitals?.mp??profile.maxMp));
+  if(!combat)byId('combat-log').textContent='';
+  combatPanelKey = '';
+  visibleMonsters = [];
+  points = [];
+  step = null;
+  destination = null;
+  currentMini = '';
+  gates = new Map(region.portals.map(portal => [sortedKey(portal.x, portal.y), portal]));
+  landmarks = new Map(region.landmarks.map(mark => [sortedKey(mark.x, mark.y), mark]));
+  byId('district').textContent = region.area;
+  byId('region-name').textContent = region.name;
+  byId('region-detail').textContent=region.core?coreZoneLabel(region):region.design === 'valley' ? '河谷探索 · 石堤村' :
+    regionLabel(region) + ' · ' + region.width + ' × ' + region.height + ' 格';
+  const exits = region.portals.map((portal, index) => new Option(portal.label ?? getRegion(portal.to).name, index));
+  if (layout.waypoints?.length) {
+    const targets = document.createElement('optgroup');
+    targets.label = region.kind === 'settlement' ? '城鎮地標' : '谷內地標';
+    targets.append(...layout.waypoints.map((point, index) => new Option(point.label, 'waypoint-' + index)));
+    const roads = document.createElement('optgroup');
+    roads.label = '跨區道路';
+    roads.append(...exits);
+    exitSelect.replaceChildren(targets, roads);
+    exitSelect.value = 'waypoint-0';
+  } else exitSelect.replaceChildren(...exits);
+  if (combat?.targets.length) {
+    const encounters = document.createElement('optgroup');
+    encounters.label = '怪物分布';
+    encounters.append(...combat.targets.map((point, index) => new Option(point.label, 'encounter-' + index)));
+    bossOption = new Option('地圖首領蹤跡', 'boss-trail');
+    bossOption.disabled = !combat.bossTarget;
+    grandOption = new Option('地區首領蹤跡', 'grand-trail');
+    grandOption.disabled = !combat.grandTarget;
+    grandOption.hidden = !combat.grandTarget && !combat.grandSeconds;
+    worldOption = new Option('世界首領蹤跡', 'world-trail');
+    worldOption.disabled = !combat.worldTarget;
+    worldOption.hidden = !combat.worldTarget && !combat.worldSeconds;
+    encounters.append(bossOption, grandOption, worldOption);
+    exitSelect.append(encounters);
+    if (trialTrail) exitSelect.value = typeof startNearBoss === 'string' ? startNearBoss + '-trail' : 'boss-trail';
+    else if (!layout.waypoints?.length) exitSelect.value = 'encounter-0';
+  }
+  if (layout.npcs.length) {
+    const people = document.createElement('optgroup');
+    people.label = '城鎮人物';
+    people.append(...layout.npcs.map(npc => new Option((serviceLabel(npc)||npc.title) + '・' + npc.name, 'npc-' + npc.id)));
+    exitSelect.append(people);
+  }
+  updateRouteButton();
+  setStatus(defaultHint);
+  updatePlayerInterface();
+  renderAtlas();
+  if(region.id==='core-bamboo')fieldGuide?.advance('zone');
+  flushCharacter();
+  requestFrame();
+  if(harborNav&&!regionTransit)queueMicrotask(followHarborNav);
+}
+
+function isFieldBoundary(portal) {
+  return region.kind === 'field' && portal.mode === 'road' && getRegion(portal.to).kind === 'field';
+}
+
+function followPortal(portal) {
+  if(carriage.active)return;
+  const next = getRegion(portal.to);
+  if (isFieldBoundary(portal)) {
+    const counterpart = next.portals.find(candidate => candidate.to === region.id);
+    const dx = next.originX - region.originX, dy = next.originY - region.originY;
+    points = [
+      { x: dx + counterpart.x, y: dy + counterpart.y },
+      { x: dx + portal.toX, y: dy + portal.toY },
+    ];
+    requestFrame();
+    return;
+  }
+  if(portal.mode==='portal'){transitTo(next,{x:portal.toX,y:portal.toY},createLayout(next),'已抵達 '+next.name);return;}
+  held.clear();
+  setupRegion(next,{x:portal.toX,y:portal.toY});
+  setStatus('已抵達 '+next.name);
+}
+
+function crossBoundary() {
+  if (!districtView) return false;
+  const owner = districtView.owner(player.x, player.y);
+  if (!owner || owner === region) return false;
+  const at = districtView.local(owner, player.x, player.y);
+  const remaining = points.map(point => districtView.local(owner, point.x, point.y));
+  const nextLayout = districtView.layoutFor(owner);
+  setupRegion(owner, at, nextLayout);
+  points = remaining;
+  setStatus('已抵達 ' + owner.name);
+  return true;
+}
+
+function updatePlayerInterface() {
+  byId('coordinates').textContent = player.x + ' · ' + player.y;
+  const gate = gates.get(sortedKey(player.x, player.y));
+  nearExit.hidden = !gate;
+  if (gate) nearExit.textContent = gate.label;
+}
+
+function heightAt(x, y) {
+  const terrain = (districtView ?? layout).getHeight(x, y);
+  const owner = districtView ? districtView.owner(x, y) : region;
+  if (owner?.design !== 'valley') return terrain;
+  const center = valleyBridgeCenter(owner);
+  return terrain + valleyBridgeLift(x - center.x, y - center.y);
+}
+
+function valleyBridgeCenter(owner) {
+  return {
+    x: owner.spawn.x + owner.originX - region.originX,
+    y: owner.spawn.y + owner.originY - region.originY + VALLEY_BRIDGE.y,
+  };
+}
+
+function viewCamera(camera){
+  return {...camera,screenX:width/scale*.5+(camera.shake?.x??0),
+    screenY:height/scale*.51+(camera.elevation??heightAt(camera.x,camera.y))+(camera.shake?.y??0)};
+}
+
+function project(x,y,camera,height=heightAt(x,y)){return isoTilemap.worldToScreen(x,y,camera.projection??viewCamera(camera),height);}
+function unproject(sx,sy,camera){return isoTilemap.screenToWorld(sx,sy,camera.projection??viewCamera(camera),heightAt);}
+
+function displayedPlayer(now) {
+  if(carriage.riding)return carriage.current.position;
+  if (!step) return player;
+  const fraction = Math.min(1, (now - step.began) / step.duration);
+  return {
+    x: player.x + (step.x - player.x) * fraction,
+    y: player.y + (step.y - player.y) * fraction,
+  };
+}
+
+function drawGateway(node,now) {
+  const { gate, sx, sy, seed } = node;
+  if(gate.mode==='portal'){paintFieldRune(ctx,sx,sy,'harbor',now);return;}
+  if (gate.mode === 'ferry') paintStructure(ctx, 'dock', sx, sy, seed);
+  else if (gate.mode === 'stairs') drawSprite({ prop: 'world-stairs', sx, sy, seed });
+  else paintStructure(ctx, 'signpost', sx - 12, sy + 3, seed);
+}
+
+function drawExplorer(sx, sy, now, citizenSeed, gait) {
+  const citizen = citizenSeed !== undefined;
+  const stride = citizen ? gait?.stride ?? 0 : step ? Math.sin(now / 48) * 2 : 0;
+  const lift = Math.abs(stride) * .43;
+  ctx.save();
+  ctx.translate(sx, sy);
+  ctx.scale(1, .38);
+  const shadow = ctx.createRadialGradient(0, 1, 1, 0, 1, 16);
+  shadow.addColorStop(0, '#1a192283');
+  shadow.addColorStop(1, '#1a192200');
+  ctx.fillStyle = shadow;
+  ctx.fillRect(-16, -16, 32, 32);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(sx, sy - lift);
+  ctx.scale(citizen ? gait?.heading ?? (citizenSeed & 1 ? 1 : -1) : heading, 1);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const tunic = ctx.createLinearGradient(-7, -24, 6, -8);
+  const colors = citizen ? citizenClothes[(citizenSeed >>> 0) % citizenClothes.length] : ['#668e7c', '#3d6460', '#213936'];
+  tunic.addColorStop(0, colors[0]);
+  tunic.addColorStop(.5, colors[1]);
+  tunic.addColorStop(1, colors[2]);
+  for (const direction of [-1, 1]) {
+    const off = stride * direction;
+    ctx.strokeStyle = direction < 0 ? '#1a2529' : '#2c3938';
+    ctx.lineWidth = 3.7;
+    ctx.beginPath();
+    ctx.moveTo(direction * 3, -10);
+    ctx.quadraticCurveTo(direction * 3.5 + off, -5, direction * 3.4 + off, -1 + direction * off * .28);
+    ctx.lineTo(direction * 3.4 + off + 2.4, -1 + direction * off * .28);
+    ctx.stroke();
+  }
+  ctx.fillStyle = tunic;
+  ctx.strokeStyle = '#243732';
+  ctx.lineWidth = .85;
+  ctx.beginPath();
+  ctx.moveTo(-7, -9);
+  ctx.quadraticCurveTo(-5, -18, -7, -21);
+  ctx.quadraticCurveTo(-5, -26, 1, -25);
+  ctx.quadraticCurveTo(7, -24, 6, -19);
+  ctx.lineTo(8, -10);
+  ctx.quadraticCurveTo(3, -7, -7, -9);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = '#b39e75';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(-4, -23);
+  ctx.quadraticCurveTo(-1, -18, 4, -13);
+  ctx.lineTo(-4, -12);
+  ctx.stroke();
+  ctx.strokeStyle = citizen ? colors[1] : '#5b7b6c';
+  ctx.lineWidth = 3.8;
+  ctx.beginPath();
+  ctx.moveTo(4, -22);
+  ctx.quadraticCurveTo(7, -18, 8 + stride * .45, -14);
+  ctx.stroke();
+  ctx.fillStyle = '#b58462';
+  ctx.beginPath();
+  ctx.ellipse(8 + stride * .45, -13, 1.8, 2.05, -.46, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#392d2a';
+  ctx.beginPath();
+  ctx.ellipse(-.4, -28.7, 4.8, 5.7, -.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#d1a17a';
+  ctx.beginPath();
+  ctx.ellipse(1.4, -27.7, 3.5, 4.4, -.29, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#574032';
+  ctx.beginPath();
+  ctx.moveTo(-4, -27);
+  ctx.quadraticCurveTo(-6, -34, .8, -34.2);
+  ctx.quadraticCurveTo(5, -33.8, 4.4, -30.7);
+  ctx.quadraticCurveTo(.2, -32.6, -1.6, -26.8);
+  ctx.fill();
+  ctx.fillStyle = '#554334';
+  ctx.fillRect(3, -28.6, .8, .7);
+  ctx.restore();
+}
+
+function placePedestrians(foreground, camera, now, width, height,view) {
+  const time = reducedMotion.matches || surveyingCapital ? 0 : now;
+  for (const [index, [a, b]] of (layout.walks ?? []).entries()) {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const distance = Math.abs(dx) + Math.abs(dy);
+    const progress = (time / 880 + index * 1.35 + 1) % (2 * distance);
+    const phase = progress < distance ? progress / distance : (2 * distance - progress) / distance;
+    const at={x:a.x+dx*phase,y:a.y+dy*phase};
+    const [sx,sy]=project(at.x,at.y,camera);
+    if (sx < -12 || sx > width + 12 || sy < 0 || sy > height + 34) continue;
+    if(view&&time)atmosphere.track('walker-'+index,at,layout,now,view);
+    const gait = { heading: Math.sign(dx + dy) * (progress < distance ? 1 : -1),
+      stride: time ? Math.sin(progress * Math.PI * 3) * 1.8 : 0 };
+    foreground.push({ prop: 'capital-citizen', seed: index + 3, sx, sy, gait });
+  }
+}
+
+function addLighting(foreground, w, h) {
+  const underground = region.kind === 'dungeon';
+  for (const { prop, sx, sy } of foreground) {
+    const torch = prop === 'torch' || prop === 'world-torch';
+    if (!torch && prop !== 'crystal' && prop !== 'world-ice-crystal') continue;
+    if (sy < -50 || sy > h + 50) continue;
+    const radius = torch ? 48 : 25;
+    const color = torch ? '246,179,83' : '132,199,207';
+    ctx.save();
+    ctx.translate(sx, sy - 7);
+    ctx.scale(1, .50);
+    const pool = ctx.createRadialGradient(0, 0, 2, 0, 0, radius);
+    pool.addColorStop(0, 'rgba(' + color + ',' + (underground ? .24 : .12) + ')');
+    pool.addColorStop(1, 'rgba(' + color + ',0)');
+    ctx.fillStyle = pool;
+    ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+    ctx.restore();
+  }
+  const wash = ctx.createLinearGradient(0, 0, w * .34, h);
+  wash.addColorStop(0, underground ? '#7c9caa20' : '#eace8a1a');
+  wash.addColorStop(.56, '#70859400');
+  wash.addColorStop(1, underground ? '#1016234b' : '#28233336');
+  ctx.fillStyle = wash;
+  ctx.fillRect(0, 0, w, h);
+}
+
+function groundCover(owner, cell, seed, x, y) {
+  if ('cover' in cell) return cell.cover;
+  if (owner.kind === 'dungeon' || cell.prop || cell.bridge || cell.blocked) return null;
+  const chance = (seed >>> 24) / 256;
+  const cluster = Math.sin(x * .32 + y * .21 + owner.district) * Math.cos(x * .19 - y * .29);
+  const theme = owner.theme;
+  if ((theme === 'forest' || theme === 'jungle') && cell.terrain === 'forest' && chance < .20 + cluster * .14) {
+    return 'valley-fern';
+  }
+  if ((theme === 'marsh' || theme === 'swamp') && cell.terrain === 'swamp' && chance < .08 + cluster * .065) {
+    return 'valley-sedge';
+  }
+  if ((theme === 'desert' || theme === 'coast') && cell.terrain === 'sand' && chance < .034) return 'world-steppe-grass';
+  if (cell.terrain === 'grass' || cell.terrain === 'valley-meadow') {
+    const coverage = theme === 'steppe' ? .30 : .18;
+    if (chance < coverage + cluster * coverage * .63) {
+      if (theme === 'steppe') return 'world-steppe-grass';
+      return cluster > .46 && chance < .06 ? 'valley-flowers' : 'valley-grass';
+    }
+  }
+  return null;
+}
+
+
+function* renderTiles(sceneLayout,bounds){
+  const {fromX,fromY,toX,toY}=bounds;
+  if(!region.core){
+    for(let y=fromY;y<=toY;y++)for(let x=fromX;x<=toX;x++){
+      const owner=districtView?districtView.owner(x,y):region;
+      if(owner)yield {x,y,owner,cell:sceneLayout.getCell(x,y)};
+    }
+    return;
+  }
+  let index=staticDecorations.get(sceneLayout);
+  if(!index){index=new Map();staticDecorations.set(sceneLayout,index);}
+  const side=8;
+  for(let cy=Math.max(0,Math.floor(fromY/side));cy<=Math.min(Math.ceil(region.height/side)-1,Math.floor(toY/side));cy++){
+    for(let cx=Math.max(0,Math.floor(fromX/side));cx<=Math.min(Math.ceil(region.width/side)-1,Math.floor(toX/side));cx++){
+      const key=cy*Math.ceil(region.width/side)+cx;
+      let tiles=index.get(key);
+      if(!tiles){
+        tiles=[];
+        for(let y=cy*side;y<Math.min(region.height,(cy+1)*side);y++)for(let x=cx*side;x<Math.min(region.width,(cx+1)*side);x++){
+          const cell=sceneLayout.getCell(x,y),seed=hash(x,y,region.seed);
+          const gate=gates.get(sortedKey(x,y)),mark=landmarks.get(sortedKey(x,y));
+          const cover=!gate&&!mark&&groundCover(region,cell,seed,x,y);
+          const surface=(seed&3)===0&&['water','shallow-water','lava'].includes(cell.terrain);
+          if(cell.npc||cell.bridge||cell.prop||cover||gate||mark||surface)tiles.push({x,y,owner:region,cell,seed,cover,gate,mark,surface});
+        }
+        index.set(key,tiles);
+      }
+      for(const tile of tiles)if(tile.x>=fromX&&tile.x<=toX&&tile.y>=fromY&&tile.y<=toY)yield tile;
+    }
+  }
+}
+
+function drawScene(now) {
+  visibleNpcs = [];
+  visibleMonsters=[];visibleLoot=[];visibleResources=[];
+  ctx.setTransform(ratio * scale, 0, 0, ratio * scale, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = region.core?'low':'high';
+  const w = width / scale, h = height / scale;
+  const core=Boolean(region.core), visualTime=reducedMotion.matches?0:now;
+  const daylight=daylightAt(Date.now());
+  const lighting=daylight<.45?'night':'day';
+  if(core&&scene.dataset.light!==lighting)scene.dataset.light=lighting;
+  ctx.fillStyle=core?'#254757':region.kind==='dungeon'?'#252427':sceneColors[region.theme]??'#25322b';
+  ctx.fillRect(0, 0, w, h);
+  const explorer = displayedPlayer(now);
+  const riding=carriage.riding;
+  visibleCarriagePost=null;
+  const camera = { ...(surveyingCapital ? region.spawn : explorer) };
+  camera.shake=combat?.feedback.camera(now,reducedMotion.matches);
+  camera.elevation = heightAt(camera.x, camera.y);
+  camera.projection=viewCamera(camera);
+  const projectBattle=(x,y)=>project(x,y,camera);
+  const envView={w,h,camera,project:projectBattle,unproject:(x,y)=>unproject(x,y,camera)};
+  const horizontalMargin = region.capital ? 170 : 144, bottomMargin = 210;
+  const view = [
+    unproject(-horizontalMargin, -38, camera), unproject(w + horizontalMargin, -38, camera),
+    unproject(-horizontalMargin, h + bottomMargin, camera), unproject(w + horizontalMargin, h + bottomMargin, camera),
+  ];
+  const slab = 6;
+  const fromX = Math.floor(Math.min(...view.map(cell => cell.x)));
+  const toX = Math.ceil(Math.max(...view.map(cell => cell.x)));
+  const fromY = Math.floor(Math.min(...view.map(cell => cell.y)));
+  const toY = Math.ceil(Math.max(...view.map(cell => cell.y)));
+  const bounds = core?visibleGridBounds(camera.projection,w,h,{maxElevation:7}):{
+    fromX: Math.floor(fromX / slab) * slab,
+    fromY: Math.floor(fromY / slab) * slab,
+    toX: Math.ceil(toX / slab) * slab,
+    toY: Math.ceil(toY / slab) * slab,
+  };
+  if(!districtView&&!region.core){
+    if (!harborView?.west) bounds.fromX = Math.max(0, bounds.fromX);
+    bounds.fromY = Math.max(0, bounds.fromY);
+    if (!harborView || harborView.west) bounds.toX = Math.min(region.width - 1, bounds.toX);
+    bounds.toY = Math.min(region.height - 1, bounds.toY);
+  }
+  const sceneLayout = districtView ?? harborView ?? layout;
+  const terrainOrigin = project(0, 0, camera, 0);
+  const paintedGround=core?paintCoreGround(ctx,sceneLayout,bounds,terrainOrigin,[w,h],region):region.design==='valley'? paintValleyGround(ctx, sceneLayout, bounds, terrainOrigin, [w, h], region.spawn) :
+    paintWorldGround(ctx, sceneLayout, bounds, terrainOrigin, [w, h], region);
+  if (!paintedGround) {
+    paintSurface(ctx, sceneLayout, bounds, terrainOrigin, region.theme, region.terrainSeed ?? region.seed);
+  }
+  const foreground=[],overhead=[];
+  const decals=[],lights=[],ambientSeeds=[],npcLabels=[];
+  const bridges = [];
+  let valleyBridge = null;
+  const objectBounds=core?visibleGridBounds(camera.projection,w,h,{maxElevation:7,overhang:130,side:68,top:12}):bounds;
+  for(const candidate of renderTiles(sceneLayout,objectBounds)){
+      const {x,y,owner,cell}=candidate;
+      const { bridge } = cell;
+      const [sx, sy] = project(x, y, camera, cell.height ?? 0);
+      if(core?!intersectsViewport(sx,sy,w,h,{side:cell.prop||cell.npc?69:26,above:cell.prop?126:cell.npc?82:36,below:17}):
+        sx< -horizontalMargin||sx>w+horizontalMargin||sy< -17||sy>h+bottomMargin)continue;
+      if(cell.npc){
+        foreground.push({sx,sy,npc:cell.npc});
+        if(core&&cell.npc.id==='smith'){
+          const forge={sx:sx-26,sy:sy+3};
+          foreground.push({...forge,prop:'core-forge',seed:0});
+          lights.push({...forge,kind:'forge'});
+        }
+      }
+      const seed=candidate.seed??hash(x+(region.originX??0),y+(region.originY??0),owner.seed);
+      const prop=cell.prop?.startsWith('core-')?cell.prop:cell.prop === 'building' && owner.design !== 'valley' ? worldHouseName(owner.theme, seed, owner.capital) :
+        worldPropName(cell.prop, owner);
+      const gate=core?candidate.gate:owner===region?gates.get(sortedKey(x,y)):districtView.portalAt(owner,x,y);
+      const mark=core?candidate.mark:owner===region?landmarks.get(sortedKey(x,y)):null;
+      if (bridge) {
+        if (owner.design === 'valley') {
+          if (!valleyBridge) {
+            const center = valleyBridgeCenter(owner);
+            valleyBridge = project(center.x, center.y, camera, 0);
+          }
+        } else {
+          const dx = bridge === 'y' ? 1 : 0, dy = bridge === 'x' ? -1 : 0;
+          bridges.push({ sx, sy, id: 'bridge-' + bridge, seed, rails: {
+            rear: !sceneLayout.getCell(x + dx, y + dy).bridge,
+            front: !sceneLayout.getCell(x - dx, y - dy).bridge,
+          } });
+        }
+      }
+      const sharedGate=gate&&gate.mode==='road'&&owner.kind === 'field' && getRegion(gate.to).kind === 'field';
+      if (prop || (gate && !sharedGate) || mark?.kind === 'landmark') {
+        const stack = !gate && groundDecals.has(prop) ? decals : foreground;
+        stack.push({ sx, sy, depth: cell.footprint || cell.prop === 'building' ? sy + 12 : sy,
+          prop: prop ?? (mark?.kind === 'landmark' ? worldPropName('column', owner) : null), gate: sharedGate ? null : gate, seed });
+      }
+      if(mark?.kind==='core')decals.push({sx,sy,rune:region.core.dress});
+      if(core){
+        const kind=candidate.surface?(cell.terrain==='lava'?'lava':'water'):
+          prop==='core-wisp'||prop==='core-wreck'||prop==='core-shrine'?'wisp':prop==='core-lantern'?'lantern':
+          prop==='core-crystal'?'lava':prop==='core-torch'||prop==='torch'||prop==='world-torch'?'torch':mark?.kind==='core'&&region.core.dress==='abyss'?'rune':null;
+        if(kind){
+          lights.push({sx,sy,kind,seed});
+          if(kind==='wisp'||kind==='rune'||kind==='water'&&region.core.dress==='harbor')ambientSeeds.push({x,y});
+        }
+      }
+      const cover=core?candidate.cover:!gate&&!mark&&groundCover(owner,cell,seed,x+(region.originX??0),y+(region.originY??0));
+      if (cover) {
+        const stack = groundDecals.has(cover) ? decals : foreground;
+        stack.push({ sx: sx + ((seed >>> 12) & 15) - 7, sy: sy + ((seed >>> 19) & 7) - 3,
+          prop:cover,seed,submerged:cell.submerged,wind:core&&region.core.dress==='bamboo'});
+      }
+  }
+
+  decals.sort((a, b) => a.sy - b.sy);
+  for(const decal of decals){
+    if(decal.rune){
+      paintFieldRune(ctx,decal.sx,decal.sy,decal.rune,now);
+      if(decal.rune==='abyss')overhead.push({floatingRune:true,sx:decal.sx,sy:decal.sy,depth:decal.sy});
+    }else if(decal.wind&&visualTime){
+      ctx.save();ctx.transform(1,0,Math.sin(visualTime/420+decal.seed%13)*.13,1,decal.sx,decal.sy);
+      drawSprite({...decal,sx:0,sy:0});ctx.restore();
+    }else drawSprite(decal);
+  }
+  bridges.sort((a, b) => a.sy - b.sy);
+  for (const { id, sx, sy, seed, rails } of bridges) paintBridge(ctx, id, sx, sy, seed, 'rear', rails);
+  if (valleyBridge) {
+    const [bridgeX, bridgeY] = valleyBridge;
+    paintValleyBridge(ctx, bridgeX, bridgeY);
+    for (const [section, y] of valleyBridgeFrontDepths().entries()) {
+      foreground.push({ sx: bridgeX, sy: bridgeY, section, depth: bridgeY + y });
+    }
+  }
+  const battleProject=projectBattle;
+  if(core&&visualTime){
+    atmosphere.track(riding?'carriage':'hero',explorer,layout,now,envView,riding?.66:.46);
+    if(riding)atmosphere.trackCarriageDust(explorer,layout,now,envView);
+    atmosphere.emit(now,envView,ambientSeeds,renderBudget.quality);
+  }
+  const station=layout.station, ride=carriage.current;
+  const wagonVisible=(x,y)=>!core||intersectsViewport(x,y,w,h,{side:76,above:64,below:22});
+  if(station){
+    const [sx,sy]=battleProject(station.post.x,station.post.y);
+    if(wagonVisible(sx,sy))foreground.push({sx,sy,carriagePost:station});
+    if(!riding&&!carriage.escort){
+      const [x,y]=battleProject(station.pad.x,station.pad.y);
+      if(wagonVisible(x,y))foreground.push({sx:x,sy:y,wagon:{facing:28}});
+    }
+  }
+  if(riding||carriage.escort){
+    const [sx,sy]=battleProject(ride.position.x,ride.position.y);
+    foreground.push({sx,sy,wagon:{facing:ride.facing,moving:riding,alert:Boolean(carriage.escort),hp:ride.cart?ride.cart.hp/ride.cart.maxHp:1}});
+  }
+  if(riding)for(const ally of carriagePets(ride,now)){
+    const [sx,sy]=battleProject(ally.x,ally.y);
+    if(!core||intersectsViewport(sx,sy,w,h,{side:40,above:80,below:16}))foreground.push({sx,sy,ally});
+  }
+  for(const npc of fieldNpcs){
+    const [sx,sy]=battleProject(npc.x,npc.y);
+    if(sx>=-35&&sx<=w+35&&sy>=-10&&sy<=h+72)foreground.push({sx,sy,npc});
+  }
+  for(const pile of loot.ground(region.id)){
+    const [x,y]=battleProject(pile.x,pile.y);
+    if(!core||intersectsViewport(x,y,w,h,{side:50,above:150,below:18}))foreground.push({sx:x,sy:y,loot:pile});
+  }
+  for(const node of activeResources){const [x,y]=battleProject(node.x,node.y);
+    if(x>=-30&&x<=w+30&&y>=-30&&y<=h+30)foreground.push({sx:x,sy:y,resource:node});
+  }
+  let vfx=combat?battleVFX.get(combat):null;
+  const subjects=[];
+  if(combat&&!vfx){vfx=new VFXManager();battleVFX.set(combat,vfx);}
+  const supportState=combat?.skills.supportState(now)??[];
+  const selfCondition=combat?.skills.selfCondition(now);
+  const petBoon=supportState.find(entry=>entry.type==='summonPower');
+  if(gaitPose?.dust&&!surveyingCapital){
+    const dust=vfx??(townDust??=new VFXManager());
+    dust.burst(explorer,now,'#ffdc83',3,{size:1.3,gain:.13,height:-28,shape:'mote'});
+    tpDustUntil=now+560;
+  }
+  if (combat) {
+    vfx.sync(combat.skills.visuals,combat.impacts,combat.skills.supportEffects,now,combat.heroStrike);
+    if(!reducedMotion.matches){
+      const activeCast=combat.skills.motion;
+      const strike=combat.heroStrike;
+      vfx.emitAfterimages(activeCast&&now<activeCast.lock?activeCast:strike,now,{role:heroRole,facing:heroFacing});
+    }
+    const entries=combat.skills.afflictions.active(now);
+    if(selfCondition)entries.push([selfCondition.type,selfCondition]);
+    if(entries.length)subjects.push({...explorer,unit:combat.player,height:56,entries});
+    paintSupportGround(ctx,combat.skills.supportEffects,supportState,battleProject,explorer,now);
+    paintPhysicalGround(ctx,combat.impacts,battleProject,now,(x,y)=>{
+      const tile=sceneLayout.getCell(Math.round(x),Math.round(y));
+      return tile.shallow?'shallow-water':tile.terrain;
+    });
+    paintMonsterWarnings(ctx,combat.casts,battleProject,now,combat.hazards);
+    if(combat.selected&&!combat.selected.ai?.returning)paintTargetLock(ctx,battleProject,positionAt(combat.selected,now));
+    if(groundAim&&!groundAim.over){
+      const skill=combat.skills.specAt(groundAim.slot), target=groundPoint(groundAim.x,groundAim.y,now,skill,camera);
+      if(target)paintGroundTarget(ctx,battleProject,explorer,target,skill);
+    }
+    for (const ally of riding?[]:combat.skills.summons) {
+      const [sx,sy]=battleProject(ally.x,ally.y);
+      if(!core||intersectsViewport(sx,sy,w,h,{side:40,above:80,below:16}))foreground.push({sx,sy,ally});
+    }
+    for (const mob of combat.units) {
+      if(!mob.hp&&!combat.feedback.pose(mob,now,reducedMotion.matches)?.flash)continue;
+      const position = positionAt(mob, now);
+      const [x, y] = battleProject(position.x, position.y);
+      const size=monsterDrawSize(mob);
+      if(!intersectsViewport(x,y,w,h,{side:52*size,above:76*size+16,below:18*size}))continue;
+      foreground.push({sx:x,sy:y,monster:mob});
+      const entries=combat.skills.supportMarks(mob,now);
+      if(mob.hp&&entries.length)subjects.push({...position,unit:mob,height:72*size+12,entries});
+    }
+    vfx.paintGround(ctx,combat.skills.visuals,combat.skills.supportEffects,subjects,battleProject,now);
+    vfx.paintBasicGround(ctx,combat.heroStrike,battleProject,now);
+    if(!reducedMotion.matches)vfx.paintAfterimages(ctx,battleProject,now,paintHero);
+  }
+  if(!core)addLighting(foreground,w,h);
+  if(core)beginEnchantPass(ctx);
+  ctx.fillStyle = '#edd9aeb5';
+  for (const point of points.slice(0, 48)) {
+    const [x, y] = project(point.x, point.y, camera);
+    ctx.fillRect(Math.round(x) - 2, Math.round(y) - 1, 4, 2);
+  }
+  const [sx, sy] = project(explorer.x, explorer.y, camera);
+  heroNameplate.hidden=surveyingCapital||riding;
+  if(!surveyingCapital)heroNameplate.style.translate=Math.round(sx*scale)+'px '+Math.round((sy-79)*scale)+'px';
+  placePedestrians(foreground,camera,now,w,h,core?envView:null);
+  if(!riding)foreground.push({ sx, sy, explorer: true });
+  for (const bridge of bridges) {
+    if (bridge.rails.front) foreground.push({ ...bridge, rail: true, depth: bridge.sy + 6 });
+  }
+  foreground.sort(depthOrder);
+  for(const node of foreground){
+    if(node.wagon){paintCarriage(ctx,node.sx,node.sy,{...node.wagon,now:reducedMotion.matches?0:now});continue;}
+    if(node.carriagePost){paintCarriagePost(ctx,node.sx,node.sy);visibleCarriagePost=node;continue;}
+    if(node.loot){visibleLoot.push(...paintGroundLoot(ctx,[node.loot],[w,h],battleProject,loot.now()));continue;}
+    if(node.resource){paintResource(ctx,node.resource,node.sx,node.sy,now);visibleResources.push(node);continue;}
+    if (node.section !== undefined) {
+      paintValleyBridge(ctx, node.sx, node.sy, node.section);
+      continue;
+    }
+    if (node.rail) {
+      paintBridge(ctx, node.id, node.sx, node.sy, node.seed, 'front', node.rails);
+      continue;
+    }
+    if (node.explorer) {
+      const cast=combat?.skills.motion, strike=combat?.heroStrike;
+      const action=step?.forced?'idle':cast&&now<cast.lock?'skill':strike&&now<strike.ends?'attack':step?.locomotion?'walk':'idle';
+      const activeStrike=action==='skill'?cast:action==='attack'?strike:null;
+      const poseTime=activeStrike?combat.feedback.actorTime(now,activeStrike.time,reducedMotion.matches):now;
+      const frame=activeStrike?heroMotionFrame(action,poseTime-activeStrike.time,(activeStrike.lock??activeStrike.ends)-activeStrike.time):
+        heroMotionFrame(action,now,action==='walk'?(heroRole.motion[0]+heroRole.motion[1])*2:1760);
+      const hold=action==='idle'&&heroRole.id==='knight'&&supportState.some(entry=>entry.style==='dome');
+      let pose=action==='attack'?actionAnimator.sampleBasic(poseTime,strike,battleProject,reducedMotion.matches):
+        actionAnimator.sample(poseTime,action==='skill'?cast:null,battleProject,hold,reducedMotion.matches);
+      if(step?.forced&&!reducedMotion.matches){
+        const progress=Math.max(0,Math.min(1,(now-step.began)/step.duration));
+        pose={...pose,offsetY:-Math.sin(progress*Math.PI)*4};
+      }
+      const opacity=supportState.some(entry=>entry.id==='ninja-cast-7')?.66:1;
+      const hit=combat?.feedback.pose(combat.player,now,reducedMotion.matches);
+      const gait=(action==='walk'||action==='idle')&&!step?.forced?gaitPose:null;
+      const appearance=equipmentAppearance(loot.gear(heroRole.id));
+      paintHero(ctx,heroRole,node.sx,node.sy,{facing:heroFacing,action,frame,pose,hit,gait,opacity,appearance,fallen:combat?.player.hp===0});
+      if(combat?.player.hp)vfx?.paintSustained(ctx,supportState,node.sx,node.sy,heroFacing,now);
+      if(combat?.skills.afflictions.protectedBy(now).length)paintProtection(ctx,node.sx,node.sy,now);
+      continue;
+    }
+    if (node.ally) {
+      const ally=node.ally, striking=now-ally.attackAt<370;
+      const action=striking?'attack':ally.moving?'walk':'idle';
+      if(ally.familiar){
+        paintMonster(ctx,{...ally,family:'wisp',rank:'normal',type:{size:.52},hue:232,facing:facingOf(ally.aim.x,ally.aim.y),
+          cast:striking?{kind:'melee',starts:ally.attackAt,hitAt:ally.attackAt+160,ends:ally.attackAt+370}:null},
+          node.sx,node.sy,now,false,false);
+      }else paintHero(ctx,allies,node.sx,node.sy,{action,scale:.91,marker:false,emerge:Math.min(1,(now-ally.born)/610),facing:heroHeadingOf(ally.aim.x,ally.aim.y),
+        frame:heroMotionFrame(action,striking?now-ally.attackAt:now-ally.born,striking?370:560)});
+      paintSupportPet(ctx,node.sx,node.sy,petBoon,now);
+      const frenzy=now<(ally.frenzyUntil??0);
+      if(frenzy||ally.hp<ally.maxHp){
+        ctx.fillStyle='#171019';
+        ctx.fillRect(node.sx-15,node.sy-49,30,4);
+        ctx.fillStyle=frenzy?'#db469d':'#9fc979';
+        ctx.fillRect(node.sx-14,node.sy-48,28*ally.hp/ally.maxHp,2);
+      }
+      continue;
+    }
+    if (node.monster) {
+      const step=node.monster.step;
+      const lift=step?.lift&&!reducedMotion.matches?step.lift*Math.sin(Math.PI*Math.min(1,(now-step.starts)/(step.ends-step.starts))):0;
+      paintMonster(ctx,node.monster,node.sx,node.sy-lift,now,node.monster===combat.selected,Boolean(node.monster.hp),
+        combat.feedback.pose(node.monster,now,reducedMotion.matches));
+      if(node.monster.hp)visibleMonsters.push(node);
+      continue;
+    }
+    if (node.npc) {
+      if (node.npc.job) paintTownWorker(ctx, node.npc, node.sx, node.sy, reducedMotion.matches || surveyingCapital ? 0 : now);
+      else paintTownNpc(ctx,node.npc,node.sx,node.sy,explorer,1,reducedMotion.matches||surveyingCapital?0:now);
+      visibleNpcs.push(node);
+      if(!surveyingCapital){
+        if(core)npcLabels.push(node);
+        else paintNpcMarker(ctx,node.npc,node.sx,node.sy,npcMarker(node.npc),visualTime);
+      }
+      continue;
+    }
+    if (node.prop === 'capital-citizen') {
+      drawExplorer(node.sx, node.sy, now, node.seed, node.gait);
+      continue;
+    }
+    if(node.prop){
+      const structure=corePropSize(node.prop)??legacyCanopy(node.prop);
+      if(structure){
+        overhead.push({...node,...structure});
+        ctx.save();ctx.beginPath();ctx.rect(-1000,node.sy-structure.cut,w+2000,h+520);ctx.clip();
+      }
+      if(!(core?paintCachedCoreProp(ctx,node.prop,node.sx,node.sy,node.seed,visualTime,Boolean(visualTime)):paintCoreProp(ctx,node.prop,node.sx,node.sy,node.seed,now))){
+      const wall = node.prop === 'wall-x' || node.prop === 'wall-y';
+      let painted;
+      if (wall) {
+        ctx.save();
+        ctx.translate(node.sx, node.sy - 3);
+        ctx.scale(.43, .66);
+        painted = paintStructure(ctx, node.prop, 0, 0, node.seed);
+        ctx.restore();
+      } else painted = paintValleyHouse(ctx,node.prop,node.sx,node.sy,null) ||
+        paintStructure(ctx, node.prop, node.sx, node.sy, node.seed);
+      if(!painted)drawSprite(node);
+      }
+      if(structure)ctx.restore();
+    }
+    if(node.gate)drawGateway(node,now);
+  }
+  function paintBattleEffects(){
+    paintSkillEffects(ctx,combat.skills.visuals,battleProject,now,explorer,true);
+    if(!managedBasic(combat.heroStrike?.role)&&(!combat.heroStrike||!paintPhysicalSwing(ctx,combat.heroStrike,battleProject,now,explorer)))
+      paintPixelBasic(ctx,combat.heroStrike,battleProject,now);
+    paintPixelHits(ctx,combat.impacts,battleProject,now);
+    paintPhysicalHits(ctx,combat.impacts,battleProject,now);
+    paintMonsterBursts(ctx,combat,battleProject,now,false);
+    paintSupportEffects(ctx,combat.skills.supportEffects,supportState,battleProject,explorer,now,positionAt);
+  }
+  if(combat&&!core)paintBattleEffects();
+  for(const part of overhead){
+    if(part.floatingRune){ctx.save();ctx.globalAlpha=.42;paintFieldRune(ctx,part.sx,part.sy-43-Math.sin(now/410)*4,'abyss',now);ctx.restore();continue;}
+    ctx.save();ctx.globalAlpha*=overheadOpacity(part,{x:sx,y:sy});
+    ctx.beginPath();ctx.rect(-1000,-900,w+2000,900+part.sy-part.cut);ctx.clip();
+    if(!(core?paintCachedCoreProp(ctx,part.prop,part.sx,part.sy,part.seed,visualTime,Boolean(visualTime)):paintCoreProp(ctx,part.prop,part.sx,part.sy,part.seed,now))&&
+      !paintValleyHouse(ctx,part.prop,part.sx,part.sy,null)&&
+      !paintStructure(ctx,part.prop,part.sx,part.sy,part.seed))drawSprite(part);
+    ctx.restore();
+  }
+  if(core){
+    multiplyNight(ctx,w,h,daylight);
+    atmosphere.paintFog(ctx,visualTime,envView);
+    atmosphere.paintLights(ctx,visualTime,envView,lights,daylight,renderBudget.quality);
+    if(visualTime)atmosphere.paintParticles(ctx,now,envView);
+    finishEnchantPass(ctx);
+    if(daylight<.85)for(const decal of decals)if(decal.rune){
+      ctx.save();ctx.globalAlpha=.52*(1-daylight);
+      paintFieldRune(ctx,decal.sx,decal.sy,decal.rune,visualTime);ctx.restore();
+    }
+    if(combat)paintBattleEffects();
+  }
+  for(const {npc,sx:npcX,sy:npcY} of npcLabels)paintNpcMarker(ctx,npc,npcX,npcY,npcMarker(npc),visualTime);
+  if(returnChannel.channel)paintReturnLight(ctx,sx,sy,returnChannel.progress(now),now);
+  if(regionTransit?.ritual&&!regionTransit.switched)paintReturnLight(ctx,sx,sy,Math.min(1,(now-regionTransit.start)/650),now);
+  if(combat){
+    vfx.paintAir(ctx,combat.skills.visuals,subjects,battleProject,explorer,now);
+    vfx.paintBasic(ctx,combat.heroStrike,battleProject,now);
+    paintEnchantedBasic(ctx,combat.heroStrike,battleProject,now);
+    for(const subject of subjects)paintSupportMarks(ctx,...battleProject(subject.x,subject.y),subject.height,subject.entries,now,true);
+    for(const node of visibleMonsters)paintMonsterCastBar(ctx,node.monster,node.sx,node.sy,now);
+    vfx.paintText(ctx,battleProject,now);
+  }else if(townDust&&now<tpDustUntil)townDust.paintAir(ctx,[],[],battleProject,explorer,now);
+}
+
+function radarData(now,overview=false){
+  return {region,layout:overview?layout:(districtView??harborView??layout),localLayout:layout,
+    hero:displayedPlayer(now),now,overview,units:combat?.units??[],resources:activeResources,fieldNpcs,
+    allies:[...(combat?.skills.summons??[]),...(combat?.teammates??[])],bossRoster:combat?.bossRoster??[],positionAt};
+}
+
+function drawMinimap(now){
+  const key=region.id+'/'+player.x+'/'+player.y+'/'+Math.floor(now/175);
+  if(key===currentMini)return;
+  currentMini=key;
+  paintRadar(mini,radarData(now));
+}
+
+function coreZoneLabel(zone){
+  const config=zone.core;
+  if(!config)return regionLabel(zone);
+  const types={SAFE_ZONE:'安全區',COMBAT_ZONE:'一般戰鬥區',PVP_BOSS_ZONE:'首領／自由對戰區'};
+  const levels=config.zone==='PVP_BOSS_ZONE'?'Lv.45+':'Lv.'+config.levels.join('–');
+  return levels+' · '+types[config.zone];
+}
+
+function legacyCanopy(prop){
+  if(/tree|oak|pine|palm|cypress|birch|house/.test(prop))return {width:/house/.test(prop)?104:72,height:145,cut:53};
+  if(prop==='town-center'||prop==='capital-keep')return {width:132,height:180,cut:70};
+  return null;
+}
+
+function adoptTownRole(profile){
+  const old=townVitals;
+  townVitals={hp:old.hp/old.maxHp*profile.maxHp,mp:old.mp/old.maxMp*profile.maxMp,
+    maxHp:profile.maxHp,maxMp:profile.maxMp,stamp:old.stamp};
+}
+
+function recoverInTown(now){
+  if(!townVitals)return;
+  const profile=progression.profile(heroRole);
+  if(townVitals.maxHp!==profile.maxHp||townVitals.maxMp!==profile.maxMp)adoptTownRole(profile);
+  const elapsed=Math.min(1,Math.max(0,now-townVitals.stamp)/1000);
+  townVitals.stamp=now;
+  const multiplier=zoneManager.recovery(region)*(loot.load.state==='normal'?1:.5);
+  const hp=Math.floor(townVitals.hp),mp=Math.floor(townVitals.mp);
+  townVitals.hp=Math.min(profile.maxHp,townVitals.hp+profile.healthRegen*elapsed*multiplier);
+  townVitals.mp=Math.min(profile.maxMp,townVitals.mp+profile.manaRegen*elapsed*multiplier);
+  if(hp!==Math.floor(townVitals.hp)||mp!==Math.floor(townVitals.mp))
+    syncPlayerHud(heroRole,profile,Math.floor(townVitals.hp),Math.floor(townVitals.mp),
+      region===mainTown?'安全區回復 ×4':'安全區');
+}
+
+function transitTo(next,at,nextLayout,message,revive=false,ritual=false){
+  if(!next||regionTransit||carriage.active)return false;
+  pathJob=null;
+  stopHunt();stopManualAttack();clearGroundAim();clearReturnChannel();joystick.cancel();
+  held.clear();points=[];step=destination=null;
+  if(reducedMotion.matches){
+    setupRegion(next,at,nextLayout,false,revive);
+    setStatus(message);
+    return true;
+  }
+  regionTransit={next,at,nextLayout,message,revive,ritual,start:performance.now(),switched:false};
+  mapFade.hidden=false;mapFade.style.opacity='0';
+  requestFrame();
+  return true;
+}
+
+function advanceTransit(now){
+  const transition=regionTransit;
+  if(!transition)return;
+  const elapsed=now-transition.start-(transition.ritual?600:0);
+  if(elapsed>=160&&!transition.switched){
+    transition.switched=true;
+    setupRegion(transition.next,transition.at,transition.nextLayout,false,transition.revive);
+    setStatus(transition.message);
+  }
+  mapFade.style.opacity=String(Math.max(0,Math.min(1,elapsed/160,(360-elapsed)/200)));
+  if(elapsed>=360){regionTransit=null;mapFade.hidden=true;followHarborNav();}
+}
+
+function clearReturnChannel(message){
+  returnChannel.cancel();
+  returnReadout.hidden=true;
+  returnProgress.value=0;
+  if(message)setStatus(message);
+}
+
+function advanceReturnChannel(now){
+  if(!returnChannel.channel)return;
+  const result=returnChannel.poll({time:now,region:region.id,damage:combat?.player.damageSerial,living:Boolean(combat?.player.hp)});
+  if(!result){returnProgress.value=returnChannel.progress(now);return;}
+  clearReturnChannel();
+  if(result.result==='interrupted'){setStatus('受到攻擊，回城讀條中斷。');return;}
+  const nextLayout=createLayout(mainTown);
+  if(nextLayout.getCell(mainTown.spawn.x,mainTown.spawn.y).blocked){setStatus('傳送陣目前無法抵達。');return;}
+  const status=loot.consumeTravelScroll(result.key,'return_scroll');
+  if(status!=='success'){setStatus(status==='storage'?'存檔失敗，卷軸未使用。':'背包中已無回城卷軸。');return;}
+  transitTo(mainTown,mainTown.spawn,nextLayout,'回城卷軸 · 已抵達潮汐港鎮');
+}
+
+function gatherAt(node){
+  if(!combat?.player.hp||carriage.onBoard||returnChannel.channel||regionTransit)return;
+  stopHunt();stopManualAttack();
+  if(step||Math.hypot(node.x-player.x,node.y-player.y)>1.45){
+    moveTo({...node,label:lootItems[node.item].name,waypoint:true,resource:node});
+    return;
+  }
+  const owned=loot.countItem(node.item), result=loot.gatherResource(node);
+  resourceUpdate=0;
+  setStatus(result==='success'?'採集 '+lootItems[node.item].name+' ×'+(loot.countItem(node.item)-owned):
+    result==='capacity'?'背包格數已滿。':result==='storage'?'存檔失敗，素材未採集。':'這處資源正在重新生長。');
+  requestFrame();
+}
+
+function drawRegionBossRadar(){
+  if(!regionRadar.open)return;
+  const time=performance.now();
+  combat?.observeCarriageTravel(displayedPlayer(time),time);
+  const data=radarData(time,true);
+  paintRadar(regionRadarCanvas.getContext('2d'),data);
+  const rows=byId('radar-boss-roster');
+  rows.replaceChildren(...data.bossRoster.map(row=>{
+    const line=document.createElement('p'),title=document.createElement('strong');
+    title.style.color=MonsterTierConfig[row.tier].color;
+    title.textContent=MonsterTierConfig[row.tier].label+' · '+row.name;
+    line.append(title,document.createTextNode(row.seconds?'重生 '+formatBossWait(row.seconds):row.hp?'存活中':'即將刷新'));
+    return line;
+  }));
+}
+regionRadar.addEventListener('close',()=>{radarBossTimer?.();radarBossTimer=undefined;});
+function openRegionRadar(){
+  if(!region||carriage.onBoard||regionTransit||returnChannel.channel)return;
+  held.clear();stopHunt();stopManualAttack();joystick.cancel();
+  byId('region-map-title').textContent=region.name;
+  byId('region-map-rule').textContent=coreZoneLabel(region)+(region===mainTown?' · HP／MP 回復 ×4':'');
+  byId('region-map-status').textContent='點擊可走地面開始尋路。';
+  updateNpcNavLists();
+  regionRadar.showModal();
+  drawRegionBossRadar();
+  radarBossTimer?.();radarBossTimer=visibleInterval(drawRegionBossRadar,1000);
+}
+
+function chooseCoreRoute(next){
+  if(region===next){toggleAtlas(false);openRegionRadar();return;}
+  const from=coreZoneIds.indexOf(region.id), to=coreZoneIds.indexOf(next.id);
+  const adjacent=region.portals.find(portal=>portal.to===next.id)??(from>=0&&to>=0?
+    region.portals.find(portal=>portal.to===coreZoneIds[from+Math.sign(to-from)]):null);
+  toggleAtlas(false);
+  if(adjacent)moveTo({...adjacent,waypoint:true});
+  else setStatus('從潮汐港鎮沿區域傳送門前往 '+next.name+'，或找潮汐港鎮傳送師。');
+}
+
+function teleportRoutes(){
+  const routes=region===mainTown?zoneManager.routes(regions,progression.profile(heroRole).level,{includeHome:true}).map(route=>({...route,current:route.town===region})):townTravelRoutes(region);
+  return routes.map(route=>({...route,fee:discountedFare(route.fee,activeResearch.fare)}));
+}
+
+
+function requestFrame() {
+  if(!region||frameRequested||document.hidden)return;
+  frameRequested=true;
+  sceneAnimation=requestAnimationFrame(tick);
+}
+
+let lastLabReadout=0,lastCombatHud=0,lastRenderFrame=0,lastWagonSound=null,questRevision=-1;
+const fieldQuest=byId('field-quest');
+function refreshFieldQuest(){
+  if(questRevision===loot.revision||sandbox)return;
+  questRevision=loot.revision;
+  const counts=loot.bounties;
+  const entry=Object.entries(MonsterTierConfig).find(([tier])=>Object.hasOwn(counts,tier));
+  const gathering=loot.npcQuest==='active';
+  fieldQuest.hidden=!entry&&!gathering;
+  if(entry){
+    const [tier,config]=entry;
+    fieldQuest.textContent='懸賞 '+counts[tier]+'/'+config.quota;
+    fieldQuest.title=config.label+'懸賞 '+counts[tier]+' / '+config.quota;
+  }else if(gathering){
+    const supply=Math.min(harborQuest.quantity,loot.countItem(harborQuest.item));
+    fieldQuest.textContent='止血草 '+supply+'/'+harborQuest.quantity;
+    fieldQuest.title=harborQuest.title+' '+supply+' / '+harborQuest.quantity;
+  }
+}
+function parkScene(){
+  held.clear();joystick.cancel();
+  if(groundAim)clearGroundAim();
+  clearTimeout(streetTimer);streetTimer=undefined;
+  cancelAnimationFrame(sceneAnimation);sceneAnimation=0;frameRequested=false;lastRenderFrame=0;
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)parkScene();else requestFrame();});
+addEventListener('pagehide',parkScene);
+addEventListener('pageshow',requestFrame);
+function tick(now) {
+  frameRequested=false;sceneAnimation=0;
+  if(!region||!width||document.hidden)return;
+  const frameStart=performance.now();
+  resizeRenderSurface();
+  advanceTransit(now);
+  advanceCarriage(now);
+  if(carriage.riding)combat?.observeCarriageTravel(displayedPlayer(now),now);
+  if(now>=resourceUpdate){resourceUpdate=now+250;activeResources=gatherNodes(region,layout,loot,loot.now());}
+  let walkedDistance=0;
+  if(step?.locomotion){
+    const progress=Math.max(0,Math.min(1,(now-step.began)/step.duration));
+    walkedDistance=(progress-step.gaitProgress)*step.length;
+    step.gaitProgress=progress;
+  }
+  if (step && now - step.began >= step.duration) {
+    player = { x: step.x, y: step.y };
+    if(step.locomotion){discoverCarriageStation();fieldGuide?.advance('move');}
+    step = null;
+    const crossed = crossBoundary();
+    const gate = crossed ? null : gates.get(sortedKey(player.x, player.y));
+    if (gate && (!isFieldBoundary(gate) || (!points.length && !held.size && !joystick.direction))) followPortal(gate);
+    updatePlayerInterface();
+    if (destination && player.x === destination.x && player.y === destination.y) {
+      setStatus('已抵達 ' + destination.label);
+      const {npc,resource}=destination;
+      destination=null;
+      if(npc)showTownNpc(npc);else if(resource)gatherAt(resource);
+    }
+  }
+  const controlsBlocked=Boolean(carriage.onBoard||regionTransit||document.querySelector('dialog[open]'))||atlas.dataset.open==='true';
+  if(controlsBlocked&&joystick.active)joystick.cancel();
+  if(controlsBlocked&&groundAim)clearGroundAim();
+  if(combat&&(!controlsBlocked||returnChannel.channel)){ 
+    combat.update(now,displayedPlayer(now));
+    finishCarriageEscort(now);
+    if(!carriage.onBoard)advanceReturnChannel(now);
+    if(!combat){requestFrame();return;}
+    gameAudio.syncCombat(combat,now);
+    if(fieldGuide?.step===4&&region.id==='core-bamboo'&&combat.impacts.some(hit=>hit.confirmed&&hit.actualAmount>0&&now-hit.time<170))fieldGuide.advance('hit');
+    if(step&&!step.forced&&!combat.skills.afflictions.can('move',now)){
+      if(step.queued)points.unshift({x:step.x,y:step.y});
+      step=null;
+    }
+    const dash=combat.skills.takeMove(now);
+    if(dash&&combat.player.hp&&(dash.forced||combat.skills.afflictions.can('move',now))) {
+      const x=Math.round(dash.x),y=Math.round(dash.y), start=displayedPlayer(now);
+      if(!returnChannel.channel&&traceWalkable(layout,start,{x,y},(tx,ty)=>!layout.isSafeArea(tx,ty)&&!gates.has(sortedKey(tx,ty)))) {
+        player={x:Math.round(start.x),y:Math.round(start.y)};
+        const distance=Math.hypot(x-player.x,y-player.y);
+        if(distance>.1){
+          const blink=['blink','draw','backstep'].includes(dash.mode);
+          step={x,y,began:now,duration:blink?1:Math.max(115,distance*50),forced:dash.forced};
+        }
+      }
+    }
+    if (!combat.player.hp) {
+      step = null;
+      points = [];
+      destination = null;
+      held.clear();joystick.cancel();stopManualAttack();clearGroundAim();
+      if(huntAnchor||huntPaused)stopHunt();
+    }else if(!carriage.onBoard&&!returnChannel.channel&&!regionTransit&&!autoPotions.safety(Boolean(huntAnchor))&&combat){
+      const aimed=displayedPlayer(now);
+      if(!groundAim){
+        updateHunt(now,aimed);
+        updateManualAttack(now,aimed);
+      }
+      const pending=combat.skills.casting?combat.skills.motion?.spec:null;
+      autoPotions.tick({hp:combat.player.hp,maxHp:combat.player.maxHp,mp:combat.skills.mp,maxMp:combat.skills.maxMp,now,
+        skipMp:Boolean(pending?.mana),skipHp:Boolean(pending?.heal||pending?.renew)});
+    }
+    if(combat&&now>=lastCombatHud){
+      lastCombatHud=now+42;refreshCombatPanel(now);
+      updateEncounterHud(combat.units,displayedPlayer(now),now);
+    }
+  }
+  const actionUntil = Math.max(combat?.heroStrike?.ends??-Infinity,combat?.skills.motion?.lock??-Infinity,combat?.player.staggerUntil??0);
+  const canMove=!returnChannel.channel&&!regionTransit&&(combat?.skills.afflictions.can('move',now)??true);
+  if(!combat)recoverInTown(now);
+  if(!controlsBlocked&&pathJob)advancePath(156,performance.now()+1.55);
+  if (!controlsBlocked && canMove && !step && now >= actionUntil && (!combat || combat.player.hp)) {
+    const queued=points.length>0;
+    const next = points.shift() ?? manualStep();
+    if (next) {
+      combat?.stand();
+      if (next.x + next.y !== player.x + player.y) heading = Math.sign(next.x + next.y - player.x - player.y);
+      const distance = Math.hypot(next.x - player.x, next.y - player.y);
+      heroFacing=heroHeadingOf(next.x-player.x,next.y-player.y,heroFacing);
+      const slow=combat?.skills.afflictions.value('slow',now)??0;
+      const movementProfile=combat?.player.profile??progression.profile(heroRole);
+      const duration=115*distance/((1-slow)*movementProfile.moveSpeed);
+      step={...next,began:now,duration,queued,locomotion:true,length:distance,gaitProgress:0};
+    }
+  }
+  if(carriage.riding){
+    const wagon=carriage.current.position;
+    if(lastWagonSound)gameAudio.step(Math.hypot(wagon.x-lastWagonSound.x,wagon.y-lastWagonSound.y),'road',true);
+    lastWagonSound=wagon;
+  }else{
+    lastWagonSound=null;
+    if(walkedDistance>0){
+      const at=displayedPlayer(now),cell=layout.getCell(Math.round(at.x),Math.round(at.y));
+      gameAudio.step(walkedDistance,cell.shallow?'shallow-water':cell.terrain);
+    }
+  }
+  gaitPose=locomotion.advance(heroRole,now,{distance:walkedDistance,moving:Boolean(step?.locomotion),
+    heading:heroFacing,reduced:reducedMotion.matches});
+  if(!carriage.onBoard)lootPane.tick(now, region.id, displayedPlayer(now));
+  refreshFieldQuest();
+  drawScene(now);
+  drawMinimap(now);
+  if(sandbox?.showTelemetry&&now>=lastLabReadout){
+    lastLabReadout=now+180;
+    updateLabReadout(now);
+  }
+  if (portraitWorker && npcDialog.open) drawWorkerPortrait(now);
+  if(region.core&&!controlsBlocked)renderBudget.observe(performance.now()-frameStart,lastRenderFrame?now-lastRenderFrame:16.7);
+  lastRenderFrame=!controlsBlocked?now:0;
+  const workingStreet = visibleNpcs.some(node => node.sx >= -25 && node.sx <= width / scale + 25 &&
+    node.sy <= height / scale + 60);
+  const contact=now-(combat?.heroContact?.time??-Infinity)<180;
+  const inMotion=(combat?.heroStrike?.ends??-Infinity)>now||(combat?.skills.motion?.lock??-Infinity)>now;
+  const animateBiome=region.core&&!controlsBlocked&&!document.hidden&&!reducedMotion.matches;
+  if(animateBiome||pathJob&&!controlsBlocked||carriage.onBoard||regionTransit||returnChannel.channel||step||canMove&&points.length || (!controlsBlocked&&!document.hidden&&!reducedMotion.matches&&(contact||inMotion||gaitPose?.settling||now<tpDustUntil))) requestFrame();
+  else if ((combat||townVitals&&(townVitals.hp<townVitals.maxHp||townVitals.mp<townVitals.maxMp)|| ((!surveyingCapital && (region.capital || workingStreet || gaitPose) || portraitWorker) && !reducedMotion.matches)) &&
+    !document.hidden && streetTimer === undefined) {
+    streetTimer = setTimeout(() => {
+      streetTimer = undefined;
+      requestFrame();
+    }, combat ? (combat.impacts.length || combat.heroStrike?.ends>now || combat.skills.visuals.length || combat.skills.supportEffects.length || combat.units.some(mob => mob.active || mob.step) ? 32 : 72) : 84);
+  }
+}
+
+
+function moveTo(target,attackTarget=null,automatic=false){
+  return moveToAny([target],attackTarget,automatic);
+}
+function moveToAny(targets,attackTarget=null,automatic=false){
+  if(!targets.length||carriage.onBoard||regionTransit||returnChannel.channel||combat&&!combat.player.hp)return false;
+  const origin=step??player;
+  pathJob={targets:[...targets],attackTarget,automatic,origin,region,kind:automatic?(huntAnchor?'hunt':'attack'):null};
+  const accepted=advancePath(72,performance.now()+1.1);
+  if(pathJob){
+    points=[];destination=null;
+    if(!automatic)setStatus('正在尋路…');
+    requestFrame();
+  }
+  return accepted;
+}
+function advancePath(nodes,deadline){
+  const job=pathJob;
+  if(!job)return false;
+  if(job.region!==region||combat?.player.hp===0||carriage.onBoard||regionTransit||returnChannel.channel||
+    job.attackTarget&&!job.attackTarget.hp){pathJob=null;return false;}
+  const {origin:start,attackTarget,automatic}=job;
+  while(job.search||job.targets.length){
+    if(!job.search){
+      const target=job.targets.shift();
+      const crosses=districtView&&(districtView.owner(start.x,start.y)!==region||districtView.owner(target.x,target.y)!==region);
+      const search=crosses?districtView:layout;
+      const canEnter=(x,y)=>{
+        if(crosses&&(x<Math.min(start.x,target.x)-80||x>Math.max(start.x,target.x)+80||
+          y<Math.min(start.y,target.y)-80||y>Math.max(start.y,target.y)+80))return false;
+        const gate=crosses?districtView.portalAt(districtView.owner(x,y),x,y):gates.get(sortedKey(x,y));
+        if(automatic)return !gate&&!layout.isSafeArea(x,y)&&(!huntAnchor||bossDetourAllows(start,x,y))&&(!huntAnchor||attackTarget===huntBoss||
+          Math.hypot(x-huntAnchor.x,y-huntAnchor.y)<=huntRadius(region,huntPreferences.range));
+        return !gate||x===target.x&&y===target.y||crosses&&gate.mode==='road'&&
+          districtView.owner(x,y)?.kind==='field'&&getRegion(gate.to).kind==='field';
+      };
+      job.target=target;
+      job.cell=search.getCell(target.x,target.y);
+      job.search=createPathSearch(search,start,target,canEnter,automatic?4500:undefined);
+    }
+    if(!job.search.advance(nodes,deadline))return true;
+    const route=job.search.result;
+    job.capped||=job.search.capped;
+    job.search=null;
+    if(!route){
+      if(job.targets.length&&performance.now()>=deadline)return true;
+      continue;
+    }
+    const {target}=job;
+    const firingPoint=attackTarget?route.findIndex(point=>combat.canAttackFrom(point,attackTarget)):-1;
+    points=firingPoint>=0?route.slice(0,firingPoint+1):route;
+    destination=target.waypoint&&(route.length||step)?target:null;
+    pathJob=null;
+    if(!automatic)setStatus(destination?'前往 '+target.label:target.waypoint?'已抵達 '+target.label:defaultHint);
+    if(!destination&&!step){
+      if(target.npc)showTownNpc(target.npc);
+      else if(target.resource)gatherAt(target.resource);
+    }
+    requestFrame();return true;
+  }
+  pathJob=null;
+  if(!automatic){
+    const reason={water:'水面過不去，請走橋面',lava:'熔岩無法通行',rockmass:'岩壁擋住去路'}[job.cell?.terrain];
+    setStatus(job.capped?'搜尋範圍已達上限，請選較近的落點。':reason??'這裡目前沒有可走的路');
+    harborNav=null;
+  }else if(job.kind==='hunt'&&huntFoe){
+    missedHuntTargets.set(huntFoe.id,performance.now()+8500);huntFoe=null;
+  }else if(job.kind==='attack')stopManualAttack();
+  return false;
+}
+
+function formatBossWait(seconds) {
+  const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds / 60) % 60;
+  const clockMinutes = hours ? String(minutes).padStart(2, '0') : String(minutes);
+  return (hours ? hours + ' 小時 ' : '') + clockMinutes + ' 分 ' + String(seconds % 60).padStart(2, '0') + ' 秒';
+}
+
+function refreshCombatPanel(now) {
+  const hero = combat.player;
+  const overloaded=loot.load.state==='overloaded';
+  const target = combat.selected;
+  const inSafety = layout.isSafeArea(player.x, player.y);
+  const slots = [
+    { rank: '地圖首領', trail: combat.bossTarget, seconds: combat.bossSeconds, engaged: combat.bossEngaged,
+      option: bossOption, status: bossStatus },
+    { rank: '地區首領', trail: combat.grandTarget, seconds: combat.grandSeconds, engaged: combat.grandEngaged,
+      option: grandOption, status: grandStatus },
+    { rank: '世界首領', trail: combat.worldTarget, seconds: combat.worldSeconds, engaged: combat.worldEngaged,
+      option: worldOption, status: worldStatus },
+  ];
+  const loadout=skillLoadouts.get(heroRole), locked=combat.skills.casting||now<(combat.skills.motion?.lock??0);
+  const staggerLocked=now<hero.staggerUntil;
+  const attackLocked=now<(hero.attackLockedUntil??0);
+  const boons=combat.skills.boons(now).map(entry=>entry.name);
+  const cost=combat.skills.selfCondition(now);
+  const afflictions=combat.skills.afflictions;
+  const playerStates=afflictions.active(now).map(([type,entry])=>conditions[type].name+' '+Math.ceil((entry.until-now)/1000)+' 秒');
+  const ward=afflictions.protectedBy(now).sort((a,b)=>b[1]-a[1])[0];
+  if(ward)boons.push(({control:'免控',wounds:'傷害狀態免疫',ward:'符咒免疫',mobility:'移動免控'}[ward[0]])+' '+Math.ceil((ward[1]-now)/1000)+' 秒');
+  if(cost)boons.push('過載 '+Math.ceil((cost.until-now)/1000)+' 秒');
+  if(combat.skills.strain>=75)boons.push('反噬值偏高');
+  const readiness=loadout.map((skill,slot)=>{
+    const spec=combat.skills.specAt(slot)??skill, remaining=Math.max(0,combat.skills.readyAt(slot)-now);
+    const seconds=Math.ceil(remaining/1000), fraction=Math.min(1,remaining/Math.max(1,spec.cooldown));
+    const needsPet=(skill.requiresSummon||skill.consume)&&!combat.skills.summons.length;
+    const rank=loot.skillProgress(heroRole.id,skill.id).rank;
+    const counter=counterFor(skill), restrained=!afflictions.can('skill',now);
+    const emergency=counter?.emergency&&afflictions.wouldCleanse('control',now);
+    const lowMp=combat.skills.mp<spec.mp;
+    return {seconds,fraction,rank,lowMp,mp:spec.mp,auto:huntPreferences.enabled(skill.id),disabled:overloaded||!hero.hp||!emergency&&(restrained||locked||attackLocked)||seconds>0||needsPet||lowMp||
+      (inSafety&&(skill.kind!=='self'||skill.summon||skill.retreat))};
+  });
+  const labels=target?combat.skills.labels(target,now):[];
+  syncSkillBar(loadout,readiness);
+  syncQuickPotions(now);
+  const key = [heroRole.id, hero.hp, hero.resting, hero.potions, hero.profile.xp, hero.profile.remaining, overloaded, Boolean(manualFoe), target?.id, target?.hp, combat.status, inSafety,locked,staggerLocked,
+    combat.skills.mp,combat.skills.summons.length,...playerStates,...boons,...labels,...loadout.map(item=>item.id),
+    ...readiness.flatMap(item=>[item.seconds,item.disabled,item.rank,item.auto]),
+    ...slots.flatMap(slot => [slot.trail?.label, slot.seconds, slot.engaged]),
+    now < hero.attackReady, now < hero.rollReady, now < hero.prayerReady,now<hero.supplyReady].join('|');
+  if (combatPanelKey === key) return;
+  combatPanelKey = key;
+  for (const { rank, trail, seconds, engaged, option, status } of slots) {
+    const hidden = option !== bossOption && !trail && !seconds;
+    if (option) {
+      option.hidden = hidden;
+      option.disabled = !trail;
+      option.textContent = rank + (seconds ? '重生中' : '蹤跡');
+      if (!trail && exitSelect.value === option.value) {
+        exitSelect.value = 'encounter-0';
+        updateRouteButton();
+      }
+    }
+    status.hidden = hidden;
+    status.textContent = seconds ? rank + '重生倒數 ' + formatBossWait(seconds) :
+      engaged ? rank + '反擊中' : trail ? rank + '在場・受到攻擊才會反擊' : '搜尋首領蹤跡中';
+  }
+  heroStats.refreshStatus(hero.profile);
+  syncPlayerHud(heroRole,hero.profile,hero.hp,combat.skills.mp,
+    [playerStates[0],hero.resting?'坐下休息':'',boons.at(-1)??(['taoist','hexer'].includes(heroRole.id)?(heroRole.id==='taoist'?'殭屍 ':'小鬼 ')+combat.skills.summons.length+' / '+combat.skills.summonCapacity:'')].filter(Boolean).join(' · '));
+  combatTarget.hidden = !target;
+  if (target) {
+    const { str, con, dex, int, wis, cha } = target.attrs;
+    const rank=tierConfig(target).label;
+    byId('combat-target-name').textContent = 'Lv.' + target.level + ' ' + target.name + '・' + rank + '・' + target.element + '屬性';
+    byId('combat-target-stats').textContent = '生命 ' + target.hp + ' / ' + target.attrs.hp +
+      '　力 ' + str + '　體 ' + con + '　敏 ' + dex + '　智 ' + int + '　感 ' + wis + '　魄 ' + cha +
+      '　經驗 '+heroExpReward(target,hero.level)+(labels.length?'　'+labels.join('／'):'');
+  }
+  combatLog.textContent = !hero.hp || hero.resting ? combat.status : inSafety ? '安全區・石堤村' : combat.status;
+  attackButton.title=heroRole.attack+'（普攻）';
+  attackButton.disabled=overloaded||!hero.hp||inSafety;
+  attackButton.setAttribute('aria-pressed',String(Boolean(manualFoe)));
+  prayerButton.hidden = true;
+  prayerButton.disabled = !hero.hp || now < hero.prayerReady || hero.hp === hero.maxHp;
+  rollButton.disabled = !hero.hp || staggerLocked || now < hero.rollReady;
+  restButton.disabled = !hero.hp;
+  restButton.setAttribute('aria-pressed',String(hero.resting));
+  restButton.title=hero.resting?'起身':'坐下休息';
+  restButton.setAttribute('aria-label',restButton.title);
+  huntButton.disabled=!hero.hp;
+  respawnButton.hidden = hero.hp > 0;
+}
+
+function tomeSafety(){
+  return Boolean(region&&!regionTransit&&combat?.player.hp!==0&&layout?.isSafeArea(player.x,player.y));
+}
+
+function refreshHeroLoadout(){
+  if(!region)return;
+  combat?.refreshStats();
+  const profile=progression.profile(heroRole);
+  if(townVitals)adoptTownRole(profile);
+  syncPlayerHud(heroRole,profile,combat?.player.hp??Math.floor(townVitals?.hp??profile.maxHp),
+    combat?.skills.mp??Math.floor(townVitals?.mp??profile.maxMp));
+  heroStats.refreshStatus(profile);
+  flushCharacter();
+  requestFrame();
+}
+
+function learnTome(item){
+  if(combat?.player.hp===0)return '復活後可收錄典籍。';
+  const result=loot.learnTome(item.tomeId);
+  if(result.status==='success')return '已收錄 '+item.name+'。';
+  return {known:'這本典籍已收錄。',missing:'背包中沒有這本典籍。',storage:'目前無法儲存收錄結果。'}[result.status]??'目前無法收錄。';
+}
+
+function learnManual(item){
+  if(combat?.player.hp===0)return '復活後可學習技能書。';
+  return upgradeSkill(item.skillId??item.id);
+}
+
+function upgradeSkill(id){
+  const result=loot.upgradeSkill(heroRole.id,id);
+  if(result==='success'){
+    combat?.refreshStats();
+    const rank=loot.skillProgress(heroRole.id,id).rank;
+    requestFrame();
+    return '技能已升到 Lv.'+rank+'。';
+  }
+  return {role:'這本技能書屬於其他職業。',max:'技能已達最高級。',practice:'熟練度不足。',books:'同名技能書數量不足。',
+    storage:'目前無法儲存升級結果，請重試。'}[result]??'目前無法升級。';
+}
+
+function visibleTargets(at,time){
+  const w=width/scale,h=height/scale;
+  return visibleMonsters.filter(({monster,sx,sy})=>monster.hp&&!monster.ai?.returning&&
+    sx>=0&&sx<=w&&sy>=0&&sy<=h&&!layout.isSafeArea(monster.x,monster.y))
+    .map(({monster})=>monster).sort((a,b)=>{
+      const aPos=positionAt(a,time),bPos=positionAt(b,time);
+      return Math.hypot(aPos.x-at.x,aPos.y-at.y)-Math.hypot(bPos.x-at.x,bPos.y-at.y)||a.id.localeCompare(b.id);
+    });
+}
+
+function stopManualAttack(){
+  if(pathJob?.kind==='attack')pathJob=null;
+  manualFoe=null;manualNext=0;
+  if(manualPath){points=[];destination=null;manualPath=false;}
+}
+
+function beginManualAttack(target){
+  const now=performance.now();
+  stopManualAttack();stopHunt();
+  combat.select(target);manualFoe=target;
+  held.clear();points=[];destination=null;
+  updateManualAttack(now,displayedPlayer(now));
+  requestFrame();
+}
+
+function toggleManualAttack(){
+  if(!combat?.player.hp||returnChannel.channel||regionTransit)return;
+  if(manualFoe){stopManualAttack();requestFrame();return;}
+  const now=performance.now(), candidates=visibleTargets(displayedPlayer(now),now);
+  const target=candidates.includes(combat.selected)?combat.selected:candidates[0];
+  if(target)beginManualAttack(target);
+  else {setStatus('視野內沒有可鎖定的敵人。');requestFrame();}
+}
+
+function cycleTarget(){
+  if(!combat?.player.hp)return;
+  const now=performance.now(), candidates=visibleTargets(displayedPlayer(now),now);
+  if(!candidates.length)return;
+  const order=[...candidates].sort((a,b)=>a.id.localeCompare(b.id));
+  const previous=order.indexOf(combat.selected);
+  const target=previous<0?candidates[0]:order[(previous+1)%order.length];
+  const inHuntRange=huntAnchor&&Math.hypot(target.x-huntAnchor.x,target.y-huntAnchor.y)<=huntRadius(region,huntPreferences.range);
+  if(inHuntRange&&(target.rank!=='boss'||target===huntBoss)){
+    huntFoe=target;missedHuntTargets.delete(target.id);
+    if(autoPath){points=[];destination=null;autoPath=false;}
+    combat.select(target);requestFrame();
+  }else if(manualFoe&&target.rank!=='boss')beginManualAttack(target);
+  else {
+    if(huntAnchor||huntPaused)stopHunt();
+    stopManualAttack();combat.select(target);requestFrame();
+  }
+}
+
+function updateManualAttack(now,at){
+  if(!manualFoe||!combat||huntAnchor||joystick.active||held.size||document.hidden)return;
+  if(!manualFoe.hp||manualFoe.ai?.returning||layout.isSafeArea(at.x,at.y)||loot.load.state==='overloaded'){
+    stopManualAttack();return;
+  }
+  if(pathJob||step||now<manualNext||now<combat.player.attackReady||now<combat.player.staggerUntil||
+    combat.skills.casting||now<(combat.skills.motion?.lock??0)||!combat.skills.afflictions.can('melee',now))return;
+  const position=positionAt(manualFoe,now);
+  const inRange=combat.canAttackFrom(at,{...manualFoe,x:position.x,y:position.y});
+  if(inRange&&manualPath){points=[];destination=null;manualPath=false;}
+  if(points.length||!inRange&&!combat.skills.afflictions.can('move',now))return;
+  manualNext=now+125;
+  if(!attackNearby(manualFoe,now)){setStatus('無法接近鎖定的敵人。');stopManualAttack();}
+}
+
+function groundPoint(x,y,now,skill,camera){
+  if(!groundTargetable(skill))return null;
+  const rect=scene.getBoundingClientRect(), hero=displayedPlayer(now);
+  camera??={...hero,shake:combat?.feedback.camera(now,reducedMotion.matches),elevation:heightAt(hero.x,hero.y)};
+  const at=unproject((x-rect.left)/scale,(y-rect.top)/scale,camera);
+  return clampAim(hero,at,skill.range);
+}
+
+function overCancelZone(x,y){
+  const rect=cancelAimZone.getBoundingClientRect();
+  return x>=rect.left&&x<=rect.right&&y>=rect.top&&y<=rect.bottom;
+}
+
+function startGroundAim(slot,x,y){
+  if(!combat?.player.hp||groundAim||document.querySelector('dialog[open]')||atlas.dataset.open==='true'||
+      !groundTargetable(combat.skills.specAt(slot)))return false;
+  cancelAimZone.hidden=false;
+  groundAim={slot,x,y,over:false};
+  moveGroundAim(slot,x,y);
+  return true;
+}
+
+function moveGroundAim(slot,x,y){
+  if(groundAim?.slot!==slot)return;
+  groundAim={slot,x,y,over:overCancelZone(x,y)};
+  cancelAimZone.dataset.over=String(groundAim.over);
+  requestFrame();
+}
+
+function clearGroundAim(slot){
+  if(slot!==undefined&&slot!==groundAim?.slot)return;
+  groundAim=null;cancelAimZone.hidden=true;
+  requestFrame();
+}
+
+function releaseGroundAim(slot,x,y){
+  if(groundAim?.slot!==slot)return;
+  const cancel=overCancelZone(x,y), now=performance.now();
+  const point=cancel?null:groundPoint(x,y,now,combat?.skills.specAt(slot));
+  clearGroundAim(slot);
+  if(point)castSkill(slot,undefined,now,point);
+}
+
+function useQuickPotion(kind,now=performance.now(),key){
+  if(!combat?.canDrink(kind,now))return false;
+  const stock=loot.potionStock(kind);
+  const chosen=key?stock.find(stack=>lootStackKey(stack)===key):
+    stock.find(stack=>stack.id===(kind==='hp'?'red_potion':'blue_potion'))??stock[0];
+  if(!chosen)return false;
+  const item=loot.takePotion(kind,lootStackKey(chosen));
+  if(!item)return false;
+  const used=combat.drinkFromBag(kind,item,displayedPlayer(now),now);
+  requestFrame();
+  return used;
+}
+
+function syncQuickPotions(now){
+  for(const [kind,button] of [['hp',potionButton],['mp',mpPotionButton]]){
+    const count=loot.potionStock(kind).reduce((sum,stack)=>sum+stack.quantity,0);
+    const text='×'+count;
+    const label=button.querySelector('span');
+    if(label.textContent!==text)label.textContent=text;
+    button.disabled=!count||!combat.canDrink(kind,now);
+    const left=Math.max(0,combat.player.supplyReady-now);
+    button.style.setProperty('--cooldown',Math.min(1,left/(combat.player.supplyDuration??1800))*360+'deg');
+  }
+}
+
+function retreatFromHunt(reason){
+  stopHunt();stopManualAttack();clearGroundAim();points=[];
+  const scroll=loot.bag.find(stack=>lootItems[stack.id].travel==='return');
+  if(!scroll){setStatus(reason+'，缺少回城卷軸，已停止掛機。');return;}
+  const error=useTravelScroll(lootStackKey(scroll),lootItems[scroll.id]);
+  setStatus(reason+' · '+(error||'已停止掛機，開始回城讀條。'));
+}
+
+
+function castSkill(slot,auto,now=performance.now(),aimPoint){
+  if(!combat||carriage.onBoard||regionTransit||returnChannel.channel||document.querySelector('dialog[open]')||atlas.dataset.open==='true')return false;
+  const at=displayedPlayer(now),spec=combat.skills.specAt(slot);
+  if(!auto&&!aimPoint&&spec?.kind!=='self'&&!combat.selected)combat.select(visibleTargets(at,now)[0]??null);
+  const result=combat.castSkill(slot,at,now,auto,aimPoint);
+  if(!result.error){
+    const {origin,target}=result;
+    heroFacing=heroHeadingOf(target.x-origin.x,target.y-origin.y,heroFacing);
+    pathJob=null;
+    held.clear();
+    points=[];
+    destination=null;
+    autoPath=false;
+  }
+  if(!auto||!result.error)requestFrame();
+  return !result.error;
+}
+
+function attackNearby(automaticTarget,now=performance.now()) {
+  if(!combat)return false;
+  const strikeBefore = combat.heroStrike;
+  const target = combat.attack(displayedPlayer(now), now, automaticTarget);
+  const strike = combat.heroStrike;
+  if (strike && strike !== strikeBefore) {
+    const toward = strike.target.x + strike.target.y - strike.origin.x - strike.origin.y;
+    if (toward) heading = Math.sign(toward);
+    heroFacing = heroHeadingOf(strike.target.x - strike.origin.x, strike.target.y - strike.origin.y, heroFacing);
+  }
+  let walking=false;
+  if (target && !step && !points.length) {
+    const adjacent = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+      .map(([dx, dy]) => ({ x: Math.round(target.x) + dx, y: Math.round(target.y) + dy }))
+      .filter(point => !layout.getCell(point.x, point.y).blocked && !layout.isSafeArea(point.x, point.y) &&
+        !gates.has(sortedKey(point.x, point.y)))
+      .sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y));
+    walking=moveToAny(adjacent,target,Boolean(automaticTarget));
+    if(automaticTarget&&walking){
+      if(huntAnchor)autoPath=true;else if(manualFoe)manualPath=true;
+    }
+  }
+  requestFrame();
+  return walking||Boolean(strike&&strike!==strikeBefore);
+}
+
+function syncHuntButton() {
+  huntButton.setAttribute('aria-pressed',String(Boolean(huntAnchor)));
+  huntButton.dataset.paused=String(Boolean(huntPaused));
+  huntButton.title='AUTO 掛機 · '+huntRanges[huntPreferences.range]+(huntPaused?' · 首領確認':'');
+}
+
+function stopHunt(paused=null) {
+  if(pathJob?.kind==='hunt')pathJob=null;
+  huntAnchor=huntFoe=huntBoss=null;
+  huntPaused=paused;
+  if(autoPath){points=[];destination=null;autoPath=false;}
+  syncHuntButton();
+}
+
+function toggleHunt() {
+  if(!combat?.player.hp||returnChannel.channel||regionTransit)return;
+  stopManualAttack();
+  if(huntAnchor){stopHunt();setStatus('自動攻擊已停止。');return;}
+  const now=performance.now(), at=displayedPlayer(now);
+  if(layout.isSafeArea(at.x,at.y)){setStatus('離開安全區後可開始自動攻擊。');return;}
+  combat.stand();
+  huntBoss=huntPaused?.hp&&!avoidsTier(huntPaused,huntPreferences.avoidMajorBosses)&&
+    combat.nearestBoss(at,now,15,mob=>!avoidsTier(mob,huntPreferences.avoidMajorBosses))===huntPaused?huntPaused:null;
+  huntPaused=null;huntAnchor={...at};huntNext=0;
+  missedHuntTargets.clear();
+  held.clear();points=[];destination=null;
+  syncHuntButton();
+  setStatus(huntBoss?'自動迎戰 '+huntBoss.name:'自動攻擊 · '+huntRanges[huntPreferences.range]);
+  requestFrame();
+}
+
+function toggleAutoSkill(slot) {
+  const skill=skillLoadouts.get(heroRole)[slot];
+  if(!skill)return;
+  const running=huntPreferences.toggleSkill(skill.id);
+  setStatus(skill.name+(running?' · 自動施放開啟':' · 自動施放關閉'));
+  combatPanelKey='';
+  requestFrame();
+}
+
+function bossDetourAllows(origin,x,y){
+  if(!huntPreferences.avoidMajorBosses)return true;
+  return avoidAreas.every(boss=>{
+    const next=Math.hypot(x-boss.x,y-boss.y);
+    return next>=10||next>=Math.hypot(origin.x-boss.x,origin.y-boss.y);
+  });
+}
+let avoidAreas=[];
+function updateHunt(now,at) {
+  if(huntPaused&&!combat.nearestBoss(at,now,15)){
+    huntPaused=null;syncHuntButton();
+  }
+  if(document.hidden||!huntAnchor||held.size||joystick.active||loot.load.state==='overloaded')return;
+  if(huntAnchor){
+    if(!huntBoss?.hp)huntBoss=null;
+    avoidAreas=huntPreferences.avoidMajorBosses?combat.units.filter(mob=>mob.hp&&avoidsTier(mob,true)).flatMap(mob=>[mob.home,positionAt(mob,now)]):[];
+    const boss=combat.nearestBoss(at,now,10,mob=>!avoidsTier(mob,huntPreferences.avoidMajorBosses));
+    if(boss&&boss!==huntBoss){
+      stopHunt(boss);
+      setStatus('接近 '+boss.name+'，再次點 AUTO 迎戰。');
+      return;
+    }
+  }
+  if(pathJob||huntPaused||now<huntNext||step||layout.isSafeArea(at.x,at.y))return;
+  const afflictions=combat.skills.afflictions;
+  const restrained=!afflictions.can('skill',now);
+  if(!restrained&&(now<(combat.skills.motion?.lock??0)||now<(combat.player.attackLockedUntil??0)))return;
+  huntNext=now+210;
+
+  const anchor=huntAnchor, radius=anchor?huntRadius(region,huntPreferences.range):Infinity;
+  const consent=huntBoss;
+  const inScope=mob=>mob===consent||!anchor||Math.hypot(mob.x-anchor.x,mob.y-anchor.y)<=radius;
+  const permit=mob=>inScope(mob)&&!avoidsTier(mob,huntPreferences.avoidMajorBosses)&&
+    (mob.rank!=='boss'||mob===consent||(!anchor&&mob.active));
+  if(anchor){
+    const suitable=mob=>!mob.ai?.returning&&permit(mob)&&bossDetourAllows(at,mob.x,mob.y)&&(missedHuntTargets.get(mob.id)??0)<=now;
+    if(!huntFoe?.hp||!permit(huntFoe)||!suitable(huntFoe)){
+      huntFoe=consent??combat.huntTarget(at,now,suitable,anchor,radius);
+    }
+    if(huntFoe)combat.select(huntFoe);
+  }
+  const target=anchor?huntFoe:combat.selected;
+  const localFight=Boolean(target?.hp&&permit(target)&&Math.hypot(target.x-at.x,target.y-at.y)<=12);
+  const slots=combatAutoSlots(combat,skillLoadouts.get(heroRole),heroRole,now,target,localFight,id=>huntPreferences.enabled(id));
+  for(const slot of slots)if(castSkill(slot,{permit,fighting:localFight},now))return;
+  if(!anchor||!target||now<combat.player.attackReady||!afflictions.can('melee',now))return;
+  if(points.length||!afflictions.can('move',now)&&!combat.canAttackFrom(at,target))return;
+  if(!attackNearby(target,now)){
+    missedHuntTargets.set(target.id,now+8500);
+    huntFoe=null;
+  }
+}
+
+huntButton.addEventListener('click',toggleHunt);
+syncHuntButton();
+
+function rollAway() {
+  const now = performance.now();
+  if (!combat?.roll(now)) return;
+  const start = step ?? player;
+  const foe = combat.selected ?? combat.nearest(start);
+  function escapeDistance(point) {
+    return foe ? Math.hypot(point.x - foe.x, point.y - foe.y) : (point.x + point.y - start.x - start.y) * heading;
+  }
+  const path = [];
+  let current = start;
+  for (let i = 0; i < 2; i++) {
+    const cells = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+    const next = cells.map(([dx, dy]) => ({ x: current.x + dx, y: current.y + dy }))
+      .filter(point => canStep(layout, current.x, current.y, point.x, point.y) &&
+        !gates.has(sortedKey(point.x, point.y)) && !path.some(old => old.x === point.x && old.y === point.y))
+      .sort((a, b) => escapeDistance(b) - escapeDistance(a))[0];
+    if (!next) break;
+    path.push(next);
+    current = next;
+  }
+  if(huntAnchor||huntPaused){stopHunt();setStatus(defaultHint);}
+  held.clear();
+  destination = null;
+  points = path;
+  requestFrame();
+}
+
+attackButton.addEventListener('click',toggleManualAttack);
+targetSwitch.addEventListener('click',cycleTarget);
+rollButton.addEventListener('click', rollAway);
+restButton.addEventListener('click', () => {
+  if(!combat?.player.hp||step)return;
+  stopHunt();stopManualAttack();
+  held.clear();
+  points=[];
+  destination=null;
+  combat.toggleRest(performance.now());
+  requestFrame();
+});
+potionButton.addEventListener('click',()=>useQuickPotion('hp',performance.now()));
+mpPotionButton.addEventListener('click',()=>useQuickPotion('mp',performance.now()));
+prayerButton.addEventListener('click', () => {
+  const now = performance.now();
+  if (combat?.pray(displayedPlayer(now), now)) heroPrayerAt = now;
+  requestFrame();
+});
+respawnButton.addEventListener('click',()=>{
+  if(combat?.player.hp!==0)return;
+  if(sandbox){enterBalanceArena();return;}
+  transitTo(mainTown,mainTown.spawn,createLayout(mainTown),'已在潮汐港鎮復活',true);
+});
+
+function showTownNpc(npc) {
+  if(!canTalkTo(npc,2)){setStatus('請靠近仍在此處的 NPC。');return false;}
+  if(npc.id==='researcher'){
+    if(slotSession)return researchLab.open();
+    setStatus('請從角色大廳選擇帳號角色，才能進行研究。');return false;
+  }
+  if(npc.id==='auction'&&auctionAccessible())return playerTrade.open();
+  if(npc.id==='carter')return carriageUI.open(region.id);
+  held.clear();
+  points = [];
+  portraitWorker = npc.job ? npc : null;
+  npcPortrait.canvas.hidden = false;
+  byId('npc-role').textContent = npc.job?.task ?? npc.title;
+  byId('npc-close').textContent = '結束對話';
+  byId('npc-name').textContent = npc.name;
+  byId('npc-reply').textContent=npc.kind==='blackmarket'?'這批貨只賣五分鐘，挑好就付錢。':
+    npc.kind==='scout'?'我還能走。若你有生命藥水，請借我一瓶。':npc.job?.detail??townNpcDialogue(npc,region);
+  if (portraitWorker) drawWorkerPortrait(performance.now());
+  else {
+    npcPortrait.clearRect(0, 0, 104, 120);
+    paintTownNpc(npcPortrait, npc, 52, 105, { x: npc.x - 1, y: npc.y + 1 }, 1.75);
+  }
+  const actions = byId('npc-actions');
+  actions.replaceChildren();
+  shopPane.show(npc, region, layout.npcs);
+  economyPane.show(npc);
+  npcEvents.show(npc,region);
+  if (npc.id === 'warehouse') {
+    warehousePane.show(region);
+    byId('warehouse-visit-teleporter').hidden = !layout.npcs.some(person => person.id === 'teleporter');
+  } else warehousePane.hide();
+  if(npc.id==='teleporter')teleportPane.show(teleportRoutes(),npc.harbor);
+  else teleportPane.hide();
+  if (npc.id === 'guide') {
+    for (const exit of region.portals) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = exit.label ?? getRegion(exit.to).name;
+      button.addEventListener('click', () => {
+        npcDialog.close();
+        moveTo(exit);
+      });
+      actions.append(button);
+    }
+  }
+  npcDialog.showModal();
+  requestFrame();
+}
+
+function currentBookmarkPoint() {
+  if (region.kind !== 'field') return { error: '請在野外記憶座標。' };
+  if (!combat?.player.hp) return { error: '角色倒下時無法記憶座標。' };
+  if (!canBookmarkTile(region, layout, player.x, player.y)) return { error: '請移到可站立的地面再記憶。' };
+  held.clear();
+  step = destination = null;
+  points = [];
+  requestFrame();
+  return { region: region.id, x: player.x, y: player.y };
+}
+
+function finishScrollMove(next, at, nextLayout, message) {
+  held.clear();
+  if (next !== region) setupRegion(next, at, nextLayout);
+  else {
+    player = { x: at.x, y: at.y };
+    step = destination = null;
+    points = [];
+    combat?.select(null);
+    updatePlayerInterface();
+  }
+  setStatus(message);
+  requestFrame();
+}
+
+function useBookmarkScroll(key, destinationKey) {
+  if (combat?.player.hp === 0) return '角色倒下時無法使用卷軸。';
+  if (region.kind === 'dungeon') return '請在城鎮或野外使用指定傳送卷軸。';
+  loot.refresh();
+  const point = loot.bookmarks.find(entry => bookmarkKey(entry) === destinationKey);
+  const next = point && getRegion(point.region);
+  if (!next) return '找不到這個記憶座標。';
+  const nextLayout = next === region ? layout : createLayout(next);
+  if (!canBookmarkTile(next, nextLayout, point.x, point.y)) return '這個記憶座標目前無法抵達。';
+  if (next === region && player.x === point.x && player.y === point.y && !step) return '你已經在這個記憶座標。';
+
+  const result = loot.consumeTravelScroll(key, 'bookmark_scroll', destinationKey);
+  if (result === 'storage') return '存檔失敗，卷軸未使用。';
+  if (result === 'location') return '這個記憶座標已移除。';
+  if (result !== 'success') return '背包中已無指定傳送卷軸。';
+  finishScrollMove(next, point, nextLayout, '指定傳送卷軸 · 已抵達 ' + point.name);
+  return '';
+}
+
+function useTravelScroll(key,item){
+  if(carriage.active)return '請先離開商隊。';
+  if(regionTransit||returnChannel.channel)return '傳送進行中。';
+  if (!combat) return '請在野外或地城使用回城卷軸，瞬間移動卷軸可在野外使用。';
+  if (!combat.player.hp) return '角色倒下時無法使用卷軸。';
+
+  const returning = item.travel === 'return';
+  if (!returning && region.kind !== 'field') return '瞬間移動卷軸只能在野外使用。';
+  const next=returning?returnTownFor(region):region;
+  if (!next) return '目前區域沒有可返回的城鎮。';
+  if(returning){
+    stopHunt();stopManualAttack();clearGroundAim();joystick.cancel();held.clear();points=[];step=destination=null;
+    returnChannel.start({key,region:region.id,damage:combat.player.damageSerial,at:performance.now()});
+    returnReadout.hidden=false;setStatus('回城卷軸 · 傳送讀條中');requestFrame();return '';
+  }
+  const nextLayout=layout;
+  const landing=randomScrollLanding(region, layout, displayedPlayer(performance.now()), combat.units);
+  if (!landing || nextLayout.getCell(landing.x, landing.y).blocked) return '找不到可傳送的落點。';
+
+  const result = loot.consumeTravelScroll(key, item.id);
+  if (result === 'storage') return '存檔失敗，卷軸未使用。';
+  if (result !== 'success') return '背包中已無這組卷軸。';
+
+  finishScrollMove(next, landing, nextLayout,
+    returning ? '回城卷軸 · 已抵達 ' + next.name : '瞬間移動卷軸 · 已移至新位置');
+  return '';
+}
+
+function teleportToTown(id) {
+  const caster = layout.npcs.find(person => person.id === 'teleporter');
+  const route=teleportRoutes().find(option=>option.town.id===id&&!option.locked&&!option.current);
+  if (!npcDialog.open || byId('npc-teleport').hidden || step || !caster || !route ||
+      !withinNpcReach(player,caster,2)) return 'unavailable';
+
+  const nextLayout = createLayout(route.town);
+  const keeper=nextLayout.npcs.find(person=>person.id==='warehouse');
+  const landing=keeper?.approach??route.town.arrivals[0]??route.town.spawn;
+  if(nextLayout.getCell(landing.x,landing.y).blocked||regionTransit)return 'unavailable';
+  const result = loot.payTravelFare(route.fee);
+  if (result !== 'success') return result;
+  npcDialog.close();
+  transitTo(route.town,landing,nextLayout,'已抵達 '+route.town.name,false,true);
+  return 'success';
+}
+
+function drawWorkerPortrait(now) {
+  npcPortrait.clearRect(0, 0, 104, 120);
+  paintTownWorker(npcPortrait, portraitWorker, 47, 103, reducedMotion.matches ? 0 : now,
+    { scale: 1.65, stage: false });
+}
+
+function openWorkerRoster() {
+  shopPane.hide();
+  economyPane.hide();
+  warehousePane.hide();
+  teleportPane.hide();
+  held.clear();
+  points = [];
+  destination = null;
+  portraitWorker = null;
+  npcPortrait.canvas.hidden = true;
+  byId('npc-role').textContent = region.name;
+  byId('npc-name').textContent = '村民職業';
+  byId('npc-close').textContent = '關閉清單';
+  byId('npc-reply').textContent = '選擇一位村民，前往查看他的工作。';
+  const actions = byId('npc-actions');
+  actions.replaceChildren();
+  for (const worker of layout.workers) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'worker-option';
+    const job = document.createElement('span');
+    job.textContent = worker.title;
+    const task = document.createElement('span');
+    task.textContent = worker.job.task;
+    button.append(job, task);
+    button.addEventListener('click', () => {
+      npcDialog.close();
+      meetTownNpc(worker);
+    });
+    actions.append(button);
+  }
+  npcDialog.showModal();
+}
+
+function npcMarker(npc){
+  if(npc.kind!=='scout'&&(npc.id!=='healer'||!npc.harbor))return null;
+  return npcQuestStatus(npc,{quest:loot.npcQuest,count:npc.kind==='scout'?Number(Boolean(loot.redWater())):loot.countItem(harborQuest.item),
+    claimed:npc.kind==='scout'&&loot.hasRescued(npc.id)});
+}
+
+function refreshFieldNpcs(time){
+  const market=roamingMarket(time);
+  if(market&&market.id!==lastMarket){
+    lastMarket=market.id;
+    const regionName=getRegion(market.regionId)?.name;
+    const notice=byId('npc-broadcast');
+    notice.textContent='黑市走私商現身於'+regionName+'，本輪僅停留 5 分鐘。';
+    notice.hidden=false;
+    clearTimeout(broadcastTimer);
+    broadcastTimer=setTimeout(()=>{notice.hidden=true;},9000);
+  }
+  const schedule=fieldEventSchedule(region,time);
+  const key=region.id+'/'+schedule.map(entry=>entry.id).join('/');
+  if(key!==fieldEventKey){
+    fieldEventKey=key;
+    fieldNpcs=schedule.map(event=>createFieldNPC(region,layout,event)).filter(Boolean);
+  }
+  npcEvents.tick(time);
+}
+
+function canTalkTo(npc,range=1.5){
+  const present=npc.kind?fieldNpcs.some(entry=>entry.id===npc.id&&entry.expires>loot.now()):layout?.npcs.includes(npc)||layout?.workers.includes(npc);
+  return Boolean(present&&!regionTransit&&!step&&combat?.player.hp!==0&&withinNpcReach(player,npc,range));
+}
+
+function updateNpcNavLists(){
+  for(const id of ['atlas-npc-navigation','radar-npc-navigation']){
+    const list=byId(id);
+    if(list.children.length)continue;
+    for(const [key,person] of Object.entries(harborServices)){
+      const button=document.createElement('button');
+      button.type='button';button.dataset.navigateNpc=key;
+      button.textContent=person.name+' · '+person.title;
+      button.addEventListener('click',()=>{
+        if(regionTransit||combat?.player.hp===0)return;
+        if(regionRadar.open)regionRadar.close();
+        toggleAtlas(false);stopHunt();stopManualAttack();held.clear();joystick.cancel();
+        harborNav=key;followHarborNav();
+      });
+      list.append(button);
+    }
+  }
+}
+
+function firstHarborPortal(){
+  const seen=new Set([region.id]), queue=region.portals.map(edge=>({edge,to:edge.to}));
+  for(let i=0;i<queue.length;i++){
+    const {edge,to}=queue[i];
+    if(seen.has(to))continue;
+    seen.add(to);
+    if(to===mainTown.id)return edge;
+    for(const next of getRegion(to)?.portals??[])if(!seen.has(next.to))queue.push({edge,to:next.to});
+  }
+  return null;
+}
+
+function followHarborNav(){
+  if(!harborNav||regionTransit||!region||combat?.player.hp===0)return false;
+  if(region===mainTown){
+    const npc=layout.npcs.find(person=>person.id===harborNav);
+    harborNav=null;
+    return npc?meetTownNpc(npc):false;
+  }
+  const portal=firstHarborPortal();
+  if(portal&&moveTo({...portal,waypoint:true}))return true;
+  harborNav=null;
+  setStatus('目前找不到前往潮汐港鎮的道路。');
+  return false;
+}
+
+function meetTownNpc(npc){
+  if(canTalkTo(npc,2)){
+    destination=null;
+    showTownNpc(npc);
+    return true;
+  }
+  if(moveToAny(npcApproaches(npc,layout,player).map(approach=>({...approach,label:npc.name,waypoint:true,npc}))))return true;
+  setStatus('目前無法走到 '+npc.name+' 身邊。');
+  return false;
+}
+
+const movement = {
+  arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1],
+  arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0],
+};
+function manualStep() {
+  let sx = 0, sy = 0;
+  for (const key of held) {
+    sx += movement[key][0];
+    sy += movement[key][1];
+  }
+  const touch=joystick.direction;
+  sx=touch?.x??Math.sign(sx);
+  sy=touch?.y??Math.sign(sy);
+  if (!sx && !sy) return undefined;
+  const dx = Math.sign(sx - sy), dy = Math.sign(sx + sy);
+  const x = player.x + dx, y = player.y + dy;
+  if (canStep(districtView ?? layout, player.x, player.y, x, y)) return { x, y };
+  return undefined;
+}
+
+function renderAtlas() {
+  updateNpcNavLists();
+  const filter = atlasDistrict.value;
+  const query = atlasSearch.value.trim().toLocaleLowerCase();
+  const results = regions.filter(current =>
+    (!filter || current.district === Number(filter)) &&
+    (!query || [current.name, current.area, regionLabel(current), smallBossCatalog.get(current.id)?.name]
+      .join(' ').toLocaleLowerCase().includes(query)));
+  byId('atlas-summary').textContent = results.length + ' 張地圖 · 選取可直接勘查';
+  const cards = results.map(current => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'atlas-row';
+    button.dataset.region = current.id;
+    button.dataset.current = String(current.id === region.id);
+    const name = document.createElement('span');
+    const kind = document.createElement('span');
+    name.textContent = current.name;
+    kind.textContent = regionLabel(current);
+    const localBoss = smallBossCatalog.get(current.id);
+    if (localBoss) {
+      const title = document.createElement('small');
+      title.className = 'atlas-small-boss';
+      title.textContent = '小首領 · ' + localBoss.title;
+      name.append(title);
+    }
+    button.append(name, kind);
+    return button;
+  });
+  if (!cards.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = '沒有符合的地圖';
+    cards.push(empty);
+  }
+  atlasResults.replaceChildren(...cards);
+}
+
+function toggleAtlas(show) {
+  if(show&&(carriage.active||regionTransit||returnChannel.channel))return;
+  atlas.dataset.open = String(show);
+  byId('atlas-toggle').setAttribute('aria-expanded', String(show));
+  byId('atlas-scrim').hidden = !show;
+}
+
+function showBossAnnouncement(text,world){
+  const banner=byId('boss-announcement');
+  if(!banner.hidden&&banner.dataset.world==='true'&&!world)return;
+  clearTimeout(announcementTimer);
+  banner.dataset.world=String(world);
+  const message=document.createElement('span');message.textContent=text;
+  banner.replaceChildren(message);banner.hidden=false;
+  announcementTimer=setTimeout(()=>{banner.hidden=true;},world?10500:5200);
+}
+function announceBoss(record){
+  if(!record||!record.revivedAt||![MonsterTier.REGION_BOSS,MonsterTier.WORLD_BOSS].includes(record.tier)||
+      bossRegistry.time()-record.revivedAt>3500||announcedBosses.get(record.id)===record.seed)return;
+  announcedBosses.set(record.id,record.seed);
+  showBossAnnouncement(record.name+' 已在 '+getRegion(record.mapId).name+' 重生',record.tier===MonsterTier.WORLD_BOSS);
+}
+function showWorldContributions(){
+  const list=byId('world-contributions-rows'), owner=loot.tradeOwner??'local-player';
+  list.replaceChildren(...lastWorldResult.map(row=>{
+    const line=document.createElement('li'), label=document.createElement('strong'), detail=document.createElement('small');
+    label.textContent=row.id===owner?(nameFor(heroRole)||heroRole.name):getHeroRole(row.roleId)?.name??'參戰玩家';
+    detail.textContent='傷害 '+Math.round(row.damage).toLocaleString()+' · 治療 '+Math.round(row.healing).toLocaleString()+
+      ' · '+(row.share*100).toFixed(1)+'% · '+lootItems[row.chest].name+(row.delivered?'（已入背包）':'（待發送）');
+    line.append(label,detail);
+    if(row.id===owner&&!row.delivered){
+      const retry=document.createElement('button');retry.textContent='領取個人寶箱';retry.type='button';
+      retry.addEventListener('click',()=>{
+        const result=loot.awardWorldChest(row.receipt,row.chest,row.level);
+        if(['success','already'].includes(result.status)){
+          row.delivered=true;retry.remove();detail.textContent+=' · 已入背包';flushCharacter();
+        }
+      });
+      line.append(retry);
+    }
+    return line;
+  }));
+  grandDialog.close();byId('world-contributions').showModal();
+}
+
+function renderGrandRoster() {
+  const now = bossRegistry.time();
+  const coreSlots=coreZoneIds.flatMap(id=>bossRegistry.coreSlots(id));
+  const slots=bossRegistry.rosterSlots().filter(slot=>!getRegion(slot.mapId)?.core);
+  const countdown = slot => Math.max(0, Math.ceil((slot.readyAt - now) / 1000));
+  const key=[...coreSlots,...slots].map(slot=>slot.id+'/'+slot.mapId+'/'+countdown(slot)).join('|')+'/'+lastWorldResult.length;
+  if (key === rosterKey) return;
+  rosterKey = key;
+  const body=[];
+  if(lastWorldResult.length){
+    const button=document.createElement('button');button.type='button';button.className='atlas-row';
+    button.textContent='查看上次世界首領貢獻榜';button.dataset.contributions='true';body.push(button);
+  }
+  for(const tier of [MonsterTier.WORLD_BOSS,MonsterTier.REGION_BOSS,MonsterTier.MAP_BOSS]){
+    const heading=document.createElement('h3');heading.textContent=MonsterTierConfig[tier].label;body.push(heading);
+    for(const slot of coreSlots.filter(record=>record.tier===tier)){
+      const button=document.createElement('button'),name=document.createElement('strong'),note=document.createElement('span');
+      button.type='button';button.className='atlas-row';button.dataset.coreBoss=slot.id;button.disabled=Boolean(slot.readyAt);
+      name.textContent=slot.name;note.textContent=getRegion(slot.mapId).name+' · '+(slot.readyAt?'重生 '+formatBossWait(countdown(slot)):'存活中');
+      button.append(name,note);body.push(button);
+    }
+  }
+  for (const tier of ['world', 'grand']) {
+    const category = document.createElement('h3');
+    category.textContent=tier==='world'?'外海世界首領':'外海地區首領';
+    body.push(category);
+    for (const slot of slots.filter(item => item.tier === tier)) {
+      const type = rovingBossTemplates[slot.id], map = getRegion(slot.mapId);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.grand = slot.id;
+      button.className = 'atlas-row';
+      button.disabled = Boolean(slot.readyAt);
+      const name = document.createElement('strong'), location = document.createElement('span');
+      name.textContent = type.worldOrder ? type.worldOrder + '　' + type.name : type.name;
+      location.textContent = slot.readyAt ? '重生倒數 ' + formatBossWait(countdown(slot)) :
+        map.name + (type.worldOrder ? ' · Lv.' + type.level + ' · '  + MonsterTierConfig[MonsterTier.WORLD_BOSS].respawnMs/3600000 + ' 小時' : '');
+      button.append(name, location);
+      body.push(button);
+    }
+  }
+  grandList.replaceChildren(...body);
+}
+
+byId('grand-roster').addEventListener('click', () => {
+  held.clear();
+  rosterKey = '';
+  renderGrandRoster();
+  grandDialog.showModal();
+  rosterTimer?.();rosterTimer=visibleInterval(renderGrandRoster,1000);
+});
+grandDialog.addEventListener('close',()=>{rosterTimer?.();rosterTimer=undefined;});
+grandList.addEventListener('click', event => {
+  if(event.target.closest('[data-contributions]')){showWorldContributions();return;}
+  const coreId=event.target.closest('[data-core-boss]')?.dataset.coreBoss;
+  if(coreId){
+    const slot=coreZoneIds.flatMap(id=>bossRegistry.coreSlots(id)).find(record=>record.id===coreId);
+    if(!slot||slot.readyAt)return;
+    grandDialog.close();held.clear();
+    if(region.id!==slot.mapId){chooseCoreRoute(getRegion(slot.mapId));return;}
+    const point=slot.tier===MonsterTier.WORLD_BOSS?combat?.worldTarget:slot.tier===MonsterTier.REGION_BOSS?combat?.grandTarget:combat?.bossTarget;
+    if(point)moveTo({...point,waypoint:true});
+    return;
+  }
+  const button = event.target.closest('button[data-grand]');
+  if (!button || button.disabled) return;
+  const slot = bossRegistry.rosterSlots().find(candidate => candidate.id === button.dataset.grand);
+  if (!slot || slot.readyAt) return;
+  grandDialog.close();
+  held.clear();
+  const next=getRegion(slot.mapId);
+  if(next.core){
+    if(next===region&&combat?.worldTarget)moveTo({...combat.worldTarget,waypoint:true});else chooseCoreRoute(next);
+  }else setupRegion(next,undefined,undefined,slot.tier);
+});
+
+if(!sandbox)visibleInterval(()=>{
+  if(!region||document.hidden)return;
+  for(const id of coreZoneIds)for(const record of bossRegistry.coreSlots(id))announceBoss(record);
+},1000);
+
+const districts = new Map(regions.map(entry => [entry.district, entry.area]));
+atlasDistrict.replaceChildren(new Option('全部地區', ''), ...[...districts].map(([id, name]) => new Option(name, id)));
+byId('map-count').textContent = regions.length;
+atlasSearch.addEventListener('input', renderAtlas);
+atlasDistrict.addEventListener('change', renderAtlas);
+atlasResults.addEventListener('click', event => {
+  const button = event.target.closest('button[data-region]');
+  if (!button) return;
+  held.clear();
+  const next=getRegion(button.dataset.region);
+  if(next.core){chooseCoreRoute(next);return;}
+  setupRegion(next);
+  toggleAtlas(false);
+});
+byId('atlas-toggle').addEventListener('click',()=>toggleAtlas(atlas.dataset.open!=='true'));
+byId('minimap-toggle').addEventListener('click',openRegionRadar);
+byId('cancel-return').addEventListener('click',()=>clearReturnChannel('已取消回城。'));
+regionRadarCanvas.addEventListener('click',event=>{
+  const rect=regionRadarCanvas.getBoundingClientRect();
+  const {iso,camera}=radarCamera(regionRadarCanvas,region,player,true);
+  const screenX=(event.clientX-rect.left-regionRadarCanvas.clientLeft)*regionRadarCanvas.width/regionRadarCanvas.clientWidth;
+  const screenY=(event.clientY-rect.top-regionRadarCanvas.clientTop)*regionRadarCanvas.height/regionRadarCanvas.clientHeight;
+  let nearestNpc=null, nearestDistance=5;
+  for(const npc of [...layout.npcs,...fieldNpcs]){
+    const [npcX,npcY]=iso.worldToScreen(npc.x,npc.y,camera);
+    const distance=Math.hypot(npcX-screenX,npcY-screenY);
+    if(distance<nearestDistance){nearestNpc=npc;nearestDistance=distance;}
+  }
+  if(nearestNpc){regionRadar.close();meetTownNpc(nearestNpc);return;}
+  const projected=iso.screenToWorld(screenX,screenY,camera);
+  const x=Math.round(projected.x),y=Math.round(projected.y);
+  if(layout.getCell(x,y).blocked||!moveTo({x,y,label:x+' · '+y,waypoint:true})){
+    byId('region-map-status').textContent='這個座標不可抵達，請選擇可行走地面。';return;
+  }
+  regionRadar.close();requestFrame();
+});
+byId('atlas-close').addEventListener('click', () => toggleAtlas(false));
+byId('atlas-scrim').addEventListener('click', () => toggleAtlas(false));
+exitSelect.addEventListener('change', updateRouteButton);
+routeButton.addEventListener('click', () => {
+  if (combat?.player.hp === 0) return;
+  if(huntAnchor||huntPaused) stopHunt();
+  exitSelect.closest('details').open=false;
+  if (exitSelect.value.startsWith('npc-')) {
+    const npc = layout.npcs.find(npc => 'npc-' + npc.id === exitSelect.value);
+    if (npc) meetTownNpc(npc);
+    return;
+  }
+  if (exitSelect.value.endsWith('-trail')) {
+    const trail = exitSelect.value === 'world-trail' ? combat?.worldTarget :
+      exitSelect.value === 'grand-trail' ? combat?.grandTarget : combat?.bossTarget;
+    if (trail) moveTo({ ...trail, waypoint: true });
+    return;
+  }
+  if (exitSelect.value.startsWith('encounter-')) {
+    const encounter = combat?.targets[Number(exitSelect.value.slice('encounter-'.length))];
+    if (encounter) moveTo({ ...encounter, waypoint: true });
+    return;
+  }
+  if (exitSelect.value.startsWith('waypoint-')) {
+    const point = layout.waypoints[Number(exitSelect.value.slice('waypoint-'.length))];
+    if (point) moveTo({ ...point, waypoint: true });
+    return;
+  }
+  const exit = region.portals[Number(exitSelect.value)];
+  if (exit && exit.x === player.x && exit.y === player.y && !step) followPortal(exit);
+  else if (exit) moveTo(exit);
+});
+nearExit.addEventListener('click', () => {
+  const gate = gates.get(sortedKey(player.x, player.y));
+  if (gate && combat?.player.hp !== 0) followPortal(gate);
+});
+workerRoster.addEventListener('click', openWorkerRoster);
+byId('warehouse-visit-teleporter').addEventListener('click', () => {
+  const teleporter = layout.npcs.find(person => person.id === 'teleporter');
+  if (!teleporter || !npcDialog.open || byId('npc-warehouse').hidden) return;
+  npcDialog.close();
+  meetTownNpc(teleporter);
+});
+npcDialog.addEventListener('close', () => {
+  if (!npcDialog.open) {
+    portraitWorker = null;
+    economyPane.hide();
+    shopPane.hide();
+    warehousePane.hide();
+    teleportPane.hide();
+    npcEvents.hide();
+  }
+});
+capitalOverview.addEventListener('click', () => {
+  surveyingCapital = !surveyingCapital;
+  capitalOverview.setAttribute('aria-pressed', String(surveyingCapital));
+  capitalOverview.textContent = surveyingCapital ? '返回探索' : '城防全景';
+  updateCameraScale();
+  requestFrame();
+});
+
+scene.addEventListener('pointerdown', event => {
+  if(event.button!==0||carriage.onBoard||combat?.player.hp===0||regionTransit||returnChannel.channel)return;
+  if(groundAim){joystick.begin(event);return;}
+  harborNav=null;
+  const rect = scene.getBoundingClientRect();
+  const sx = (event.clientX - rect.left) / scale, sy = (event.clientY - rect.top) / scale;
+  const drop = visibleLoot.findLast(node => Math.hypot(node.sx - sx, node.sy - sy) <= 14);
+  if(drop&&lootPane.collect(region.id,displayedPlayer(performance.now()),drop.id))return;
+  const resource=visibleResources.findLast(node=>Math.hypot(node.sx-sx,node.sy-4-sy)<16);
+  if(resource){gatherAt(resource.resource);return;}
+  const post=visibleCarriagePost;
+  if(post&&Math.abs(post.sx-sx)<19&&sy>=post.sy-44&&sy<=post.sy+5){
+    stopHunt();stopManualAttack();meetTownNpc(post.carriagePost.carter);return;
+  }
+  const person=visibleNpcs.findLast(node=>Math.abs(node.sx-sx)<=21&&sy>=node.sy-84&&sy<=node.sy+4);
+  if(person){stopHunt();stopManualAttack();meetTownNpc(person.npc);return;}
+  const clicked = visibleMonsters.findLast(node => {
+    const size = monsterDrawSize(node.monster);
+    return Math.abs(node.sx - sx) <= 32 * size && sy >= node.sy - 58 * size && sy <= node.sy + 7;
+  });
+  if (clicked) {
+    const continuing=Boolean(manualFoe);
+    stopHunt();stopManualAttack();combat.select(clicked.monster);
+    if(clicked.monster.rank!=='boss'||clicked.monster.active){
+      if(continuing)beginManualAttack(clicked.monster);else attackNearby();
+    }
+    requestFrame();
+    return;
+  }
+  const at=performance.now();
+  const camera={...(surveyingCapital?region.spawn:displayedPlayer(at)),shake:combat?.feedback.camera(at,reducedMotion.matches)};
+  const projected = unproject(sx, sy, camera);
+  const target = { x: Math.round(projected.x), y: Math.round(projected.y) };
+  const { npc, footprint } = layout.getCell(target.x, target.y);
+  if (npc) {
+    meetTownNpc(npc);
+    return;
+  }
+  if (region.kind === 'settlement' && (footprint === 'town-center' || footprint === 'capital-keep')) {
+    const label = footprint === 'town-center' ? '城鎮中心' : '王城正門';
+    moveTo({ ...layout.waypoints.find(point => point.label === label), waypoint: true });
+    return;
+  }
+  const gate = gates.get(sortedKey(target.x, target.y));
+  if(!gate&&joystick.begin(event))return;
+  stopHunt();stopManualAttack();
+  if (gate && target.x === player.x && target.y === player.y && !step) followPortal(gate);
+  else moveTo(target);
+});
+
+addEventListener('keydown', event => {
+  if(!region)return;
+  if (document.querySelector('dialog[open]')) return;
+  if(event.key==='Escape'){toggleAtlas(false);clearGroundAim();stopManualAttack();if(returnChannel.channel)clearReturnChannel('已取消回城。');}
+  if(carriage.onBoard||returnChannel.channel||regionTransit)return;
+  if(atlas.dataset.open==='true')return;
+  if (event.target.closest('input, select, textarea') || event.altKey || event.ctrlKey || event.metaKey) return;
+  const key = event.key.toLowerCase();
+  if ((key===' '&&event.target.closest('button'))||(key==='shift'&&event.target.closest('#hero-skill-bar'))) return;
+  if(combat && /^[1-7]$/.test(key) && !event.repeat) {
+    event.preventDefault();castSkill(Number(key)-1);return;
+  }
+  if (combat && [' ', 'shift', 'r'].includes(key)) {
+    event.preventDefault();
+    if (key === ' ' && !event.repeat)toggleManualAttack();
+    if (key === 'shift' && !event.repeat) rollAway();
+    if (key==='r'&&!event.repeat)useQuickPotion('hp',performance.now());
+    return;
+  }
+  if (!Object.hasOwn(movement, key) || combat?.player.hp === 0) return;
+  event.preventDefault();
+  harborNav=null;
+  if(huntAnchor||huntPaused)stopHunt();
+  stopManualAttack();
+  held.add(key);
+  pathJob=null;
+  points = [];
+  destination = null;
+  requestFrame();
+});
+addEventListener('keyup', event => held.delete(event.key.toLowerCase()));
+addEventListener('blur',()=>{held.clear();joystick.cancel();clearGroundAim();requestFrame();});
+addEventListener('storage', () => {
+  if(!region)return;
+  loot.refresh();
+  combat?.refreshStats();
+  shopPane.refresh();
+  warehousePane.refresh();
+  teleportPane.refresh();
+  requestFrame();
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) requestFrame();
+});
+reducedMotion.addEventListener('change', requestFrame);
+
+visibleInterval(()=>{if(region){refreshFieldNpcs(loot.now());requestFrame();}},2000);
+
+const heroArtReady=Promise.all([
+  loadHeroArt(document.body.dataset.heroArt ?? './world-heroes.webp', heroRoles.length),
+  loadPixelBattle(document.body.dataset.pixelBattleArt ?? './world-pixel-battle.webp'),
+  loadSummonArt(document.body.dataset.summonArt ?? './world-summoned-jiangshi.webp'),
+]);
+if(saveManager&&!slotSession)await heroArtReady;
+else await Promise.all([heroArtReady,
+  loadLootArt(document.body.dataset.lootArt ?? './loot-icons-shop.webp'),
+  loadValleyTreeArt(document.body.dataset.treeArt ?? './valley-trees.png'),
+  loadValleyPlantArt(document.body.dataset.plantArt ?? './valley-plants.webp'),
+  loadValleyHouseArt(document.body.dataset.houseArt ?? './valley-houses.png'),
+  loadValleyRockArt(document.body.dataset.rockArt ?? './valley-rocks.png'),
+  loadValleyBridgeArt(document.body.dataset.bridgeArt ?? './valley-bridge-wood.webp'),
+  loadValleyGroundArt(document.body.dataset.groundArt ?? './valley-ground.webp'),
+  loadWorldGroundArt(document.body.dataset.worldGroundArt ?? './world-ground.webp'),
+  loadWorldHouseArt(document.body.dataset.worldHousesArt ?? './world-houses.webp'),
+  loadTownCenterArt(document.body.dataset.townCenterArt ?? './town-center.webp'),
+  loadTownWorkerArt(document.body.dataset.townWorkerArt ?? './town-workers.webp'),
+  loadCapitalArt(document.body.dataset.capitalKeepArt ?? './capital-keep.webp',
+    document.body.dataset.capitalMarketArt ?? './capital-market.webp'),
+  loadWorldPropArt(document.body.dataset.worldPropsArt ?? './world-props.webp'),
+  loadMonsterArt(monsterSpriteKeys.map(key => [key,
+    document.body.getAttribute('data-monster-' + key + '-art') ?? './world-monster-' + key + '-32.webp'])),
+]);
+function resizeRenderSurface(){
+  ratio=region?.core?renderBudget.resolution(width,height,devicePixelRatio):Math.min(devicePixelRatio,2.5);
+  const pixelsX=Math.round(width*ratio),pixelsY=Math.round(height*ratio);
+  if(scene.width!==pixelsX||scene.height!==pixelsY){scene.width=pixelsX;scene.height=pixelsY;}
+}
+new ResizeObserver(() => {
+  const rect = scene.getBoundingClientRect();
+  width = rect.width;
+  height = rect.height;
+  updateCameraScale();
+  resizeRenderSurface();
+  requestFrame();
+}).observe(scene);
+function flushCharacter(){
+  if(!slotSession||!region)return;
+  try{slotSession.flush();}catch{ /* Save indicator reports the storage error. */ }
+}
+
+const devConsole=mountBalanceConsole({sandbox,currentRole:()=>heroRole,daylightChanged(mode){
+  setDaylightMode(mode);requestFrame();
+},openLab(url){
+  location.hash=new URL(url).hash;location.reload();
+},changed(){
+  if(sandbox.rules.invincible&&combat)combat.player.hp=combat.player.maxHp;
+  updateLabReadout(performance.now());requestFrame();
+},spawn(kind){
+  if(!combat)return 0;
+  if(!combat.player.hp)enterBalanceArena(false);
+  stopHunt();stopManualAttack();held.clear();points=[];destination=null;step=null;joystick.cancel();
+  const count=sandbox.spawn(kind,player,heroFacing,combat,performance.now());
+  requestFrame();return count;
+}});
+
+function updateLabReadout(now){
+  const node=byId('balance-live');
+  node.hidden=!sandbox?.showTelemetry;
+  if(!node.hidden&&sandbox.telemetry){
+    const recent=sandbox.telemetry.recentDps(now);
+    node.textContent='近 5 秒 DPS '+recent.toLocaleString('zh-TW',{maximumFractionDigits:1})+'　總傷害 '+sandbox.telemetry.total.toLocaleString('zh-TW');
+  }
+}
+function enterBalanceArena(withDummy=true){
+  const {region:arena,layout:floor}=sandbox.arena;
+  setupRegion(arena,arena.spawn,floor,false,true);
+  if(withDummy)sandbox.spawn('dummy',player,heroFacing,combat,performance.now());
+}
+
+if(sandbox){
+  byId('balance-sandbox-badge').hidden=false;
+  byId('balance-reopen').addEventListener('click',devConsole.open);
+  byId('balance-exit').href=location.href.split('#')[0];
+  byId('atlas-toggle').hidden=true;
+  byId('radar-npc-navigation').closest('details').hidden=true;
+  enterBalanceArena(!sandbox.config.spawnWorld);
+  if(sandbox.config.spawnWorld)sandbox.spawn('dragon',player,heroFacing,combat,performance.now());
+}else if(saveManager&&!slotSession){
+  mountSaveLobby(saveManager,lobbyError);
+}else if(slotSession){
+  const saved=slotSession.data, dead=saved.currentHP===0;
+  const startRegion=dead?mainTown:getRegion(saved.currentZoneId)??mainTown;
+  const startLayout=createLayout(startRegion);
+  const at=dead?startRegion.spawn:{x:saved.gridX,y:saved.gridY};
+  slotSession.bind(()=>region?{
+    currentZoneId:carriage.current?.mode==='express'?carriage.current.region.id:region.id,
+    gridX:carriage.current?.mode==='express'?carriage.current.at.x:player.x,
+    gridY:carriage.current?.mode==='express'?carriage.current.at.y:player.y,
+    currentHP:combat?.player.hp??townVitals?.hp,currentMP:combat?.skills.mp??townVitals?.mp,
+  }:{});
+  setupRegion(startRegion,at,startLayout,false,dead,{hp:saved.currentHP,mp:saved.currentMP});
+  mountSaveSettings(saveManager,slotSession);
+  fieldGuide=mountFirstSteps(slotSession,{currentRegion:()=>region?.id,openBag:()=>byId('loot-open').click(),
+    travel:()=>chooseCoreRoute(getRegion('core-bamboo')),
+    findEnemy(){
+      if(region?.id!=='core-bamboo'){chooseCoreRoute(getRegion('core-bamboo'));return;}
+      const target=combat?.huntTarget(player,performance.now(),mob=>mob.tier===MonsterTier.NORMAL,player,Infinity);
+      if(target)moveTo({...target,waypoint:true});
+    },onComplete(){setStatus('初次遠征完成。往前探索青苔淺灘，收集材料和裝備。');gameAudio.play('quest',180);},
+  });
+  visibleInterval(flushCharacter,autosaveMs);
+  visibleInterval(refreshResearch,1000);
+  window.addEventListener('storage',refreshResearch);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshResearch();});
+  addEventListener('pagehide',flushCharacter);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)flushCharacter();});
+}else{
+  const startRegion=getRegion(mode.startRegion)??mainTown;
+  const startLayout=createLayout(startRegion);
+  const trialNpc=warehouseTrial||teleportTrial?'warehouse':shopTrial?'merchant':null;
+  // The skill trial starts beside the central field encounter.
+  const trialEntry=heroTrial&&startRegion.id==='zone-01-field-5'?{x:259,y:257}:
+    startLayout.npcs.find(npc=>npc.id===trialNpc)?.approach;
+  const startBossMode=mode.startNearBoss;
+  setupRegion(startRegion,trialEntry,startLayout,startBossMode==='true'?true:startBossMode);
+  if(heroTrial)heroRoster.open();
+}

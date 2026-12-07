@@ -1,0 +1,44 @@
+export const MonsterTier=Object.freeze({
+  NORMAL:'NORMAL',ELITE:'ELITE',MAP_BOSS:'MAP_BOSS',REGION_BOSS:'REGION_BOSS',WORLD_BOSS:'WORLD_BOSS',
+});
+const {NORMAL,ELITE,MAP_BOSS,REGION_BOSS,WORLD_BOSS}=MonsterTier;
+const minute=60_000;
+export const MonsterTierConfig=Object.freeze({
+  [NORMAL]:{label:'一般怪',size:1,respawnMs:15_000,loot:'normal',color:'#eb635a',quota:10,bountyGold:60,bountyXp:150},
+  [ELITE]:{label:'精英怪',size:1.25,respawnMs:2*minute,loot:'elite',color:'#66bcff',quota:3,bountyGold:140,bountyXp:420},
+  [MAP_BOSS]:{label:'地圖首領',size:1.5,respawnMs:10*minute,loot:'small',color:'#c586ff',quota:1,bountyGold:260,bountyXp:850},
+  [REGION_BOSS]:{label:'地區首領',size:1.8,respawnMs:30*minute,loot:'grand',color:'#ff685a',quota:1,bountyGold:520,bountyXp:1800},
+  [WORLD_BOSS]:{label:'世界首領',size:2.4,respawnMs:120*minute,loot:'world',color:'#af6eff',quota:1,bountyGold:1200,bountyXp:4200},
+});
+const legacy={normal:NORMAL,elite:ELITE,small:MAP_BOSS,grand:REGION_BOSS,world:WORLD_BOSS,boss:MAP_BOSS};
+export function monsterTier(mob){
+  return Object.hasOwn(MonsterTierConfig,mob?.tier)?mob.tier:legacy[mob?.bossTier??mob?.rank]??NORMAL;
+}
+export const tierConfig=mob=>MonsterTierConfig[monsterTier(mob)];
+export const avoidsTier=(mob,enabled)=>enabled&&[REGION_BOSS,WORLD_BOSS].includes(monsterTier(mob));
+export const immovableMonster=mob=>[MAP_BOSS,REGION_BOSS,WORLD_BOSS].includes(monsterTier(mob));
+export const regionBossPoise=mob=>Math.round(90+mob.level*4);
+export const poiseBreakMs=3000;
+export const poiseBreakDamage=1.35;
+
+export class WorldBossContributions {
+  #scores=new Map();
+  add(id,roleId,kind,amount){
+    if(id==null||!['damage','healing'].includes(kind)||!Number.isFinite(amount)||amount<=0)return;
+    let entry=this.#scores.get(id);
+    if(!entry){entry={id,roleId,damage:0,healing:0};this.#scores.set(id,entry);}
+    entry[kind]+=amount;
+  }
+  clear(){this.#scores.clear();}
+  ranking(){
+    const rows=[...this.#scores.values()].map(entry=>({...entry,score:entry.damage+entry.healing*.5}));
+    const total=rows.reduce((sum,row)=>sum+row.score,0);
+    return rows.sort((a,b)=>b.score-a.score).map((row,index)=>{
+      const share=row.score/total;
+      // A healer or late arrival still gets a personal chest.
+      const grade=share>=.30?'gold':share>=.10?'silver':'bronze';
+      return {...row,share,rank:index+1,chest:'world_cache_'+grade};
+    });
+  }
+}
+

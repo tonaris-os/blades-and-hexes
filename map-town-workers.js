@@ -1,0 +1,16 @@
+export const workerJobs = [
+  { id: 'wood', title: '伐木工', task: '修枝備料', period: 1333,
+    home: [-7, -4], capitalHome: [-14, -9], detail: '順著木紋修枝，再把整理好的木料送往工地。' },
+  { id: 'mine', title: '礦工', task: '敲選礦石', period: 1800,
+    home: [6, -5], capitalHome: [13, -6], detail: '礦石先在這裡分揀。結實的石料留給砌牆，其餘送往熔爐。' },
+  { id: 'farm', title: '農夫', task: '整畦鋤草', period: 4000,
+    home: [5, 5], capitalHome: [13, 8], detail: '這一畦先鬆土，再沿著畦線澆水。成熟的作物會裝箱送往市集。' },
+  { id: 'forage', title: '採集員', task: '採摘草果', period: 2333,
+    home: [-5, 6], capitalHome: [-9, 5], detail: '把可用的葉、果實和纖維分開放。今天這籃會送到鎮上的藥草師手裡。' },
+  { id: 'hunt', title: '獵人', task: '辨認獸跡', period: 2000,
+    home: [3, -8], capitalHome: [-9, -13], detail: '我會先辨認獸跡和風向，再決定下一趟從哪條城門出去。' },
+  { id: 'build', title: '建築工', task: '整修木架', period: 1833,
+    home: [8, 2], capitalHome: [9, -2], detail: '這裡在整修下一段木架。定位完成後，再把鬆動的榫接固定。' },
+  { id: 'haul', title: '搬運工', task: '整理貨箱', period: 2500,
+    home: [-9, 3], capitalHome: [-18, 2], detail: '先把貨箱逐個核對，接著依送貨路線分堆。下一批會交給市集的行商。' },
+];

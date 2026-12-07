@@ -1,0 +1,352 @@
+import { cleanTutorialStep,tutorialLength } from './map-first-steps.js';
+import { audioSettingsKey,cleanAudioSettings } from './map-audio-settings.js';
+import { getHeroRole, heroRoles, defaultHeroRole } from './map-hero-roles.js';
+import { getRegion, mainTown } from './map-world.js';
+import { heroProfile, heroStatKeys, startAttribute, statLayoutVersion, xpCurveVersion, createHeroProgression } from './map-hero-progression.js';
+import { createSkillLoadouts } from './map-skill-loadout.js';
+import { skillsFor } from './map-hero-skills.js';
+import { masteryState } from './map-skill-mastery.js';
+import { loadHuntPreferences } from './map-hunt-settings.js';
+import { normalizeLootSave } from './map-loot.js';
+import { cleanTradeMarket } from './map-player-trade.js';
+
+import { cleanTomeLibrary } from './map-universal-tomes.js';
+import { cleanAccountResearch,ResearchQueueManager } from './map-research.js';
+
+export const saveVersion=7;
+const accountKey='xuanchao-account-v1';
+export const autosaveMs=30_000;
+export const slotIds=Object.freeze([1,2,3,4]);
+export const activeHeroKey='xuanchao-active-hero-v1';
+export const heroNameKey=id=>'xuanchao-hero-name-v1-'+id;
+const slotKey=slot=>'xuanchao-save-slot-v2:'+slot;
+const legacyMigrated='xuanchao-save-legacy-migrated';
+const progressKey=id=>'xuanchao-role-progress-v1-'+id;
+const hotbarKey=id=>'xuanchao-skill-loadout-v1-'+id;
+const lootKey='xuanchao-adventure-loot-v1';
+const huntKey='xuanchao-hunting-v1';
+const zoneKey='xuanchao-zone-progress-v1';
+const bossKey='xuanchao-boss-slot-v1:';
+const auxiliaryKeys=[zoneKey,'xuanchao-grand-roster-v1','xuanchao-core-bosses-v1'];
+const maxCodeSize=1_200_000;
+const starterBag=[{id:'red_potion',rarity:'common',level:1,quantity:5},{id:'blue_potion',rarity:'common',level:1,quantity:3}];
+
+function fail(message){throw new Error(message);}
+function record(value){return value&&typeof value==='object'&&!Array.isArray(value)?value:{};}
+function parse(raw){
+  if(typeof raw!=='string')return null;
+  try{return JSON.parse(raw);}catch{return null;}
+}
+function uint(value,fallback=0){return Number.isSafeInteger(value)&&value>=0?value:fallback;}
+function vitals(value,fallback){return Number.isFinite(value)&&value>=0?Math.min(1_000_000,Math.floor(value)):fallback;}
+export function cleanName(value){
+  return typeof value==='string'?[...value.normalize('NFC').replace(/[\p{Cc}\p{Cf}]/gu,'').trim()].slice(0,20).join(''):'';
+}
+function requireSlot(slot){if(!slotIds.includes(slot))fail('角色欄位須為 1～4。');}
+function ownsKey(key,id){
+  return [lootKey,huntKey,audioSettingsKey,progressKey(id),hotbarKey(id),heroNameKey(id),activeHeroKey,...auxiliaryKeys].includes(key)||
+    (key.startsWith(bossKey)&&Boolean(getRegion(key.slice(bossKey.length))));
+}
+function readable(key,modules){return Object.hasOwn(modules,key)?modules[key]:null;}
+function saveItem(item){const {enchant,...rest}=item;return enchant===undefined?rest:{...rest,enchantLevel:enchant};}
+function lootItem(item){return {...record(item),id:item?.id??item?.templateId,uid:item?.uid??item?.uuid,
+  enchant:item?.enchantLevel??item?.enchant};}
+function identity(slot){return globalThis.crypto?.randomUUID?.()??'trade-'+slot+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);}
+function gearIdentifier(value){return typeof value==='string'?value:value?.uid??value?.uuid;}
+
+function saveRecord(input, slot, now){
+  const source=record(input), role=getHeroRole(source.classId??source.role);
+  if(!role)fail('存檔職業無法辨識。');
+  const id=role.id, pk=progressKey(id), hk=hotbarKey(id), nk=heroNameKey(id);
+  const modules=Object.fromEntries(Object.entries(record(source.modules))
+    .filter(([key,value])=>ownsKey(key,id)&&typeof value==='string'));
+  const read=key=>readable(key,modules);
+  const characterName=cleanName(source.characterName??source.name??read(nk))||role.name;
+
+  const picked=parse(read(pk));
+  const spending=heroStatKeys.map(key=>Math.max(0,uint(source.baseStats?.[key],startAttribute)-startAttribute));
+  const raw=picked??{statVersion:statLayoutVersion,xp:uint(source.exp??source.xp),spent:spending,xpCurveVersion};
+  const migrated=createHeroProgression({getItem:()=>JSON.stringify(raw),setItem(){}}).profile(role);
+  const progress={xpCurveVersion,statVersion:statLayoutVersion,xp:migrated.xp,spent:migrated.spent,resetReceipt:migrated.resetReceipt,npcXpReceipt:migrated.npcXpReceipt};
+
+  const legacyLoot=parse(read(lootKey));
+  const items=Array.isArray(source.inventoryItems)?source.inventoryItems.map(lootItem):[];
+  const gear=record(source.equippedItems);
+  for(const candidate of Object.values(gear)){
+    const uid=gearIdentifier(candidate);
+    if(uid&&typeof candidate==='object'&&!items.some(item=>item.uid===uid))items.push(lootItem(candidate));
+  }
+  const savedLoot=normalizeLootSave(legacyLoot??{wallet:uint(source.gold),bag:items,
+    unlockedTomes:source.unlockedTomes,equippedTomeSlots:source.equippedTomeSlots,npcProgress:source.npcProgress,unlockedStations:source.unlockedStations,
+    training:{[id]:record(source.learnedSkills)},equipped:{[id]:Object.fromEntries(
+      Object.entries(gear).map(([position,value])=>[position,gearIdentifier(value)]))}},now,roleId=>roleId===id?migrated.level:Infinity);
+  // New characters start with the same consumables as the normal exploration entry.
+  Object.assign(savedLoot,cleanTomeLibrary(savedLoot.unlockedTomes,savedLoot.equippedTomeSlots,migrated.level,savedLoot.equippedTomeSlots.length>4));
+  const equippedItems=Object.fromEntries(Object.entries(savedLoot.equipped[id]??{}).map(([position,uid])=>
+    [position,saveItem(savedLoot.bag.find(item=>item.uid===uid))]));
+  const learnedSkills={};
+  const training=savedLoot.training[id]??{};
+  for(const skillId of new Set([...skillsFor(role).map(skill=>skill.id),...Object.keys(training)])){
+    const entry=masteryState(id,skillId,training[skillId]);
+    if(entry?.rank)learnedSkills[skillId]={rank:entry.rank,practice:entry.practice};
+  }
+
+  const storedLoadout=parse(read(hk))??source.hotbarSlots??null;
+  const loadouts=createSkillLoadouts({getItem:()=>JSON.stringify(storedLoadout)});
+  const active=loadouts.preset(role);
+  const slotSkills=()=>loadouts.get(role).map(skill=>skill.id);
+  const hotbarSlots=slotSkills(), bars={[active]:hotbarSlots};
+  const other=active==='hunt'?'boss':'hunt';
+  loadouts.setPreset(role,other);
+  bars[other]=slotSkills();
+
+  const tutorialStep=cleanTutorialStep(source.tutorialStep,source.tutorialSeen);
+  const audioSettings=cleanAudioSettings(parse(read(audioSettingsKey))??source.audioSettings);
+  const hunt=parse(read(huntKey))??record(source.autoCombatSettings);
+  const settings=loadHuntPreferences({getItem:()=>JSON.stringify(hunt)});
+  const autoCombatSettings={range:settings.range,avoidMajorBosses:settings.avoidMajorBosses,potions:settings.potions,skills:skillsFor(role)
+    .map(skill=>skill.id).filter(skillId=>settings.enabled(skillId))};
+  const zone=getRegion(source.currentZoneId??source.zoneId)??mainTown;
+  const gridX=uint(source.gridX,zone.spawn.x), gridY=uint(source.gridY,zone.spawn.y);
+  const validPosition=gridX<zone.width&&gridY<zone.height;
+  const profile=heroProfile(role,progress,{},()=>0,savedLoot,Object.fromEntries(Object.entries(equippedItems).map(([slot,item])=>[slot,lootItem(item)])));
+  return {
+    saveVersion,slotId:slot,tradeIdentity:typeof source.tradeIdentity==='string'&&/^[a-z0-9-]{1,80}$/.test(source.tradeIdentity)?source.tradeIdentity:'legacy-'+slot,
+    characterName,classId:id,level:profile.level,exp:profile.xp,gold:savedLoot.wallet,
+    availableAP:profile.remaining,baseStats:profile.baseAttributes,currentHP:vitals(source.currentHP,profile.maxHp),
+    currentMP:vitals(source.currentMP,profile.maxMp),learnedSkills,hotbarSlots,autoCombatSettings,audioSettings,equippedItems,
+    unlockedTomes:savedLoot.unlockedTomes,equippedTomeSlots:savedLoot.equippedTomeSlots,npcProgress:savedLoot.npcProgress,
+    unlockedStations:savedLoot.unlockedStations,inventoryItems:savedLoot.bag.map(saveItem),currentZoneId:zone.id,gridX:validPosition?gridX:zone.spawn.x,
+    gridY:validPosition?gridY:zone.spawn.y,tutorialStep,tutorialSeen:tutorialStep===tutorialLength,updatedAt:uint(source.updatedAt,now),
+    revision:uint(source.revision),
+    modules:{...modules,[activeHeroKey]:id,[nk]:characterName,[pk]:JSON.stringify(progress),
+      [lootKey]:JSON.stringify(savedLoot),[audioSettingsKey]:JSON.stringify(audioSettings),[hk]:JSON.stringify({active,bars}),[huntKey]:JSON.stringify(autoCombatSettings)},
+  };
+}
+
+function decode(raw){
+  if(typeof raw!=='string'||!raw.trim()||raw.length>maxCodeSize)fail('存檔代碼空白或超出大小限制。');
+  try{
+    const data=Uint8Array.from(atob(raw.trim()),char=>char.charCodeAt(0));
+    return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(data));
+  }catch{fail('存檔代碼格式不正確。');}
+}
+function checked(value){
+  const version=value?.saveVersion??1;
+  if(!Number.isSafeInteger(version)||version<1)fail('存檔版本格式不正確。');
+  if(version>saveVersion)fail('存檔來自較新的遊戲版本。');
+  if(!getHeroRole(value?.classId??value?.role))fail('存檔職業無法辨識。');
+  return value;
+}
+function encode(value){
+  const bytes=new TextEncoder().encode(JSON.stringify(value));
+  let text='';
+  for(let offset=0;offset<bytes.length;offset+=8192)text+=String.fromCharCode(...bytes.subarray(offset,offset+8192));
+  const code=btoa(text);
+  if(code.length>maxCodeSize)fail('此存檔已超過備份代碼大小限制。');
+  return code;
+}
+
+export class SaveManager {
+  constructor(storage,{now=Date.now,status=()=>{}}={}){
+    Object.assign(this,{storage,now,status});
+  }
+
+  requireStorage(){
+    if(!this.storage)fail('瀏覽器目前無法使用本機存檔。');
+    return this.storage;
+  }
+
+  raw(slot){
+    requireSlot(slot);
+    const storage=this.requireStorage(),account=parse(storage.getItem(accountKey));
+    return account?.pending?.slot===slot&&typeof account.pending.raw==='string'?account.pending.raw:storage.getItem(slotKey(slot));
+  }
+
+  inspect(slot){
+    const raw=this.raw(slot);
+    if(raw===null)return {slot,state:'empty'};
+    try{return {slot,state:'ready',data:saveRecord(checked(parse(raw)),slot,this.now())};}
+    catch(error){return {slot,state:'invalid',message:error.message};}
+  }
+
+  list(){return slotIds.map(slot=>this.inspect(slot));}
+
+  account(){
+    const raw=this.requireStorage().getItem(accountKey);
+    if(raw===null)return {revision:0,sharedStorage:[],tradeMarket:cleanTradeMarket(),...cleanAccountResearch(),pending:null};
+    const saved=parse(raw);
+    if(!saved||!Array.isArray(saved.sharedStorage))fail('帳號共用倉庫存檔無法讀取。');
+    const transaction=saved.pending;
+    if(transaction&&(!slotIds.includes(transaction.slot)||typeof transaction.raw!=='string'))fail('共用倉庫轉移紀錄無法讀取。');
+    return {revision:uint(saved.revision),sharedStorage:normalizeLootSave({warehouse:saved.sharedStorage},this.now()).warehouse,
+      tradeMarket:cleanTradeMarket(saved.tradeMarket),...cleanAccountResearch(saved),pending:transaction??null};
+  }
+
+  settleAccount(account){
+    if(!account){
+      const raw=parse(this.requireStorage().getItem(accountKey));
+      if(!raw?.pending)return;
+      account=this.account();
+    }
+    if(!account.pending)return;
+    const storage=this.requireStorage(),{slot,raw}=account.pending;
+    if(storage.getItem(slotKey(slot))!==raw)storage.setItem(slotKey(slot),raw);
+    storage.setItem(accountKey,JSON.stringify({...account,pending:null}));
+  }
+
+  settleResearch(){
+    const current=this.account(),result=ResearchQueueManager.settle(current,this.now());
+    if(!result.completed.length)return {revision:current.revision,...result.account};
+    this.settleAccount(current);
+    const next={...current,...result.account,pending:null,revision:current.revision+1};
+    this.requireStorage().setItem(accountKey,JSON.stringify(next));
+    return {revision:next.revision,...result.account};
+  }
+
+  writeShared(slot,draft,expectedRaw,{items,market,research,revision}){
+    const storage=this.requireStorage();
+    const current=this.account();
+    if(current.revision!==revision||this.raw(slot)!==expectedRaw)fail('帳號資料已更新，請重新確認。');
+    if(items?.length>40)fail('共用倉庫已滿。');
+    this.settleAccount(current);
+    const updated=saveRecord({...draft,updatedAt:this.now(),revision:uint(parse(expectedRaw)?.revision)+1},slot,this.now());
+    const raw=JSON.stringify(updated);
+    // A single browser storage write makes both sides of the transfer authoritative.
+    const account={revision:revision+1,sharedStorage:items??current.sharedStorage,tradeMarket:market??current.tradeMarket,
+      ...cleanAccountResearch(research??current),pending:{slot,raw}};
+    storage.setItem(accountKey,JSON.stringify(account));
+    try{this.settleAccount(account);}catch{ /* The journal is already durable and is retried on the next write. */ }
+    return {updated,raw};
+  }
+
+  write(slot,draft,expectedRaw){
+    const storage=this.requireStorage();
+    this.settleAccount();
+    if(this.raw(slot)!==expectedRaw)fail('此欄位已在另一個視窗更新，請返回大廳重新載入。');
+    const updated=saveRecord({...draft,updatedAt:this.now(),revision:uint(parse(expectedRaw)?.revision)+1},slot,this.now());
+    const raw=JSON.stringify(updated);
+    storage.setItem(slotKey(slot),raw);
+    return {updated,raw};
+  }
+
+  create(slot,classId,name){
+    const current=this.raw(slot);
+    if(current!==null)fail('這個角色欄位已有存檔。');
+    if(!cleanName(name))fail('請輸入角色名稱。');
+    const draft={classId,characterName:cleanName(name),inventoryItems:starterBag,tradeIdentity:identity(slot)};
+    return this.write(slot,draft,current).updated;
+  }
+
+  migrateLegacy(){
+    const storage=this.requireStorage();
+    if(storage.getItem(legacyMigrated))return;
+    if(this.list().every(entry=>entry.state==='empty')){
+      const oldRole=getHeroRole(storage.getItem(activeHeroKey));
+      const hasRole=role=>Boolean(cleanName(storage.getItem(heroNameKey(role.id)))||
+        parse(storage.getItem(progressKey(role.id)))?.xp>0);
+      const existing=heroRoles.find(hasRole);
+      const loot=parse(storage.getItem(lootKey)??storage.getItem('xuanchao-hero-trial-v1'));
+      const role=oldRole??existing??(loot?.bag?.length||loot?.wallet?defaultHeroRole:null);
+      if(role){
+        const id=role.id, modules={};
+        for(let index=0;index<storage.length;index++){
+          const key=storage.key(index);
+          if(key&&ownsKey(key,id))modules[key]=storage.getItem(key);
+        }
+        if(loot&&!modules[lootKey])modules[lootKey]=JSON.stringify(loot);
+        this.write(1,{classId:id,modules,inventoryItems:starterBag,tutorialSeen:true},null);
+      }
+    }
+    storage.setItem(legacyMigrated,'1');
+  }
+
+  open(slot){
+    let raw=this.raw(slot);
+    if(!raw)fail('找不到這個角色欄位。');
+    let data=saveRecord(checked(parse(raw)),slot,this.now());
+    let capture=()=>({}), frozen=false;
+    const commit=(modules=data.modules,extra={},shared=null)=>{
+      if(frozen)fail('存檔已停用，請回到大廳重新選擇角色。');
+      try{
+        this.status('saving');
+        const draft={...data,...capture(),...extra,modules};
+        const {updated,raw:nextRaw}=shared?this.writeShared(slot,draft,raw,shared):this.write(slot,draft,raw);
+        data=updated;raw=nextRaw;
+        return true;
+      }catch(error){
+        this.status('error',error.message);
+        throw error;
+      }
+    };
+    const storage={
+      getItem:key=>readable(key,data.modules),
+      setItem:(key,value)=>{
+        if(!ownsKey(key,data.classId))return;
+        const fields=key===heroNameKey(data.classId)?{characterName:cleanName(value)}:{};
+        commit({...data.modules,[key]:String(value)},fields);
+      },
+    };
+    const thisManager=this;
+    return {
+      slot,storage,get data(){return data;},
+      get sharedStorage(){const account=thisManager.account();return {items:account.sharedStorage,revision:account.revision};},
+      commitShared(next,items,revision){return commit({...data.modules,[lootKey]:JSON.stringify(next)},{},{items,revision});},
+      get tradeMarket(){const account=thisManager.account();return {market:account.tradeMarket,revision:account.revision,vault:account.sharedStorage};},
+      commitTrade(next,market,revision){return commit({...data.modules,[lootKey]:JSON.stringify(next)},{},{market,revision});},
+      get research(){return thisManager.settleResearch();},
+      commitResearch(next,research,revision){return commit({...data.modules,[lootKey]:JSON.stringify(next)},{},{research,revision});},
+      commitCarriageTravel(next,currentZoneId,at){return commit({...data.modules,[lootKey]:JSON.stringify(next)},
+        {currentZoneId,gridX:at.x,gridY:at.y});},
+      bind(fn){capture=fn;},flush(){return commit();},
+      setTutorialStep(step){return commit(data.modules,{tutorialStep:Math.max(data.tutorialStep,cleanTutorialStep(step))});},
+      dismissTutorial(){return commit(data.modules,{tutorialStep:tutorialLength,tutorialSeen:true});},
+      detach(){frozen=true;},
+    };
+  }
+
+  export(slot){
+    const entry=this.inspect(slot);
+    if(entry.state!=='ready')fail('這個角色欄位沒有可匯出的存檔。');
+    return encode(entry.data);
+  }
+
+  previewImport(code,slot){
+    requireSlot(slot);
+    return saveRecord(checked(decode(code)),slot,this.now());
+  }
+
+  import(code,slot,confirmOverwrite){
+    const data=this.previewImport(code,slot);
+    const raw=this.raw(slot);
+    if(raw!==null&&this.confirmation(slot)!==confirmOverwrite)fail('覆寫必須輸入欄位的確認文字。');
+    if(raw!==null)this.checkTradeEscrow(parse(raw)?.tradeIdentity??'legacy-'+slot);
+    const account=this.account();
+    const held=[...account.sharedStorage,...account.tradeMarket.offers.map(offer=>offer.item),...account.tradeMarket.peer.bag];
+    const settled=account.tradeMarket.history.filter(row=>row.item.uid&&!row.sim).map(row=>row.item.uuid);
+    for(const entry of this.list())if(entry.slot!==slot&&entry.state==='ready')
+      held.push(...entry.data.inventoryItems.filter(item=>settled.includes(item.uuid)));
+    const occupied=new Set(held.flatMap(item=>item.uid?[item.uid,item.uuid]:[]));
+    if(data.inventoryItems.some(item=>item.uid&&(occupied.has(item.uid)||occupied.has(item.uuid))))
+      fail('匯入的裝備仍在其他角色、共用倉庫或交易所。');
+    return this.write(slot,{...data,tradeIdentity:identity(slot)},raw).updated;
+  }
+
+  checkTradeEscrow(owner){
+    const {tradeMarket}=this.account();
+    if(tradeMarket.offers.some(row=>row.seller===owner)||tradeMarket.history.some(row=>row.seller===owner&&!row.claimed))
+      fail('請先下架寄售品並領取拍賣行貨款。');
+  }
+
+  confirmation(slot){
+    return this.inspect(slot).data?.characterName??('刪除第'+slot+'號');
+  }
+
+  remove(slot,typed){
+    if(this.raw(slot)===null||typed!==this.confirmation(slot))fail('確認文字不符，角色已保留。');
+    this.checkTradeEscrow(parse(this.raw(slot))?.tradeIdentity??'legacy-'+slot);
+    this.settleAccount();
+    this.requireStorage().removeItem(slotKey(slot));
+  }
+}
+

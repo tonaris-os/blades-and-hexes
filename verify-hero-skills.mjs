@@ -1,0 +1,359 @@
+import assert from 'node:assert/strict';
+import { skillsFor } from './map-hero-skills.js';
+import { createEnemyStatusState, createHeroSkills } from './map-hero-skill-combat.js';
+import { heroProfile, heroXpAt, statLayoutVersion } from './map-hero-progression.js';
+import { heroRoles } from './map-hero-roles.js';
+import { heroDirections, heroHeadingOf } from './map-hero-art.js';
+
+const hero={x:2,y:2};
+function harness(role,{safe=()=>false,clear=()=>true,count=3,initialMp,strainByRole,profile,alliesAt,random=()=>.5}={}) {
+  const player={hp:111,maxHp:210,level:20,profile};
+  const monsters=Array.from({length:count},(_,i)=>({x:4.15+i*.16,y:2+(i%3-1)*.21,hp:10000,attrs:{armor:12},family:'wisp',rank:'normal'}));
+  const hits=[];
+  const engine=createHeroSkills({player,roleAt:()=>role,selectedAt:()=>monsters[0],unitsAt:()=>monsters,
+    positionAt:mob=>mob,safe,clear,initialMp,strainByRole,alliesAt,random,notify(){},hurt(mob,amount,time,color){ mob.hp-=amount;hits.push([mob,amount,time,color]); }});
+  const run=(start,end,step=24)=>{
+    for(let n=start;n<=end;n+=step) engine.update(n,hero);
+  };
+  return {player,monsters,engine,hits,run};
+}
+for(const role of heroRoles) {
+  const loadout=skillsFor(role);
+  assert.equal(loadout.length,10);
+  for(const [slot,skill] of loadout.entries()){
+    const h=harness(role);
+    h.run(0,90);
+    if(skill.consume||skill.requiresSummon){
+      assert.ok(h.engine.cast(1,hero,100).spec);
+      h.run(110,1000);
+      assert.equal(h.engine.summons.length,2);
+    }
+    const start=skill.consume||skill.requiresSummon?1040:100;
+    const mpBeforeCast=h.engine.mp;
+    const result=h.engine.cast(slot,hero,start);
+    assert.equal(result.spec?.name,skill.name,role.id+' '+JSON.stringify(result));
+    assert.equal(h.engine.readyAt(slot),start+skill.cooldown);
+    assert.equal(h.engine.mp,mpBeforeCast-skill.mp,skill.name);
+    h.run(start,start+skill.windup);
+    if(skill.power) assert.ok(h.hits.length>0||h.engine.motion.lock>start+skill.windup);
+    h.run(start+skill.windup,start+skill.windup+Math.max(2400,(skill.hits??1)*112+240));
+    if(skill.power) assert.ok(h.hits.length>=1,skill.name);
+    if(skill.heal) assert.ok(h.player.hp>111,skill.name);
+    if(skill.summon) assert.equal(h.engine.summons.length,skill.summon);
+    if(skill.consume) assert.equal(h.engine.summons.length,1);
+  }
+}
+const tao=harness(heroRoles.find(role=>role.id==='taoist'));
+assert.match(tao.engine.cast(2,hero,0).error,/需要/);
+assert.ok(tao.engine.cast(1,hero,100).spec);
+tao.run(130,3600);
+assert.equal(tao.engine.summons.length,2);
+assert.ok(tao.hits.length>=2);
+assert.ok(tao.engine.summons.every(pet=>pet.expires>=90000));
+tao.run(90533,91000);
+assert.equal(tao.engine.summons.length,0);
+const hexer=harness(heroRoles.find(role=>role.id==='hexer'));
+hexer.engine.cast(0,hero,100);
+hexer.run(100,780);
+assert.equal(hexer.engine.status(hexer.monsters[0],'exposed',760),.28);
+hexer.engine.cast(1,hero,800);
+hexer.run(800,6990);
+assert.equal(hexer.hits.filter(hit=>hit[0]===hexer.monsters[0]).length,7);
+hexer.engine.cast(2,hero,7000);
+hexer.run(7000,7930);
+assert.equal(hexer.engine.status(hexer.monsters[0],'weaken',7800),.25);
+assert.equal(hexer.engine.status(hexer.monsters[0],'slow',7800),.35);
+const knight=harness(heroRoles.find(role=>role.id==='knight'),{count:12});
+knight.engine.cast(1,hero,100);
+knight.run(100,600);
+assert.equal(knight.engine.buff('guard',600),.55);
+assert.equal(knight.engine.buff('guard',3500),0);
+knight.engine.cast(3,hero,3600);
+knight.run(3600,4150);
+assert.equal(knight.monsters.filter(mob=>knight.engine.status(mob,'taunt',4150)).length,10);
+assert.equal(knight.engine.supportEffects.filter(effect=>effect.type==='mark'&&effect.kind==='taunt').length,10);
+assert.equal(knight.engine.supportEffects.find(effect=>effect.type==='range')?.radius,6.5);
+const priest=harness(heroRoles.find(role=>role.id==='priest'),{initialMp:50});
+priest.player.hp=205;
+priest.engine.cast(0,hero,100);
+priest.engine.update(449,hero);
+assert.equal(priest.engine.supportEffects.length,0);
+priest.engine.update(450,hero);
+assert.equal(priest.engine.supportEffects.find(effect=>effect.type==='heal')?.amount,5);
+assert.equal(priest.player.hp,210);
+priest.player.hp=90;
+priest.engine.cast(6,hero,800);
+for(let time=800;time<=5150;time+=50)priest.engine.update(time,hero);
+assert.equal(priest.player.hp,149);
+assert.equal(priest.engine.supportState(5150).find(effect=>effect.type==='renew'),undefined);
+assert.ok(priest.engine.supportEffects.some(effect=>effect.type==='fade'&&effect.kind==='renew'));
+priest.engine.cast(8,hero,5200);
+priest.engine.update(5550,hero);
+assert.equal(priest.engine.supportEffects.find(effect=>effect.type==='mana')?.amount,25);
+const full=harness(heroRoles.find(role=>role.id==='priest'));
+full.player.hp=full.player.maxHp;
+full.engine.cast(8,hero,100);
+full.engine.update(450,hero);
+assert.ok(!full.engine.supportEffects.some(effect=>effect.type==='heal'||effect.type==='mana'));
+const ranks=harness(heroRoles.find(role=>role.id==='mage'));
+const [minorBoss,elite,ordinary]=ranks.monsters;
+minorBoss.rank='boss';elite.rank='elite';
+ranks.engine.cast(3,hero,100);
+ranks.engine.update(450,hero);
+assert.equal(ranks.engine.status(minorBoss,'root',450),0);
+const eliteRootEnds=450+Math.round(1750*.55*(1-(.12-8*.004)));
+assert.equal(ranks.engine.status(elite,'root',eliteRootEnds-1),1);
+assert.equal(ranks.engine.status(elite,'root',eliteRootEnds),0);
+assert.equal(ranks.engine.status(ordinary,'root',2199),1);
+assert.equal(ranks.engine.status(ordinary,'root',2200),0);
+ranks.engine.cast(2,hero,3500);
+ranks.engine.update(3970,hero);
+assert.equal(ranks.engine.status(ordinary,'silence',3970),1);
+assert.equal(ranks.engine.status(elite,'silence',3970),1);
+assert.equal(ranks.engine.status(minorBoss,'silence',3970),0);
+const blocked=harness(heroRoles[0],{clear:()=>false});
+assert.match(blocked.engine.cast(0,hero,100).error,/視線/);
+const headings=new Set();
+for(let n=0;n<64;n++){
+  const angle=n*Math.PI/32, x=Math.cos(angle), y=Math.sin(angle);
+  headings.add(heroHeadingOf(x/2-y,x/2+y));
+}
+assert.equal(headings.size,heroDirections);
+const bossCurse=harness(heroRoles.find(role=>role.id==='hexer'),{count:1});
+Object.assign(bossCurse.monsters[0],{rank:'boss',bossTier:'world'});
+const firstMark=bossCurse.engine.cast(0,hero,100);
+bossCurse.engine.update(100+firstMark.spec.windup,hero);
+assert.equal(bossCurse.engine.status(bossCurse.monsters[0],'exposed',900),0);
+const secondMark=bossCurse.engine.cast(0,hero,6200);
+bossCurse.engine.update(6200+secondMark.spec.windup,hero);
+assert.equal(bossCurse.engine.status(bossCurse.monsters[0],'exposed',7000),.28);
+
+{
+  const profileWith=(role,key)=>heroProfile(role,{xp:heroXpAt(35),statVersion:statLayoutVersion,
+    spent:Array.from({length:6},(_,index)=>index===key?20:0)});
+  const alchemist=heroRoles.find(role=>role.id==='alchemist');
+  const slot=skillsFor(alchemist).findIndex(skill=>skill.throwable&&skill.dot);
+  function bottle(key){
+    const thrown=harness(alchemist,{count:1,profile:profileWith(alchemist,key)});
+    const cast=thrown.engine.cast(slot,hero,100);
+    const impact=thrown.engine.motion.impactAt;
+    thrown.engine.update(impact,hero);
+    return {time:cast.spec.windup,impact:thrown.hits[0][1],
+      dot:thrown.engine.supportMarks(thrown.monsters[0],impact).find(([type])=>type==='burn')[1].damage};
+  }
+  const baseline=bottle(-1), dexterous=bottle(3), intelligent=bottle(4);
+  assert.ok(dexterous.time<baseline.time&&dexterous.impact>baseline.impact);
+  assert.ok(intelligent.dot>baseline.dot&&intelligent.time===baseline.time);
+
+  const hexer=heroRoles.find(role=>role.id==='hexer');
+  const expert=harness(hexer,{count:1,profile:profileWith(hexer,5)});
+  Object.assign(expert.monsters[0],{rank:'boss',bossTier:'world'});
+  const mark=expert.engine.cast(0,hero,100);
+  expert.engine.update(100+mark.spec.windup,hero);
+  assert.equal(expert.engine.status(expert.monsters[0],'exposed',800),.28);
+}
+
+{
+  const role=heroRoles.find(item=>item.id==='mage'), slot=1;
+  function meteor(dex){
+    const profile=heroProfile(role,{xp:heroXpAt(35),statVersion:statLayoutVersion,spent:[0,0,0,dex,0,0]});
+    const h=harness(role,{count:1,profile});
+    const cast=h.engine.cast(slot,hero,100);
+    assert.equal(h.engine.motion.releaseAt,100+cast.spec.windup);
+    return cast.spec.windup;
+  }
+  assert.equal(meteor(0),Math.round(780*.98));
+  assert.equal(meteor(25),Math.round(780*.78));
+}
+
+const cursedState=new Map([['hexer',{value:96}]]);
+const strained=harness(heroRoles.find(role=>role.id==='hexer'),{strainByRole:cursedState});
+assert.match(strained.engine.cast(0,hero,100,{fighting:true}).error,/反噬值過高/);
+const risk=strained.engine.cast(0,hero,110);
+strained.engine.update(110+risk.spec.windup,hero);
+assert.ok(strained.player.hp<111);
+assert.equal(strained.engine.status(strained.monsters[0],'exposed',900),0);
+assert.equal(strained.engine.afflictions.value('fear',900),1);
+assert.ok(strained.engine.strain<75);
+
+function summonWithSpi(spi){
+  const state=new Map();
+  const h=harness(heroRoles.find(role=>role.id==='taoist'),{strainByRole:state,profile:{attributes:{spi,int:12}}});
+  const cast=h.engine.cast(1,hero,100);
+  const release=100+cast.spec.windup;
+  h.engine.update(release,hero);
+  state.get('taoist').value=84;
+  h.engine.update(release+1100,hero);
+  return h;
+}
+const weakRitual=summonWithSpi(8), strongRitual=summonWithSpi(28);
+assert.ok(weakRitual.player.hp<strongRitual.player.hp);
+assert.ok(weakRitual.engine.summons.some(pet=>pet.frenzyUntil));
+assert.ok(strongRitual.engine.summons.every(pet=>!pet.frenzyUntil));
+assert.ok(strongRitual.engine.summons[0].maxHp>weakRitual.engine.summons[0].maxHp);
+
+{
+  const enemyStatusState=createEnemyStatusState();
+  const target={x:hero.x+1.2,y:hero.y,hp:10000,rank:'boss',bossTier:'small',attrs:{armor:10}};
+  const ticks=[];
+  const attach=(id,power,slot)=>{
+    const role=heroRoles.find(entry=>entry.id===id);
+    const profile={attackType:id==='hexer'?'magic':'physical',spellPower:power,statusHitBonus:.16,attributes:{spi:20,int:20}};
+    const player={hp:200,maxHp:200,level:30,profile};
+    return createHeroSkills({player,roleAt:()=>role,selectedAt:()=>target,unitsAt:()=>[target],
+      positionAt:mob=>mob,safe:()=>false,clear:()=>true,loadoutAt:()=>[skillsFor(role)[slot]],enemyStatusState,
+      notify(){},random:()=>.5,hurt(mob,amount,time,color,meta){if(meta.condition)ticks.push({id,amount,time});}});
+  };
+  const hex=attach('hexer',90,1), ninja=attach('ninja',35,7);
+  const venom=hex.cast(0,hero,100);
+  hex.update(100+venom.spec.windup,hero);
+  assert.equal(hex.status(target,'poison',700),1);
+  const weaker=ninja.cast(0,hero,740);
+  ninja.update(740+weaker.spec.windup,hero);
+  const active=ninja.supportMarks(target,1300).filter(([type])=>type==='poison');
+  assert.equal(active.length,1);
+  assert.equal(active[0][1].skillId,venom.spec.id);
+  ninja.update(1800,hero);
+  hex.update(1800,hero);
+  assert.deepEqual(ticks.map(tick=>tick.id),['hexer']);
+  ninja.cancelRole();
+  assert.equal(hex.status(target,'poison',1800),1);
+}
+{
+  const role=heroRoles.find(item=>item.id==='alchemist');
+  const alch=harness(role,{count:1});
+  const mob=alch.monsters[0];
+  mob.x=30;
+  const trap=alch.engine.cast(7,hero,100);
+  assert.ok(trap.spec.trapDuration);
+  const release=100+trap.spec.windup;
+  alch.engine.update(release,hero);
+  assert.equal(alch.engine.armedTraps,1);
+  assert.ok(alch.engine.strain>0);
+  assert.equal(alch.hits.length,0);
+  mob.x=hero.x+.6;
+  alch.engine.update(release+900,hero);
+  assert.equal(alch.engine.armedTraps,0);
+  assert.ok(alch.hits.length);
+  assert.equal(alch.engine.status(mob,'root',release+900),1);
+}
+{
+  const role=heroRoles.find(item=>item.id==='hexer');
+  function curseOverLevel(spi,level){
+    const h=harness(role,{count:1,strainByRole:new Map([['hexer',{value:56}]]),
+      profile:{attackType:'magic',attributes:{spi},statusHitBonus:(spi-8)*.01}});
+    h.monsters[0].level=level;
+    const curse=h.engine.cast(1,hero,100);
+    h.engine.update(100+curse.spec.windup,hero);
+    return h;
+  }
+  const settled=curseOverLevel(8,20), risky=curseOverLevel(8,48), disciplined=curseOverLevel(32,48);
+  assert.ok(settled.hits.length&&disciplined.hits.length);
+  assert.equal(risky.hits.length,0);
+  assert.ok(risky.player.hp<settled.player.hp);
+  assert.equal(risky.engine.afflictions.value('poison',650),1);
+  assert.equal(risky.engine.afflictions.value('fear',650),1);
+  assert.equal(disciplined.engine.afflictions.value('poison',650),0);
+}
+{
+  const role=heroRoles.find(item=>item.id==='alchemist');
+  function arc(dex){
+    const h=harness(role,{count:1,random:()=>.97,profile:{attackType:'magic',level:20,
+      accuracyBonus:dex*.008,attributes:{dex}}});
+    const mob=h.monsters[0];
+    Object.assign(mob,{rank:'elite',level:27});
+    const cast=h.engine.cast(0,hero,100);
+    h.engine.update(100+cast.spec.windup,hero);
+    return h.hits.length;
+  }
+  assert.equal(arc(10),0);
+  assert.equal(arc(22),1);
+}
+{
+  const role=heroRoles.find(item=>item.id==='knight');
+  function aura(spi){
+    const auraPower=(spi-8)*.014;
+    const h=harness(role,{count:1,profile:{auraPower}});
+    h.monsters[0].x=hero.x+5.35;
+    const horn=h.engine.cast(8,hero,100);
+    h.engine.update(100+horn.spec.windup,hero);
+    return h.engine.status(h.monsters[0],'weaken',700);
+  }
+  assert.equal(aura(8),0);
+  assert.ok(aura(25)>.21);
+}
+{
+  const role=heroRoles.find(item=>item.id==='ninja');
+  function fire(int){
+    const profile=heroProfile(role,{xp:heroXpAt(35),statVersion:statLayoutVersion,spent:[0,0,0,0,int,0]});
+    const h=harness(role,{count:1,profile});
+    const cast=h.engine.cast(1,hero,100);
+    const impact=h.engine.motion.impactAt;
+    h.engine.update(impact,hero);
+    const burn=h.engine.supportMarks(h.monsters[0],impact).find(([type])=>type==='burn')[1].damage;
+    return {burn,impact:h.hits[0][1],windup:cast.spec.windup};
+  }
+  const steel=fire(0), flame=fire(16);
+  assert.ok(flame.burn>steel.burn&&flame.impact>steel.impact);
+  assert.equal(flame.windup,steel.windup);
+}
+{
+  const role=heroRoles.find(item=>item.id==='priest');
+  const near=harness(role), remote=harness(role);
+  const position={x:hero.x+2,y:hero.y};
+  const nearby={player:near.player,position,skills:near.engine};
+  const caster=harness(role,{alliesAt:()=>[nearby,nearby,{player:remote.player,position:{x:hero.x+8,y:hero.y},skills:remote.engine}]});
+  caster.player.hp=caster.player.maxHp;
+  const heal=caster.engine.cast(0,hero,100,{fighting:true});
+  caster.engine.update(100+heal.spec.windup,hero);
+  assert.equal(near.player.hp,111+Math.ceil(210*.34));
+  assert.equal(remote.player.hp,111);
+  near.engine.afflict({type:'confusion',duration:3000},950,position,10);
+  const clean=caster.engine.cast(8,hero,1000);
+  const time=1000+clean.spec.windup;
+  caster.engine.update(time,hero);
+  assert.equal(near.engine.afflictions.value('confusion',time),0);
+}
+{
+  const attributes=Object.fromEntries(heroRoles.filter(role=>['taoist','hexer'].includes(role.id)).map(role=>
+    [role.id,heroProfile(role,{xp:heroXpAt(20),statVersion:statLayoutVersion,spent:[0,0,0,0,0,25]})]));
+  for(const [id,slot,expected] of [['taoist',1,3],['hexer',6,2]]){
+    const role=heroRoles.find(row=>row.id===id);
+    const h=harness(role,{profile:attributes[id]});
+    const result=h.engine.cast(slot,hero,100);
+    h.engine.update(100+result.spec.windup,hero);
+    assert.equal(h.engine.summonCapacity,expected);
+    assert.equal(h.engine.summons.length,expected);
+    assert.equal(h.engine.summons.every(pet=>pet.familiar),id==='hexer');
+  }
+}
+{
+  const role=heroRoles.find(entry=>entry.id==='hexer');
+  function useRite(spi){
+    const h=harness(role,{profile:{attributes:{spi},karmaLimit:100+3*spi},strainByRole:new Map([['hexer',{value:112}]])});
+    const cast=h.engine.cast(0,hero,100);
+    h.engine.update(100+cast.spec.windup,hero);
+    return h;
+  }
+  const weaker=useRite(5), stronger=useRite(30);
+  assert.ok(weaker.player.hp<stronger.player.hp);
+  assert.equal(weaker.hits.length,0);
+  assert.ok(stronger.hits.length);
+}
+
+{
+  const role=heroRoles.find(entry=>entry.id==='samurai');
+  const record=agi=>({xp:heroXpAt(32),statVersion:statLayoutVersion,spent:[0,0,agi,0,0,0]});
+  const rates=[0,40].map(agi=>{
+    const h=harness(role,{count:1,profile:heroProfile(role,record(agi))});
+    const cast=h.engine.cast(4,hero,100);
+    const motion=h.engine.motion;
+    h.run(100,motion.lock,5);
+    assert.equal(h.hits.length,cast.spec.hits);
+    assert.ok(Math.abs(h.hits[1][2]-h.hits[0][2]-motion.hitInterval)<5);
+    return motion.hitInterval;
+  });
+  assert.ok(rates[1]<rates[0]);
+}
+console.log('110 castable skills, summon duration and attack, poison ticks, debuffs, ward, ten-target taunt, blocked LOS, and 64 movement headings verified.');
+

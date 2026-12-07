@@ -1,0 +1,197 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import {
+  EquipmentRegistry,EquipmentGenerator,EquipmentSlots,EquipmentRarity,armorClasses,
+  tierFor,itemEquipmentStats,equipStatus,handLocked,normalizeEquipmentStack,
+} from './map-equipment-system.js';
+import { createLootStore } from './map-loot.js';
+import { SaveManager } from './map-save.js';
+import { heroProfile,heroXpAt } from './map-hero-progression.js';
+import { getHeroRole,heroRoles } from './map-hero-roles.js';
+import { skillsFor } from './map-hero-skills.js';
+import { equipmentAppearance } from './map-equipment-appearance.js';
+import { createHeroSkills } from './map-hero-skill-combat.js';
+import { equipGear } from './map-economy.js';
+
+const make=(id,level=1,rarity='common',role='knight',r=.17)=>
+  EquipmentGenerator.generate(id,level,rarity,{role,random:()=>r});
+const memory=()=>{
+  const records=new Map();
+  return {getItem:key=>records.get(key)??null,setItem:(key,val)=>records.set(key,val),removeItem:key=>records.delete(key),
+    get length(){return records.size;},key:index=>[...records.keys()][index]};
+};
+const sword='gear_weapon_knight', ring='gear_tide_ring', chest='gear_warden_armor';
+assert.equal(new Set(Object.values(EquipmentSlots)).size,8);
+assert.equal(heroRoles.length,11);
+assert.equal(Object.values(EquipmentRegistry).filter(item=>item.slot==='weapon').length,11);
+for(const role of heroRoles){
+  const weapon=make('gear_weapon_'+role.id);
+  assert.equal(equipStatus(EquipmentRegistry[weapon.id],weapon,role.id,1),'success');
+  assert.ok(heroRoles.filter(entry=>entry.id!==role.id).every(entry=>equipStatus(EquipmentRegistry[weapon.id],weapon,entry.id,60)==='class'));
+  const bodies=Object.values(EquipmentRegistry).filter(item=>item.slot==='body');
+  assert.equal(bodies.filter(template=>equipStatus(template,make(template.id),role.id,60)==='success').length,1);
+  assert.ok(armorClasses[role.id]);
+}
+assert.deepEqual([1,9,10,19,20,29,30,39,40,49,50,60].map(lv=>tierFor(lv).tier),[1,1,2,2,3,3,4,4,5,5,6,6]);
+const grades=Object.entries(EquipmentRarity);
+const previous=new Set();
+for(const [rarity,config] of grades){
+  const instance=make(sword,50,rarity);
+  assert.equal(instance.affixes.length,config.affixes);
+  assert.equal(new Set(instance.affixes.map(entry=>entry.id)).size,config.affixes);
+  assert.equal(instance.templateId,sword);
+  assert.equal(instance.tier,6);
+  assert.equal(instance.requiredLevel,50);
+  assert.match(instance.uuid,/^[0-9a-f]{8}-[0-9a-f]{4}-4/);
+  assert.ok(!previous.has(instance.uuid));previous.add(instance.uuid);
+  assert.equal(Boolean(instance.skillEnhancement),rarity==='legendary');
+  assert.equal(Boolean(instance.mythicEffect),rarity==='mythic');
+  if(rarity==='legendary')assert.ok(skillsFor('knight').some(skill=>skill.id===instance.skillEnhancement.skillId));
+}
+const high=make(sword,50,'mythic',undefined,0), highAgain=make(sword,50,'mythic',undefined,.049);
+assert.deepEqual(high.affixes,highAgain.affixes);
+const low=make(sword,1);
+assert.equal(itemEquipmentStats(make(sword,1,'rare')).attack/itemEquipmentStats(low).attack,1.45);
+assert.ok(itemEquipmentStats(high).attack>itemEquipmentStats(low).attack*24);
+assert.ok(itemEquipmentStats({...low,enchant:20}).attack>itemEquipmentStats(low).attack*2);
+assert.notEqual(equipmentAppearance({weapon:high}).main.metal,equipmentAppearance({weapon:low}).main.metal);
+assert.ok(equipmentAppearance({weapon:{...low,enchant:7}}).main.glow);
+assert.ok(equipmentAppearance({weapon:make(sword,1,'epic')}).main.glow.tier>0);
+
+const rings=[make(ring),make(ring,10),make(ring,20,'rare')];
+const shield=make('gear_tide_buckler'), broad=make('gear_weapon_greatsword'), armor=make(chest,20);
+let level=1;
+const inventory=createLootStore(memory(),{initialBag:[low,high,shield,broad,armor,...rings],gearLevelAt:()=>level});
+assert.equal(inventory.equip('knight',high.uid).status,'level');
+assert.equal(inventory.equip('knight',broad.uid).status,'class');
+assert.equal(inventory.equip('knight',shield.uid,true,'head').status,'slot');
+assert.equal(inventory.equip('knight',low.uid).status,'success');
+assert.equal(inventory.equip('knight',shield.uid).status,'success');
+level=35;
+for(const target of rings.slice(0,2))assert.equal(inventory.equip('knight',target.uid).status,'success');
+assert.equal(inventory.gear('knight').ring1.uid,rings[0].uid);
+assert.equal(inventory.gear('knight').ring2.uid,rings[1].uid);
+assert.equal(inventory.equip('knight',rings[2].uid,true,'ring2').status,'success');
+assert.equal(inventory.gear('knight').ring2.uid,rings[2].uid);
+assert.equal(inventory.equip('knight',rings[0].uid,true,'ring2').status,'success');
+assert.equal(inventory.gear('knight').ring1,undefined);
+assert.equal(inventory.equip('knight',rings[0].uid,false).status,'success');
+const draft={bag:[shield,broad],equipped:{greatsword:{offhand:shield.uid}}};
+assert.equal(equipGear(draft,'greatsword',broad.uid,true,1).clearedOffhand,true);
+assert.equal(draft.equipped.greatsword.offhand,undefined);
+assert.ok(draft.bag.some(item=>item.uid===shield.uid));
+assert.ok(handLocked({weapon:broad}));
+
+const warrior=getHeroRole('knight'), level40={xp:heroXpAt(40)};
+const bare=heroProfile(warrior,level40), dressed=heroProfile(warrior,level40,{},()=>0,undefined,{weapon:make(sword,40,'mythic'),body:armor});
+assert.ok(dressed.physicalPower>bare.physicalPower&&dressed.armor>bare.armor&&dressed.magicArmor>bare.magicArmor&&dressed.maxHp>bare.maxHp);
+const old={id:chest,uid:'old-light-armor',rarity:'rare',level:20,quantity:1,enchant:7,affixes:[{id:'armor',amount:3}]};
+assert.equal(normalizeEquipmentStack(old).uuid,normalizeEquipmentStack(old).uuid);
+const manager=new SaveManager(memory());
+const legacy={saveVersion:3,characterName:'穿裝遷移',classId:'samurai',exp:heroXpAt(20),inventoryItems:[{...old,enchantLevel:7}],
+  equippedItems:{body:old.uid}};
+const migrated=manager.import(Buffer.from(JSON.stringify(legacy)).toString('base64'),1);
+assert.equal(migrated.equippedItems.body.templateId,'gear_light_body');
+assert.equal(migrated.equippedItems.body.enchantLevel,7);
+assert.equal(migrated.equippedItems.body.tier,3);
+assert.deepEqual(migrated.equippedItems.body.affixes[0],old.affixes[0]);
+assert.equal(manager.import(manager.export(1),2).equippedItems.body.uuid,migrated.equippedItems.body.uuid);
+const tooEarly={...legacy,exp:heroXpAt(10)};
+const unequipped=manager.import(Buffer.from(JSON.stringify(tooEarly)).toString('base64'),3);
+assert.equal(unequipped.equippedItems.body,undefined);
+assert.equal(unequipped.inventoryItems[0].uid,old.uid);
+
+// Hold base stats constant and compare the same skill with and without its legendary effect.
+const legendary=make(sword,30,'legendary');
+const skill=skillsFor('knight').find(skill=>skill.id===legendary.skillEnhancement.skillId);
+function powerOfItem(stack){
+  const profile=heroProfile(warrior,level40,{},()=>0,undefined,{weapon:stack});
+  const player={hp:profile.maxHp,maxHp:profile.maxHp,level:40,profile};
+  const hero={x:0,y:0},target={x:1,y:0,hp:100_000,level:40,rank:'normal',family:'beast',attrs:{armor:0}};
+  const engine=createHeroSkills({player,roleAt:()=>warrior,selectedAt:()=>target,unitsAt:()=>[target],
+    positionAt:unit=>unit,safe:()=>false,clear:()=>true,hurt:(unit,amount)=>{unit.hp-=amount;},
+    notify(){},loadoutAt:()=>[skill],random:()=>.35});
+  assert.equal(engine.cast(0,hero,0).error,undefined);
+  for(let time=0;time<4400;time+=25)engine.update(time,hero);
+  return 100_000-target.hp;
+}
+assert.ok(powerOfItem(legendary)>powerOfItem({...legendary,skillEnhancement:null}));
+console.log('11 weapons, three armor classes, six tiers/grades, affix counts, mythic maxima, all eight slots, exclusions, final stats, legendary damage and save migration verified.');
+
+if(process.argv.includes('--browser')){
+  const {chromium}=createRequire(import.meta.url)('C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
+  const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+  const preview=new URL('./玄潮群島-角色大廳試玩.html',import.meta.url).href;
+  try{
+    const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+    page.setDefaultTimeout(20000);
+    const errors=[];
+    page.on('pageerror',error=>{errors.push(error.message);console.error(error.message);});
+    const main={...make(sword,40,'legendary'),enchant:10};
+    const character=[main,make('gear_tide_buckler',30,'epic'),make('gear_heavy_head',20,'rare'),
+      make(chest,40,'mythic'),make('gear_heavy_feet',30,'epic'),make('gear_reef_pendant',20,'rare'),...rings.slice(0,2)];
+    const base={saveVersion:4,characterName:'白鷺裝備試驗',classId:'knight',exp:heroXpAt(40),inventoryItems:[low,high,...character],
+      currentZoneId:'core-harbor',tutorialSeen:true};
+    await page.goto(preview);
+    const tap=selector=>page.locator(selector).tap();
+    const saved=id=>page.evaluate(slot=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:'+slot)),id);
+    await tap('#title-start');await tap('#roster-import');
+    await page.locator('#save-code').fill(Buffer.from(JSON.stringify(base)).toString('base64'));
+    await tap('#save-import');await tap('#save-transfer button[aria-label="關閉存檔備份"]');
+    await tap('[data-slot="1"] .slot-card');
+    await page.waitForFunction(()=>document.querySelector('#region-name')?.textContent==='潮汐港鎮');
+    const portrait=page.locator('#gear-paper-canvas'), snapshot=()=>portrait.evaluate(canvas=>canvas.toDataURL());
+    await tap('#gear-open');
+    await page.waitForFunction(()=>document.querySelector('#gear-paper-canvas').getContext('2d').getImageData(126,170,1,1).data[3]>0);
+    const blank=await snapshot();
+    await tap('#gear-bag');
+    for(const item of character){
+      await tap('[data-item="'+item.uid+'"]');
+      assert.equal(await page.locator('#loot-detail .gear-compare-table').count(),1);
+      if(item.uid===character[7].uid)await page.locator('[data-gear-compare]').selectOption('ring2');
+      await tap('#loot-detail [data-action="equip"]');
+      assert.match(await page.locator('#loot-bag-feedback').textContent(),/已穿戴/);
+    }
+    await tap('[data-item="'+low.uid+'"]');
+    assert.ok(await page.locator('#loot-detail [data-delta="down"]').count()>0);
+    if(process.argv.includes('--proof'))await page.screenshot({path:'刃與咒-裝備比對實測.png'});
+    await tap('[data-item="'+high.uid+'"]');
+    assert.equal(await page.locator('#loot-detail [data-action="equip"]').isDisabled(),true);
+    await tap('#bag-gear-open');
+    await page.waitForFunction(()=>document.querySelector('#gear-paper-canvas').getContext('2d').getImageData(126,170,1,1).data[3]>0);
+    assert.notEqual(await snapshot(),blank);
+    assert.equal(await page.locator('#gear-paper-slots .gear-slot-flag').count(),8);
+    assert.equal((await saved(1)).equippedItems.weapon.enchantLevel,10);
+    assert.equal((await saved(1)).equippedItems.weapon.uuid,main.uuid);
+    const eight=new Set();
+    for(let index=0;index<8;index++){
+      await tap('#gear-turn');eight.add(await page.locator('#gear-heading').textContent());
+    }
+    assert.equal(eight.size,8);
+    if(process.argv.includes('--proof'))await page.screenshot({path:'刃與咒-角色裝備實測.png'});
+    await tap('[data-gear-slot="ring2"]');await tap('#gear-unequip');
+    assert.equal((await saved(1)).equippedItems.ring2,undefined);
+    assert.ok((await saved(1)).inventoryItems.some(item=>item.uuid===character[7].uuid));
+    await page.reload();await tap('#title-start');await tap('[data-slot="1"] .slot-card');
+    await page.waitForFunction(()=>document.querySelector('#region-name')?.textContent==='潮汐港鎮');
+    await tap('#gear-open');
+    assert.equal(await page.locator('#gear-paper-slots .gear-slot-flag').count(),7);
+    await page.reload();await tap('#title-start');await tap('#roster-import');
+    const katana=make('gear_weapon_samurai',40,'legendary','samurai');
+    const twoHands={...base,classId:'samurai',characterName:'居合雙手',inventoryItems:[katana,shield],
+      equippedItems:{offhand:shield.uid}};
+    await page.locator('#save-code').fill(Buffer.from(JSON.stringify(twoHands)).toString('base64'));
+    await page.locator('#save-import-slot').selectOption('2');
+    await tap('#save-import');await tap('#save-transfer button[aria-label="關閉存檔備份"]');
+    await tap('[data-slot="2"] .slot-card');
+    await page.waitForFunction(()=>document.querySelector('#region-name')?.textContent==='潮汐港鎮');
+    await tap('#loot-open');await tap('[data-item="'+katana.uid+'"]');await tap('#loot-detail [data-action="equip"]');
+    await tap('#bag-gear-open');
+    assert.equal(await page.locator('[data-gear-slot="offhand"]').getAttribute('data-locked'),'true');
+    assert.equal((await saved(2)).equippedItems.offhand,undefined);
+    assert.ok((await saved(2)).inventoryItems.some(stack=>stack.uid===shield.uid));
+    assert.deepEqual(errors,[]);
+    console.log('Phone-size UI verified: eight wearable slots, ring selection, downgrade arrows, level blocking, updated eight-heading art, unequip and reload.');
+  }finally{await browser.close();}
+}
+

@@ -1,0 +1,170 @@
+import { passivesFor,skillsFor } from './map-hero-skills.js';
+import { describeCondition, skillBacklash, skillConditions, skillLuckyCondition } from './map-skill-conditions.js';
+import { counterDescription, counterFor } from './map-hero-afflictions.js';
+import { loadoutPresets } from './map-skill-loadout.js';
+import { paintIcon } from './map-skill-ui.js';
+import { manualList,paintManualBook } from './map-skill-manuals.js';
+import { mountSkillPreview } from './map-skill-preview.js';
+import { castMotionOf } from './map-hero-cast-motion.js';
+import { actionTiming } from './map-combat-mechanics.js';
+
+const byId=id=>document.getElementById(id);
+const num=new Intl.NumberFormat('zh-TW');
+const make=(tag,text)=>{
+  const element=document.createElement(tag);
+  if(text!==undefined)element.textContent=text;
+  return element;
+};
+function iconFor(item){
+  const canvas=make('canvas');
+  canvas.width=canvas.height=32;canvas.setAttribute('aria-hidden','true');
+  if(item.kind==='manual')paintManualBook(canvas.getContext('2d'),item,0,0,32);
+  else paintIcon(canvas,item);
+  return canvas;
+}
+
+export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loot,upgrade,refresh,beforeOpen}){
+  const dialog=byId('hero-skill-book'),title=byId('skill-book-title');
+  const slots=byId('skill-book-slots'),list=byId('skill-book-list'),tabs=byId('skill-book-tabs');
+  const feedback=byId('skill-book-feedback'), presets=byId('skill-presets');
+  for(const [id,name] of Object.entries(loadoutPresets)){
+    const control=make('button',name);control.type='button';control.dataset.preset=id;presets.append(control);
+  }
+  const previewPanel=byId('skill-preview'), preview=mountSkillPreview(previewPanel);
+  dialog.addEventListener('close',preview.stop);
+  let slot=0,category='attack';
+
+  function skillRow(item,role,bar){
+    const progress=loot.skillProgress(role.id,item.id);
+    const line=make('li'),text=make('div'),name=make('strong',item.name),actions=make('div');
+    line.dataset.skillId=item.id;
+    const rank=progress.rank?'Lv.'+progress.rank:'未習得';
+    text.append(name,make('span','　'+rank),make('p',item.description));
+    const maxed=progress.rank===progress.max;
+    const availableBooks=loot.bookCount(item.id);
+    const progressText=maxed?'已滿級':[
+      progress.practiceCost?'熟練度 '+num.format(progress.practice)+' / '+num.format(progress.practiceCost):null,
+      progress.books?'同名書 '+availableBooks+' / '+progress.books:null,
+    ].filter(Boolean).join(' · ');
+    if(category!=='passive'){
+      const conditions=skillConditions(item);
+      const cost=skillBacklash(item);
+      for(const effect of conditions){
+        const hint=make('small',describeCondition(effect));
+        hint.className='skill-condition';text.append(hint);
+      }
+      const lucky=skillLuckyCondition(item);
+      if(lucky){
+        const hint=make('small',Math.round(lucky.chance*100)+'%＋精神加成觸發 '+describeCondition(lucky));
+        hint.className='skill-condition';text.append(hint);
+      }
+      if(cost){
+        const hint=make('small','施展完畢後自身 '+describeCondition(cost));
+        hint.className='skill-condition self-condition';text.append(hint);
+      }
+      const counter=counterFor(item);
+      if(counter){
+        const hint=make('small',counterDescription(counter));
+        hint.className='skill-condition positive-condition';text.append(hint);
+      }
+      const {windup,recovery}=actionTiming(item,castMotionOf(role,item),profileFor(role));
+      text.append(make('small',item.mp+' MP　冷卻 '+(item.cooldown/1000)+' 秒　前搖 '+(windup/1000)+' 秒　收勢 '+(recovery/1000)+' 秒'));
+      const index=bar.indexOf(item);
+      const button=make('button',index>=0?'第 '+(index+1)+' 格':'裝到第 '+(slot+1)+' 格');
+      button.type='button';button.dataset.assignSkill=item.id;
+      button.draggable=true;
+      button.addEventListener('dragstart',event=>event.dataTransfer.setData('text/plain',item.id));
+      button.setAttribute('aria-label','裝備 '+item.name);
+      button.disabled=index===slot;
+      const demo=make('button','試招');
+      demo.type='button';demo.dataset.previewSkill=item.id;
+      demo.setAttribute('aria-label','試招 '+item.name);
+      actions.append(button,demo);
+    }
+    const info=make('small',progressText);info.className='skill-mastery-progress';
+    text.append(info);
+    if(!maxed){
+      const increase=make('button',progress.rank?'升級':'學習');
+      increase.type='button';increase.dataset.upgradeSkill=item.id;
+      increase.setAttribute('aria-label',(progress.rank?'升級 ':'學習 ')+item.name);
+      increase.disabled=progress.practice<progress.practiceCost||availableBooks<progress.books;
+      actions.append(increase);
+    }
+    actions.className='skill-book-actions';
+    line.append(iconFor(item),text,actions);
+    return line;
+  }
+
+  function show(){
+    const role=current(),bar=loadouts.get(role);
+    title.textContent=role.name+'技能冊';
+    for(const control of presets.querySelectorAll('button'))
+      control.setAttribute('aria-pressed',String(control.dataset.preset===loadouts.preset(role)));
+    slots.replaceChildren(...bar.map((item,index)=>{
+      const button=make('button');button.type='button';button.dataset.configureSlot=String(index+1);
+      button.setAttribute('aria-label','快捷格 '+(index+1)+' '+item.name);
+      button.setAttribute('aria-pressed',String(index===slot));
+      button.addEventListener('dragover',event=>event.preventDefault());
+      button.addEventListener('drop',event=>{
+        event.preventDefault();slot=index;assign(event.dataTransfer.getData('text/plain'));show();
+      });
+      button.append(make('small',String(index+1)),iconFor(item),make('span',item.name));
+      return button;
+    }));
+    for(const button of tabs.querySelectorAll('button'))
+      button.setAttribute('aria-pressed',String(button.dataset.skillCategory===category));
+    const known=learned(role.id), bookPassives=manualList.filter(item=>known[item.id]||loot.bookCount(item.id));
+    const rows=category==='passive'?[...passivesFor(role),...bookPassives]:skillsFor(role).filter(skill=>skill.category===category);
+    list.replaceChildren(...rows.map(item=>skillRow(item,role,bar)));
+    const attacks=skillsFor(role).filter(skill=>skill.category==='attack').length;
+    byId('skill-book-count').textContent=attacks+' 攻擊 · '+(skillsFor(role).length-attacks)+' 輔助 · '+
+      passivesFor(role).length+' 職業被動'+(bookPassives.length?' · '+bookPassives.length+' 素質心法':'');
+  }
+
+  byId('hero-skill-open').addEventListener('click',()=>{
+    beforeOpen();
+    slot=0;category='attack';feedback.textContent='';
+    show();dialog.showModal();
+  });
+  function assign(id){
+    const role=current();
+    if(loadouts.set(role,slot,id)){
+      feedback.textContent='快捷格 '+(slot+1)+' 已換成 '+loadouts.get(role)[slot].name+'。';
+      refresh();
+    }
+  }
+  dialog.addEventListener('click',event=>{
+    const button=event.target.closest('button');
+    if(!button)return;
+    if(button.hasAttribute('data-preview-basic')){
+      preview.showBasic(current());
+      previewPanel.scrollIntoView({block:'nearest'});
+      return;
+    }
+    if(button.dataset.previewSkill){
+      const role=current(), id=button.dataset.previewSkill;
+      preview.show(role,skillsFor(role).find(skill=>skill.id===id),loot.skillProgress(role.id,id).rank);
+      previewPanel.scrollIntoView({block:'nearest'});
+      return;
+    }
+    if(button.dataset.preset){
+      if(loadouts.setPreset(current(),button.dataset.preset)){
+        feedback.textContent='已切換至 '+loadoutPresets[button.dataset.preset]+'。';refresh();
+      }
+    }else if(button.dataset.configureSlot!==undefined){
+      slot=Number(button.dataset.configureSlot)-1;
+      if(category==='passive')category='attack';
+      feedback.textContent='已選快捷格 '+(slot+1)+'。';
+    }else if(button.dataset.skillCategory){
+      category=button.dataset.skillCategory;
+      feedback.textContent='';
+    }else if(button.dataset.assignSkill){
+      assign(button.dataset.assignSkill);
+    }else if(button.dataset.upgradeSkill){
+      feedback.textContent=upgrade(button.dataset.upgradeSkill);
+    }else return;
+    show();
+  });
+  return {dialog};
+}
+

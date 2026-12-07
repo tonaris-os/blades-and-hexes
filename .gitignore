@@ -1,0 +1,34 @@
+# Dependencies and generated builds
+node_modules/
+/dist/
+/build/
+/.vercel/
+*.tsbuildinfo
+*.log
+
+# Local configuration and OS files
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+/Desktop.ini
+__pycache__/
+*.pyc
+
+# Offline previews, recordings, and local research assets
+/玄潮群島-*試玩.html
+/boss-trial-capture/
+/monster-direction-work/
+/monster-sprite-bake/
+/hero-atlas-source/
+/*.gif
+/*.mp4
+/*.webm
+/*.png
+!/valley-trees.png
+!/valley-houses.png
+!/valley-rocks.png
+/刃與咒-11職平衡報表.*
+/world-hero-motion.webp
+/world-hero-skill-motion.webp

@@ -1,0 +1,767 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="刃與咒">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#161a19">
+  <title>刃與咒｜BLADES &amp; HEXES</title>
+  <meta name="application-name" content="刃與咒">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="./pwa-icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./pwa-icons/icon-192.png">
+  <link rel="stylesheet" href="./map-preview.css">
+</head>
+<body>
+  <h1 class="sr-only">刃與咒</h1>
+  <button type="button" id="balance-version" class="balance-version" aria-label="版本 DEV 0.6，連點五次開啟測試面板">DEV 0.6</button>
+  <dialog id="balance-console" class="trade-dialog balance-dialog" aria-labelledby="balance-title">
+    <header class="trade-heading"><div><p>BLADES &amp; HEXES · 開發者工具</p><h2 id="balance-title">GM 測試沙盒</h2></div>
+      <form method="dialog"><button aria-label="關閉 GM 測試沙盒">×</button></form></header>
+    <section class="balance-section" aria-labelledby="balance-build-title">
+      <h3 id="balance-build-title">角色與裝備模板</h3>
+      <p id="balance-loadout-description">套用職業配點、整套裝備與四本心法。沙盒使用暫存資料。</p>
+      <div class="balance-fields">
+        <label>職業<select id="balance-role"></select></label>
+        <label>等級<select id="balance-level"></select></label>
+        <label>裝備階級<select id="balance-fit"></select></label>
+      </div>
+      <a id="balance-launch" class="balance-button">開啟隔離沙盒</a>
+    </section>
+    <section id="balance-flags" class="balance-section" hidden aria-labelledby="balance-flags-title">
+      <h3 id="balance-flags-title">實戰輔助</h3>
+      <div class="balance-options">
+        <label><input type="checkbox" data-balance-rule="invincible">無敵 · 鎖血 100%</label>
+        <label><input type="checkbox" data-balance-rule="infiniteMana">無限 MP</label>
+        <label><input type="checkbox" data-balance-rule="noCooldown">技能零冷卻</label>
+        <label><input type="checkbox" data-balance-rule="showTelemetry">即時傷害浮窗</label>
+      </div>
+      <h3>生成測試目標</h3>
+      <div id="balance-spawn" class="balance-actions"></div>
+      <a id="balance-spawn-osiris" class="balance-link" target="_blank" rel="noopener">立即召喚奧西里斯（隔離沙盒）</a>
+      <p id="balance-console-status" class="trade-feedback" role="status"></p>
+    </section>
+    <section class="balance-section" aria-labelledby="balance-light-title">
+      <h3 id="balance-light-title">環境光影測試</h3>
+      <label>日夜模式<select id="balance-daylight"><option value="auto">自動 · 20 分鐘循環</option><option value="day">固定白天</option><option value="night">固定夜晚</option></select></label>
+    </section>
+    <section class="balance-section" aria-labelledby="balance-bench-title">
+      <h3 id="balance-bench-title">11 職對戰基準</h3>
+      <p id="balance-baseline"></p>
+      <div class="balance-fields balance-speed">
+        <label>每職時限（秒）<input id="balance-seconds" type="number" min="5" max="300" value="60" step="1" inputmode="numeric" required></label>
+        <label>速度<select id="balance-speed"><option value="1">1× 視覺觀察</option><option value="10" selected>10× 背景模擬</option></select></label>
+      </div>
+      <div class="balance-actions">
+        <button type="button" id="balance-benchmark">開始 11 職平衡壓測</button>
+        <button type="button" id="balance-cancel" disabled>停止</button>
+        <button type="button" id="balance-show-report" disabled>查看報表</button>
+      </div>
+      <progress id="balance-progress" aria-label="11 職壓測進度" value="0" max="11"></progress>
+      <p id="balance-test-status" role="status"></p>
+      <div id="balance-observe" hidden><canvas id="balance-canvas" width="560" height="270" aria-label="實際戰鬥觀察畫面"></canvas><p id="balance-observe-readout"></p></div>
+    </section>
+  </dialog>
+  <dialog id="balance-report" class="trade-dialog balance-dialog" aria-labelledby="balance-report-title">
+    <header class="trade-heading"><div><p>11 職 · 實戰引擎</p><h2 id="balance-report-title">《刃與咒》11 職戰力平衡報表</h2></div>
+      <form method="dialog"><button aria-label="關閉戰力平衡報表">×</button></form></header>
+    <p id="balance-report-summary"></p>
+    <div class="balance-actions"><button type="button" id="balance-export-json">匯出 JSON</button><button type="button" id="balance-export-csv">匯出 CSV</button></div>
+    <ul class="balance-legend" aria-label="傷害及基準線圖例"><li data-damage="basic">普攻</li><li data-damage="skill">技能</li><li data-damage="dot">持續傷害</li><li data-damage="summon">召喚物</li><li data-damage="mean">平均基準線</li></ul>
+    <p class="balance-method">平均 DPS 按實際交戰秒數計算，包含召喚援軍所受傷害。生存分數以存活 60、剩餘生命 25、防禦抵消 15 加權。輸出警告依全職平均的 ±25% 判定。</p>
+    <div id="balance-report-rows"></div>
+  </dialog>
+
+  <section id="save-lobby" class="save-lobby" aria-label="角色大廳" hidden>
+    <section id="game-title" class="game-title" aria-labelledby="game-title-name">
+      <img class="title-art" alt="" draggable="false" aria-hidden="true">
+      <canvas class="title-effects" aria-hidden="true"></canvas>
+      <div class="title-content">
+        <h2 id="game-title-name" class="title-heading" tabindex="-1" aria-label="刃與咒"><span class="title-blade" data-etch="刃" aria-hidden="true">刃</span><span class="title-link" aria-hidden="true">與</span><span class="title-curse" aria-hidden="true">咒</span></h2>
+        <p class="title-english" lang="en">BLADES &amp; HEXES</p>
+        <p class="title-tagline">鋼鐵與符籙交鋒之地，十一職秘術遠征</p>
+        <button type="button" class="lobby-primary" id="title-start">開始遊戲</button>
+      </div>
+    </section>
+    <section id="character-select" class="character-select" hidden>
+      <header class="lobby-header">
+        <button type="button" id="roster-back">‹ 主選單</button>
+        <h2 tabindex="-1">選擇角色</h2>
+        <button type="button" id="roster-import">匯入存檔</button>
+      </header>
+      <ul id="character-slots" class="character-slots"></ul>
+    </section>
+    <section id="character-create" hidden>
+      <header class="lobby-header">
+        <button type="button" id="creation-back">‹ 選擇角色</button>
+        <h2 tabindex="-1">創建角色</h2>
+        <span id="create-slot-label"></span>
+      </header>
+      <div class="creation-grid">
+        <nav id="creation-classes" aria-label="選擇職業"></nav>
+        <div class="creation-stage">
+          <canvas id="creation-canvas" width="390" height="260" aria-label="角色動態展示"></canvas>
+          <section id="creation-demo" aria-label="招牌技能預演" hidden>
+            <canvas width="370" height="218" aria-label="技能動態展示"></canvas>
+            <div class="creation-demo-caption">
+              <h3></h3>
+              <button type="button" data-replay-skill>重播</button>
+              <button type="button" data-close-skill-preview>結束預演</button>
+            </div>
+            <p role="status"></p>
+          </section>
+          <div class="creation-controls">
+            <button type="button" id="creation-rotate">↻ 朝向 <span id="creation-facing">東南</span></button>
+            <button type="button" id="creation-walk" aria-pressed="false">走路預覽</button>
+            <button type="button" id="creation-skill">✦ 演練招牌技</button>
+          </div>
+        </div>
+        <aside class="creation-info" aria-labelledby="creation-role-name">
+          <div class="creation-role-overview">
+          <h3 id="creation-role-name"></h3>
+          <p id="creation-role-type"></p>
+          <p id="creation-background"></p>
+          <div id="creation-profile" aria-label="六大基礎素質"></div>
+          <h4>屬性轉換被動</h4>
+          <p id="creation-passive"></p>
+          </div>
+          <form id="create-character-form">
+            <label for="creation-name">角色名稱</label>
+            <div class="creation-name-row">
+              <input id="creation-name" required maxlength="40" autocomplete="off" placeholder="輸入角色名稱">
+              <button type="button" id="creation-random" aria-label="隨機命名">⚄</button>
+            </div>
+            <button type="submit" class="lobby-primary">創建並進入世界</button>
+          </form>
+        </aside>
+      </div>
+    </section>
+    <p id="lobby-status" role="status"></p>
+  </section>
+  <main class="workspace">
+    <section class="game" aria-label="探索地圖">
+      <div id="game-save-indicator" role="status" hidden></div>
+      <div id="balance-sandbox-badge" hidden><button type="button" id="balance-reopen">測試沙盒</button><a id="balance-exit" href="./">退出</a></div>
+      <output id="balance-live" hidden aria-label="即時傷害統計"></output>
+      <aside id="encounter-hud" aria-label="首領狀態" hidden>
+        <div><small id="encounter-label"></small><strong id="encounter-title"></strong></div>
+        <progress id="encounter-hp" max="1" aria-label="首領生命值"></progress>
+        <progress id="encounter-poise" max="1" aria-label="首領韌性"></progress>
+        <small id="encounter-values"></small>
+      </aside>
+      <aside id="boss-announcement" role="status" hidden><span></span></aside>
+      <aside id="new-player-guide" aria-labelledby="new-player-title" hidden>
+        <header><strong id="new-player-title"></strong><small id="new-player-count"></small></header>
+        <p id="new-player-instruction"></p>
+        <div class="guide-actions"><button type="button" id="new-player-action"></button>
+          <button type="button" id="dismiss-new-player">略過</button></div>
+        <p id="new-player-status" role="status"></p>
+      </aside>
+      <canvas id="scene" aria-label="2D 等角探索場景" draggable="false"></canvas>
+      <p id="hero-nameplate" hidden></p>
+      <section class="hero-hud" aria-label="角色狀態">
+        <button type="button" id="hero-open" title="更換職業" aria-label="更換職業" aria-haspopup="dialog">
+          <canvas id="hero-hud-portrait" width="96" height="96" aria-hidden="true"></canvas>
+          <span id="hero-hud-level" aria-label="角色等級"></span>
+        </button>
+        <div class="hero-hud-readouts">
+          <p id="combat-role"></p>
+          <div class="hud-meter hp-meter">
+            <p id="combat-hp" class="sr-only"></p>
+            <progress id="combat-health" aria-label="角色生命" max="1" value="1"></progress><span aria-hidden="true"></span>
+          </div>
+          <div class="hud-meter mp-meter">
+            <p id="combat-mana" class="sr-only"></p>
+            <progress id="combat-mana-bar" aria-label="角色法力" max="1" value="1"></progress><span aria-hidden="true"></span>
+          </div>
+          <p id="hero-hud-effects" hidden></p>
+        </div>
+      </section>
+      <aside class="location" aria-label="目前地圖">
+        <button type="button" id="minimap-toggle" title="開啟區域地圖" aria-label="區域地圖" aria-haspopup="dialog">
+          <canvas id="minimap" width="108" height="108" aria-hidden="true"></canvas>
+          <span class="mini-map-badge"><canvas width="32" height="32" data-glyph="map" aria-hidden="true"></canvas></span>
+        </button>
+        <div class="location-meta">
+          <h2 id="region-name">載入地圖</h2>
+          <p id="district"></p>
+          <div class="map-coordinates"><span id="coordinates"></span><time id="taipei-clock" title="台北時間" aria-label="台北時間"></time></div>
+          <button type="button" id="atlas-toggle" aria-label="世界地圖" aria-controls="atlas" aria-expanded="false">世界圖</button>
+          <p class="sr-only" id="region-detail"></p><span class="sr-only" id="map-count"></span>
+        </div>
+      </aside>
+      <div id="hero-joystick" aria-label="八向移動搖桿" hidden><span aria-hidden="true"></span></div>
+      <div id="cancel-ground-aim" aria-hidden="true" hidden>取消施法</div>
+      <nav class="hud-tools" aria-label="遊戲工具">
+      <button type="button" id="hud-settings-open" class="hud-icon" title="設定" aria-label="設定" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="gear" aria-hidden="true"></canvas></button>
+      <button type="button" id="research-open" class="hud-icon" title="潮汐秘術研究所" aria-label="潮汐秘術研究所" aria-haspopup="dialog" hidden><canvas width="32" height="32" data-glyph="tome" aria-hidden="true"></canvas></button>
+      <button type="button" id="auction-open" class="hud-icon" title="拍賣行" aria-label="拍賣行" aria-haspopup="dialog" hidden><canvas width="32" height="32" data-glyph="auction" aria-hidden="true"></canvas></button>
+      <button type="button" id="combat-auto" class="hud-icon" title="AUTO 掛機" aria-label="自動攻擊" aria-pressed="false"><canvas width="32" height="32" data-glyph="swords" aria-hidden="true"></canvas><b>AUTO</b></button>
+      </nav>
+      <section id="combat-panel" class="combat-panel" aria-label="戰鬥" hidden>
+        <div id="combat-target" class="combat-target" hidden>
+          <p id="combat-target-name"></p><p id="combat-target-stats"></p>
+        </div>
+        <div class="combat-actions">
+          <section id="hero-skill-bar" aria-label="職業技能"></section>
+          <div class="combat-utility">
+            <button type="button" id="combat-roll" class="hud-icon" title="翻滾" aria-label="翻滾" ><canvas width="32" height="32" data-glyph="roll" aria-hidden="true"></canvas></button>
+            <button type="button" id="combat-rest" class="hud-icon" title="坐下休息" aria-label="坐下休息" aria-pressed="false"><canvas width="32" height="32" data-glyph="rest" aria-hidden="true"></canvas></button>
+            <button id="combat-prayer" type="button" hidden>治療祈禱</button>
+          </div>
+          <div class="combat-primary">
+            <button type="button" id="combat-attack" class="hud-icon" title="普攻" aria-label="普攻" ><canvas width="32" height="32" data-glyph="sword" aria-hidden="true"></canvas></button>
+            <button type="button" id="combat-target-switch" class="hud-icon" title="切換鎖定目標" aria-label="切換鎖定目標"><canvas width="32" height="32" data-glyph="target" aria-hidden="true"></canvas></button>
+          </div>
+          <div class="combat-potions" aria-label="戰鬥補給">
+            <button type="button" id="combat-potion" class="hud-icon quick-potion" title="HP 藥水" aria-label="HP 藥水"><canvas width="32" height="32" data-glyph="potion" data-ink="#f2a08f" aria-hidden="true"></canvas><span id="combat-potion-count"></span><b>HP</b></button>
+            <button type="button" id="combat-mp-potion" class="hud-icon quick-potion" title="MP 藥水" aria-label="MP 藥水"><canvas width="32" height="32" data-glyph="potion" data-ink="#96cbf7" aria-hidden="true"></canvas><span id="combat-mp-potion-count"></span><b>MP</b></button>
+          </div>
+          <button type="button" id="combat-respawn" class="hud-icon" title="復活" aria-label="復活" hidden><canvas width="32" height="32" data-glyph="skull" aria-hidden="true"></canvas></button>
+        </div>
+      </section>
+      <div id="map-fade" aria-hidden="true" hidden></div>
+      <div id="return-channel" hidden>
+        <label for="return-progress">回城卷軸 · 傳送中</label><progress id="return-progress" max="1" value="0"></progress>
+        <button id="cancel-return" type="button">取消</button>
+      </div>
+      <p id="hero-weight-warning" role="status" hidden></p>
+      <p id="npc-broadcast" role="status" hidden></p>
+      <p id="carriage-notice" role="status" hidden></p>
+      <section id="carriage-hud" aria-label="商隊旅程" hidden>
+        <div><strong id="carriage-hud-title"></strong><small id="carriage-hud-detail"></small>
+        <progress id="carriage-hp" aria-label="馬車生命" max="1" value="1" hidden></progress></div>
+        <button type="button" id="carriage-retry" hidden>重試領取</button>
+        <button type="button" id="carriage-dismount">跳下馬車</button>
+      </section>
+      <p id="loot-notice" class="loot-notice" role="status" hidden></p>
+      <div class="game-bottom">
+        <div class="field-messages"><p id="field-quest" aria-label="任務追蹤" hidden></p><p class="hint" id="hint"></p><p id="combat-log"></p></div>
+        <p id="boss-status" class="sr-only"></p>
+        <p id="grand-status" class="sr-only" hidden></p>
+        <p id="world-status" class="sr-only" hidden></p>
+        <button type="button" id="capital-overview" class="near-exit" aria-pressed="false" hidden>城防全景</button>
+        <button type="button" id="worker-roster" class="near-exit" hidden>村民職業</button>
+        <div class="game-shortcuts" aria-label="角色與地圖工具">
+          <button type="button" id="hero-stats-open" class="hud-icon" title="素質" aria-label="素質" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="stats" aria-hidden="true"></canvas><span id="hero-stat-badge" hidden></span></button>
+          <button type="button" id="hero-skill-open" class="hud-icon" title="技能" aria-label="技能" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="book" aria-hidden="true"></canvas></button>
+          <button type="button" id="tome-open" class="hud-icon" title="萬國典籍閣" aria-label="萬國典籍閣" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="tome" aria-hidden="true"></canvas></button>
+          <button type="button" id="gear-open" class="hud-icon" title="角色裝備" aria-label="角色裝備" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="equipment" aria-hidden="true"></canvas></button>
+          <button type="button" id="loot-open" class="hud-icon" title="背包" aria-label="背包" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="bag" aria-hidden="true"></canvas><span id="loot-wallet">0</span></button>
+          <button type="button" id="bookmark-open" class="hud-icon" title="記點" aria-label="記點" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="pin" aria-hidden="true"></canvas></button>
+          <button type="button" id="bounty-open" class="hud-icon" title="懸賞告示板" aria-label="懸賞告示板" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="book" aria-hidden="true"></canvas></button>
+          <button type="button" id="grand-roster" class="hud-icon" title="首領行蹤" aria-label="首領行蹤" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="boss" aria-hidden="true"></canvas></button>
+                    <button type="button" id="loot-pickup" title="拾取附近掉落" aria-label="拾取附近掉落" class="hud-icon" hidden><canvas width="32" height="32" data-glyph="hand" aria-hidden="true"></canvas></button>
+        </div>
+        <button type="button" id="near-exit" class="near-exit" hidden></button>
+        <details class="hud-navigation">
+          <summary title="區域導航" aria-label="區域導航"><canvas width="32" height="32" data-glyph="exit" aria-hidden="true"></canvas><span>導航</span></summary>
+          <div class="exits">
+            <label class="sr-only" for="exit-select">目的地</label>
+            <select id="exit-select"></select>
+            <button id="route-exit" type="button">走到出口</button>
+          </div>
+        </details>
+      </div>
+    </section>
+    <aside class="atlas" id="atlas" aria-labelledby="atlas-title">
+      <div class="atlas-heading">
+        <div>
+          <h2 id="atlas-title">世界地圖</h2>
+          <p id="atlas-summary"></p>
+          <details class="npc-navigation"><summary>主城 NPC 快速導航</summary><div id="atlas-npc-navigation"></div></details>
+        </div>
+        <button class="atlas-close" id="atlas-close" type="button" aria-label="關閉世界地圖">×</button>
+      </div>
+      <label class="sr-only" for="atlas-search">搜尋地圖名稱</label>
+      <input id="atlas-search" type="search" placeholder="搜尋地圖或小首領" autocomplete="off">
+      <label class="sr-only" for="atlas-district">地區</label>
+      <select id="atlas-district"></select>
+      <div id="atlas-results" class="atlas-results" aria-label="地圖搜尋結果"></div>
+    </aside>
+    <div id="atlas-scrim" class="atlas-scrim" hidden></div>
+  </main>
+  <footer class="hero-xp-footer" aria-label="角色升級進度">
+    <div class="hero-xp-caption">
+      <span id="hero-xp-level"></span>
+      <span id="combat-xp"></span>
+      <span id="hero-xp-percent" aria-hidden="true"></span>
+    </div>
+    <progress id="combat-xp-bar" aria-label="升級經驗" max="1" value="0"></progress>
+  </footer>
+  <dialog id="region-map" aria-labelledby="region-map-title">
+    <header class="loot-heading"><h2 id="region-map-title"></h2><form method="dialog"><button aria-label="關閉區域地圖">×</button></form></header>
+    <p id="region-map-rule"></p>
+    <details class="npc-navigation"><summary>主城 NPC 快速導航</summary><div id="radar-npc-navigation"></div></details>
+    <canvas id="region-map-canvas" width="408" height="264" aria-label="點擊座標前往"></canvas>
+    <div class="radar-legend"><span>◆ 傳送門</span><span>● NPC</span><span>● 隊友</span><span>● 一般</span><span>◇ 精英</span><span>骷髏 · 地圖</span><span>王冠 · 地區</span><span>龍骷髏 · 世界</span></div>
+    <div id="radar-boss-roster" aria-label="區域首領重生狀況"></div>
+    <p id="region-map-status" role="status">點擊可走地面開始尋路。</p>
+  </dialog>
+  <dialog id="bounty-board" aria-labelledby="bounty-title">
+    <header class="loot-heading"><h2 id="bounty-title">懸賞告示板</h2><form method="dialog"><button aria-label="關閉懸賞告示板">×</button></form></header>
+    <div id="bounty-rows"></div><p id="bounty-feedback" role="status"></p>
+  </dialog>
+  <dialog id="world-contributions" aria-labelledby="world-contributions-title">
+    <header class="loot-heading"><h2 id="world-contributions-title">世界首領貢獻榜</h2><form method="dialog"><button aria-label="關閉首領貢獻榜">×</button></form></header>
+    <ol id="world-contributions-rows"></ol>
+  </dialog>
+  <dialog id="research-lab" aria-labelledby="research-title">
+    <header class="loot-heading"><div><h2 id="research-title">潮汐秘術研究所</h2><p>首席研究員 奧古斯都 · 全帳號永久加成</p></div><form method="dialog"><button aria-label="關閉研究所">×</button></form></header>
+    <section class="research-projects"><strong id="research-queue-label"></strong><div id="research-queue"></div></section>
+    <div id="research-tabs" role="group" aria-label="研究領域"></div>
+    <div id="research-techs"></div>
+    <p id="research-status" role="status"></p>
+  </dialog>
+  <dialog id="hud-settings" aria-labelledby="hud-settings-title">
+    <header class="loot-heading">
+      <h2 id="hud-settings-title">戰鬥設定</h2>
+      <form method="dialog"><button type="submit" aria-label="關閉戰鬥設定">×</button></form>
+    </header>
+    <label for="hunt-range">自動攻擊搜尋範圍</label>
+    <select id="hunt-range">
+      <option value="hold">4格原地</option><option value="small">8格小範圍</option><option value="full">全圖巡邏</option>
+    </select>
+    <p>從啟動位置往外搜尋。點技能格上的鎖頭，控制掛機時可施放的技能。接近首領會暫停，再點 AUTO 即可迎戰。</p>
+    <label class="hunt-avoid"><input id="auto-avoid-major" type="checkbox"> 自動避開地區首領與世界首領</label>
+    <fieldset class="audio-settings">
+      <legend>聲音</legend>
+      <div><label for="audio-bgm">BGM 音量 <output id="audio-bgm-value">46%</output></label>
+        <input id="audio-bgm" type="range" min="0" max="100" value="46"><label><input id="audio-bgm-mute" type="checkbox"> BGM 靜音</label></div>
+      <div><label for="audio-sfx">音效音量 <output id="audio-sfx-value">73%</output></label>
+        <input id="audio-sfx" type="range" min="0" max="100" value="73"><label><input id="audio-sfx-mute" type="checkbox"> 音效靜音</label></div>
+      <p id="audio-settings-status" role="status"></p>
+    </fieldset>
+    <fieldset class="potion-settings">
+      <legend>自動喝水與回城</legend>
+      <label for="auto-potion-hp">HP 低於 <output id="auto-potion-hp-value">60%</output></label>
+      <input id="auto-potion-hp" type="range" min="0" max="90" value="60">
+      <label for="auto-potion-mp">MP 低於 <output id="auto-potion-mp-value">25%</output></label>
+      <input id="auto-potion-mp" type="range" min="0" max="90" value="25">
+      <small>設為 0% 可關閉該種藥水。</small>
+      <label><input id="auto-return-empty" type="checkbox"> 掛機時 HP 藥水耗盡就回主城</label>
+      <label><input id="auto-return-weight" type="checkbox"> 掛機時負重超過 95% 就回主城</label>
+    </fieldset>
+    <section id="game-save-settings" hidden>
+      <h3>刃與咒｜角色存檔</h3>
+      <div class="save-actions">
+        <button type="button" id="open-save-transfer">匯出／匯入存檔</button>
+        <button type="button" id="save-to-title">存檔並回主選單</button>
+      </div>
+      <p id="save-settings-status" role="status"></p>
+    </section>
+  </dialog>
+  <dialog id="hero-roster" aria-labelledby="hero-roster-title">
+    <header class="loot-heading">
+      <h2 id="hero-roster-title">選擇職業</h2>
+      <form method="dialog"><button type="submit" aria-label="關閉職業">×</button></form>
+    </header>
+    <div class="hero-roster-stage">
+      <canvas id="hero-roster-preview" width="260" height="218" aria-hidden="true"></canvas>
+      <p id="hero-roster-detail"></p>
+      <dl class="hero-starting-stats" id="hero-roster-stats" aria-label="起始素質"></dl>
+    </div>
+    <div class="hero-preview-controls">
+      <label for="hero-facing">朝向</label>
+      <input type="range" id="hero-facing" min="0" max="63" step="1" value="8">
+      <output id="hero-facing-text" for="hero-facing">9 / 64</output>
+      <label class="sr-only" for="hero-preview-motion">預覽動作</label>
+      <select id="hero-preview-motion">
+        <option value="idle">待機</option><option value="walk">走路</option><option value="attack">普攻</option><option value="skill">施技</option>
+      </select>
+    </div>
+    <details id="hero-roster-skills"><summary>技能說明</summary><ul id="hero-skill-list"></ul></details>
+    <div id="hero-roster-list"></div>
+    <label class="hero-name-field" for="hero-name">
+      <span>角色名稱</span>
+      <input id="hero-name" type="text" maxlength="20" autocomplete="off" placeholder="預設使用職業名稱">
+    </label>
+    <button id="hero-roster-enter" type="button">使用此職業</button>
+  </dialog>
+  <dialog id="hero-skill-book" aria-labelledby="skill-book-title">
+    <header class="loot-heading">
+      <h2 id="skill-book-title">技能冊</h2>
+      <form method="dialog"><button type="submit" aria-label="關閉技能冊">×</button></form>
+    </header>
+    <p id="skill-book-count"></p>
+    <p class="skill-book-hint">先選快捷格，再點要裝上的技能。</p>
+    <button type="button" data-preview-basic>試看普攻</button>
+    <div id="skill-presets" role="group" aria-label="快捷列預設"></div>
+    <div id="skill-book-slots" role="group" aria-label="七個快捷格"></div>
+    <div id="skill-book-tabs" role="group" aria-label="技能類別">
+      <button type="button" data-skill-category="attack">主動攻擊</button>
+      <button type="button" data-skill-category="support">輔助</button>
+      <button type="button" data-skill-category="passive">被動</button>
+    </div>
+    <p id="skill-book-feedback" role="status"></p>
+    <section id="skill-preview" aria-label="技能特效預覽" hidden>
+      <header><h3></h3><button type="button" data-replay-skill>重播</button><button type="button" data-close-skill-preview>關閉</button></header>
+      <canvas width="360" height="188" aria-label="職業角色對木樁施放技能"></canvas>
+      <p role="status"></p>
+    </section>
+    <ul id="skill-book-list" aria-label="技能列表"></ul>
+  </dialog>
+  <dialog id="hero-stats" aria-labelledby="hero-stats-title">
+    <header class="loot-heading">
+      <h2 id="hero-stats-title">角色素質</h2>
+      <form method="dialog"><button type="submit" aria-label="關閉角色素質">×</button></form>
+    </header>
+    <div class="hero-growth-progress">
+      <p id="hero-stat-points" aria-live="polite"></p>
+      <p id="hero-stat-xp"></p>
+      <progress id="hero-stat-bar" max="1" value="0" aria-label="升級經驗"></progress>
+    </div>
+    <ul id="hero-stat-attributes" aria-label="六項素質"></ul>
+    <p id="hero-stat-milestones"></p>
+    <details id="hero-stat-reset">
+      <summary>洗點</summary>
+      <p id="hero-reset-details"></p>
+      <button type="button" data-reset-method="free">免費洗點</button>
+      <button type="button" data-reset-method="coins">用潮紋幣洗點</button>
+      <button type="button" data-reset-method="potion">用忘卻藥水洗點</button>
+      <p id="hero-reset-feedback" role="status"></p>
+    </details>
+    <dl id="hero-stat-derived" aria-label="戰鬥數值"></dl>
+    <details class="hero-curve">
+      <summary>Lv.1～60 經驗表</summary>
+      <table>
+        <thead><tr><th scope="col">等級</th><th scope="col">累計經驗</th><th scope="col">升下一級</th></tr></thead>
+        <tbody id="hero-xp-curve"></tbody>
+      </table>
+    </details>
+  </dialog>
+  <dialog id="character-equipment" aria-labelledby="gear-title">
+    <header class="loot-heading">
+      <div><h2 id="gear-title">角色裝備</h2><p id="gear-role"></p></div>
+      <form method="dialog"><button type="submit" aria-label="關閉角色裝備">×</button></form>
+    </header>
+    <div class="gear-sheet-grid">
+      <section class="gear-paper" aria-label="角色紙娃娃">
+        <div class="gear-paper-scene">
+          <canvas id="gear-paper-canvas" width="252" height="238" aria-label="八向裝備預覽"></canvas>
+          <div id="gear-paper-slots"></div>
+        </div>
+        <div class="gear-paper-actions">
+          <button type="button" id="gear-turn">↻ 朝向 <span id="gear-heading">東南</span></button>
+          <button type="button" id="gear-bag">查看背包</button>
+        </div>
+        <div id="gear-paper-detail"></div>
+        <p id="gear-feedback" role="status"></p>
+      </section>
+      <section class="gear-final" aria-labelledby="gear-final-title">
+        <h3 id="gear-final-title">戰鬥屬性</h3>
+        <dl id="gear-derived"></dl>
+        <label for="gear-weight">背包負重 <span id="gear-weight-text"></span></label>
+        <progress id="gear-weight" value="0" max="1"></progress>
+      </section>
+    </div>
+  </dialog>
+  <dialog id="tome-library" aria-labelledby="tome-title">
+    <header class="loot-heading">
+      <div><h2 id="tome-title">萬國典籍閣</h2><p id="tome-state"></p></div>
+      <form method="dialog"><button type="submit" aria-label="關閉萬國典籍閣">×</button></form>
+    </header>
+    <div id="tome-slots" aria-label="秘典裝備欄"></div>
+    <p id="tome-resonance"></p>
+    <nav id="tome-tabs" aria-label="文明體系"></nav>
+    <div class="tome-body">
+      <div id="tome-shelf" aria-label="所選文明典籍"></div>
+      <section id="tome-detail" aria-label="典籍境界與數值"></section>
+    </div>
+    <p id="tome-feedback" role="status"></p>
+    <details class="tome-drops">
+      <summary>典籍掉落率</summary>
+      <p id="tome-drop-rates"></p>
+      <small>各類怪物每次擊殺的基礎機率。30 本等權重，已收錄的典籍在拾取時轉為同名殘頁。</small>
+    </details>
+  </dialog>
+  <dialog id="loot-dialog" aria-labelledby="loot-title">
+    <header class="loot-heading">
+      <h2 id="loot-title">戰利品</h2>
+      <form method="dialog"><button type="submit" aria-label="關閉戰利品" autofocus>×</button></form>
+    </header>
+    <nav class="loot-tabs" aria-label="戰利品頁面">
+      <button type="button" data-loot-pane="bag" aria-pressed="true">背包</button>
+      <button type="button" data-loot-pane="bookmarks" aria-pressed="false">記憶座標</button>
+      <button type="button" data-loot-pane="rates" aria-pressed="false">掉落率</button>
+      <button type="button" data-loot-pane="catalog" aria-pressed="false">道具圖鑑</button>
+      <button type="button" data-loot-pane="craft" aria-pressed="false">調製</button>
+    </nav>
+    <section id="loot-bag" aria-label="背包">
+      <div class="loot-toolbar">
+        <p>潮紋幣 <strong id="loot-wallet-dialog">0</strong> · <span id="loot-potion-load"></span></p>
+        <label><input id="loot-auto-collect" type="checkbox" checked> 自動拾取</label>
+      </div>
+      <details class="loot-filter-settings">
+        <summary>自動拾取過濾器</summary>
+        <div id="loot-filters">
+          <label><input type="checkbox" data-filter="coins"> 金幣</label>
+          <label><input type="checkbox" data-filter="materials"> 素材與卷軸</label>
+          <label><input type="checkbox" data-filter="supplies"> 補給、技能書與典籍</label>
+          <label><input type="checkbox" data-filter="gear"> 裝備</label>
+          <label hidden>掛機自動分解 <select data-filter="salvage" aria-label="掛機自動分解"><option value="off">關閉</option><option value="common">白裝</option><option value="uncommon">白裝與綠裝</option></select></label>
+          <label>最低裝備品質 <select data-filter="minRarity" aria-label="最低裝備品質"></select></label>
+        </div>
+      </details>
+      <p id="loot-bag-slots"></p>
+      <button type="button" id="bag-gear-open">查看角色裝備</button>
+      <div id="loot-equipped" class="loot-equipped" aria-label="目前裝備"></div>
+      <div id="loot-inventory-grid" class="loot-inventory-grid"></div>
+      <div id="loot-detail" class="loot-detail" hidden></div>
+      <p id="loot-bag-feedback" class="loot-feedback" role="status"></p>
+    </section>
+    <section id="loot-craft" aria-label="調製消耗品" hidden>
+      <p id="loot-craft-chance" class="loot-toolbar"></p>
+      <div id="loot-recipes"></div>
+      <p id="loot-craft-feedback" class="loot-feedback" role="status"></p>
+    </section>
+    <section id="loot-bookmarks" aria-label="記憶座標" hidden>
+      <form id="bookmark-form">
+        <p id="bookmark-position"></p>
+        <div class="bookmark-form-row">
+          <label class="sr-only" for="bookmark-name">地點名稱</label>
+          <input type="text" id="bookmark-name" placeholder="地點名稱，可留空" autocomplete="off">
+          <button id="bookmark-save" type="submit">記下此處</button>
+        </div>
+      </form>
+      <div class="bookmark-heading">
+        <h3>已記憶的地點</h3>
+        <span id="bookmark-count"></span>
+      </div>
+      <div id="bookmark-list" aria-label="已記憶的地點"></div>
+      <p id="bookmark-status" class="loot-feedback" role="status"></p>
+      <div class="bookmark-actions">
+        <button id="bookmark-remove" type="button" disabled>刪除選取地點</button>
+        <button id="bookmark-cancel" type="button" hidden>返回背包</button>
+        <button id="bookmark-confirm" type="button" hidden disabled>確認傳送</button>
+      </div>
+    </section>
+    <section id="loot-rates" aria-label="掉落率" hidden>
+      <div class="loot-toolbar loot-filters">
+        <label>怪物等級 <input id="loot-rate-level" type="number" min="1" max="60" value="1" inputmode="numeric"></label>
+        <label>世界首領
+          <select id="loot-rate-world"><option value="1">第一階</option><option value="2">第二階</option><option value="3">第三階</option></select>
+        </label>
+      </div>
+      <p class="loot-rates-help">括弧內為掉落數量。素質書和職業書各自判定，成功時各掉 1 本。</p>
+      <div id="loot-rate-cards" class="loot-rate-cards"></div>
+    </section>
+    <section id="loot-catalog" aria-label="道具圖鑑" hidden>
+      <div class="loot-catalog-filters">
+        <label class="sr-only" for="loot-catalog-search">搜尋道具名稱</label>
+        <input id="loot-catalog-search" type="search" placeholder="搜尋名稱，例如霜嶺或回生露" autocomplete="off">
+        <label>種類 <select id="loot-catalog-kind"><option value="">全部</option></select></label>
+        <label>稀有度 <select id="loot-catalog-grade"><option value="">全部</option></select></label>
+        <label>地區 <select id="loot-catalog-origin"><option value="">全部</option></select></label>
+        <label>等級 <input id="loot-catalog-level" type="number" min="1" max="60" inputmode="numeric" placeholder="全部"></label>
+      </div>
+      <p id="loot-catalog-count" role="status"></p>
+      <div id="loot-catalog-grid" class="loot-inventory-grid"></div>
+      <div id="loot-catalog-detail" class="loot-detail" hidden></div>
+      <div class="loot-catalog-pages">
+        <button type="button" id="loot-catalog-prev">上一頁</button>
+        <span id="loot-catalog-page"></span>
+        <button type="button" id="loot-catalog-next">下一頁</button>
+      </div>
+    </section>
+  </dialog>
+  <dialog id="grand-dialog" aria-labelledby="grand-title">
+    <h2 id="grand-title">首領行蹤</h2>
+    <p class="rank-guide">同級同類六項素質<br>一般 ×1 · 菁英 ×2 · 小首領 ×4 · 大首領 ×8<br>世界首領 1、2、3 依序 ×16、×32、×64</p>
+    <div id="grand-roster-list" class="grand-roster-list"></div>
+    <form method="dialog"><button type="submit" autofocus>關閉</button></form>
+  </dialog>
+  <dialog id="carriage-dialog" class="trade-dialog carriage-dialog" aria-labelledby="carriage-title">
+    <header class="trade-heading"><div><p>驛站車伕 · 老車輪</p><h2 id="carriage-title">《刃與咒》群島驛站路線圖</h2></div>
+      <form method="dialog"><button aria-label="關閉驛站路線圖">×</button></form></header>
+    <p id="carriage-wallet"></p>
+    <nav id="carriage-stations" aria-label="五大驛站"></nav>
+    <p id="carriage-fare"></p>
+    <p id="carriage-lock-note"></p>
+    <div class="carriage-choices">
+      <button type="button" id="carriage-express">極速直達<small>付費快車</small></button>
+      <button type="button" id="carriage-free">商隊巡迴<small>免費實景搭乘</small></button>
+    </div>
+    <p id="carriage-order" class="trade-feedback" role="status"></p>
+  </dialog>
+  <dialog id="auction-dialog" class="trade-dialog" aria-labelledby="auction-title">
+    <header class="trade-heading">
+      <div><p>潮汐港鎮 · 金算盤</p><h2 id="auction-title">群島拍賣行</h2></div>
+      <form method="dialog"><button aria-label="關閉拍賣行">×</button></form>
+    </header>
+    <div class="trade-summary"><span id="auction-wallet"></span><button type="button" id="auction-direct-test">面對面交易測試</button></div>
+    <nav class="trade-tabs" aria-label="拍賣行分類">
+      <button type="button" data-auction-tab="browse">市場瀏覽</button>
+      <button type="button" data-auction-tab="list">我要上架</button>
+      <button type="button" data-auction-tab="history">交易紀錄</button>
+    </nav>
+    <p id="auction-feedback" class="trade-feedback" role="status"></p>
+    <div id="auction-body" class="trade-body"></div>
+  </dialog>
+  <dialog id="direct-trade" class="trade-dialog" aria-labelledby="direct-title">
+    <header class="trade-heading">
+      <div><p>本機測試 · 模擬對手</p><h2 id="direct-title">面對面交易</h2></div>
+      <form method="dialog"><button aria-label="關閉面對面交易">×</button></form>
+    </header>
+    <p id="direct-frozen" class="trade-frozen" hidden>雙方報價已凍結。若要修改，請關閉後重新發起。</p>
+    <div class="direct-columns">
+      <section id="direct-you" class="direct-side" aria-labelledby="direct-you-title">
+        <header><h3 id="direct-you-title">我方</h3><small class="direct-state"></small></header>
+        <div class="direct-grid" aria-label="我方八格交易欄"></div>
+        <div class="direct-fields">
+          <label>加入物品<select id="direct-item"></select></label>
+          <label>數量<input id="direct-amount" type="number" min="1" step="1" value="1" inputmode="numeric"></label>
+          <button type="button" id="direct-add">加入</button>
+        </div>
+        <div class="direct-fields direct-coins">
+          <label>潮紋幣<input id="direct-gold" type="number" min="0" step="1" value="0" inputmode="numeric"></label>
+          <button type="button" id="direct-gold-apply">設定</button>
+        </div>
+        <small id="direct-wallet"></small>
+        <div class="direct-actions">
+          <button type="button" id="direct-lock">鎖定交易</button>
+          <button type="button" id="direct-confirm">最終確認</button>
+        </div>
+      </section>
+      <section id="direct-peer" class="direct-side" aria-labelledby="direct-peer-title">
+        <header><h3 id="direct-peer-title">林灣旅人</h3><small class="direct-state"></small></header>
+        <div class="direct-grid" aria-label="對方八格交易欄"></div>
+        <p>對方潮紋幣 <strong id="direct-peer-gold">0 枚</strong></p>
+        <button type="button" id="direct-peer-offer">讓對方報價</button>
+        <div class="direct-actions">
+          <button type="button" id="direct-peer-lock">模擬對方鎖定</button>
+          <button type="button" id="direct-peer-confirm">模擬對方確認</button>
+        </div>
+      </section>
+    </div>
+    <p id="direct-feedback" class="trade-feedback" role="status"></p>
+  </dialog>
+  <dialog id="npc-dialog" aria-labelledby="npc-name">
+    <div class="npc-heading">
+      <canvas id="npc-portrait" width="104" height="120" aria-hidden="true"></canvas>
+      <div>
+        <p id="npc-role"></p>
+        <h2 id="npc-name"></h2>
+      </div>
+    </div>
+    <p id="npc-reply"></p>
+    <div id="npc-actions"></div>
+    <section id="npc-event" aria-labelledby="npc-event-title" hidden>
+      <header><h3 id="npc-event-title"></h3><small id="npc-event-expires"></small></header>
+      <div id="npc-event-content"></div>
+      <p id="npc-event-feedback" class="shop-status" role="status"></p>
+    </section>
+    <details id="npc-economy" hidden>
+      <summary></summary>
+      <h3></h3>
+      <nav class="shop-tabs" aria-label="鐵匠服務"></nav>
+      <div class="economy-content"></div>
+      <canvas class="forge-effects" width="320" height="136" aria-label="強化特效" hidden></canvas>
+      <p class="shop-status" role="status"></p>
+    </details>
+    <section id="npc-shop" aria-labelledby="npc-shop-title" hidden>
+      <div class="shop-heading">
+        <h3 id="npc-shop-title"></h3>
+        <p>潮紋幣 <strong id="npc-shop-wallet">0</strong></p>
+      </div>
+      <nav class="shop-tabs" aria-label="交易方向">
+        <button type="button" data-trade-mode="buy" aria-pressed="true">向商人購買</button>
+        <button type="button" data-trade-mode="sell" aria-pressed="false">賣給商人</button>
+      </nav>
+      <div id="npc-shop-shelf" class="shop-shelf" aria-label="販售商品"></div>
+      <p id="npc-shop-description" class="shop-description"></p>
+      <p id="npc-shop-comparison" class="shop-comparison" hidden></p>
+      <div class="shop-order" id="npc-shop-order">
+        <label for="npc-shop-quantity">數量</label>
+        <input id="npc-shop-quantity" type="number" min="1" max="99" step="1" inputmode="numeric" value="1" required>
+        <button id="npc-shop-all" type="button" hidden>全部</button>
+        <span><span id="npc-shop-total-label">合計 </span><strong id="npc-shop-total">0</strong> 枚</span>
+        <button id="npc-shop-buy" type="button">購買</button>
+      </div>
+      <p id="npc-shop-status" class="shop-status" role="status"></p>
+    </section>
+    <section id="npc-warehouse" aria-labelledby="warehouse-title" hidden>
+      <div class="shop-heading">
+        <h3 id="warehouse-title"></h3>
+        <p>潮紋幣 <strong id="warehouse-wallet">0</strong></p>
+      </div>
+      <nav class="shop-tabs" aria-label="倉庫操作">
+        <button type="button" data-warehouse-mode="deposit" aria-pressed="true">存入倉庫</button>
+        <button type="button" data-warehouse-mode="withdraw" aria-pressed="false">從倉庫領取</button>
+        <button type="button" data-warehouse-mode="legacy" aria-pressed="false" hidden>領取舊倉庫</button>
+      </nav>
+      <div class="warehouse-filter">
+        <input type="search" id="warehouse-search" aria-label="搜尋道具" placeholder="搜尋道具" autocomplete="off">
+        <span id="warehouse-slots"></span>
+      </div>
+      <div id="warehouse-shelf" class="shop-shelf"></div>
+      <div id="warehouse-pages" class="warehouse-pages" hidden>
+        <button type="button" id="warehouse-previous">上一頁</button>
+        <span id="warehouse-page"></span>
+        <button type="button" id="warehouse-next">下一頁</button>
+      </div>
+      <div id="warehouse-order" hidden>
+        <p id="warehouse-selected" class="shop-description"></p>
+        <div class="shop-order">
+          <label for="warehouse-quantity">數量</label>
+          <input id="warehouse-quantity" type="number" min="1" step="1" inputmode="numeric" value="1" required>
+          <button id="warehouse-all" type="button">全部</button>
+          <span id="warehouse-fee"></span>
+          <button id="warehouse-submit" type="button">存入</button>
+        </div>
+      </div>
+      <p id="warehouse-status" class="shop-status" role="status"></p>
+      <button type="button" id="warehouse-visit-teleporter">前往傳送師</button>
+    </section>
+    <section id="npc-teleport" aria-labelledby="teleport-title" hidden>
+      <div class="shop-heading">
+        <h3 id="teleport-title">城鎮傳送</h3>
+        <p>潮紋幣 <strong id="teleport-wallet">0</strong></p>
+      </div>
+      <div id="teleport-destinations" aria-label="傳送目的地"></div>
+      <div class="shop-order teleport-order">
+        <span id="teleport-quote"></span>
+        <button type="button" id="teleport-confirm" disabled>確認傳送</button>
+      </div>
+      <p id="teleport-status" class="shop-status" role="status"></p>
+    </section>
+    <form method="dialog"><button id="npc-close" autofocus>結束對話</button></form>
+  </dialog>
+  <dialog id="delete-character" class="save-dialog" aria-labelledby="delete-character-title">
+    <header class="loot-heading">
+      <h2 id="delete-character-title">刃與咒｜刪除角色</h2>
+      <form method="dialog"><button type="submit" aria-label="取消刪除">×</button></form>
+    </header>
+    <form id="delete-character-form">
+      <label id="delete-character-instruction" for="delete-character-name"></label>
+      <input id="delete-character-name" autocomplete="off" required>
+      <button type="submit" class="save-danger">刪除角色</button>
+    </form>
+    <p id="delete-character-status" role="status"></p>
+  </dialog>
+  <dialog id="save-transfer" class="save-dialog" aria-labelledby="save-transfer-title">
+    <header class="loot-heading">
+      <h2 id="save-transfer-title">刃與咒｜存檔備份</h2>
+      <form method="dialog"><button type="submit" aria-label="關閉存檔備份">×</button></form>
+    </header>
+    <div id="save-export-actions" class="save-actions" hidden>
+      <button type="button" id="save-export">匯出目前角色</button>
+      <button type="button" id="save-copy">複製代碼</button>
+    </div>
+    <label for="save-code">存檔代碼</label>
+    <textarea id="save-code" rows="4" maxlength="1200000" spellcheck="false" autocomplete="off" placeholder="貼上備份代碼"></textarea>
+    <label for="save-import-slot">匯入欄位</label>
+    <select id="save-import-slot"></select>
+    <div id="save-overwrite" hidden>
+      <label for="save-overwrite-text" id="save-overwrite-label"></label>
+      <input id="save-overwrite-text" autocomplete="off">
+    </div>
+    <button type="button" id="save-import">匯入角色</button>
+    <p id="save-transfer-status" role="status"></p>
+  </dialog>
+  <div role="status" class="sr-only" id="status"></div>
+  <script type="module" src="./map-preview.js"></script>
+</body>
+</html>

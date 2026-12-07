@@ -1,0 +1,804 @@
+import { potionResearch } from './map-research.js';
+import { MonsterTier,monsterTier,immovableMonster } from './map-monster-tiers.js';
+import { clampAim,groundTargetable } from './map-ground-target.js';
+import { skillsFor } from './map-hero-skills.js';
+import { scaleCast } from './map-skill-mastery.js';
+import { skillStrikeType } from './map-strike-effects.js';
+import { attackCritical, attackCritMultiplier, monsterStat, physicalHitChance } from './map-basic-strike.js';
+import { conditions, skillBacklash, skillConditions, skillLuckyCondition } from './map-skill-conditions.js';
+import { counterFor, createAfflictions } from './map-hero-afflictions.js';
+import { castMotionOf } from './map-hero-cast-motion.js';
+import { accumulateStatus, actionTiming, lowHealthMultiplier, monsterBodyRadius, preferStatus, spiritualAffinity, statusDiminishing, statusFamily, statusHitChance } from './map-combat-mechanics.js';
+
+import { tomeDamageBonus } from './map-universal-tomes.js';
+
+const gap = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
+const point = a => ({x:a.x,y:a.y});
+const clamp = (n,min,max) => Math.max(min,Math.min(max,n));
+const aim = (a,b) => {
+  const length = gap(a,b);
+  return length>.0001 ? {x:(b.x-a.x)/length,y:(b.y-a.y)/length} : {x:1,y:0};
+};
+const move = (a,d,r) => ({x:a.x+d.x*r,y:a.y+d.y*r});
+const isUnholy = mob => /闇|暗|幽|亡靈/.test(mob.element ?? '') || mob.family==='wisp' || /亡靈|殭屍|骷髏/.test(mob.name ?? '');
+const defaultHitInterval = 112;
+const flying=new Set(['seals','pierce','dragons','waves','shuriken','boomerang','hammerReturn','rush','frostBolt','rapidShot','forgeBurst']);
+
+export function createEnemyStatusState(){
+  return {effects:new Map(),resistance:new WeakMap()};
+}
+
+export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,safe,clear,hurt,notify,
+  loadoutAt=()=>skillsFor(roleAt()),rankAt=()=>1,initialMp,onHeavy=()=>{},random=()=>Math.random(),
+  onThreat=()=>{}, onControl=()=>false, onStrainHit=()=>{}, strainZone=()=>false, strainByRole=new Map(),
+  sandboxRules,damageSelf=damage=>{player.hp=Math.max(0,player.hp-damage);return damage;},onManaSkill=()=>{},
+  enemyStatusState=createEnemyStatusState(),alliesAt=()=>[],overloaded=()=>false,recoveryRate=()=>1}) {
+  const buffs=new Map(), cooldowns=new Map(), supportCredit=new Map();
+  const visuals = [], summons = [], supportEffects = [], traps=[];
+  const {effects:statuses,resistance:mobResistance}=enemyStatusState;
+  const statusOwner=Symbol();
+  const maxMp = () => player.profile?.maxMp ?? 100;
+  let mp = clamp(initialMp??maxMp(),0,maxMp()), lastUpdate = null, pending = null, headingCast = null, renewal=null;
+  let requestedMove = null, moveWindow = 0, backlash=null;
+  const skillAt=slot=>loadoutAt()[slot];
+  const passives=()=>player.profile?.passives??{};
+  const afflictions=createAfflictions(passives,()=>player.profile?.vitalityReduction??0,{
+    resistChance:()=>player.profile?.statusResistance??0,spirit:()=>player.profile?.attributes?.spi??0,random,
+  });
+  function clearOwnedStatuses(){
+    for(const [mob,entries] of statuses){
+      for(const [type,entry] of entries)if(entry.owner===statusOwner)entries.delete(type);
+      if(!entries.size)statuses.delete(mob);
+    }
+  }
+
+  const karmaLimit=()=>player.profile?.karmaLimit??100;
+  const summonLimit=(base=roleAt().id==='hexer'?1:2)=>base+(player.profile?.summonBonus??0);
+
+  function ritualState(role=roleAt()){
+    if(!strainByRole.has(role.id))strainByRole.set(role.id,{value:0});
+    return strainByRole.get(role.id);
+  }
+
+  function ritualCost(role,skill,unit){
+    const ritual=role.id==='hexer'&&(skill.power||skill.buff?.type==='guard') ||
+      role.id==='taoist'&&(skill.summon||skill.consume||skill.requiresSummon) ||
+      role.id==='alchemist'&&(skill.throwable||skill.volatile);
+    if(!ritual)return 0;
+    const base=skill.consume?28:skill.summon?24:skill.markedBonus?21:skill.volatile?16:skill.requiresSummon?14:12;
+    const spi=player.profile?.attributes?.spi??8;
+    const excess=Math.max(0,(unit?.level??player.level)-player.level-Math.floor(Math.max(0,spi-8)/3));
+    const stress=Math.min(38,excess*(role.id==='hexer'?2.65:1.75)+(unit?.rank==='boss'?5:0));
+    return (base+stress)*(1-spiritualAffinity(role,player.profile));
+  }
+
+  function rebound(cast,hero,time){
+    const {role,inflict}=cast;
+    strainHit(hero,time,player.maxHp*.12,'禁術反噬');
+    const damage=player.profile?.dotPower??player.level*1.5+role.power;
+    const reflected=inflict.find(item=>conditions[item.type].dot)??inflict.find(item=>item.type!=='blind'&&item.type!=='taunt');
+    if(reflected)afflict({...reflected,duration:Math.min(3000,reflected.duration)},time,hero,damage,{forced:true});
+    const type=role.id==='hexer'?'fear':role.id==='alchemist'?'confusion':'silence';
+    afflict({type,duration:1100},time,hero,damage,{forced:true});
+  }
+
+  function payRitual(cast,time,hero){
+    if(!cast.strainCost)return true;
+    const state=ritualState(cast.role);
+    const limit=karmaLimit();
+    state.value=Math.min(limit,state.value+cast.strainCost);
+    cast.strainCost=0;
+    if(state.value<limit)return true;
+    state.value=limit*.66;
+    rebound(cast,hero,time);
+    cast.hitCount=cast.skill.hits??1;
+    cast.effect.ends=time;
+    return false;
+  }
+
+  function strainHit(hero,time,amount,label){
+    const damage=Math.min(player.hp-1,Math.max(1,Math.round(amount)));
+    if(damage<=0)return;
+    damageSelf(damage,time);
+    notify(hero,time,'−'+damage+' '+label,'#df8af3');
+    present('backlash',time,hero,{role:roleAt().id,color:'#c778ef',duration:900});
+    onStrainHit(hero,time,damage);
+  }
+
+  function interrupt(time,staggerUntil=time){
+    if(pending&&time<pending.effect.release){
+      pending.effect.ends=time;
+      pending=null;
+      headingCast=null;
+    }
+    player.attackLockedUntil=Math.max(player.attackLockedUntil??0,staggerUntil);
+  }
+
+  function respond(counter,time,hero,role=roleAt().id,cleanseHeal=player.profile?.tomes?.cleanseHeal??0,threat=onThreat){
+    const cleared=afflictions.respond(counter,time);
+    if(cleared.length){
+      for(let i=supportEffects.length-1;i>=0;i--){
+        const item=supportEffects[i];
+        if(item.type==='mark'&&!item.mob&&cleared.includes(item.kind))supportEffects.splice(i,1);
+      }
+      notify(hero,time,'淨化 '+cleared.map(type=>conditions[type].name).join('、'),'#c6ffe0');
+      present('cleanse',time,hero,{role,duration:890});
+      if(cleanseHeal){
+        const amount=recover(hero,time,Math.ceil(player.maxHp*cleanseHeal*(1+(player.profile?.research?.healing??0))),true,true,threat);
+        if(amount)present('heal',time,hero,{role,color:'#d7ffbd',amount,duration:950});
+      }
+    }else if(counter.ward)present('immunity',time,hero,{role,duration:750});
+    return cleared;
+  }
+  function afflict(item,time,hero,damage,options){
+    if(!player.hp)return;
+    const result=afflictions.apply(item,time,damage,options);
+    if(result==='applied'){
+      present('mark',time,hero,{kind:item.type,role:roleAt().id,source:point(hero)});
+      if(!afflictions.can('skill',time))interrupt(time);
+    }else if(result==='immune')present('immunity',time,hero,{role:roleAt().id,duration:630,blocked:true});
+    return result;
+  }
+  function present(type,time,at,details={}) {
+    const {duration=760,...appearance}=details;
+    supportEffects.push({...appearance,type,time,until:time+duration,at:point(at)});
+  }
+  function states(mob) {
+    if (!statuses.has(mob)) statuses.set(mob,new Map());
+    return statuses.get(mob);
+  }
+  function buff(type,time) {
+    let strongest=0;
+    for(const entry of buffs.values())if(entry.type===type&&entry.until>time)strongest=Math.max(strongest,entry.value);
+    return strongest;
+  }
+  function status(mob,type,time) {
+    const entries=statuses.get(mob);
+    const entry=entries?.get(type);
+    const value=entry?.until>time ? entry.value : 0;
+    const broken=entries?.get('brokenGuard');
+    return type==='exposed'&&broken?.until>time?Math.max(value,broken.value):value;
+  }
+  function applyConditions(cast,mob,time,lucky){
+    if(mob.ai?.returning)return false;
+    const location=point(positionAt(mob,time)), {skill,origin,role}=cast;
+    const entries=states(mob);
+    let focus=null, resisted=false, hardContact=false, applied=0, building=false;
+    if(mobResistance.get(mob)?.life!==(mob.lootLife??0))mobResistance.set(mob,{life:mob.lootLife??0,history:new Map(),pressure:new Map()});
+    const {history,pressure}=mobResistance.get(mob), attempts=new Map();
+    const rank=mob.bodyTier??mob.bossTier??(mob.rank==='boss'?'small':mob.rank);
+    for(const item of lucky?[...cast.inflict,lucky]:cast.inflict){
+      const {type,factor,style}=item, def=conditions[type], control=def.control;
+      if(control&&onControl(mob,type,time)){
+        hardContact=true;
+        continue;
+      }
+      if(control&&(immovableMonster(mob)||monsterTier(mob)!==MonsterTier.NORMAL&&mob.cast?.bar==='spell'&&!mob.cast.hit&&control==='all')){resisted=true;continue;}
+      const family=statusFamily(type,def);
+      const cycle=attempts.get(family)??{scale:monsterTier(mob)===MonsterTier.NORMAL?1:statusDiminishing(history,family,time),until:0};
+      if(!cycle.scale){resisted=true;continue;}
+      const profile=player.profile;
+      const boost=type==='fracture'?profile?.fractureBonus??0:skill.aura&&type==='weaken'?profile?.auraPower??0:0;
+      const value=Math.min(1,item.value*(1+(type==='weaken'?boost:0))+(type==='fracture'?boost:0))*(type==='blind'&&mob.rank==='boss'?.4:1);
+      const affinity=spiritualAffinity(role,player.profile);
+      const potency=(player.profile?.statusHitBonus??.032)+affinity*.16;
+      const resist=family||def.dot?(mob.rank==='boss'?.22:mob.rank==='elite'?.12:0):0;
+      const duration=Math.round(item.duration*cycle.scale*(control&&mob.rank==='elite'?.55:1)*
+        (1-Math.max(0,resist-potency))*(type==='taunt'?1:1+(profile?.tomes?.statusDuration??0)));
+      const until=time+duration;
+      const existing=entries.get(type);
+      const skillPower=profile?.spellPower??role.power+player.level*1.1;
+      const basePower=type==='bleed'?skillPower:profile?.dotPower??skillPower;
+      const dotMultiplier=profile?.dotMultiplier??1;
+      const ninjutsuPower=skill.ninjutsu?profile?.ninjutsuPower??1:1;
+      const damage=def.dot?Math.max(1,Math.round(basePower*dotMultiplier*ninjutsuPower*factor*(item.rankScale??1)*(1+(passives().dot??0))*(1+buff('power',time)))):0;
+      const active=existing?.until>time;
+      const weight=(skill.rank??1)+affinity;
+      const next={value,damage,weight};
+      if(!preferStatus(active?existing:null,next))continue;
+      const levelGap=Math.max(0,(mob.level??player.level)-player.level);
+      const firmRite=role.id==='hexer'&&(profile?.attributes?.spi??0)>=21+Math.ceil(levelGap*.68)+(mob.rank==='boss'?4:0);
+      if(!control&&(family||def.dot)&&!firmRite){
+        const gain=42+(def.dot?factor:value)*100+potency*180+((skill.rank??1)-1)*2.5;
+        if(!accumulateStatus(pressure,type,rank,time,gain)){building=true;continue;}
+      }
+      const chance=type==='taunt'||!profile?.attackType?1:
+        statusHitChance(.88+(profile.tomes?.statusChance??0)+(profile.gear?.statusChance??0),profile.attributes?.spi??0,mob.profile?.attributes?.spi??monsterStat(mob,'wis'));
+      if(chance<1&&random()>=chance){resisted=true;continue;}
+      const tied=active&&existing.value===value&&existing.damage===damage&&existing.weight===weight;
+      entries.set(type,{...next,duration,until:tied?Math.max(existing.until,until):until,
+        style,color:item.color,skillId:skill.id,next:active?existing.next:time+1000,owner:statusOwner,tick:hurt});
+      if(family){cycle.until=Math.max(cycle.until,until);attempts.set(family,cycle);}
+      applied++;
+      if(control){
+        if(control==='all')hardContact=true;
+        if(control==='all'||control==='move'){
+          Object.assign(mob,location);mob.step=null;
+        }
+        if(mob.cast&&!mob.cast.hit&&(!mob.ai||mob.cast.kind==='melee')&&(control==='all'||control==='melee'&&mob.cast.kind==='melee'||control==='skill'&&mob.cast.kind!=='melee')){
+          if(mob.ai)mob.ai.interrupt(time);
+          else {mob.cast.ends=time;mob.cast=null;}
+        }
+      }
+      if(type==='taunt'&&!mob.ai){
+        if(!mob.active&&mob.rank==='boss'){mob.nextAction=time+165;mob.nextSkill=time+165;}
+        mob.active=true;
+      }
+      if(type==='taunt')onThreat('taunt',mob,time,0,skill);
+      if(!focus||control||type==='taunt'||type==='antiheal')focus=type;
+    }
+    for(const [family,entry] of attempts)statusDiminishing(history,family,time,entry.until);
+    if(applied)onThreat('status',mob,time,Math.min(4,applied),skill);
+    if(focus)present('mark',time,location,{role:role.id,mob,kind:focus,source:origin});
+    if(resisted)present('resist',time,location,{mob,duration:720});
+    if(building&&!focus)notify(location,time,'異常累積','#d8a7e8');
+    return hardContact;
+  }
+  function shift(from, direction, amount, enter=safe) {
+    let current=point(from);
+    for(let d=.26; d<=amount+.26; d+=.26) {
+      const next=move(from,direction,Math.min(d,amount));
+      if(enter(next)||!clear(current,next)) break;
+      current=next;
+      if(d>=amount) break;
+    }
+    return current;
+  }
+  function push(mob,from,time,amount,toward=false,launch=false) {
+    if(mob.trainingDummy||immovableMonster(mob)||mob.ai?.returning)return false;
+    const pos=positionAt(mob,time);
+    const range=toward?Math.min(amount,Math.max(0,gap(pos,from)-1.02)):amount;
+    if(!range) return;
+    const start=point(pos);
+    const dest=shift(start,aim(toward?pos:from,toward?from:pos),range, next => safe(next) ||
+      unitsAt().some(other => other!==mob && other.hp && gap(positionAt(other,time),next)<.51));
+    if(gap(start,dest)<.10) return;
+    if(mob.cast&&mob.rank!=='boss'&&!mob.ai){mob.cast.ends=time;mob.cast=null;}
+    Object.assign(mob,start,{step:{...dest,starts:time,ends:time+235,distance:gap(start,dest),action:'chase',lift:launch?17:0}});
+    return true;
+  }
+  function canReach(origin,mob,range,time,body=true) {
+    if(mob.ai?.returning)return false;
+    const dest=positionAt(mob,time);
+    return mob.hp && !safe(dest) && gap(origin,dest)<=range+(body?monsterBodyRadius(mob):0) && clear(origin,dest);
+  }
+  function targets(cast,time) {
+    const {skill, origin,target,unit,direction,permit}=cast;
+    if (skill.kind==='self') return [];
+    if (skill.kind==='target') return unit && canReach(origin,unit,skill.range+.75,time)?[unit]:[];
+    const center=skill.kind==='pool'?target:origin;
+    const reach=skill.radius??skill.range;
+    return unitsAt().filter(mob=>{
+      if((permit&&!permit(mob))||!canReach(center,mob,reach,time)) return false;
+      if(skill.kind==='selfRing'||skill.kind==='pool') return true;
+      const p=positionAt(mob,time), dx=p.x-origin.x,dy=p.y-origin.y;
+      const along=dx*direction.x+dy*direction.y;
+      const radius=monsterBodyRadius(mob);
+      if(along<-.28-radius)return false;
+      const side=Math.abs(dx*direction.y-dy*direction.x);
+      return skill.kind==='line'?side<=skill.width+radius:side<=.61+Math.max(0,along)*.76+radius;
+    }).sort((a,b)=>gap(positionAt(a,time),center)-gap(positionAt(b,time),center)).slice(0,skill.cap??24);
+  }
+  function spawn(origin,time,count,skillId,permit) {
+    const familiar=roleAt().id==='hexer';
+    for(let i=0;i<count;i++){
+      const heading=i*2.4+1.57;
+      const offset=shift(origin,{x:Math.cos(heading),y:Math.sin(heading)},1.0+i*.12);
+      const affinity=spiritualAffinity(roleAt(),player.profile);
+      const inheritance=player.profile?.summonInheritance??(.22+affinity);
+      const researchScale=1+(player.profile?.research?.summon??0);
+      const tomeScale=(1+(player.profile?.tomes?.summonPower??0))*researchScale;
+      const maxHp=Math.round((18+player.level*2+player.maxHp*inheritance)*tomeScale);
+      const inheritedPower=(player.profile?.spellPower??(roleAt().power+player.level*1.1))*inheritance;
+      const profile=tomeScale>1?{armor:(player.profile?.armor??0)*inheritance*(tomeScale-1),
+        magicArmor:(player.profile?.magicArmor??0)*inheritance*(tomeScale-1)}:undefined;
+      summons.push({...offset,permit,hp:maxHp,maxHp,inheritedPower,inheritance,researchScale,tomeScale,profile,familiar,id:(familiar?'familiar-':'jiangshi-')+time+'-'+i,skillId,expires:time+(familiar?65000:90000),ready:time+680,
+        attackAt:-Infinity, aim:{x:1,y:0},moving:false, born:time});
+      present('summon',time,offset,{role:roleAt().id,duration:1100});
+    }
+  }
+  function recover(hero,time,requested,showNumber=true,applyReduction=true,threat=onThreat){
+    if(!player.hp) return 0;
+    const amount=Math.max(0,Math.min(player.maxHp-player.hp,applyReduction?Math.round(requested*(1-afflictions.value('antiheal',time))):requested));
+    player.hp+=amount;
+    if(amount){
+      threat('heal',hero,time,amount);
+      if(showNumber)notify(hero,time,'+'+amount,'#b9ffcc');
+    }
+    return amount;
+  }
+
+  function alliesInRange(origin,radius){
+    if(!radius)return [];
+    const seen=new Set([player]), nearby=[];
+    for(const ally of alliesAt()){
+      if(!ally.player?.hp||seen.has(ally.player)||!ally.position||gap(origin,ally.position)>radius||
+        !clear(origin,ally.position))continue;
+      seen.add(ally.player);
+      nearby.push(ally);
+    }
+    return nearby;
+  }
+
+  function blessing(appearance,at,time,{heal,renew,duration,counter,support,cleanseHeal,threat=onThreat}){
+    if(!player.hp)return;
+    if(counter)respond(counter,time,at,appearance.role,cleanseHeal??0,threat);
+    if(heal){
+      const amount=recover(at,time,Math.ceil(player.maxHp*heal*support),true,true,threat);
+      if(amount)present('heal',time,at,{...appearance,amount,duration:950});
+    }
+    if(renew){
+      renewal={...appearance,from:time,duration,healed:0,received:0,nextPulse:time+440,
+        carry:0,total:Math.ceil(player.maxHp*renew*support),threat};
+      present('buff',time,at,{...appearance,kind:'renew'});
+    }
+  }
+
+  function processHit(cast,time,hero) {
+    const {skill, origin, role}=cast;
+    const first=cast.hitCount===0;
+    const appearance={role:role.id,style:skill.style,color:skill.color};
+    const recoverNow=(requested)=>{
+      const amount=recover(hero,time,requested);
+      if(amount)present('heal',time,hero,{...appearance,amount,duration:950});
+    };
+    if(first) {
+      if(!payRitual(cast,time,hero))return;
+      if(skill.consume||skill.requiresSummon){
+        const index=summons.findIndex(pet=>pet.hp&&pet.expires>time);
+        if(index<0){
+          notify(hero,time,'使魔已離場','#d2becf');
+          cast.hitCount=skill.hits??1;
+          cast.effect.ends=time;
+          return;
+        }
+        if(skill.consume){
+          present('dismiss',time,summons[index],{role:roleAt().id,duration:730});
+          summons.splice(index,1);
+        }
+      }
+      if(cast.counter&&!cast.counterUsed)respond(cast.counter,time,hero,role.id);
+      if(skill.category==='support')supportCredit.set(skill.id,time+18000);
+      if(skill.buff){
+        const entry={...skill.buff,...appearance,id:skill.id,name:skill.name,start:time,until:time+skill.buff.duration,
+          parryUntil:skill.parry?time+(player.profile?.parryWindow??0):0};
+        if(skill.aura&&entry.type==='guard')entry.value=Math.min(.72,entry.value*(1+(player.profile?.auraPower??0)));
+        buffs.set(skill.id,entry);
+        if(entry.type==='summonPower'){
+          for(const pet of summons)present('buff',time,pet,{...appearance,kind:entry.type});
+        }else present('buff',time,hero,{...appearance,kind:entry.type});
+      }
+      const support=(player.profile?.support??1)*(1+(player.profile?.gear?.skills?.[skill.id]??0));
+      const gift={heal:skill.heal,renew:skill.renew,duration:skill.duration,support,cleanseHeal:player.profile?.tomes?.cleanseHeal??0};
+      if(skill.heal||skill.renew)blessing(appearance,hero,time,gift);
+      if(skill.partyRange){
+        const threat=(type,_at,stamp,amount)=>onThreat(type,hero,stamp,amount);
+        for(const ally of alliesInRange(hero,skill.partyRange)){
+          ally.skills?.receiveBlessing?.(appearance,ally.position,time,{...gift,counter:cast.counter,threat});
+        }
+      }
+      if(skill.mana){
+        const previous=mp;
+        const boost=skill.mp===0?player.profile?.tomes?.freeManaSkill??0:0;
+        mp=Math.min(maxMp(),mp+Math.ceil(maxMp()*skill.mana*(1+boost)));
+        const amount=Math.floor(mp)-Math.floor(previous);
+        if(amount>0){onManaSkill(amount);present('mana',time,hero,{...appearance,amount,duration:1050});}
+      }
+      if(skill.category==='support'&&skill.kind==='selfRing')
+        present('range',time,origin,{...appearance,radius:skill.radius??skill.range,kind:skill.taunt?'taunt':'weaken'});
+      if(skill.summon){
+        if(!cast.refill){
+          for(const pet of summons)present('dismiss',time,pet,{role:roleAt().id,duration:730});
+          summons.length=0;
+        }
+        const living=summons.filter(pet=>pet.hp&&pet.expires>time).length;
+        spawn(origin,time,Math.max(0,summonLimit(skill.summon)-living),skill.id,cast.permit);
+      }
+      if(skill.advance||skill.retreat) {
+        const direction=skill.retreat?{x:-cast.direction.x,y:-cast.direction.y}:cast.direction;
+        const destination=shift(origin,direction,skill.advance??skill.retreat,next=>safe(next));
+        const distance=gap(destination,origin);
+        if(distance>.2){
+          requestedMove=destination;moveWindow=time+180;
+          if(headingCast?.clip==='run')headingCast.travel={mode:'run',began:time,ends:time+Math.max(115,distance*50)};
+        }
+      }
+    }
+    const profile=player.profile;
+    const magic=profile?.attackType==='magic';
+    const found=targets(cast,time).filter(mob=>{
+      if(!skill.power||!profile?.attackType||(magic&&!skill.throwable))return true;
+      if(cast.accuracy.has(mob))return cast.accuracy.get(mob);
+      const hit=random()<physicalHitChance(profile,mob);
+      cast.accuracy.set(mob,hit);
+      if(!hit)notify(positionAt(mob,time),time,'未命中','#d0d1c9');
+      return hit;
+    });
+    const contacts=found.map(mob=>point(positionAt(mob,time)));
+    if(first)cast.effect.points=contacts;
+    const support=first&&contacts.length===0&&skill.category==='support'&&
+      Boolean(skill.heal||skill.renew||skill.mana||skill.summon||skill.buff);
+    const marked=skill.markedBonus?found.filter(mob=>status(mob,'poison',time)||status(mob,'exposed',time)||status(mob,'fracture',time)).map(mob=>point(positionAt(mob,time))):[];
+    if(contacts.length||support)cast.effect.pulses.push({at:time,index:cast.hitCount,targets:support?[point(hero)]:contacts,support,marked});
+    for(const mob of found) {
+      if(skill.power) {
+        const marked=skill.markedBonus && (status(mob,'poison',time)||status(mob,'exposed',time)||status(mob,'fracture',time));
+        const holyAmplified=Boolean(skill.holy&&isUnholy(mob));
+        const frost=['blizzard','frostBolt','frostRing'].includes(skill.style)?mob.frostWeakness??1:1;
+        const bonus=(marked?skill.markedBonus:1)*(holyAmplified?skill.holy:1)*frost;
+        const power=(skill.throwable?profile?.thrownPower:profile?.spellPower)??role.power+player.level*1.38;
+        const shell=magic?.41:.55;
+        const penetration=(passives().penetration??0)+(passives().skillPenetration??0)+(magic?profile?.tomes?.magicPenetration??0:0);
+        const defense=magic?(mob.attrs.magicArmor??mob.attrs.armor):mob.attrs.armor;
+        const armor=Math.max(0,defense*(1-status(mob,'fracture',time))-(magic?0:profile?.armorBreak??0));
+        const swing=Math.max(5,power-armor*shell*(skill.armor??1)*(1-Math.min(.8,penetration)));
+        const execute=skill.execute&&mob.rank==='normal'&&mob.hp<=.16*mob.attrs.hp;
+        const critical=Boolean(execute||(profile?.attackType&&attackCritical(profile,buff('crit',time),random)));
+        const ninjutsuPower=skill.ninjutsu?profile?.ninjutsuPower??1:1;
+        const focused=skill.focused&&found.length===1?1.20:1;
+        const multiplier=ninjutsuPower*focused*
+          (critical?attackCritMultiplier(profile??{},magic):1)*lowHealthMultiplier(role,player)*
+          tomeDamageBonus(profile?.tomes,{marked:Boolean(status(mob,'exposed',time)||status(mob,'fracture',time)),
+            distance:gap(origin,positionAt(mob,time)),hpRatio:player.hp/player.maxHp});
+        const strength=(1+buff('power',time))*(1-afflictions.value('weaken',time));
+        const amount=execute?mob.hp:Math.max(1,Math.round(swing*skill.power*bonus*multiplier*(1+(profile?.gear?.skills?.[skill.id]??0))*(1+status(mob,'exposed',time))*
+          strength/(skill.hits??1)));
+        if(execute)notify(positionAt(mob,time),time,'居合處決','#fff0aa');
+        const health=mob.hp;
+        hurt(mob,amount,time,skill.color,{
+          style:skill.style,origin,skillId:skill.id,strikeType:cast.effect.strikeType,
+          index:cast.hitCount,total:skill.hits??1,actionStart:cast.effect.starts,
+          actor:!cast.effect.flight,holyAmplified,critical,magic,
+          heavy:Boolean(skill.push||skill.launch||cast.effect.strikeType?.finisher||cast.inflict.some(item=>item.type==='stagger')),
+          armorBreak:cast.inflict.some(item=>item.type==='fracture'),
+        });
+        if(skill.drain)recoverNow(Math.round((health-mob.hp)*skill.drain*(player.profile?.support??1)));
+      }
+      if(!mob.hp || !first) continue;
+      const bonus=cast.lucky&&profile?.attackType&&random()<cast.lucky.chance+(profile.statusHitBonus??0)?cast.lucky:null;
+      const hardContact=(cast.inflict.length||bonus)&&applyConditions(cast,mob,time,bonus);
+      if(skill.pull&&!(mob.cast?.bar==='spell'&&!mob.cast.hit))push(mob,origin,time,skill.pull,true);
+      const countered=skill.push&&onControl(mob,'knockback',time);
+      const knocked=skill.push&&!immovableMonster(mob)&&!(monsterTier(mob)!==MonsterTier.NORMAL&&mob.cast?.bar==='spell'&&!mob.cast.hit)&&
+        push(mob,origin,time,skill.push,false,skill.launch);
+      if(hardContact||knocked||countered)onHeavy(mob,time,cast.effect.starts);
+    }
+    cast.hitCount++;
+    if(cast.cost&&cast.hitCount===(skill.hits??1)){
+      backlash={...cast.cost,until:time+cast.cost.duration};
+      present('backlash',time,hero,{...appearance,duration:880});
+    }
+    cast.nextHit+=cast.effect.hitInterval;
+  }
+
+  function updateSummons(hero,time,dt) {
+    const researchScale=1+(player.profile?.research?.summon??0);
+    for(let i=summons.length-1;i>=0;i--) {
+      const pet=summons[i];
+      if(!pet.hp||pet.expires<=time) {
+        present('dismiss',time,pet,{role:roleAt().id,duration:730});
+        summons.splice(i,1); continue;
+      }
+      if(researchScale!==(pet.researchScale??1)){
+        const ratio=researchScale/(pet.researchScale??1),maxHp=Math.round(pet.maxHp*ratio);
+        pet.hp=Math.max(1,Math.round(pet.hp*maxHp/pet.maxHp));pet.maxHp=maxHp;
+        pet.researchScale=researchScale;pet.tomeScale*=ratio;
+        const defense=(pet.inheritance??.40)*(pet.tomeScale-1);
+        pet.profile=defense>0?{armor:(player.profile?.armor??0)*defense,magicArmor:(player.profile?.magicArmor??0)*defense}:undefined;
+      }
+      const affinity=spiritualAffinity(roleAt(),player.profile);
+      const strain=ritualState().value/karmaLimit()*100;
+      if(!safe(hero)&&strain>=80+affinity*28&&gap(pet,hero)<3.2&&time>=(pet.frenzyReady??pet.born+1000)){
+        pet.frenzyReady=time+12000;
+        pet.frenzyUntil=time+2300;
+        strainHit(hero,time,player.maxHp*.055,'使魔失控');
+      }
+      if(time<(pet.frenzyUntil??0)){pet.moving=false;continue;}
+      const target=!safe(hero) && unitsAt().reduce((best,mob)=>
+        (mob.rank!=='boss'||mob.active||pet.permit?.(mob)) && (!pet.permit||pet.permit(mob)) &&
+        canReach(hero,mob,6.4,time) && gap(pet,positionAt(mob,time))<(best?gap(pet,positionAt(best,time)):7.5)?mob:best,null);
+      const goal=target?positionAt(target,time):hero;
+      const distance=gap(pet,goal);
+      const direction=aim(pet,goal);
+      const moving=distance>(target?1.08:2.0);
+      pet.moving=moving;
+      if(moving){
+        const stride=Math.min(distance,.0038*dt*pet.tomeScale);
+        const choices=[0,.6,-.6,1.22,-1.22];
+        for(const angle of choices) {
+          const d={x:direction.x*Math.cos(angle)-direction.y*Math.sin(angle),y:direction.x*Math.sin(angle)+direction.y*Math.cos(angle)};
+          const next=move(pet,d,stride);
+          if(!clear(pet,next)||(target&&safe(next))) continue;
+          Object.assign(pet,next);
+          pet.aim=d;
+          break;
+        }
+      }else if(target && time>=pet.ready){
+        pet.ready=time+(1040+i*85)/pet.tomeScale;
+        pet.attackAt=time;
+        pet.aim=direction;
+        const force=1+(passives().pet??0)+buff('summonPower',time);
+        hurt(target,Math.max(5,Math.round((7+player.level*.44+pet.inheritedPower)*force*pet.tomeScale)),time,'#f4cb80',{style:'zombieHit',origin:pet,skillId:pet.skillId,sourceUnit:pet});
+        visuals.push({ style:'zombieHit', color:'#ffe5a6',origin:point(pet),target:point(goal),starts:time,ends:time+485 });
+      }
+    }
+  }
+
+  function update(time,hero) {
+    const dt=lastUpdate===null?0:clamp(time-lastUpdate,0,350);
+    lastUpdate=time;
+    const state=ritualState();
+    const pressure=!safe(hero)&&strainZone()?1.85:0;
+    const upkeep=summons.filter(pet=>pet.hp&&pet.expires>time).length*.54;
+    const ease=player.resting?4.5:pressure?0:.6;
+    const affinity=spiritualAffinity(roleAt(),player.profile);
+    state.value=clamp(state.value+dt/1000*((pressure+upkeep)*(1-affinity)-ease),0,karmaLimit());
+    if(player.hp&&state.value>=karmaLimit()*.88&&!state.warned){
+      state.warned=true;
+      notify(hero,time,'感到不祥的耳語','#df8af3');
+      present('backlash',time,hero,{role:roleAt().id,color:'#be89e1',duration:1050});
+    }else if(state.value<karmaLimit()*.75)state.warned=false;
+    if(player.hp)afflictions.advance(time,(type,damage)=>{
+      damageSelf(damage,time);
+      notify(hero,time,'−'+damage+' '+conditions[type].name,conditions[type].color);
+      return player.hp>0;
+    });
+    if(!player.hp) { pending=renewal=backlash=null; traps.length=0; summons.length=0; supportEffects.length=0; buffs.clear(); clearOwnedStatuses(); supportCredit.clear(); afflictions.clear(); return; }
+    mp=Math.min(maxMp(),mp+dt*(player.profile?.manaRegen??10)*recoveryRate()/1000);
+    for(let i=supportEffects.length-1;i>=0;i--) if(supportEffects[i].until<=time) supportEffects.splice(i,1);
+    for(const [id,entry] of buffs){
+      if(entry.until>time)continue;
+      buffs.delete(id);
+      const appearance={...entry,kind:entry.type,duration:520};
+      if(entry.type==='summonPower'){
+        for(const pet of summons)if(pet.expires>time)present('fade',time,pet,appearance);
+      }else present('fade',time,hero,appearance);
+    }
+    for(const [id,end] of supportCredit)if(end<=time)supportCredit.delete(id);
+    if(renewal){
+      const target=Math.floor(renewal.total*clamp((time-renewal.from)/renewal.duration,0,1));
+      if(target>renewal.healed){
+        const restored=renewal.carry+(target-renewal.healed)*recoveryRate()*(1-afflictions.value('antiheal',time));
+        const whole=Math.floor(restored+1e-7);
+        renewal.carry=restored-whole;
+        renewal.received+=recover(hero,time,whole,false,false,renewal.threat);
+        renewal.healed=target;
+      }
+      const ended=time>=renewal.from+renewal.duration;
+      if(renewal.received&&(time>=renewal.nextPulse||ended)){
+        notify(hero,time,'+'+renewal.received,'#b9ffcc');
+        present('renew',time,hero,{role:renewal.role,color:renewal.color,amount:renewal.received,duration:620});
+        renewal.received=0;renewal.nextPulse=time+580;
+      }
+      if(ended){
+        present('fade',time,hero,{role:renewal.role,kind:'renew',color:renewal.color,duration:520});
+        renewal=null;
+      }
+    }
+    for(let i=visuals.length-1;i>=0;i--) if(visuals[i].ends<=time) visuals.splice(i,1);
+    for(const [mob,entries] of statuses) {
+      if(!mob.hp) { statuses.delete(mob); continue; }
+      for(const [type,entry] of entries) {
+        while(entry.style&&mob.hp&&entry.next<=time&&entry.next<=entry.until){
+          entry.next+=1000;
+          entry.tick(mob,entry.damage,time,entry.color,{style:entry.style,skillId:entry.skillId,condition:type});
+        }
+        if(time>=entry.until) entries.delete(type);
+      }
+      if(!entries.size) statuses.delete(mob);
+    }
+    if(safe(hero)&&pending&&(pending.skill.kind!=='self'||pending.skill.summon)){
+      if(time<pending.effect.release)pending.effect.ends=time;
+      pending=null;
+    }
+    if(pending&&overloaded()&&time<=pending.effect.release){
+      pending.effect.ends=time;pending=null;headingCast=null;
+    }
+    if(pending?.nextHit<=time){
+      if(pending.skill.trapDuration){
+        if(payRitual(pending,time,hero)){
+          pending.armedUntil=time+pending.skill.trapDuration;
+          traps.push(pending);
+        }
+        pending=null;
+      }else{
+        processHit(pending,time,hero);
+        if(pending.hitCount>=(pending.skill.hits??1))pending=null;
+      }
+    }
+    for(let i=traps.length-1;i>=0;i--){
+      const trap=traps[i];
+      if(time>=trap.armedUntil||safe(hero)){trap.effect.ends=time;traps.splice(i,1);continue;}
+      if(!targets(trap,time).length)continue;
+      processHit(trap,time,hero);
+      trap.effect.ends=Math.min(trap.effect.ends,time+740);
+      traps.splice(i,1);
+    }
+    updateSummons(hero,time,dt);
+  }
+
+  function effectiveCast(slot){
+    const role=roleAt(), item=skillAt(slot);
+    const scaled=scaleCast(item,rankAt(item?.id));
+    if(!scaled)return null;
+    const clip=castMotionOf(role,scaled), {windup,recovery}=actionTiming(scaled,clip,player.profile);
+    const aura=scaled.aura?player.profile?.auraPower??0:0;
+    const radius=scaled.radius&&aura?scaled.radius*(1+aura*.5):scaled.radius;
+    const tomes=player.profile?.tomes;
+    const ranged=scaled.range>=5&&['line','target','fan'].includes(scaled.kind);
+    const range=scaled.range+(ranged?tomes?.range??0:0);
+    const cooldown=Math.round(scaled.cooldown*(1-Math.min(.65,(tomes?.cooldown??0)+(player.profile?.gear?.cooldown??0))));
+    const spec=windup===scaled.windup&&!aura&&range===scaled.range&&cooldown===scaled.cooldown?
+      scaled:{...scaled,windup,radius,range,cooldown};
+    return {role,spec,clip,windup,recovery};
+  }
+
+  function cast(slot,hero,time,auto,aimPoint){
+    if(overloaded())return {error:'背包超重，無法施放技能。'};
+    const prepared=effectiveCast(slot);
+    if(!prepared)return {error:'此技能格尚未設定。'};
+    const {role,spec,clip,windup,recovery}=prepared;
+    const counter=counterFor(spec), restrained=!afflictions.can('skill',time);
+    const emergency=counter?.emergency&&afflictions.wouldCleanse('control',time);
+    if(restrained&&!emergency)return {error:'受到控制，暫時無法施放。'};
+    if(!emergency&&time<(player.staggerUntil??0))return {error:'角色失衡，暫時無法施放。'};
+    if(!player.hp || !emergency&&(time<(headingCast?.lock??0) || time<(player.attackLockedUntil??0) || pending))
+      return {error:'目前還在施放技能。'};
+    if(safe(hero) && (spec.kind!=='self'||spec.retreat)) return { error:'請走出安全區再施放攻擊技能。' };
+    if(!sandboxRules?.infiniteMana&&mp<spec.mp) return { error:'法力不足。' };
+    if(!sandboxRules?.noCooldown&&time<(cooldowns.get(spec.id)??0)) return { error:'技能冷卻中。' };
+    if(spec.consume && !summons.some(pet=>pet.hp&&pet.expires>time)) return {error:'御靈術需要一隻召喚中的殭屍。'};
+    if(spec.summon && safe(hero)) return {error:'請在野外召喚使魔。'};
+    if(spec.requiresSummon&&!summons.some(pet=>pet.hp&&pet.expires>time))return {error:'需先召喚殭屍。'};
+    const self=spec.kind==='self'||spec.kind==='selfRing';
+    const origin=point(hero), permit=auto?.permit;
+    const allowed=mob=>(!permit||permit(mob));
+    if(auto) {
+      const foes=()=>unitsAt().some(mob=>allowed(mob)&&canReach(origin,mob,spec.radius??spec.range??8,time));
+      if(spec.kind==='selfRing'&&!foes())return {error:'沒有合適的自動施法目標。'};
+      const nearby=alliesInRange(hero,spec.partyRange);
+      const canCleanse=afflictions.wouldCleanse(counter?.cleanse,time)||
+        nearby.some(ally=>ally.skills?.afflictions?.wouldCleanse(counter?.cleanse,time));
+      if(spec.kind==='self'&&!canCleanse) {
+        const hpRatio=Math.min(player.hp/player.maxHp,...nearby.map(ally=>ally.player.hp/ally.player.maxHp));
+        if((spec.heal||spec.renew)&&!spec.mana&&hpRatio>.70) return {error:'生命充足。'};
+        if(spec.mana&&mp/maxMp()>.63&&(!spec.heal||hpRatio>.70)) return {error:'法力充足。'};
+        if(spec.buff&&(!auto.fighting||(buffs.get(spec.id)?.until??0)>time)) return {error:'增益仍有效或尚未交戰。'};
+        if(spec.summon&&(!auto.fighting||summons.filter(pet=>pet.hp&&pet.expires>time).length>=(role.id==='taoist'?2:1))) return {error:'召喚物仍在場或尚未交戰。'};
+        if(spec.retreat&&(!auto.fighting||hpRatio>.40)) return {error:'暫無撤退需要。'};
+      }
+    }
+    const selected=selectedAt();
+    const targeted=groundTargetable(spec)&&Number.isFinite(aimPoint?.x)&&Number.isFinite(aimPoint?.y)?
+      clampAim(origin,aimPoint,spec.range):null;
+    if(targeted&&(safe(targeted)||!clear(origin,targeted)))return {error:'瞄準位置不在可施法的區域。'};
+    let unit=null;
+    if(!self&&!targeted) {
+      unit=selected && allowed(selected) && canReach(origin,selected,spec.range,time) ? selected :
+        unitsAt().filter(mob=>allowed(mob)&&canReach(origin,mob,spec.range,time)).sort((a,b)=>gap(origin,positionAt(a,time))-gap(origin,positionAt(b,time)))[0];
+      if(!unit&&(!spec.trapDuration||auto))return {error:'射程內沒有視線暢通的目標。'};
+    }
+    const target=targeted??(unit?point(positionAt(unit,time)):origin);
+    const pressureTarget=spec.kind==='pool'?unitsAt().reduce((stronger,mob)=>
+      allowed(mob)&&canReach(target,mob,spec.radius,time)&&(mob.level??0)>(stronger?.level??0)?mob:stronger,unit):unit;
+    const strainCost=ritualCost(role,spec,pressureTarget);
+    if(auto&&strainCost&&ritualState().value+strainCost>=karmaLimit())return {error:'反噬值過高，已暫停自動施放。'};
+    const threat=spec.retreat ? selected?.hp?selected:unitsAt().filter(mob=>mob.hp)
+      .sort((a,b)=>gap(origin,a)-gap(origin,b))[0] : null;
+    const direction=aim(origin,threat?positionAt(threat,time):target);
+    const visualTarget=spec.kind==='line'?shift(origin,direction,spec.range,()=>false):target;
+    if(emergency){
+      if(pending&&time<pending.effect.release)pending.effect.ends=time;
+      respond(counter,time,hero,role.id);
+    }
+    const flight=flying.has(spec.style)?Math.round(320*clamp(gap(origin,target)/Math.max(1,spec.range),.15,1)):0;
+    const closeCombo=role.distance==='近距離'&&(spec.hits??1)>1&&!flying.has(spec.style);
+    const swingSpeed=(player.profile?.attackSpeed??0)+(passives().haste??0);
+    const hitInterval=closeCombo?Math.max(65,Math.round(defaultHitInterval/(1+swingSpeed))):defaultHitInterval;
+    const tail=Math.max(740,(spec.hits??1)*hitInterval+390);
+    const effect={...spec,role:role.id,strikeType:skillStrikeType(role.id,spec),origin,target:visualTarget,aimTarget:target,direction,starts:time,release:time+windup,pulses:[],
+      flight, hitInterval, ends:time+windup+Math.max(spec.style==='emberCoat'?1600:spec.duration??tail,tail,(spec.trapDuration??0)+flight+200)};
+    visuals.push(effect);
+    pending={skill:spec,origin,target,direction,unit,role,permit,refill:Boolean(auto?.fighting),nextHit:effect.release+flight,hitCount:0,effect,
+      inflict:skillConditions(spec),lucky:skillLuckyCondition(spec),accuracy:new Map(),
+      cost:skillBacklash(spec),counter,counterUsed:emergency,strainCost};
+    headingCast={origin,target,time,releaseAt:effect.release,impactAt:effect.release+flight,
+      lock:effect.release+flight+((spec.hits??1)-1)*hitInterval+recovery,spec,clip,hitInterval};
+    const freeCast=player.profile?.tomes?.freeCast??0;
+    if(sandboxRules?.infiniteMana)mp=maxMp();
+    else if(spec.mp>0&&freeCast>0&&random()<freeCast)notify(hero,time,'等價法典 · 免耗魔','#c3d6ff');
+    else mp-=spec.mp;
+    cooldowns.set(spec.id,time+spec.cooldown);
+    return {spec,origin,target,unit};
+  }
+
+  function boons(time){return [...buffs.values()].filter(entry=>entry.until>time);}
+
+  return {
+    update,cast,specAt:slot=>effectiveCast(slot)?.spec,visuals,summons,supportEffects,status,buff,boons,afflictions,afflict,respond,interrupt,
+    restoreTomeMana(hero,time,amount){
+      const before=mp;
+      mp=Math.min(maxMp(),mp+amount);
+      const recovered=Math.floor(mp-before);
+      if(recovered>0){notify(hero,time,'+'+recovered+' MP','#aee7ec');present('mana',time,hero,{role:roleAt().id,color:'#aee7ec',amount:recovered,duration:620});}
+    },
+    recoverTomeHealth(hero,time,amount){return recover(hero,time,amount);},
+    drinkPotion(kind,hero,time,ratio){
+      ratio*=(1+(player.profile?.tomes?.potion??0))*potionResearch(player.profile?.research);
+      const color=kind==='hp'?'#a5f3a2':'#82cdff', appearance={role:roleAt().id,color,duration:850};
+      if(kind==='hp'){
+        const amount=recover(hero,time,Math.ceil(player.maxHp*ratio));
+        if(amount)present('heal',time,hero,{...appearance,amount});
+      }else{
+        const before=mp;
+        mp=Math.min(maxMp(),mp+Math.ceil(maxMp()*ratio));
+        const amount=Math.floor(mp)-Math.floor(before);
+        if(amount){notify(hero,time,'+'+amount+' MP',color);present('mana',time,hero,{...appearance,amount});}
+      }
+    },
+    useClassSupply(time,color){
+      buffs.set('classSupply',{type:'power',name:'職業補給',value:.12,start:time,until:time+12000,role:roleAt().id,color});
+    },
+    get strain(){return Math.floor(ritualState().value/karmaLimit()*100);},
+    get summonCapacity(){return summonLimit();},
+    get armedTraps(){return traps.length;},
+    receiveBlessing:blessing,
+    displace(hero,source,time,distance){
+      requestedMove={...shift(hero,aim(source,hero),distance),forced:true};
+      moveWindow=time+180;
+    },
+    tryParry(hero,source,time){
+      const guard=boons(time).find(entry=>entry.parryUntil>time);
+      if(!guard)return null;
+      guard.parryUntil=0;
+      present('guardHit',time,hero,{source:point(source),color:'#ccedff',role:guard.role,duration:520});
+      return guard.id;
+    },
+    guardContact(hero,source,time,amount){
+      const guard=boons(time).filter(entry=>entry.type==='guard').sort((a,b)=>b.value-a.value)[0];
+      if(amount>0&&guard)present('guardHit',time,hero,{source:point(source),color:guard.color,role:guard.role,amount,duration:520});
+    },
+    dodgeContact(hero,source,time){
+      const dodge=boons(time).find(entry=>entry.type==='dodge');
+      if(dodge)present('dodgeHit',time,hero,{source:point(source),role:dodge.role,duration:440});
+    },
+    supportState(time){
+      const entries=boons(time);
+      if(renewal&&time<renewal.from+renewal.duration)entries.push({type:'renew',role:renewal.role,color:renewal.color,
+        start:renewal.from,until:renewal.from+renewal.duration});
+      return entries;
+    },
+    breakGuard(mob,time){
+      states(mob).set('brokenGuard',{value:.25,until:time+2000,skillId:'monster-interrupt'});
+    },
+    clearEnemyStatuses(mob){statuses.delete(mob);mobResistance.delete(mob);},
+    supportMarks(mob,time){
+      const entries=statuses.get(mob);
+      return entries?[...entries].filter(([,entry])=>entry.until>time):[];
+    },
+    selfCondition(time){return backlash?.until>time?backlash:null;},
+    get mp(){return sandboxRules?.infiniteMana?maxMp():Math.floor(mp);},
+    get maxMp(){return maxMp();},
+    supportSkills(time){return [...supportCredit].filter(([,end])=>end>time).map(([id])=>id);},
+    adjustMana(previous,mode) {
+      const limit=maxMp();
+      if(mode==='level') mp=limit;
+      else if(mode==='role') mp=limit*mp/previous;
+      else mp=clamp(mp+limit-previous,0,limit);
+    },
+    get motion(){return headingCast;},
+    get casting(){return Boolean(pending);},
+    takeMove(time){
+      const dest=time<moveWindow&&requestedMove?{...requestedMove,mode:requestedMove.forced?null:headingCast?.clip}:null;
+      requestedMove=null;
+      return dest;
+    },
+    cancelRole(){
+      afflictions.clearProtection();
+      pending=renewal=null; headingCast=null; requestedMove=null; traps.length=0; summons.length=0; buffs.clear(); visuals.length=0; supportEffects.length=0; clearOwnedStatuses(); supportCredit.clear();
+    },
+    readyAt(slot){return sandboxRules?.noCooldown?0:cooldowns.get(skillAt(slot)?.id)??0;},
+    labels(mob,time){return this.supportMarks(mob,time).map(([type])=>conditions[type].name);},
+  };
+}
+

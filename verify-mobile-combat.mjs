@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import { createSkillLoadouts } from './map-skill-loadout.js';
+import { getHeroRole } from './map-hero-roles.js';
+import { skillsFor } from './map-hero-skills.js';
+import { createHeroSkills } from './map-hero-skill-combat.js';
+import { createCombat } from './map-combat.js';
+import { createLootStore } from './map-loot.js';
+import { getRegion } from './map-world.js';
+import { createLayout } from './map-layout.js';
+import { AutoPotionManager,autoRotation,huntRadius,loadHuntPreferences } from './map-auto-combat.js';
+import { joystickVector } from './map-hero-joystick.js';
+import { clampAim } from './map-ground-target.js';
+
+const data=new Map(), storage={getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value)};
+const mage=getHeroRole('mage'), knight=getHeroRole('knight'), taoist=getHeroRole('taoist'), hexer=getHeroRole('hexer');
+const byName=(role,name)=>skillsFor(role).find(item=>item.name===name);
+const stack=(id,quantity)=>({id,level:1,rarity:'common',quantity});
+
+assert.deepEqual(joystickVector(3,2),{x:0,y:0});
+assert.ok(Math.abs(Math.hypot(...Object.values(joystickVector(48,-44)))-1)<1e-8);
+assert.deepEqual(clampAim({x:6,y:0},{x:30,y:0},8),{x:14,y:0});
+for(const [key,radius] of [['hold',4],['small',8],['full',Infinity]])assert.equal(huntRadius({},key),radius);
+
+const loadouts=createSkillLoadouts(storage), base=loadouts.get(mage).map(item=>item.id);
+assert.equal(base.length,7);
+loadouts.setPreset(mage,'boss');
+loadouts.set(mage,0,byName(mage,'魔力屏障').id);
+assert.equal(loadouts.get(mage)[0].name,'魔力屏障');
+loadouts.setPreset(mage,'hunt');
+assert.deepEqual(loadouts.get(mage).map(item=>item.id),base);
+const restored=createSkillLoadouts(storage);
+restored.setPreset(mage,'boss');
+assert.equal(restored.get(mage)[0].name,'魔力屏障');
+assert.equal(restored.preset(knight),'hunt');
+
+const auto={enabled:()=>true,hp:.2,mp:.1,fighting:true,castingLocked:false,restrained:false,
+  canCleanse:()=>false,activeBuff:()=>false,liveSummons:1,marked:false,role:'mage'};
+const mageBar=['霜潮暴雪','魔力屏障','秘術回環'].map(name=>byName(mage,name));
+assert.deepEqual(autoRotation(mageBar,auto),[2,1,0]);
+assert.deepEqual(autoRotation(mageBar,{...auto,enabled:id=>id!==mageBar[2].id}),[1,0]);
+const taoBar=['操屍術','五雷轟頂'].map(name=>byName(taoist,name));
+assert.deepEqual(autoRotation(taoBar,{...auto,role:'taoist'}),[0,1]);
+assert.deepEqual(autoRotation(taoBar,{...auto,role:'taoist',liveSummons:2}),[1]);
+const hexBar=['滅咒回祭','骨印詛咒'].map(name=>byName(hexer,name));
+assert.deepEqual(autoRotation(hexBar,{...auto,role:'hexer'}),[1]);
+assert.deepEqual(autoRotation(hexBar,{...auto,role:'hexer',marked:true}),[0,1]);
+
+{
+  const player={hp:80,maxHp:100,level:1}, events=[];
+  const skills=createHeroSkills({player,roleAt:()=>mage,selectedAt:()=>null,unitsAt:()=>[],
+    positionAt:unit=>unit,safe:()=>false,clear:()=>true,hurt:()=>{},notify:(...args)=>events.push(args),initialMp:100});
+  const spec=skills.specAt(0), cast=skills.cast(0,{x:2,y:2},10,undefined,{x:50,y:2});
+  assert.equal(cast.spec.id,spec.id);
+  assert.equal(cast.target.x,2+spec.range);
+  assert.equal(skills.visuals[0].aimTarget.x,cast.target.x);
+  assert.equal(skills.mp,100-spec.mp);
+  const releases=skills.visuals.length;
+  assert.ok(skills.cast(0,{x:2,y:2},20,undefined,{x:6,y:2}).error);
+  assert.equal(skills.visuals.length,releases);
+}
+
+{
+  const prefs=loadHuntPreferences(storage), uses=[];
+  assert.deepEqual(prefs.potions,{hp:60,mp:25,empty:false,weight:false});
+  const inventory={load:{used:96,limit:100},potionStock:()=>[]};
+  let reason='';
+  const potions=new AutoPotionManager({inventory,preferences:prefs,use:kind=>{uses.push(kind);return true;},
+    retreat:why=>{reason=why;}});
+  assert.equal(potions.tick({hp:60,maxHp:100,mp:25,maxMp:100,now:1}),null);
+  assert.equal(potions.tick({hp:59,maxHp:100,mp:24,maxMp:100,now:2}),'hp');
+  assert.equal(potions.tick({hp:59,maxHp:100,mp:24,maxMp:100,now:3,skipHp:true}),'mp');
+  prefs.setPotion('hp',0);prefs.setPotion('mp',100);
+  assert.equal(prefs.potions.mp,90);
+  prefs.setPotion('weight',true);
+  assert.equal(potions.safety(false),false);
+  assert.equal(potions.safety(true),true);
+  assert.match(reason,/95%/);
+  prefs.setPotion('empty',true);
+  assert.equal(potions.safety(true),true);
+  assert.match(reason,/耗盡/);
+  assert.deepEqual(uses,['hp','mp']);
+}
+
+{
+  const region=getRegion('zone-01-field-5'),layout=createLayout(region),at={x:259,y:257};
+  const loot=createLootStore(storage,{storageKey:'test-potions',initialBag:[stack('red_potion',2),stack('blue_potion',1)]});
+  const combat=createCombat(region,layout,0,null,loot,mage,undefined,null,{random:()=>.10});
+  combat.update(0,at);
+  combat.player.hp=30;
+  for(const mob of combat.units)mob.nextAction=Infinity;
+  assert.equal(combat.canDrink('hp',1),true);
+  const red=loot.takePotion('hp','red_potion/common/1');
+  assert.ok(combat.drinkFromBag('hp',red,at,1));
+  assert.equal(loot.countItem('red_potion'),1);
+  assert.ok(combat.player.hp>30);
+  assert.ok(combat.skills.supportEffects.some(effect=>effect.type==='heal'));
+  const cast=combat.castSkill(0,at,2,undefined,at);
+  assert.ok(cast.spec);
+  assert.equal(combat.canDrink('mp',3),false);
+  const before=combat.skills.mp;
+  const blue=loot.takePotion('mp','blue_potion/common/1');
+  assert.ok(combat.drinkFromBag('mp',blue,at,combat.player.supplyReady));
+  assert.equal(loot.countItem('blue_potion'),0);
+  assert.ok(combat.skills.mp>before);
+  assert.ok(combat.skills.supportEffects.some(effect=>effect.type==='mana'));
+}
+
+console.log('Mobile combat units: normalized stick, two saved seven-slot bars, smart rotation, target clamp, potion inventories/VFX/thresholds and safety rules.');
+
+if(process.argv.includes('--mobile')){
+  const {createRequire}=await import('node:module');
+  const {resolve}=await import('node:path');
+  const {pathToFileURL}=await import('node:url');
+  const {chromium}=createRequire(import.meta.url)('C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
+  const url=pathToFileURL(resolve('玄潮群島-十一職成長試玩.html')).href;
+  const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+  try{
+    const errors=[];
+    async function play({bag,prefs}){
+      const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+      page.on('pageerror',err=>errors.push(err.message));
+      await page.addInitScript(({bag,prefs})=>{
+        const saves=[['xuanchao-hero-trial-v1',{bag}],['xuanchao-hunting-v1',{potions:prefs}]];
+        for(const [key,value] of saves)if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(value));
+        window.combatStrokes={target:false,aim:false};
+        const stroke=CanvasRenderingContext2D.prototype.stroke;
+        CanvasRenderingContext2D.prototype.stroke=function(...args){
+          if(this.canvas.id==='scene'){
+            if(this.strokeStyle==='#9df6ff')window.combatStrokes.aim=true;
+            if(this.strokeStyle==='#ff6861')window.combatStrokes.target=true;
+          }
+          return stroke.apply(this,args);
+        };
+      },{bag,prefs});
+      await page.goto(url,{timeout:65000});
+      await page.locator('[data-role=mage]').click({timeout:45000});
+      await page.locator('#hero-roster-enter').click();
+      return page;
+    }
+    const page=await play({bag:[stack('red_potion',2),stack('blue_potion',2)],prefs:{hp:0,mp:90}});
+    const spell=page.locator('[data-skill-slot="1"]'), lock=page.locator('[data-auto-slot="1"]');
+    assert.equal(await page.locator('[data-skill-slot]').count(),7);
+    await page.waitForFunction(()=>document.querySelector('#combat-mp-potion-count').textContent==='×2');
+    await lock.tap();
+    await page.waitForFunction(()=>document.querySelector('[data-auto-slot="1"]').getAttribute('aria-pressed')==='true',null,{timeout:5000});
+    await page.locator('#combat-target-switch').tap();
+    await page.waitForFunction(()=>window.combatStrokes.target);
+    const client=await page.context().newCDPSession(page);
+    const touch=async(type,x,y)=>client.send('Input.dispatchTouchEvent',{
+      type,touchPoints:type==='touchEnd'?[]:[{x,y,id:0}],
+    });
+    const bounds=await spell.boundingBox(), x=Math.round(bounds.x+bounds.width/2),y=Math.round(bounds.y+bounds.height/2);
+    const aimZone=page.locator('#cancel-ground-aim');
+    const hold=async()=>{
+      await touch('touchStart',x,y);
+      await page.waitForTimeout(232);
+      await touch('touchMove',195,439);
+      await aimZone.waitFor({state:'visible'});
+    };
+    await hold();
+    const cancel=await aimZone.boundingBox();
+    await touch('touchMove',Math.round(cancel.x+cancel.width*.5),Math.round(cancel.y+cancel.height*.5));
+    await aimZone.waitFor();
+    await page.waitForFunction(()=>document.querySelector('#cancel-ground-aim').dataset.over==='true');
+    await touch('touchEnd');
+    await aimZone.waitFor({state:'hidden'});
+    assert.equal(await spell.locator('.skill-time').textContent(),'');
+    await hold();
+    await page.waitForFunction(()=>window.combatStrokes.aim);
+    if(process.argv.includes('--proof'))await page.screenshot({path:'玄潮群島-七槽觸控戰鬥.png'});
+    await touch('touchEnd');
+    try{await page.waitForFunction(()=>Number(document.querySelector('[data-skill-slot="1"] .skill-time').textContent)>0,
+      null,{timeout:5000});}catch(error){
+      console.error(await page.evaluate(()=>({log:document.querySelector('#combat-log').textContent,
+        hint:document.querySelector('#hint').textContent,mana:document.querySelector('#combat-mana').textContent,
+        aim:[document.querySelector('#cancel-ground-aim').hidden,window.combatStrokes],
+        slot:document.querySelector('[data-skill-slot="1"]').outerHTML})),errors);throw error;
+    }
+    await page.waitForFunction(()=>document.querySelector('#combat-mp-potion-count').textContent==='×1');
+    await page.locator('#combat-attack').tap();
+    await page.waitForFunction(()=>document.querySelector('#combat-attack').getAttribute('aria-pressed')==='true'||
+      Number(document.querySelector('#combat-xp-bar').value)>0);
+    await page.close();
+
+    const fallback=await play({bag:[stack('return_scroll',1)],prefs:{hp:0,mp:0,empty:true}});
+    await fallback.locator('#combat-auto').tap();
+    await fallback.locator('#return-channel').waitFor({state:'visible',timeout:5000});
+    await fallback.locator('#return-channel').waitFor({state:'hidden',timeout:5000});
+    assert.equal(await fallback.locator('#combat-auto').getAttribute('aria-pressed'),'false');
+    const safe=await fallback.evaluate(()=>({name:document.querySelector('#region-name').textContent,
+      scroll:JSON.parse(localStorage.getItem('xuanchao-hero-trial-v1')).bag.some(item=>item.id==='return_scroll')}));
+    assert.equal(safe.scroll,safe.name!=='潮汐港鎮');
+    await fallback.close();
+    assert.deepEqual(errors,[]);
+    console.log('Mobile browser: 7 slots, auto toggles, target lock, 200 ms touch aim, valid and cancelled casts, MP potion consumption, and safety return channel compatible with attack interruption.');
+  }finally{await browser.close();}
+}
+
