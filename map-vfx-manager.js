@@ -372,15 +372,15 @@ export class VFXManager {
     }
   }
 
-  paintText(c,project,now){
+  paintText(c,project,now,textScale=1){
     this.floating.each(now,e=>{
       const t=unit((now-e.start)/(e.end-e.start));
       const [x,y]=project(e.x,e.y);
       const rise=e.dot?39*t:36*ease(t)+Math.sin(t*12)*7*Math.max(0,1-t*2.25);
       const size=e.dot?12:e.gold?24+6*(1-ease(t*3.5)):16+3*(1-ease(t*4));
       c.save();c.globalAlpha*=Math.min(1,(1-t)*3.45);
-      c.font='900 '+size+'px system-ui, sans-serif';
-      c.lineJoin='round';c.lineWidth=e.gold?4:3;c.textAlign='center';c.textBaseline='middle';
+      c.font='900 '+size*textScale+'px system-ui, sans-serif';
+      c.lineJoin='round';c.lineWidth=(e.gold?4:3)*textScale;c.textAlign='center';c.textBaseline='middle';
       c.fillStyle=e.color;c.strokeStyle='#201621';
       const px=x+e.drift*ease(t),py=y-e.height-rise;
       c.strokeText(e.text,px,py);c.fillText(e.text,px,py);c.restore();

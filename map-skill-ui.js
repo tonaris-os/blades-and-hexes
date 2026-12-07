@@ -1,4 +1,5 @@
 import { skillSlotCount } from './map-skill-loadout.js';
+import { deckGesture } from './map-portrait-hud.js';
 
 const shapes = {
   sword:'M5 25L24 5L26 7L7 27M4 19L13 28',
@@ -192,7 +193,7 @@ export function paintIcon(canvas,skill){
   c.lineWidth=.9;c.strokeStyle='#fff7db';c.stroke(symbol);
   c.restore();
 }
-export function mountSkillBar(cast,toggleAuto,aim) {
+export function mountSkillBar(cast,toggleAuto,aim,deck={}) {
   const bar=document.getElementById('hero-skill-bar');
   let current;
   const gestureCleanup=[];
@@ -235,8 +236,17 @@ export function mountSkillBar(cast,toggleAuto,aim) {
     });
     button.addEventListener('pointermove',event=>{
       const drag=gesture;
-      if(drag?.id!==event.pointerId||drag.toggled)return;
+      if(drag?.id!==event.pointerId||drag.toggled||drag.navigation)return;
       drag.x=event.clientX;drag.y=event.clientY;
+      const dx=drag.x-drag.startX,dy=drag.y-drag.startY;
+      if(deck.matches&&!drag.held){
+        const navigation=deckGesture(dx,dy);
+        if(navigation){
+          suppressClick=true;drag.navigation=navigation;drag.dx=dx;
+          clearTimeout(drag.timer);clearTimeout(drag.toggleTimer);
+          return;
+        }
+      }
       if(Math.hypot(drag.x-drag.startX,drag.y-drag.startY)>=8){drag.moved=true;suppressClick=true;}
       if(drag.aiming)aim.move(slot,drag.x,drag.y);
       else tryAim();
@@ -244,7 +254,9 @@ export function mountSkillBar(cast,toggleAuto,aim) {
     button.addEventListener('pointerup',event=>{
       if(gesture?.id!==event.pointerId)return;
       // Touch engines can report the capture target rather than the final contact on release.
-      if(gesture.aiming)aim.end(slot,gesture.x,gesture.y);
+      if(gesture.navigation==='page')deck.swipe(gesture.dx);
+      else if(gesture.navigation==='auto')toggleAuto(slot);
+      else if(gesture.aiming)aim.end(slot,gesture.x,gesture.y);
       clearGesture();
     });
     function cancel(event){
@@ -274,6 +286,8 @@ export function mountSkillBar(cast,toggleAuto,aim) {
       const skill=loadout[i], state=readiness[i];
       button.disabled=!skill;
       lock.disabled=!skill;
+      const lockTab=deck.matches?-1:0;
+      if(lock.tabIndex!==lockTab)lock.tabIndex=lockTab;
       if(!skill){
         icon.getContext('2d').clearRect(0,0,32,32);
         button.dataset.ready='false';button.dataset.lowMp='false';
@@ -299,7 +313,8 @@ export function mountSkillBar(cast,toggleAuto,aim) {
       mp.textContent=state.mp??skill.mp;
       button.title=skill.name+' · Lv.'+state.rank+' · '+mp.textContent+' MP';
       button.setAttribute('aria-description',(state.seconds?'冷卻 '+state.seconds+' 秒。':'')+
-        (['pool','line','cone'].includes(skill.kind)?'按住並拖曳瞄準。':''));
+        (['pool','line','cone'].includes(skill.kind)?'按住並拖曳瞄準。':'')+
+        (deck.matches?'上滑或長按切換自動施放。':''));
     }
     current=loadout;
   };

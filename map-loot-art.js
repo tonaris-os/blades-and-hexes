@@ -45,7 +45,7 @@ export function lootIcon(id,stack) {
   return icon;
 }
 
-export function paintGroundLoot(ctx,loot,widths,project,time){
+export function paintGroundLoot(ctx,loot,widths,project,time,textScale=1){
   const [width,height]=widths,hits=[];
   if(!atlas)return hits;
   for(const pile of loot){
@@ -70,8 +70,8 @@ export function paintGroundLoot(ctx,loot,widths,project,time){
       else if(entry.tomeIcon)paintTomeIcon(ctx,entry.tomeIcon,x-12,y-12,24,entry.kind==='tomePage');
       else if(entry.kind==='manual')paintManualBook(ctx,entry,x-12,y-12,24);
       else ctx.drawImage(atlas,mark%columns*tile,Math.floor(mark/columns)*tile,tile,tile,x-12,y-12,24,24);
-      ctx.font='700 10px "Microsoft JhengHei", sans-serif';
-      ctx.textAlign='center';ctx.strokeStyle='#17170f';ctx.lineWidth=3;ctx.fillStyle=tone;
+      ctx.font='700 '+10*textScale+'px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign='center';ctx.strokeStyle='#17170f';ctx.lineWidth=3*textScale;ctx.fillStyle=tone;
       const name=(gearLabel(item)??entry.name)+(item.quantity>1?' ×'+item.quantity:'');
       ctx.strokeText(name,x,floor+17,122);
       ctx.fillText(name,x,floor+17,122);

@@ -52,7 +52,8 @@ import { loadPixelBattle, paintPixelBasic, paintPixelHits } from './map-pixel-ba
 import { paintPhysicalGround, paintPhysicalHits, paintPhysicalSwing } from './map-strike-effects.js';
 import { createSkillLoadouts } from './map-skill-loadout.js';
 import { mountSkillBook } from './map-skill-book-ui.js';
-import { mountSkillBar } from './map-skill-ui.js';
+import { mountSkillBar,paintIcon } from './map-skill-ui.js';
+import { mountPortraitHud,mountTargetBar,portraitBattleZoom,portraitBattleText } from './map-portrait-hud.js';
 import { paintSkillEffects } from './map-skill-fx.js';
 import { paintProtection, paintSupportGround, paintSupportEffects, paintSupportMarks, paintSupportPet } from './map-support-fx.js';
 import { counterFor } from './map-hero-afflictions.js';
@@ -148,6 +149,7 @@ let combat = null, combatPanelKey = '';
 const allies = {id:'jiangshi',color:'#e8bf6d'};
 const combatPanel = byId('combat-panel');
 const combatTarget = byId('combat-target');
+const updateTargetBar=mountTargetBar(combatTarget);
 const combatLog = byId('combat-log');
 const bossStatus = byId('boss-status');
 const grandStatus = byId('grand-status');
@@ -393,9 +395,11 @@ for(const key of ['empty','weight']){
 const restButton = byId('combat-rest');
 const prayerButton = byId('combat-prayer');
 const respawnButton = byId('combat-respawn');
+const portraitHud=mountPortraitHud(scene.closest('.game'),{useSupply:usePortraitSupply,paintSkill:paintIcon,changed:requestFrame,
+  modeChanged(){if(region){combatPanelKey='';updateCameraScale();requestFrame();}}});
 const syncSkillBar=mountSkillBar(slot=>castSkill(slot),toggleAutoSkill,{
   start:startGroundAim,move:moveGroundAim,end:releaseGroundAim,cancel:clearGroundAim,
-});
+},portraitHud);
 let portraitWorker = null;
 const held = new Set();
 const joystick=mountHeroJoystick(byId('hero-joystick'),{surface:scene,changed:requestFrame,start(){
@@ -506,6 +510,7 @@ function updateCameraScale() {
   if (surveyingCapital) scale = Math.min(width / 1290, height / 810, .96);
   else if (region?.capital) scale = narrow ? .86 : .96;
   else scale = region?.design === 'valley' ? (narrow ? .88 : 1.06) : (narrow ? 1 : 1.3);
+  if(portraitHud.matches&&region?.kind!=='settlement'&&!surveyingCapital)scale*=portraitBattleZoom;
 }
 
 function serviceLabel(npc){
@@ -745,6 +750,7 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
       sandbox:sandbox?.options(entering)});
   byId('bounty-open').hidden=Boolean(sandbox);
   updateEncounterHud([],player,entering);
+  updateTargetBar?.(null);
   townVitals=combat?null:{hp:Math.min(profile.maxHp,vitals?.hp??profile.maxHp),mp:Math.min(profile.maxMp,vitals?.mp??profile.maxMp),
     maxHp:profile.maxHp,maxMp:profile.maxMp,stamp:entering};
   nextGuardHit=entering+2500;
@@ -1096,6 +1102,8 @@ function drawScene(now) {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = region.core?'low':'high';
   const w = width / scale, h = height / scale;
+  const battleText=portraitHud.matches?portraitBattleText:1;
+  const fixedMonsterBar=portraitHud.matches?scale:0;
   const core=Boolean(region.core), visualTime=reducedMotion.matches?0:now;
   const daylight=daylightAt(Date.now());
   const lighting=daylight<.45?'night':'day';
@@ -1325,7 +1333,7 @@ function drawScene(now) {
   for(const node of foreground){
     if(node.wagon){paintCarriage(ctx,node.sx,node.sy,{...node.wagon,now:reducedMotion.matches?0:now});continue;}
     if(node.carriagePost){paintCarriagePost(ctx,node.sx,node.sy);visibleCarriagePost=node;continue;}
-    if(node.loot){visibleLoot.push(...paintGroundLoot(ctx,[node.loot],[w,h],battleProject,loot.now()));continue;}
+    if(node.loot){visibleLoot.push(...paintGroundLoot(ctx,[node.loot],[w,h],battleProject,loot.now(),battleText));continue;}
     if(node.resource){paintResource(ctx,node.resource,node.sx,node.sy,now);visibleResources.push(node);continue;}
     if (node.section !== undefined) {
       paintValleyBridge(ctx, node.sx, node.sy, node.section);
@@ -1390,7 +1398,7 @@ function drawScene(now) {
       const step=node.monster.step;
       const lift=step?.lift&&!reducedMotion.matches?step.lift*Math.sin(Math.PI*Math.min(1,(now-step.starts)/(step.ends-step.starts))):0;
       paintMonster(ctx,node.monster,node.sx,node.sy-lift,now,node.monster===combat.selected,Boolean(node.monster.hp),
-        combat.feedback.pose(node.monster,now,reducedMotion.matches));
+        combat.feedback.pose(node.monster,now,reducedMotion.matches),fixedMonsterBar);
       if(node.monster.hp)visibleMonsters.push(node);
       continue;
     }
@@ -1471,7 +1479,7 @@ function drawScene(now) {
     paintEnchantedBasic(ctx,combat.heroStrike,battleProject,now);
     for(const subject of subjects)paintSupportMarks(ctx,...battleProject(subject.x,subject.y),subject.height,subject.entries,now,true);
     for(const node of visibleMonsters)paintMonsterCastBar(ctx,node.monster,node.sx,node.sy,now);
-    vfx.paintText(ctx,battleProject,now);
+    vfx.paintText(ctx,battleProject,now,battleText);
   }else if(townDust&&now<tpDustUntil)townDust.paintAir(ctx,[],[],battleProject,explorer,now);
 }
 
@@ -1954,6 +1962,7 @@ function refreshCombatPanel(now) {
   const labels=target?combat.skills.labels(target,now):[];
   syncSkillBar(loadout,readiness);
   syncQuickPotions(now);
+  syncPortraitSupplies(loadout,readiness,now);
   const key = [heroRole.id, hero.hp, hero.resting, hero.potions, hero.profile.xp, hero.profile.remaining, overloaded, Boolean(manualFoe), target?.id, target?.hp, combat.status, inSafety,locked,staggerLocked,
     combat.skills.mp,combat.skills.summons.length,...playerStates,...boons,...labels,...loadout.map(item=>item?.id),
     ...readiness.flatMap(item=>item?[item.seconds,item.disabled,item.rank,item.auto]:[]),
@@ -1979,15 +1988,13 @@ function refreshCombatPanel(now) {
   heroStats.refreshStatus(hero.profile);
   syncPlayerHud(heroRole,hero.profile,hero.hp,combat.skills.mp,
     [playerStates[0],hero.resting?'坐下休息':'',boons.at(-1)??(['taoist','hexer'].includes(heroRole.id)?(heroRole.id==='taoist'?'殭屍 ':'小鬼 ')+combat.skills.summons.length+' / '+combat.skills.summonCapacity:'')].filter(Boolean).join(' · '));
-  combatTarget.hidden = !target;
-  if (target) {
+  if (target&&updateTargetBar) {
     const { str, con, dex, int, wis, cha } = target.attrs;
     const rank=tierConfig(target).label;
-    byId('combat-target-name').textContent = 'Lv.' + target.level + ' ' + target.name + '・' + rank + '・' + target.element + '屬性';
-    byId('combat-target-stats').textContent = '生命 ' + target.hp + ' / ' + target.attrs.hp +
-      '　力 ' + str + '　體 ' + con + '　敏 ' + dex + '　智 ' + int + '　感 ' + wis + '　魄 ' + cha +
-      '　經驗 '+heroExpReward(target,hero.level)+(labels.length?'　'+labels.join('／'):'');
-  }
+    updateTargetBar(target,rank+'　生命 ' + target.hp + ' / ' + target.attrs.hp +
+      '　力 ' + str + '　體 ' + con + '　敏 ' + dex + '　智 ' + int + '　感 ' + wis + '　魂 ' + cha +
+      '　經驗 '+heroExpReward(target,hero.level)+(labels.length?'　'+labels.join('／'):''));
+  }else updateTargetBar?.(null);
   combatLog.textContent = !hero.hp || hero.resting ? combat.status : inSafety ? '安全區・石堤村' : combat.status;
   attackButton.title=heroRole.attack+'（普攻）';
   attackButton.disabled=overloaded||!hero.hp||inSafety;
@@ -2181,6 +2188,47 @@ function syncQuickPotions(now){
     const left=Math.max(0,combat.player.supplyReady-now);
     button.style.setProperty('--cooldown',Math.min(1,left/(combat.player.supplyDuration??1800))*360+'deg');
   }
+}
+
+function portraitBuffSlot(loadout){
+  return loadout.reduce((best,skill,slot)=>skill?.kind==='self'&&skill.buff&&skill.cooldown>=9000&&
+    skill.cooldown>(loadout[best]?.cooldown??0)?slot:best,-1);
+}
+
+function syncPortraitSupplies(loadout,readiness,now){
+  if(!portraitHud.showingSupplies)return;
+  const buffSlot=portraitBuffSlot(loadout),skill=loadout[buffSlot];
+  const item=id=>{
+    const count=loot.countItem(id);
+    return {count,disabled:!count||!combat.player.hp||Boolean(regionTransit||returnChannel.channel)};
+  };
+  const blink=item('blink_scroll');
+  portraitHud.supplies({
+    hp:{disabled:potionButton.disabled,count:potionButton.querySelector('span').textContent.slice(1)},
+    mp:{disabled:mpPotionButton.disabled,count:mpPotionButton.querySelector('span').textContent.slice(1)},
+    return_scroll:item('return_scroll'),blink_scroll:{...blink,disabled:blink.disabled||region.kind!=='field'},
+    swift_draught:item('swift_draught'),
+    buff:{skill,label:skill?.name??'增益',disabled:readiness[buffSlot]?.disabled??true},
+    roll:{disabled:!combat.player.hp||now<combat.player.staggerUntil||now<combat.player.rollReady},
+    target:{disabled:!combat.player.hp},
+  });
+}
+
+function usePortraitSupply(id){
+  if(!combat?.player.hp)return;
+  if(id==='hp'||id==='mp'){useQuickPotion(id);return;}
+  if(id==='roll'){rollAway();return;}
+  if(id==='target'){cycleTarget();return;}
+  if(id==='buff'){
+    const slot=portraitBuffSlot(skillLoadouts.get(heroRole));
+    if(slot>=0)castSkill(slot);
+    return;
+  }
+  const stack=loot.bag.find(item=>item.id===id), item=lootItems[id];
+  if(!stack||!item)return;
+  const message=item.travel?useTravelScroll(lootStackKey(stack),item):useAdventureSupply(lootStackKey(stack),item);
+  if(message)setStatus(message);
+  requestFrame();
 }
 
 function retreatFromHunt(reason){

@@ -520,6 +520,22 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
 }
 #combat-target-name { color:#ffca86; font-size:11px; font-weight:700; }
 #combat-target-stats { color:#f2d4ad; font-size:10px; margin-top:2px; }
+#combat-target-toggle {
+  display:flex; align-items:center; gap:8px; padding:0; border:0; background:none;
+  color:inherit; touch-action:none; user-select:none; pointer-events:auto;
+}
+#combat-target-hp { width:70px;height:5px;appearance:none;border:0;background:#351a20;border-radius:2px; }
+#combat-target-hp::-webkit-progress-bar {background:#351a20;border-radius:2px;}
+#combat-target-hp::-webkit-progress-value {background:#e4514f;border-radius:2px;}
+#combat-target-hp::-moz-progress-bar {background:#e4514f;border-radius:2px;}
+#combat-target-details {
+  position:absolute; top:calc(100% + 4px);left:0;width:min(235px,70vw);padding:7px 9px;
+  border:1px solid #8b7660; border-radius:4px;background:#171b22f5;pointer-events:auto;
+}
+#combat-target-details p {margin:0;line-height:1.5;}
+.game:not([data-portrait]) #combat-target-details {position:static;width:auto;padding:0;border:0;background:none;}
+#combat-target-toggle:disabled {opacity:1;cursor:default;}
+.game .portrait-only {display:none;}
 .combat-actions {
   position:absolute; right:var(--hud-right); bottom:10px; display:grid; justify-items:end; gap:7px;
 }
@@ -1339,7 +1355,7 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
 #encounter-hud[data-tier="WORLD_BOSS"] small {color:#ead0ff;}
 #encounter-hud[data-tier="WORLD_BOSS"] progress {height:15px;border-color:#c895d5;}
 .game:has(#encounter-hud:not([hidden])) #game-save-indicator {inset-block-start:calc(var(--hud-top) + 200px);}
-.game:has(#encounter-hud:not([hidden])) #combat-target {top:calc(var(--hud-top) + 218px);}
+.game:not([data-portrait]):has(#encounter-hud:not([hidden])) #combat-target {top:calc(var(--hud-top) + 218px);}
 #boss-announcement {position:absolute;z-index:8;top:38%;left:0;right:0;margin:0;padding:9px 12px;
   overflow:hidden;pointer-events:none;text-align:center;background:#351f24ed;border-block:1px solid #c78073;color:#ffd4ae;}
 #boss-announcement[data-world="true"] {top:33%;padding:16px 0;background:#201128f6;border-color:#b789dc;color:#f6e0ff;white-space:nowrap;}
@@ -1412,7 +1428,7 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
 .hud-tools [hidden],.game:has(#combat-panel[hidden]) .hud-tools #combat-auto {display:none;}
 #encounter-hud {top:calc(var(--hud-top) + var(--hud-tools-offset,80px) + 52px);}
 .game:has(#encounter-hud:not([hidden])) #game-save-indicator {inset-block-start:calc(var(--hud-top) + var(--hud-tools-offset,80px) + 136px);}
-.game:has(#encounter-hud:not([hidden])) #combat-target {top:calc(var(--hud-top) + var(--hud-tools-offset,80px) + 152px);}
+.game:not([data-portrait]):has(#encounter-hud:not([hidden])) #combat-target {top:calc(var(--hud-top) + var(--hud-tools-offset,80px) + 152px);}
 #new-player-guide {
   inset:calc(var(--hud-top) + var(--hud-tools-offset,80px) + 52px) auto auto var(--hud-left);
   transform:none;z-index:4;width:min(220px,calc(100% - 24px));padding:8px 10px;font-size:.83rem;
@@ -1424,7 +1440,7 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
 .guide-actions {display:flex;gap:5px;flex-wrap:wrap;}
 #new-player-guide button {min-height:36px;padding:5px 7px;font-size:.75rem;}
 #new-player-guide #dismiss-new-player {color:#cfc2a6;}
-.game:has(#new-player-guide:not([hidden])) #combat-target {left:auto;right:var(--hud-right);max-width:43%;}
+.game:not([data-portrait]):has(#new-player-guide:not([hidden])) #combat-target {left:auto;right:var(--hud-right);max-width:43%;}
 .game:has(#encounter-hud:not([hidden])) #new-player-guide {
   top:calc(var(--hud-top) + var(--hud-tools-offset,80px) + 140px);
 }
@@ -1469,7 +1485,7 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
   .game-bottom {right:calc(var(--hud-right) + 262px);}
   .hud-tools {top:var(--hud-top);right:calc(var(--hud-right) + 210px);}
   #encounter-hud,#encounter-hud[data-tier=WORLD_BOSS] {left:var(--hud-left);translate:none;width:min(350px,45vw);}
-  .game:has(#encounter-hud:not([hidden])) #combat-target {display:none;}
+  .game:not([data-portrait]):has(#encounter-hud:not([hidden])) #combat-target {display:none;}
   .game:has(#encounter-hud:not([hidden])) #new-player-guide {top:auto;bottom:63px;}
   .field-messages {width:min(32vw,180px);}
 }
@@ -1478,3 +1494,155 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
 }
 #hardcore-hud { display:block; font-size:10px; line-height:1.2; white-space:nowrap; text-shadow:0 1px 3px #030611; }
 #hardcore-hud[hidden], #local-rival[hidden] { display:none; }
+
+/* Portrait combat controls share one 42px cell grid and one bottom row. */
+.game[data-portrait] {
+  --hud-top:max(6px,env(safe-area-inset-top));
+  --hud-left:max(6px,env(safe-area-inset-left));
+  --hud-right:max(6px,env(safe-area-inset-right));
+  --portrait-header:68px;
+  --portrait-glass:rgba(12,16,22,.65);
+  --portrait-rule:rgba(255,255,255,.2);
+}
+[data-portrait] :is(.hero-hud,.location) {
+  width:calc(50% - 9px);height:var(--portrait-header);min-height:0; padding:4px;gap:4px;
+  background:var(--portrait-glass);border:0;box-shadow:none;border-radius:4px;
+}
+[data-portrait] .hero-hud {grid-template-columns:40px minmax(0,1fr);}
+[data-portrait] .location {grid-template-columns:minmax(0,1fr) 48px;}
+[data-portrait] #hero-open {width:40px;height:48px;}
+[data-portrait] #minimap-toggle {width:48px;height:48px;}
+[data-portrait] .hero-hud-readouts {gap:2px;}
+[data-portrait] :is(#combat-role,.location h2) {font-size:11px;line-height:13px;}
+[data-portrait] .location h2 {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+[data-portrait] :is(#hero-hud-effects,#hardcore-hud,#district,.map-coordinates) {
+  font-size:9px;line-height:10px;overflow:hidden;text-overflow:ellipsis;
+}
+[data-portrait] .hud-meter {height:11px;}
+[data-portrait] .hud-meter > span {font-size:9px;}
+[data-portrait] .hud-meter::before {font-size:8px;}
+[data-portrait] .hud-tools {display:none;}
+.game[data-portrait] #combat-target {
+  top:calc(var(--hud-top) + var(--portrait-header) + 4px);left:var(--hud-left);right:var(--hud-right);
+  max-width:none;height:28px;padding:0;box-shadow:none;border:0;background:var(--portrait-glass);z-index:4;
+}
+[data-portrait] #combat-target-toggle {
+  width:100%;height:100%;justify-content:space-between;padding:0 8px;border-radius:4px;
+}
+[data-portrait] #combat-target-name {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+[data-portrait] #combat-target-hp {flex:0 0 clamp(56px,27vw,120px);height:4px;}
+.game[data-portrait] #encounter-hud {
+  top:calc(var(--hud-top) + var(--portrait-header) + 36px);width:min(310px,calc(100% - 16px));
+  padding:3px 8px;box-shadow:none;background:var(--portrait-glass);
+}
+.game[data-portrait]:has(#combat-target[hidden]) #encounter-hud {top:calc(var(--hud-top) + var(--portrait-header) + 4px);}
+[data-portrait] #encounter-hud > div {gap:4px;flex-wrap:nowrap;justify-content:flex-start;}
+[data-portrait] #encounter-hud strong {font-size:10px;line-height:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+[data-portrait] #encounter-hud small {font-size:8px;white-space:nowrap;}
+[data-portrait] #encounter-hud #encounter-values {display:none;}
+[data-portrait] #encounter-hud progress {height:4px;margin:1px 0;border:0;}
+[data-portrait] #encounter-hud #encounter-poise {height:3px;}
+.game[data-portrait] #new-player-guide {top:calc(var(--hud-top) + var(--portrait-header) + 40px);width:min(154px,46vw);padding:5px 7px;}
+.game[data-portrait]:has(#encounter-hud:not([hidden])) #new-player-guide {top:calc(var(--hud-top) + var(--portrait-header) + 74px);}
+[data-portrait] #new-player-guide p {font-size:10px;line-height:1.25;margin:3px 0;}
+[data-portrait] #new-player-guide button {min-height:28px;padding:3px 5px;font-size:10px;}
+[data-portrait] #hero-weight-warning {top:calc(var(--hud-top) + 110px);font-size:10px;padding:3px 5px;}
+
+[data-portrait] .combat-actions {display:block;width:85px;height:169px;right:var(--hud-right);bottom:87px;}
+.game[data-portrait] #combat-deck-controls {
+  position:absolute;right:0;bottom:100%;height:26px;display:flex;gap:2px;align-items:center;justify-content:flex-end;
+}
+[data-portrait] #combat-deck-controls button {
+  min-width:32px;height:24px;padding:0 4px;line-height:1;color:#f2e2c3;touch-action:manipulation;
+  border:0;border-radius:3px;background:var(--portrait-glass);font-size:12px;
+}
+[data-portrait] #combat-deck-controls #combat-deck-collapse {font-size:18px;}
+[data-portrait] #combat-deck {
+  display:grid;grid-template:repeat(4,42px) / repeat(2,42px);gap:1px;
+  width:85px;height:169px;pointer-events:auto;touch-action:none;
+  background:linear-gradient(to right,transparent 42px,var(--portrait-rule) 42px 43px,transparent 43px),
+    repeating-linear-gradient(to bottom,transparent 0 42px,var(--portrait-rule) 42px 43px);
+  user-select:none;
+}
+[data-portrait] #combat-deck[data-collapsed] {visibility:hidden;}
+[data-portrait] .combat-actions:has(#combat-deck[data-collapsed]) #combat-deck-controls {bottom:0;}
+[data-portrait] :is(#hero-skill-bar,.combat-primary) {display:contents;}
+[data-portrait] #hero-skill-bar .skill-cell {position:relative;inset:auto;width:42px;height:42px;}
+[data-portrait] #hero-skill-bar [data-skill-slot]:disabled {pointer-events:none;}
+[data-portrait] #combat-deck :is([data-skill-slot],#combat-attack,[data-combat-supply]) {
+  position:relative;display:grid;place-items:center;width:42px;height:42px;min-width:0;
+  border:0;border-radius:0;padding:0;background:var(--portrait-glass);box-shadow:none;touch-action:none;
+}
+[data-portrait] #combat-deck #combat-attack {grid-area:4 / 2; color:#f4d291;}
+[data-portrait] #combat-deck #combat-attack::after {content:'⊙';position:absolute;top:1px;right:3px;font-size:10px;}
+[data-portrait] #combat-deck :is([data-skill-slot],#combat-attack)[aria-pressed=true] {box-shadow:inset 0 0 0 1px #a6db9aba;}
+[data-portrait] #combat-deck canvas {width:27px;height:27px;border-radius:3px;pointer-events:none;}
+[data-portrait] #hero-skill-bar .skill-cooldown {border-radius:0;inset:0;}
+[data-portrait] #hero-skill-bar .skill-mp {right:1px;bottom:1px;font-size:8px;padding-inline:2px;}
+[data-portrait] #hero-skill-bar .skill-auto-lock {
+  width:10px;height:10px;right:2px;top:2px;border:0;border-radius:0;
+  background:none;color:#e2cc9c;pointer-events:none;
+}
+[data-portrait] #hero-skill-bar .skill-auto-lock:disabled {display:none;}
+[data-portrait] #hero-skill-bar .skill-auto-lock::before {top:0;width:5px;height:5px;}
+[data-portrait] #hero-skill-bar .skill-auto-lock::after {top:4px;width:7px;height:6px;}
+[data-portrait] #hero-skill-bar .skill-auto-lock[aria-pressed=true] {color:#aaf6ac;}
+[data-portrait] #combat-deck #combat-target-switch,[data-portrait] .combat-utility {display:none;}
+[data-portrait] #combat-deck[data-page=supplies] :is(#hero-skill-bar,.combat-primary) {display:none;}
+.game[data-portrait] #combat-deck[data-page=supplies] #combat-supply-grid {display:contents;}
+[data-portrait] #combat-supply-grid button:disabled {opacity:.65;pointer-events:none;}
+[data-portrait] #combat-supply-grid button:disabled canvas {opacity:.65;}
+[data-portrait] #combat-supply-grid canvas {width:21px;height:21px;position:absolute;top:3px;left:10px;}
+[data-portrait] #combat-supply-grid span {
+  position:absolute;inset:auto 1px 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  color:#f3e6c8;font-size:8px;line-height:10px;
+}
+[data-portrait] #combat-supply-grid [data-count]::after {
+  content:attr(data-count);position:absolute;top:0;right:2px;font:700 8px/11px sans-serif;color:#f4d392;
+}
+[data-portrait] .combat-potions {display:flex;position:absolute;right:0;bottom:-41px;gap:2px;align-items:center;}
+[data-portrait] .combat-potions :is(.quick-potion,#combat-auto) {
+  position:relative;inset:auto;width:36px;min-width:36px;height:36px;border-radius:3px;
+  border:1px solid #a78b585c;background:var(--portrait-glass);padding:0;display:grid;place-items:center;
+}
+[data-portrait] .combat-potions .hud-icon canvas {width:19px;height:19px;}
+[data-portrait] .combat-potions span {font-size:8px;}
+[data-portrait] #combat-auto b {position:absolute;bottom:0;font-size:7px;}
+[data-portrait] #combat-auto[aria-pressed=true] {box-shadow:inset 0 0 0 1px #a7da91,0 0 9px #82dd7677;}
+[data-portrait] #combat-respawn {bottom:19px;right:91px;}
+
+[data-portrait] .game-bottom {left:var(--hud-left);right:var(--hud-right);bottom:0;display:block;width:auto;z-index:6;}
+[data-portrait] .game-shortcuts {
+  display:grid;grid-template-columns:repeat(4,1fr);gap:1px;width:100%;height:38px;max-width:none;
+  border-top:1px solid #a78b585c;background:var(--portrait-glass);overflow:hidden;
+}
+[data-portrait] .game-shortcuts .hud-icon {width:100%;min-width:0;height:37px;border:0;border-radius:0;background:none;}
+[data-portrait] .game-shortcuts .hud-icon canvas {width:21px;height:21px;}
+[data-portrait] #loot-wallet {display:none;}
+.game[data-portrait] .game-shortcuts #hud-drawer-toggle {display:grid;font-size:23px;padding:0;}
+[data-portrait] .field-messages {position:absolute;left:0;bottom:43px;width:calc(100% - 118px);max-width:245px;}
+[data-portrait] .field-messages :is(#hint,#combat-log):empty {display:none;}
+[data-portrait] .field-messages :is(#hint,#combat-log,#field-quest) {font-size:9px;line-height:11px;padding:1px 4px;}
+[data-portrait] #rare-loot-log:not(:empty) {max-width:100%;}
+.game[data-portrait] #hud-drawer:not([hidden]) {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;
+  position:absolute;right:0;bottom:40px;width:min(235px,85vw);max-height:min(48dvh,320px);
+  overflow:auto;padding:7px;pointer-events:auto;background:#141a22f4;
+  border:1px solid #a78b587d;border-radius:5px;overscroll-behavior:contain;
+}
+[data-portrait] #hud-drawer button:not([hidden]) {
+  position:static;inset:auto;width:100%;min-height:36px;min-width:0;padding:3px;display:flex;gap:3px;
+  justify-content:center;align-items:center;white-space:normal;font-size:10px;margin:0;
+}
+[data-portrait] #hud-drawer .hud-icon::after {content:attr(title);}
+[data-portrait] #hud-drawer button canvas {width:17px;height:17px;flex:none;}
+[data-portrait] #hud-drawer .hud-navigation {position:static;grid-column:1/-1;}
+[data-portrait] #hud-drawer .hud-navigation summary {width:100%;height:35px;display:flex;justify-content:center;gap:4px;}
+[data-portrait] #hud-drawer .hud-navigation .exits {position:static;width:100%;margin:2px 0 0;}
+[data-portrait]:has(#combat-panel[hidden]) #hud-drawer #combat-rest {display:none;}
+body:has(.game[data-portrait]) .hero-xp-footer {border:0;background:#10151b;}
+body:has(.game[data-portrait]) .hero-xp-caption {display:flex;justify-content:center;gap:3px;min-height:10px;height:10px;font-size:8px;}
+body:has(.game[data-portrait]) #combat-xp {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+body:has(.game[data-portrait]) #hero-xp-percent::before {content:'(';}
+body:has(.game[data-portrait]) #hero-xp-percent::after {content:')';}
+body:has(.game[data-portrait]) #combat-xp-bar {height:4px;}

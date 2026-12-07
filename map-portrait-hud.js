@@ -1,0 +1,207 @@
+export const portraitMedia='(max-width: 767px) and (orientation: portrait)';
+export const portraitBattleZoom=1.3;
+export const portraitBattleText=.8/portraitBattleZoom;
+
+export function deckGesture(dx,dy){
+  if(Math.abs(dx)>=22&&Math.abs(dx)>Math.abs(dy)*1.25)return 'page';
+  if(dy<=-20&&-dy>Math.abs(dx)*1.25)return 'auto';
+  return null;
+}
+
+export function mountTargetBar(root){
+  const button=root.querySelector('#combat-target-toggle');
+  if(!button)return null;
+  const hp=root.querySelector('#combat-target-hp'), name=root.querySelector('#combat-target-name');
+  const details=root.querySelector('#combat-target-details'), stats=root.querySelector('#combat-target-stats');
+  const game=root.closest('.game'), compact=()=>game.hasAttribute('data-portrait');
+  let current,hold;
+  function show(open){
+    details.hidden=!open;
+    button.setAttribute('aria-expanded',String(open));
+  }
+  function cancel(){
+    clearTimeout(hold?.timer);
+    hold=null;
+  }
+  button.addEventListener('pointerdown',event=>{
+    if(event.button!==0||root.hidden||!compact())return;
+    cancel();
+    const start={id:event.pointerId,x:event.clientX,y:event.clientY};
+    button.setPointerCapture(event.pointerId);
+    hold={...start,timer:setTimeout(()=>show(details.hidden),440)};
+  });
+  button.addEventListener('pointermove',event=>{
+    if(hold?.id===event.pointerId&&Math.hypot(event.clientX-hold.x,event.clientY-hold.y)>10)cancel();
+  });
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(type,cancel);
+  button.addEventListener('contextmenu',event=>event.preventDefault());
+  button.addEventListener('click',event=>{if(compact()&&event.detail===0)show(details.hidden);});
+  document.addEventListener('pointerdown',event=>{if(compact()&&!root.contains(event.target))show(false);});
+  addEventListener('keydown',event=>{if(compact()&&event.key==='Escape')show(false);});
+  addEventListener('blur',cancel);
+  return (target,detail)=>{
+    const portrait=compact();
+    if(target!==current||button.disabled===portrait){current=target;cancel();show(!portrait);}
+    button.disabled=!portrait;
+    root.hidden=!target;
+    if(!target)return;
+    name.textContent='Lv.'+target.level+' '+target.name+' ｜ '+target.element+'屬性';
+    hp.value=target.hp/target.attrs.hp;
+    stats.textContent=detail;
+  };
+}
+
+export function mountPortraitHud(game,{useSupply,modeChanged,paintSkill,changed}){
+  const media=matchMedia(portraitMedia);
+  const byId=id=>document.getElementById(id);
+  const deck=byId('combat-deck'),drawer=byId('hud-drawer');
+  if(!deck||!drawer)return {matches:false,swipe(){},supplies(){}};
+  const drawerToggle=byId('hud-drawer-toggle'), collapse=byId('combat-deck-collapse'), page=byId('combat-deck-page');
+  const attack=byId('combat-attack'), swapTarget=byId('combat-target-switch');
+  const potions=game.querySelector('.combat-potions'), auto=byId('combat-auto');
+  const drawers=['atlas-toggle','route-exit','bounty-open','gear-open','tome-open','bookmark-open',
+    'grand-roster','loot-pickup','research-open','auction-open','hud-settings-open','combat-rest','local-rival','capital-overview','worker-roster'];
+  if(!game.closest('.workspace').hidden)drawers.push('balance-version');
+  const moves=drawers.flatMap(id=>{
+    const element=byId(id);
+    if(!element)return [];
+    const node=id==='route-exit'?element.closest('details'):element;
+    return [{node,into:drawer}];
+  });
+  moves.push({node:auto,into:potions});
+  for(const move of moves){
+    move.anchor=document.createComment('HUD position');
+    move.node.before(move.anchor);
+  }
+  function showDrawer(open){
+    drawer.hidden=!open;
+    drawerToggle.setAttribute('aria-expanded',String(open));
+  }
+  function showPage(supply){
+    deck.dataset.page=supply?'supplies':'skills';
+    page.textContent=supply?'2/2':'1/2';
+    page.setAttribute('aria-label',supply?'顯示技能快捷格':'顯示補給快捷格');
+    changed();
+  }
+  function swipe(dx){
+    if(!media.matches)return;
+    showPage(dx<0);
+  }
+  function updateLayout(){
+    game.toggleAttribute('data-portrait',media.matches);
+    const character=byId('hero-stats-open'), label=media.matches?'角色':'素質';
+    character.title=label;
+    character.setAttribute('aria-label',label);
+    if(media.matches)attack.setAttribute('aria-description','點按普攻，長按切換鎖定目標。');
+    else attack.removeAttribute('aria-description');
+    for(const {node,into,anchor} of moves){
+      if(media.matches)into.append(node);
+      else anchor.after(node);
+    }
+    showDrawer(false);
+    modeChanged();
+  }
+  media.addEventListener('change',updateLayout);
+  drawerToggle.addEventListener('click',()=>showDrawer(drawer.hidden));
+  document.addEventListener('pointerdown',event=>{
+    if(!drawer.hidden&&!drawer.contains(event.target)&&!drawerToggle.contains(event.target))showDrawer(false);
+  });
+  drawer.addEventListener('click',event=>{
+    const button=event.target.closest('button');
+    if(button&&!['combat-rest','balance-version'].includes(button.id))showDrawer(false);
+  });
+  addEventListener('keydown',event=>{
+    if(event.key==='Escape')showDrawer(false);
+  });
+  function toggleCollapse(){
+    const closed=deck.toggleAttribute('data-collapsed');
+    collapse.textContent=closed?'‹':'›';
+    collapse.setAttribute('aria-expanded',String(!closed));
+    collapse.setAttribute('aria-label',closed?'展開技能格':'收合技能格');
+    page.hidden=closed;
+    changed();
+  }
+  for(const [control,activate] of [[page,()=>showPage(deck.dataset.page==='skills')],[collapse,toggleCollapse]]){
+    control.addEventListener('pointerup',event=>{
+      if(event.pointerType==='touch'&&event.button===0)activate();
+    });
+    control.addEventListener('click',event=>{
+      if(event.detail===0||event.pointerType!=='touch'&&!event.sourceCapabilities?.firesTouchEvents)activate();
+    });
+  }
+
+  const supplyButtons=[...deck.querySelectorAll('[data-combat-supply]')];
+  for(const button of supplyButtons)button.addEventListener('click',()=>useSupply(button.dataset.combatSupply));
+  let gesture,suppressClick=false;
+  function clearGesture(){
+    clearTimeout(gesture?.timer);
+    gesture=null;
+  }
+  deck.addEventListener('pointerdown',event=>{
+    if(!media.matches||event.button!==0||gesture)return;
+    suppressClick=false;
+    if(event.target.closest('[data-skill-slot]:enabled'))return;
+    const pressed=event.target.closest('button');
+    const start={id:event.pointerId,x:event.clientX,y:event.clientY};
+    gesture=start;
+    event.target.setPointerCapture(event.pointerId);
+    if(pressed===attack)start.timer=setTimeout(()=>{
+      start.used=true;suppressClick=true;swapTarget.click();
+    },480);
+  });
+  deck.addEventListener('pointermove',event=>{
+    if(gesture?.id!==event.pointerId||gesture.used)return;
+    const x=event.clientX-gesture.x,y=event.clientY-gesture.y;
+    if(Math.hypot(x,y)<8)return;
+    clearTimeout(gesture.timer);
+  });
+  deck.addEventListener('pointerup',event=>{
+    if(gesture?.id!==event.pointerId)return;
+    const x=event.clientX-gesture.x,y=event.clientY-gesture.y;
+    if(!gesture.used&&deckGesture(x,y)==='page'){suppressClick=true;swipe(x);}
+    clearGesture();
+  });
+  for(const type of ['pointercancel','lostpointercapture'])deck.addEventListener(type,event=>{
+    if(gesture?.id===event.pointerId)clearGesture();
+  });
+  addEventListener('blur',clearGesture);
+  deck.addEventListener('click',event=>{
+    if(suppressClick&&event.detail!==0){
+      suppressClick=false;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  },true);
+  attack.addEventListener('keydown',event=>{
+    if(media.matches&&event.shiftKey&&event.key==='Enter'){
+      event.preventDefault();
+      if(!event.repeat)swapTarget.click();
+    }
+  });
+  updateLayout();
+  return {
+    get matches(){return media.matches;},
+    get showingSupplies(){return media.matches&&deck.dataset.page==='supplies'&&!deck.hasAttribute('data-collapsed');},
+    swipe,
+    supplies(state){
+      if(!media.matches||deck.dataset.page!=='supplies')return;
+      for(const button of supplyButtons){
+        const {disabled,label,count,skill}=state[button.dataset.combatSupply];
+        button.disabled=disabled;
+        const name=button.querySelector('span');
+        if(label&&name.textContent!==label)name.textContent=label;
+        if(count!==undefined)button.dataset.count=String(count);
+        if(label&&button.dataset.combatSupply==='buff'){
+          const icon=button.querySelector('canvas');
+          if(icon.dataset.skill!==skill?.id){
+            if(skill)paintSkill(icon,skill);
+            else if(icon.dataset.skill)icon.getContext('2d').clearRect(0,0,32,32);
+            icon.dataset.skill=skill?.id??'';
+          }
+          button.title=label;
+          button.setAttribute('aria-label','長冷卻增益：'+label);
+        }
+      }
+    },
+  };
+}

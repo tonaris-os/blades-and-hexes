@@ -10,6 +10,7 @@ import { createLayout } from './map-layout.js';
 import { AutoPotionManager,autoRotation,huntRadius,loadHuntPreferences } from './map-auto-combat.js';
 import { joystickVector } from './map-hero-joystick.js';
 import { clampAim } from './map-ground-target.js';
+import { deckGesture,portraitBattleZoom,portraitBattleText } from './map-portrait-hud.js';
 
 const data=new Map(), storage={getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value)};
 const mage=getHeroRole('mage'), knight=getHeroRole('knight'), taoist=getHeroRole('taoist'), hexer=getHeroRole('hexer');
@@ -19,6 +20,11 @@ const stack=(id,quantity)=>({id,level:1,rarity:'common',quantity});
 assert.deepEqual(joystickVector(3,2),{x:0,y:0});
 assert.ok(Math.abs(Math.hypot(...Object.values(joystickVector(48,-44)))-1)<1e-8);
 assert.deepEqual(clampAim({x:6,y:0},{x:30,y:0},8),{x:14,y:0});
+assert.equal(deckGesture(-28,2),'page');
+assert.equal(deckGesture(26,-3),'page');
+assert.equal(deckGesture(5,-27),'auto');
+assert.equal(deckGesture(-25,-25),null);
+assert.equal(portraitBattleZoom*portraitBattleText,.8);
 for(const [key,radius] of [['hold',4],['small',8],['full',Infinity]])assert.equal(huntRadius({},key),radius);
 
 const loadouts=createSkillLoadouts(storage), base=loadouts.get(mage).map(item=>item?.id??null);

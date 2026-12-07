@@ -205,18 +205,39 @@
       </nav>
       <section id="combat-panel" class="combat-panel" aria-label="戰鬥" hidden>
         <div id="combat-target" class="combat-target" hidden>
-          <p id="combat-target-name"></p><p id="combat-target-stats"></p>
+          <button type="button" id="combat-target-toggle" aria-controls="combat-target-details" aria-expanded="false" aria-describedby="combat-target-hint">
+            <span id="combat-target-name"></span>
+            <progress id="combat-target-hp" max="1" value="0" aria-label="鎖定目標生命"></progress>
+          </button>
+          <span class="sr-only" id="combat-target-hint">長按查看目標數值</span>
+          <div id="combat-target-details" hidden><p id="combat-target-stats"></p></div>
         </div>
         <div class="combat-actions">
+          <div class="portrait-only" id="combat-deck-controls">
+            <button type="button" id="combat-deck-page" aria-controls="combat-deck" aria-label="切換戰鬥快捷列頁面">1/2</button>
+            <button type="button" id="combat-deck-collapse" aria-controls="combat-deck" aria-expanded="true" aria-label="收合技能格">›</button>
+          </div>
+          <div id="combat-deck" data-page="skills">
           <section id="hero-skill-bar" aria-label="職業技能"></section>
+          <div class="combat-primary">
+            <button type="button" id="combat-attack" class="hud-icon" title="普攻" aria-label="普攻" ><canvas width="32" height="32" data-glyph="sword" aria-hidden="true"></canvas></button>
+            <button type="button" id="combat-target-switch" class="hud-icon" title="切換鎖定目標" aria-label="切換鎖定目標"><canvas width="32" height="32" data-glyph="target" aria-hidden="true"></canvas></button>
+          </div>
+          <section class="portrait-only" id="combat-supply-grid" aria-label="戰鬥補給與增益">
+            <button type="button" data-combat-supply="hp" aria-label="快捷 HP 藥水"><canvas width="32" height="32" data-glyph="potion" data-ink="#f2a08f" aria-hidden="true"></canvas><span>HP</span></button>
+            <button type="button" data-combat-supply="mp" aria-label="快捷 MP 藥水"><canvas width="32" height="32" data-glyph="potion" data-ink="#96cbf7" aria-hidden="true"></canvas><span>MP</span></button>
+            <button type="button" data-combat-supply="return_scroll" aria-label="回城卷軸"><canvas width="32" height="32" data-glyph="tome" aria-hidden="true"></canvas><span>回城</span></button>
+            <button type="button" data-combat-supply="blink_scroll" aria-label="瞬間移動卷軸"><canvas width="32" height="32" data-glyph="exit" aria-hidden="true"></canvas><span>瞬移</span></button>
+            <button type="button" data-combat-supply="swift_draught" aria-label="加速藥水"><canvas width="32" height="32" data-glyph="potion" data-ink="#b7e4a2" aria-hidden="true"></canvas><span>加速</span></button>
+            <button type="button" data-combat-supply="buff" aria-label="長冷卻增益"><canvas width="32" height="32" data-glyph="stats" aria-hidden="true"></canvas><span>增益</span></button>
+            <button type="button" data-combat-supply="roll" aria-label="快捷翻滾"><canvas width="32" height="32" data-glyph="roll" aria-hidden="true"></canvas><span>翻滾</span></button>
+            <button type="button" data-combat-supply="target" aria-label="快捷切換目標"><canvas width="32" height="32" data-glyph="target" aria-hidden="true"></canvas><span>換敵</span></button>
+          </section>
+          </div>
           <div class="combat-utility">
             <button type="button" id="combat-roll" class="hud-icon" title="翻滾" aria-label="翻滾" ><canvas width="32" height="32" data-glyph="roll" aria-hidden="true"></canvas></button>
             <button type="button" id="combat-rest" class="hud-icon" title="坐下休息" aria-label="坐下休息" aria-pressed="false"><canvas width="32" height="32" data-glyph="rest" aria-hidden="true"></canvas></button>
             <button id="combat-prayer" type="button" hidden>治療祈禱</button>
-          </div>
-          <div class="combat-primary">
-            <button type="button" id="combat-attack" class="hud-icon" title="普攻" aria-label="普攻" ><canvas width="32" height="32" data-glyph="sword" aria-hidden="true"></canvas></button>
-            <button type="button" id="combat-target-switch" class="hud-icon" title="切換鎖定目標" aria-label="切換鎖定目標"><canvas width="32" height="32" data-glyph="target" aria-hidden="true"></canvas></button>
           </div>
           <div class="combat-potions" aria-label="戰鬥補給">
             <button type="button" id="combat-potion" class="hud-icon quick-potion" title="HP 藥水" aria-label="HP 藥水"><canvas width="32" height="32" data-glyph="potion" data-ink="#f2a08f" aria-hidden="true"></canvas><span id="combat-potion-count"></span><b>HP</b></button>
@@ -254,6 +275,7 @@
           <button type="button" id="tome-open" class="hud-icon" title="萬國典籍閣" aria-label="萬國典籍閣" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="tome" aria-hidden="true"></canvas></button>
           <button type="button" id="gear-open" class="hud-icon" title="角色裝備" aria-label="角色裝備" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="equipment" aria-hidden="true"></canvas></button>
           <button type="button" id="loot-open" class="hud-icon" title="背包" aria-label="背包" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="bag" aria-hidden="true"></canvas><span id="loot-wallet">0</span></button>
+          <button type="button" id="hud-drawer-toggle" class="hud-icon portrait-only" title="選單" aria-label="選單" aria-controls="hud-drawer" aria-expanded="false">≡</button>
           <button type="button" id="bookmark-open" class="hud-icon" title="記點" aria-label="記點" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="pin" aria-hidden="true"></canvas></button>
           <button type="button" id="bounty-open" class="hud-icon" title="懸賞告示板" aria-label="懸賞告示板" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="book" aria-hidden="true"></canvas></button>
           <button type="button" id="grand-roster" class="hud-icon" title="首領行蹤" aria-label="首領行蹤" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="boss" aria-hidden="true"></canvas></button>
@@ -268,6 +290,7 @@
             <button id="route-exit" type="button">走到出口</button>
           </div>
         </details>
+        <nav id="hud-drawer" class="portrait-only" aria-label="遊戲選單" hidden></nav>
       </div>
     </section>
     <aside class="atlas" id="atlas" aria-labelledby="atlas-title">
