@@ -1,5 +1,7 @@
-import { drawSprite } from './map-vfx-drawing.js';
-import { getHeroPaletteCel,paintHeroRim } from './map-hero-palette.js';
+import { additive,crescentRibbon,drawSprite,energyTail } from './map-vfx-drawing.js';
+import { getHeroPaletteCel,heroWeaponLight,paintHeroRim } from './map-hero-palette.js';
+import { mythicLightStyle } from './map-equipment-appearance.js';
+import { paintMythicAir,paintMythicGround } from './map-mythic-art.js';
 
 let original, summoned;
 const fullTurn = Math.PI * 2;
@@ -43,27 +45,51 @@ function originalFrame(facing, action, frame) {
   return { column: (back ? 3 : 0) + (swing ? 2 : walking ? 1 : 0), mirror };
 }
 
-function paintMythicTrail(ctx,role,appearance,route,facing,frame,size,scale,rage=null,opacity=1){
+function paintMythicTrail(ctx,role,appearance,route,facing,frame,size,scale,time){
   const angle=facing*fullTurn/heroDirections, dx=Math.cos(angle),dy=Math.sin(angle);
   ctx.save();
   ctx.globalCompositeOperation='lighter';
   const alpha=ctx.globalAlpha;
-  for(let step=2;step>=1;step--){
+  const copies=role.id==='ninja'?4:3, drift=(time%100)/100;
+  for(let step=copies;step>=1;step--){
     const {column,mirror}=originalFrame(facing,'walk',(frame+cycles.walk-step)%cycles.walk);
-    const sprite=getHeroPaletteCel(original,role,column,appearance,route,rage);
+    const sprite=getHeroPaletteCel(original,role,column,appearance,route);
     if(!sprite)continue;
     ctx.save();
-    ctx.translate(-dx*step*8*scale,-dy*step*8*scale);
+    const distance=(step+drift)*6.6*scale;
+    ctx.translate(-dx*distance,-dy*distance);
     if(mirror)ctx.scale(-1,1);
-    ctx.globalAlpha=alpha*opacity*(step===1 ? .24 : .11);
+    ctx.globalAlpha=alpha*.31*(1-(step+drift)/(copies+1))**1.6;
     paintHeroRim(ctx,sprite.rim,size,0,true);
-    ctx.drawImage(sprite.image,-72*size,-100*size,144*size,112*size);
+    ctx.drawImage(sprite.echo,-72*size,-100*size,144*size,112*size);
     ctx.restore();
   }
   ctx.restore();
 }
 
-export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame = 0, scale = 1, fallen = false, marker = true, shadow = true, pose, hit, emerge=1, gait, opacity=1, appearance, rage=null, rageStrength=1, time=0, reduced=false } = {}) {
+function paintNinjaDoubles(ctx,sprite,size,action,frame,time,opacity,reduced){
+  const cut=!reduced&&(action==='attack'||action==='skill')&&frame>0;
+  const phase=cut?Math.min(1,frame/4):0;
+  const drift=reduced?0:Math.sin(time/206)*3;
+  for(const side of [-1,1]){
+    const lateral=side*(31+drift)*(cut?Math.cos(phase*Math.PI):1);
+    const height=cut?Math.sin(phase*Math.PI)*12*side:side*4;
+    ctx.save();ctx.translate(lateral*size,height*size);
+    ctx.globalAlpha*=opacity*(cut?.31:.41);
+    paintHeroRim(ctx,sprite.rim,size,time,reduced);
+    ctx.filter=side<0?'hue-rotate(145deg) saturate(.72)':'hue-rotate(223deg) saturate(.8)';
+    ctx.drawImage(sprite.echo,-72*size,-100*size,144*size,112*size);
+    ctx.filter='none';
+    if(!reduced)additive(ctx,c=>{
+      const angle=side<0?-.45:Math.PI+.35;
+      energyTail(c,0,-34*size,angle,(cut?36:15)*size,3*size,side<0?'#69d2ff':'#ad71ff',phase);
+      if(cut)crescentRibbon(c,0,-29*size,angle,24*size,1.9,'#b78aff',6*size,true,phase);
+    });
+    ctx.restore();
+  }
+}
+
+export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame = 0, scale = 1, fallen = false, marker = true, shadow = true, pose, hit, emerge=1, gait, opacity=1, appearance, rage=null, rageStrength=1, rageFrame=frame, time=0, reduced=false, mythicEffects=true, mythicGround=true, rageEffects=true } = {}) {
   const pet = role.id === 'jiangshi';
   const sheet=pet?summoned:original;
   if(!sheet)return;
@@ -74,9 +100,11 @@ export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame 
   const width=pet?104:144, height=pet?96:112;
   const anchor=pet?81:100;
   const route=!pet&&!fallen?appearance?.polymorph?.route:null;
+  const mythic=route?(appearance.mythicLight??mythicLightStyle(role,route)):null;
   const size=(pet?1.44:.93)*scale;
   ctx.save();
   ctx.translate(x, y);
+  if(mythic&&mythicEffects&&mythicGround)paintMythicGround(ctx,0,0,mythic,time,scale,reduced);
   if(shadow){
     ctx.fillStyle='#1317156f';
     ctx.beginPath();ctx.ellipse(0,1,13*scale,4*scale,0,0,fullTurn);ctx.fill();
@@ -103,28 +131,27 @@ export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame 
   const bob=fallen?0:(gait?.bob??0)*scale;
   ctx.translate((pose?.offsetX??0)+(hit?.x??0),(pose?.offsetY??0)+(hit?.y??0)-bob);
   const intensity=!pet&&!fallen&&rage?Math.max(0,Math.min(1,rageStrength)):0;
-  if(intensity&&role.id==='knight')ctx.translate(0,-14*scale*intensity);
-  if(intensity&&role.id==='mage')ctx.translate(0,-(3+(reduced?0:Math.sin(time/450)*1.5))*scale*intensity);
+  if(intensity&&rageEffects&&role.id==='knight')ctx.translate(0,-24*scale*intensity);
+  if(intensity&&rageEffects&&role.id==='mage')ctx.translate(0,-(3+(reduced?0:Math.sin(time/450)*1.5))*scale*intensity);
   ctx.globalAlpha*=opacity;
-  if(!reduced&&(route&&action==='walk'||intensity&&role.id==='ninja'&&(action==='walk'||action==='attack'||action==='skill')))
-    paintMythicTrail(ctx,role,appearance,route,facing,frame,size,scale,intensity&&role.id==='ninja'?rage:null,intensity&&role.id==='ninja'?intensity:1);
+  if(!reduced&&mythic&&mythicEffects&&action==='walk')
+    paintMythicTrail(ctx,role,appearance,route,facing,frame,size,scale,time);
   if(source.mirror)ctx.scale(-1,1);
   ctx.imageSmoothingEnabled=true;
   const palette=pet?null:getHeroPaletteCel(sheet,role,source.column,appearance,route);
   const awakened=intensity?getHeroPaletteCel(sheet,role,source.column,appearance,route,rage):null;
-  if(palette?.rim&&intensity<1){ctx.save();ctx.globalAlpha*=1-intensity;paintHeroRim(ctx,palette.rim,size,time,reduced);ctx.restore();}
-  if(awakened?.rim){ctx.save();ctx.globalAlpha*=intensity;paintHeroRim(ctx,awakened.rim,size,time,reduced);ctx.restore();}
-  const dest=[-width*size/2,-anchor*size,width*size,height*size];
-  if(intensity<1){
-    ctx.save();ctx.globalAlpha*=1-intensity;
-    drawSprite(ctx,palette?.image??sheet,hit?.flash,palette?.image?0:source.column*width,palette?.image?0:row*height,width,height,...dest);
-    ctx.restore();
+  if(mythic&&mythicEffects){
+    // The entire aura stack sits beneath the authored cel, including the weapon glow.
+    paintHeroRim(ctx,palette?.rim,size,time,reduced);
+    paintMythicAir(ctx,mythic,heroWeaponLight(role,source.column),size,time,reduced);
   }
-  if(awakened){
-    ctx.save();ctx.globalAlpha*=intensity*(role.id==='ninja'?.76:1);
-    drawSprite(ctx,awakened.image,hit?.flash,0,0,width,height,...dest);
-    ctx.restore();
+  if(awakened?.rim&&rageEffects){
+    if(role.id==='ninja')paintNinjaDoubles(ctx,awakened,size,action,rageFrame,time,intensity,reduced);
+    ctx.save();ctx.globalAlpha*=intensity*(mythic?.55:1);paintHeroRim(ctx,awakened.rim,size,time,reduced);ctx.restore();
   }
+  const gearTint=awakened?null:palette?.image;
+  drawSprite(ctx,gearTint??sheet,hit?.flash,gearTint?0:source.column*width,gearTint?0:row*height,
+    width,height,-width*size/2,-anchor*size,width*size,height*size);
   ctx.restore();
 }
 

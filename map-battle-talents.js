@@ -125,7 +125,7 @@ export function createBattleTalents({player,roleAt,rankAt,gauge,skills,units,poi
       schedule(mob,loss*.30,later+85,hero,'inferno',{magic:false});
     }
     if(id==='greatsword'&&effect.basic){
-      for(let i=0;i<3;i++)schedule(mob,loss*.23,later+i*65,hero,'blades',{magic:true});
+      for(let i=0;i<6;i++)schedule(mob,loss*.115,later+i*36,hero,'blades',{magic:true});
     }
     if(id==='taoist'&&(effect.basic||effect.rune))schedule(mob,loss*.54,later,hero,'talisman',option);
     if(id==='berserker'&&(effect.basic||effect.pulse&&!effect.pulse.hammerWave)){

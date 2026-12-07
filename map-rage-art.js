@@ -1,26 +1,36 @@
-import { additive,circle,crescentRibbon,energyTail,glow,ground,TAU } from './map-vfx-drawing.js';
+import { additive,circle,crescentRibbon,diamond,energyTail,glow,ground,path,TAU } from './map-vfx-drawing.js';
 
 const frames={horse:0,bear:1,wings:2,bagua:3,sword:4,astrolabe:5};
-let art;
+const spiritFrames={shura:0,'shura-strike':1,hannya:2,'hannya-flare':3};
+const avatarFrames={'warhorse':0,dullahan:1,'war-god':2,'truth-gate':3,'hex-idol':4,'wind-wings':5,'storm-bow':6,'storm-bow-drawn':7};
+let art,spirits,avatars;
 
-export async function loadRageArt(source='./world-rage-relics.webp'){
+async function decodeAtlas(source,width,height){
   const image=new Image();
   image.src=source;
   await image.decode();
-  if(image.naturalWidth!==576||image.naturalHeight!==384)
+  if(image.naturalWidth!==width||image.naturalHeight!==height)
     throw new Error('Invalid rage awakening atlas dimensions');
-  art=image;
+  return image;
+}
+
+export async function loadRageArt(source='./world-rage-relics.webp',spiritSource='./world-rage-spirits.webp',avatarSource='./world-rage-avatars.webp'){
+  [art,spirits,avatars]=await Promise.all([
+    decodeAtlas(source,576,384),decodeAtlas(spiritSource,384,384),decodeAtlas(avatarSource,768,384),
+  ]);
 }
 
 function sprite(ctx,name,x,y,width,height,{flip=false,rotation=0,alpha=1}={}){
-  const frame=frames[name];
-  if(!art||frame===undefined)return false;
-  const cellWidth=art.naturalWidth/3,cellHeight=art.naturalHeight/2;
+  const avatar=Object.hasOwn(avatarFrames,name), spectral=Object.hasOwn(spiritFrames,name);
+  const atlas=avatar?avatars:spectral?spirits:art,columns=avatar?4:spectral?2:3;
+  const frame=(avatar?avatarFrames:spectral?spiritFrames:frames)[name];
+  if(!atlas||frame===undefined)return false;
+  const cellWidth=atlas.naturalWidth/columns,cellHeight=atlas.naturalHeight/2;
   ctx.save();ctx.translate(x,y);ctx.rotate(rotation);
   if(flip)ctx.scale(-1,1);
   ctx.globalAlpha*=alpha;
   ctx.imageSmoothingEnabled=true;
-  ctx.drawImage(art,frame%3*cellWidth,Math.floor(frame/3)*cellHeight,cellWidth,cellHeight,
+  ctx.drawImage(atlas,frame%columns*cellWidth,Math.floor(frame/columns)*cellHeight,cellWidth,cellHeight,
     -width/2,-height/2,width,height);
   ctx.restore();
   return true;
@@ -53,36 +63,120 @@ export function paintRageGround(ctx,form,x,y,time,reduced=false){
   });
 }
 
-export function paintRageAdornment(ctx,form,x,y,time,{facing=8,reduced=false,layer='back'}={}){
+function paintArsenal(ctx,x,y,flip,time,reduced,release,sweep){
+  const side=flip?-1:1;
+  for(let i=0;i<6;i++){
+    const offset=i-2.5,spread=Math.abs(offset),hover=reduced?0:Math.sin(time/370+i)*3;
+    const launched=release?sweep*(45+6*i):0;
+    const px=x+offset*20+side*launched,py=y-90+spread*11+hover-launched*.31;
+    if(release&&!reduced)additive(ctx,c=>energyTail(c,px,py,flip?Math.PI+.31:-.31,37,4,'#80c6ff',sweep));
+    sprite(ctx,'sword',px,py,32,58,{flip,rotation:release?side*.70:offset*.27-.21,alpha:.79});
+  }
+}
+
+function paintHexRelics(ctx,x,y,time,reduced){
+  additive(ctx,c=>{
+    for(let i=0;i<5;i++){
+      const a=i*TAU/5+(reduced?0:time/780),px=x+Math.cos(a)*58,py=y-65+Math.sin(a)*25;
+      glow(c,px,py,10,i%2?'#b868ff':'#9bff4c',.70);
+      c.save();c.translate(px,py);c.rotate(a);
+      if(i%2){
+        path(c,[[-5,0],[5,0]],'#f6ead1',1.65);
+        for(const n of [-5,5])circle(c,n,0,1.5,'#fff5cb',.8);
+      }else{
+        diamond(c,0,0,3,'#d7ff77');
+        path(c,[[-5,-2],[-2,1],[0,-1],[2,1],[5,-2]],'#99f763',.75);
+      }
+      c.restore();
+    }
+  });
+}
+
+function paintAlchemyOrbit(ctx,x,y,time,reduced){
+  additive(ctx,c=>ground(c,x,y-54,ring=>{
+    const spin=reduced?0:time/620;
+    for(let i=0;i<2;i++){
+      const radius=45+i*12;
+      circle(ring,0,0,radius,i?'#d6a85f':'#66ffd1',1.55,spin+i*1.8,spin+2.9+i*1.8);
+    }
+    for(let i=0;i<5;i++){
+      const angle=spin+i*TAU/5,px=Math.cos(angle)*53,py=Math.sin(angle)*48;
+      glow(ring,px,py,12,i%2?'#74ffc5':'#f9d779',.67);
+      circle(ring,px,py,4.5+(i%3),i%2?'#a7ffe6':'#ffe7a2',1.4);
+    }
+  }));
+}
+
+export function paintRageAdornment(ctx,form,x,y,time,{facing=8,reduced=false,layer='back',action='idle',frame=0}={}){
   if(!form)return;
   const intensity=Math.max(0,Math.min(1,form.strength??1));
   const flip=facing>16&&facing<48;
   const pulse=reduced?0:Math.sin(time/350);
+  const armed=action==='attack'||action==='skill',side=flip?-1:1;
+  const release=armed&&frame>=1&&frame<=4,sweep=release?Math.min(1,frame/4):0;
+  const horseBob=!reduced&&action==='walk'?Math.sin(time/88)*2.9:0;
   ctx.save();ctx.globalAlpha*=intensity;
   if(layer==='back'){
-    if(form.sprite==='horse')sprite(ctx,'horse',x,y-21,112,78,{flip,alpha:.82});
-    if(form.sprite==='bear')sprite(ctx,'bear',x,y-52,116,100,{flip,alpha:.58+pulse*.04});
-    if(form.sprite==='wings')sprite(ctx,'wings',x,y-57,125,94,{flip,alpha:.75});
-    if(form.sprite==='bagua')sprite(ctx,'bagua',x,y-53,104,104,{rotation:reduced?0:time/6500,alpha:.48});
-    if(form.sprite==='astrolabe')sprite(ctx,'astrolabe',x,y-92,55,55,{rotation:reduced?0:time/7000,alpha:.85});
-    if(form.sprite==='sword'){
-      for(let i=0;i<3;i++){
-        const angle=i*TAU/3+(reduced?0:time/1250);
-        const dx=Math.cos(angle)*33,dy=Math.sin(angle)*12;
-        if(dy<=0)sprite(ctx,'sword',x+dx,y-43+dy,20,40,{rotation:angle+.35,alpha:.8});
-      }
+    if(form.sprite==='shura'){
+      sprite(ctx,release?'shura-strike':'shura',x+(release?side*sweep*13:0),y-72+pulse*2,160,150,{flip,alpha:release?.75:.65+pulse*.04});
     }
+    if(form.sprite==='hannya')sprite(ctx,release?'hannya-flare':'hannya',x,y-84+pulse*3,88,92,{flip,alpha:.63+pulse*.09});
+    if(form.sprite==='dullahan'){
+      sprite(ctx,'dullahan',x+side*7,y-88+pulse*3,152,135,{flip,alpha:.67});
+      sprite(ctx,'warhorse',x-side*5,y-32+horseBob,158,106,{flip,alpha:.94});
+    }
+    if(form.sprite==='arsenal'){
+      sprite(ctx,'war-god',x,y-70+pulse*2,151,139,{flip,alpha:.61});
+      paintArsenal(ctx,x,y,flip,time,reduced,release,sweep);
+    }
+    if(form.sprite==='hex-idol')sprite(ctx,'hex-idol',x,y-76+pulse*2,151,138,{flip,alpha:.68});
+    if(form.sprite==='storm-bow'){
+      sprite(ctx,'wind-wings',x,y-67+pulse*2,161,119,{alpha:.67});
+      sprite(ctx,armed&&frame<=4?'storm-bow-drawn':'storm-bow',x+side*34,y-62,91,113,{flip,alpha:.79});
+    }
+    if(form.sprite==='truth-gate')sprite(ctx,'truth-gate',x,y-73+pulse*2,142,145,{flip,alpha:.66});
+    if(form.sprite==='bear')sprite(ctx,'bear',x,y-52,116,100,{flip,alpha:.58+pulse*.04});
+    if(form.sprite==='wings'){
+      sprite(ctx,'wings',x,y-75+pulse*3,116,80,{alpha:.47});
+      sprite(ctx,'wings',x,y-56+pulse*2,135,94,{alpha:.72});
+      sprite(ctx,'wings',x,y-38-pulse*2,102,84,{alpha:.56});
+    }
+    if(form.sprite==='bagua')sprite(ctx,'bagua',x,y-53,104,104,{rotation:reduced?0:time/6500,alpha:.48});
+    if(form.sprite==='astrolabe')sprite(ctx,'astrolabe',x,y-75,103,103,{rotation:reduced?0:time/7000,alpha:.64});
+    additive(ctx,c=>glow(c,x,y-38,36,form.color,.12));
   }
   if(layer==='front'){
-    if(form.sprite==='sword'){
-      for(let i=0;i<3;i++){
-        const angle=i*TAU/3+(reduced?0:time/1250);
-        const dx=Math.cos(angle)*33,dy=Math.sin(angle)*12;
-        if(dy>0)sprite(ctx,'sword',x+dx,y-43+dy,20,40,{rotation:angle+.35,alpha:.8});
-      }
+    if(form.sprite==='shura'&&release&&!reduced){
+      const angle=flip?Math.PI-.42:.42;
+      additive(ctx,c=>{
+        c.globalAlpha*=1-sweep*.55;
+        crescentRibbon(c,x+side*49,y-61,angle,43,2.2,'#ff304f',12,true,sweep);
+        crescentRibbon(c,x+side*37,y-42,angle+.24,30,1.45,'#d93c33',7,true,sweep);
+      });
     }
+    if(form.sprite==='dullahan'){
+      ctx.save();ctx.beginPath();ctx.rect(x-22,y-43+horseBob,44,29);ctx.clip();
+      sprite(ctx,'warhorse',x-side*5,y-32+horseBob,158,106,{flip,alpha:.91});ctx.restore();
+      additive(ctx,c=>{
+        for(const offset of [-43,-24,25,45]){
+          const phase=reduced?.5:(time/300+Math.abs(offset)*.046)%1;
+          const py=y+4-13*phase, px=x+offset;
+          glow(c,px,py,7+phase*8,'#30b9ff',(1-phase)*.67);
+          glow(c,px,py+2,4,'#cefbff',(1-phase)*.61);
+        }
+        if(release&&!reduced)energyTail(c,x+side*(42+sweep*20),y-76,flip?Math.PI+.24:-.24,47,5,'#55bdff',sweep);
+      });
+    }
+    if(form.sprite==='hex-idol')paintHexRelics(ctx,x,y,time,reduced);
+    if(form.sprite==='truth-gate')paintAlchemyOrbit(ctx,x,y,time,reduced);
+    if(form.sprite==='storm-bow'&&release&&!reduced)additive(ctx,c=>{
+      const px=x+side*(52+sweep*67),py=y-49-sweep*12,angle=flip?Math.PI+.18:-.18;
+      c.globalAlpha*=1-.55*sweep;
+      energyTail(c,px,py,angle,86,9,'#55f5bb',sweep);
+      diamond(c,px+side*4,py,5.6,'#defff3');
+      crescentRibbon(c,x+side*51,y-38,angle,32,1.77,'#9dffac',5,true,sweep);
+    });
     additive(ctx,c=>{
-      glow(c,x,y-38,36,form.color,.12);
       if(reduced)return;
       for(let i=0;i<7;i++){
         const phase=(time*.00045+i/7)%1;

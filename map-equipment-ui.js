@@ -194,7 +194,7 @@ export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,
     }else details.replaceChildren(node('p',selected==='offhand'&&locked?'雙手武器使用中，此欄位已鎖定。':
       equipmentSlots[selected]+'尚未穿戴裝備。'));
     const polymorph=appearance.polymorph;
-    if(polymorph)details.append(node('p','✦ 神話變身中 · 攻速 +15% · 施法前搖 −15% · 移速 +10%','gear-mythic'));
+    if(polymorph)details.append(node('p','✦ 神話變身中 · '+appearance.mythicLight.name+' · 攻速 +15% · 施法前搖 −15% · 移速 +10%','gear-mythic'));
     for(const set of equipmentSetProgress(gear).filter(row=>row.route)){
       const group=node('section',undefined,'gear-mythic');
       group.append(node('strong',set.name+' · '+set.count+' 件'));

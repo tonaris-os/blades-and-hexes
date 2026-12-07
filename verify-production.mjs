@@ -107,7 +107,7 @@ try{
   const region=/<script type="module" src="(\/assets\/[^/]+\/)map-preview\.js"/.exec(html)?.[1];
   assert.ok(region,'Browser imports must use the fingerprinted static directory');
   const serviceWorker=await (await fetch(origin+'/service-worker.js')).text();
-  for(const atlas of ['world-scene-atlas.webp','item-relic-atlas.webp','world-monster-painted.webp']){
+  for(const atlas of ['world-scene-atlas.webp','item-relic-atlas.webp','world-monster-painted.webp','world-rage-spirits.webp','world-rage-avatars.webp']){
     const response=await fetch(origin+region+atlas);
     assert.equal(response.status,200);
     assert.match(response.headers.get('Content-Type'),/image\/webp/);
@@ -715,21 +715,22 @@ try{
   armorPage.on('pageerror',error=>armorErrors.push(error.message));
   await armorPage.goto(origin+'/');
   const armorFrames=await armorPage.evaluate(async ({assets,proof})=>{
-    const [{heroRoles},{equipmentAppearance},{armorClasses,equipmentSets,gearTemplate},{loadHeroArt,paintHero,heroAtlas}]=await Promise.all(
-      ['map-hero-roles.js','map-equipment-appearance.js','map-equipment-system.js','map-hero-art.js'].map(file=>import(assets+file)));
-    await loadHeroArt(assets+'world-heroes.webp',heroRoles.length);
+    const [{heroRoles},{equipmentAppearance},{armorClasses,equipmentSets,gearTemplate},{loadHeroArt,paintHero,heroAtlas},rageArt,{rageForms}]=await Promise.all(
+      ['map-hero-roles.js','map-equipment-appearance.js','map-equipment-system.js','map-hero-art.js','map-rage-art.js','map-rage-awakening.js']
+        .map(file=>import(assets+file)));
+    await Promise.all([loadHeroArt(assets+'world-heroes.webp',heroRoles.length),
+      rageArt.loadRageArt(assets+'world-rage-relics.webp',assets+'world-rage-spirits.webp',assets+'world-rage-avatars.webp')]);
     const canvas=document.createElement('canvas');canvas.width=144;canvas.height=120;
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
     const drawImage=ctx.drawImage.bind(ctx);
-    let trace,bodyOnly=false,rims=0,actorTrails=[],usedOriginal=false;
+    let trace,rims=0,actorTrails=[],usedOriginal=false;
     ctx.drawImage=(image,...args)=>{
       if(image===heroAtlas()||(args.length===8&&args[2]===144&&args[3]===112)){
         const {a,b,c,d}=ctx.getTransform();trace=[a,b,c,d,args[6],args[7]];
         usedOriginal=image===heroAtlas();
       }else if(args.length===4&&ctx.globalCompositeOperation==='lighter'){
-        if(image.width===156&&image.height===124){
+        if(image.width===166&&image.height===134){
           rims++;
-          if(bodyOnly)return;
         }else if(image.width===144&&image.height===112){
           const {e,f}=ctx.getTransform();
           actorTrails.push([e,f]);
@@ -746,11 +747,11 @@ try{
         return [slot,{id,rarity:set.rarity,tier,level:60}];
       })),role);
     }
-    function frame(role,facing,action,cel,appearance,{only=true,reduced=true,time=1150}={}){
+    function frame(role,facing,action,cel,appearance,{only=true,reduced=true,time=1150,rage=null}={}){
       ctx.clearRect(0,0,144,120);
-      bodyOnly=only; rims=0; actorTrails=[];
+      rims=0; actorTrails=[];
       // Compare native sprite pixels to avoid browser-specific downsampling of Image and Canvas sources.
-      paintHero(ctx,role,72,103,{facing,action,frame:cel,appearance,scale:1/.93,time,marker:false,shadow:false,reduced});
+      paintHero(ctx,role,72,103,{facing,action,frame:cel,appearance,scale:1/.93,time,marker:false,shadow:false,reduced,mythicEffects:!only,rageEffects:!only,rage});
       const [a,b,c,d,width,height]=trace;
       if(Math.abs(a)!==1||b!==0||c!==0||d!==1||Math.abs(width-144)>1e-9||Math.abs(height-112)>1e-9)
         throw Error('Stretched base sprite');
@@ -783,12 +784,12 @@ try{
                 unrestored.some((value,index)=>Math.abs(value-original[index])>(index%4===3?0:1)))
               throw Error('Partial mythic gear affected the original sprite '+role.id);
           }
-          const shifts=forms.map(form=>frame(role,direction,action,cel,form));
-          for(const shifted of shifts)
-            if(shifted.some((value,index)=>index%4===3&&value!==original[index]))
-              throw Error('Mythic tint changed the original alpha '+role.id);
-          if(rims!==1||actorTrails.length!==0||!shifts[0].some((value,index)=>value!==shifts[1][index]))
-            throw Error('Missing route-specific sprite palette or rim '+role.id);
+          for(const [outfit,rage] of [[forms[0],null],[forms[1],null],[null,rageForms[role.id]],[forms[0],rageForms[role.id]]]){
+            const shifted=frame(role,direction,action,cel,outfit,{rage});
+            if(!usedOriginal||rims!==0||actorTrails.length!==0||
+                shifted.some((value,index)=>Math.abs(value-original[index])>(index%4===3?0:1)))
+              throw Error('A transformation covered original pixel detail '+[role.id,direction,action].join('/'));
+          }
           count++;
         }
       }
@@ -796,40 +797,84 @@ try{
         const body=frame(role,8,'idle',0,form);
         const glow=frame(role,8,'idle',0,form,{only:false,reduced:false,time:500});
         const pulse=frame(role,8,'idle',0,form,{only:false,reduced:false,time:1500});
-        if(!glow.some((value,index)=>index%4===3&&body[index]===0&&value>12)||
+        if(rims!==2||!glow.some((value,index)=>index%4===3&&body[index]===0&&value>12)||
             !glow.some((value,index)=>value!==pulse[index]))
           throw Error('Missing exterior pulse '+role.id);
         if(glow.some((value,index)=>body[index-index%4+3]===255&&value!==body[index]))
           throw Error('Glow changed an opaque sprite pixel '+role.id);
         frame(role,24,'walk',2,form,{only:false,reduced:false});
-        if(rims!==3||actorTrails.length!==2||actorTrails.some(([x,y])=>x<=72||y>=103))
+        const trails=role.id==='ninja'?4:3;
+        if(rims!==(trails+1)*2||actorTrails.length!==trails||actorTrails.some(([x,y])=>x<=72||y>=103))
           throw Error('Missing echoes behind the moving sprite '+role.id);
         frame(role,24,'walk',2,incomplete[0],{only:false,reduced:false});
         if(rims!==0||actorTrails.length!==0)throw Error('Echoes continued after removing equipment '+role.id);
       }
     }
+    const portrait=document.createElement('canvas');portrait.width=220;portrait.height=205;
+    const spiritCtx=portrait.getContext('2d',{willReadFrequently:true});
+    const drawSpirit=spiritCtx.drawImage.bind(spiritCtx);
+    let atlasDraws=[];
+    spiritCtx.drawImage=(image,...args)=>{
+      if(args.length===8&&image.naturalWidth)atlasDraws.push([image.naturalWidth,args[0],args[1]]);
+      return drawSpirit(image,...args);
+    };
+    function silhouette(role,action,frame){
+      atlasDraws=[];
+      spiritCtx.clearRect(0,0,220,205);
+      for(const layer of ['back','front'])
+        rageArt.paintRageAdornment(spiritCtx,rageForms[role],110,171,1200,{action,frame,layer});
+      return {pixels:spiritCtx.getImageData(0,0,220,205).data,draws:atlasDraws};
+    }
+    for(const role of heroRoles){
+      const idle=silhouette(role.id,'idle',0);
+      if(!idle.draws.length||idle.pixels.filter((alpha,index)=>index%4===3&&alpha>65).length<950)
+        throw Error('Missing visible rage avatar for '+role.id);
+      if(['samurai','ninja','greatsword','archer'].includes(role.id)){
+        const attack=silhouette(role.id,'attack',2);
+        if(!attack.pixels.some((value,index)=>value!==idle.pixels[index]))throw Error('Avatar attack did not animate for '+role.id);
+      }
+      if(role.id==='greatsword'&&idle.draws.filter(([width,sx,sy])=>width===576&&sx===192&&sy===192).length!==6)
+        throw Error('The weapon master must have six swords');
+      if(role.id==='knight'&&idle.draws.filter(([width])=>width===768).length!==3)
+        throw Error('Missing warhorse, saddle occlusion or Dullahan');
+      if(role.id==='priest'&&idle.draws.filter(([width,sx,sy])=>width===576&&sx===384&&sy===0).length!==3)
+        throw Error('The priest must have three pairs of wings');
+    }
     if(!proof)return {count};
-    const board=document.createElement('canvas');board.width=850;board.height=1550;
+    const board=document.createElement('canvas');board.width=1200;board.height=2212;
     const context=board.getContext('2d');
     context.fillStyle='#151a24';context.fillRect(0,0,board.width,board.height);
     context.fillStyle='#f3e1b8';context.font='bold 24px "Microsoft JhengHei", sans-serif';
-    context.fillText('萬神紀元：刃與咒｜原畫格調色與神話輪廓光',20,33);
+    context.fillText('萬神紀元：刃與咒｜11 職化身與神話裝',20,33);
     context.font='15px "Microsoft JhengHei", sans-serif';
-    const columns=[['原畫格',0,null,8],['T3 精鋼',3,null,8],['T5 龍骨',5,null,8],
-      ['T6 散件',6,'pve',8,true],['T6 獵神變身',6,'pve',8],['T6 霸主變身',6,'pvp',8]];
-    for(const [index,[label]] of columns.entries())context.fillText(label,120+index*119,62);
+    const columns=[['原畫格',0,null,false],['T5 龍骨',5,null,false],['T6 獵神',6,'pve',false],
+      ['T6 霸主',6,'pvp',false],['狂暴化身',0,null,true],['獵神＋狂暴',6,'pve',true]];
+    for(const [index,[label]] of columns.entries())context.fillText(label,156+index*171,61);
     for(const [index,role] of heroRoles.entries()){
-      const y=75+index*133;
-      context.fillStyle=index%2?'#1c2430':'#202a36';context.fillRect(12,y,824,126);
-      context.fillStyle='#f3e1b8';context.font='bold 15px "Microsoft JhengHei", sans-serif';context.fillText(role.name,20,y+62);
-      for(const [column,[,tier,route,facing,partial]] of columns.entries())
-        paintHero(context,role,149+column*119,y+111,{facing,appearance:tier?style(role.id,tier,route,partial):null,
-          scale:1.20,marker:false,time:1500});
+      const y=73+index*193,time=1450+index*113;
+      context.fillStyle=index%2?'#1c2430':'#202a36';context.fillRect(12,y,1176,185);
+      context.fillStyle='#f3e1b8';context.font='bold 15px "Microsoft JhengHei", sans-serif';context.fillText(role.name,20,y+56);
+      const light=style(role.id,6,'pve').mythicLight;
+      context.font='12px "Microsoft JhengHei", sans-serif';context.fillStyle=light.primary;context.fillText(light.name,20,y+78);
+      context.fillStyle=rageForms[role.id].color;context.fillText(rageForms[role.id].name,20,y+96);
+      for(const [column,[,tier,route,awakened]] of columns.entries()){
+        const x=191+column*171,foot=y+159,appearance=tier?style(role.id,tier,route):null;
+        const rage=awakened?rageForms[role.id]:null;
+        const action=['samurai','archer'].includes(role.id)?'attack':'idle',frame=action==='attack'?2:0;
+        const render={action,frame,facing:8,appearance,rage,scale:1.06,marker:false,time};
+        if(rage){
+          rageArt.paintRageGround(context,rage,x,foot,time);
+          rageArt.paintRageAdornment(context,rage,x,foot,time,{...render,layer:'back'});
+        }
+        paintHero(context,role,x,foot,render);
+        if(rage)rageArt.paintRageAdornment(context,rage,x,foot,time,{...render,layer:'front'});
+      }
     }
     return {count,sheet:board.toDataURL('image/png').split(',')[1]};
   },{assets:region,proof:Boolean(process.env.XUANCHAO_ARMOR_QA)});
   assert.equal(armorFrames.count,352);
   assert.deepEqual(armorErrors,[]);
+  console.log('Original sprite pixels, both mythic routes, rage-only and stacked forms verified in 352 poses.');
   if(armorFrames.sheet)await writeFile(process.env.XUANCHAO_ARMOR_QA,Buffer.from(armorFrames.sheet,'base64'));
   await armorPage.close();
 

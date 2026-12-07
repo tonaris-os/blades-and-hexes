@@ -100,7 +100,8 @@ function fixture(id,{level=1,awake=false,die=false,shield=true,roll=.01}={}){
 {
   const f=fixture('greatsword',{awake:true});
   f.contact();f.advance();
-  assert.equal(f.hits.length,4);
+  assert.equal(f.hits.length,7);
+  assert.equal(f.hits.filter(hit=>hit.effect.magic).reduce((sum,hit)=>sum+hit.amount,0),69);
   assert.equal(f.talents.bossPoise({...f.target,rank:'boss'},{basic:true}),.30);
 }
 {

@@ -63,6 +63,7 @@ import { mountHeroJoystick } from './map-hero-joystick.js';
 import { heroHeadingOf, heroMotionFrame, loadHeroArt, loadSummonArt, paintHero, paintHeroPortrait } from './map-hero-art.js';
 import { installHudGlyphs, mountPlayerHud, mountRageHud, startTaipeiClock } from './map-hud.js';
 import { RageGauge } from './map-rage-awakening.js';
+import { paintMythicGround } from './map-mythic-art.js';
 import { loadRageArt,paintRageGround,paintRageAdornment,paintRageEvents } from './map-rage-art.js';
 import { huntRanges, huntRadius, loadHuntPreferences } from './map-hunt-settings.js';
 import { loadPixelBattle, paintPixelBasic, paintPixelHits } from './map-pixel-battle.js';
@@ -1301,6 +1302,7 @@ function drawScene(now) {
   ctx.fillStyle=core?'#254757':region.kind==='dungeon'?'#252427':sceneColors[region.theme]??'#25322b';
   ctx.fillRect(0, 0, w, h);
   const explorer = displayedPlayer(now);
+  const heroOutfit=equipmentAppearance(loot.gear(heroRole.id),heroRole.id);
   const riding=carriage.riding&&carriage.current.kind==='carriage';
   visibleCarriagePost=null;visibleTransportPosts=[];
   const camera = { ...(surveyingCapital ? region.spawn : explorer) };
@@ -1478,6 +1480,8 @@ function drawScene(now) {
     dust.burst(explorer,now,'#ffdc83',3,{size:1.3,gain:.13,height:-28,shape:'mote'});
     tpDustUntil=now+560;
   }
+  if(heroOutfit.mythicLight&&!quiet&&!surveyingCapital&&!carriage.riding&&(combat?.player.hp??townVitals?.hp)!==0)
+    paintMythicGround(ctx,...battleProject(explorer.x,explorer.y),heroOutfit.mythicLight,now,1,reducedMotion.matches);
   if (combat) {
     if(vfx){
       vfx.sync(combat.skills.visuals,combat.impacts,combat.skills.supportEffects,now,combat.heroStrike);
@@ -1572,6 +1576,9 @@ function drawScene(now) {
       const poseTime=activeStrike?combat.feedback.actorTime(now,activeStrike.time,reducedMotion.matches):now;
       const frame=activeStrike?heroMotionFrame(action,poseTime-activeStrike.time,(activeStrike.lock??activeStrike.ends)-activeStrike.time):
         action==='walk'?gaitPose.walkFrame:heroMotionFrame(action,now,1760);
+      const releasedAt=activeStrike?.releaseAt??-Infinity;
+      const recoveryEnd=activeStrike?.lock??activeStrike?.ends;
+      const rageFrame=activeStrike?(poseTime<releasedAt?0:1+Math.min(4,Math.floor(4*(poseTime-releasedAt)/Math.max(1,recoveryEnd-releasedAt)))):frame;
       const hold=action==='idle'&&heroRole.id==='knight'&&supportState.some(entry=>entry.style==='dome');
       let pose=action==='attack'?actionAnimator.sampleBasic(poseTime,strike,battleProject,reducedMotion.matches):
         actionAnimator.sample(poseTime,action==='skill'?cast:null,battleProject,hold,reducedMotion.matches);
@@ -1582,7 +1589,6 @@ function drawScene(now) {
       const opacity=supportState.some(entry=>entry.id==='ninja-cast-7')?.66:1;
       const hit=combat?.feedback.pose(combat.player,now,reducedMotion.matches);
       const gait=(action==='walk'||action==='idle')&&!step?.forced?gaitPose:null;
-      const appearance=equipmentAppearance(loot.gear(heroRole.id),heroRole.id);
       const relicColor=(combat?.player.profile??progression.profile(heroRole)).tomes?.relicColor;
       if(relicColor&&combat?.player.hp!==0){
         ctx.save();
@@ -1594,14 +1600,14 @@ function drawScene(now) {
       }
       if(rage&&!quiet){
         ctx.save();ctx.globalAlpha*=rageStrength;
-        paintRageAdornment(ctx,rage,node.sx,node.sy,now,{facing:heroFacing,reduced:reducedMotion.matches,layer:'back'});
+        paintRageAdornment(ctx,rage,node.sx,node.sy,now,{facing:heroFacing,reduced:reducedMotion.matches,layer:'back',action,frame:rageFrame});
         ctx.restore();
       }
-      paintHero(ctx,heroRole,node.sx,node.sy,{facing:heroFacing,action,frame,pose,hit,gait,opacity,appearance,
-        rage:quiet?null:rage,rageStrength,time:now,reduced:reducedMotion.matches,fallen:(combat?.player.hp??townVitals?.hp)===0});
+      paintHero(ctx,heroRole,node.sx,node.sy,{facing:heroFacing,action,frame,pose,hit,gait,opacity,appearance:heroOutfit,mythicGround:false,mythicEffects:!quiet,
+        rage:quiet?null:rage,rageStrength,rageFrame,time:now,reduced:reducedMotion.matches,fallen:(combat?.player.hp??townVitals?.hp)===0});
       if(rage&&!quiet){
         ctx.save();ctx.globalAlpha*=rageStrength;
-        paintRageAdornment(ctx,rage,node.sx,node.sy,now,{facing:heroFacing,reduced:reducedMotion.matches,layer:'front'});
+        paintRageAdornment(ctx,rage,node.sx,node.sy,now,{facing:heroFacing,reduced:reducedMotion.matches,layer:'front',action,frame:rageFrame});
         ctx.restore();
       }
       if(combat?.player.hp)vfx?.paintSustained(ctx,supportState,node.sx,node.sy,heroFacing,now);
@@ -3699,7 +3705,9 @@ if(saveManager&&!slotSession)await heroArtReady;
 else await Promise.all([heroArtReady,
   loadLootArt(document.body.dataset.lootArt ?? './loot-icons-shop.webp'),
   loadSceneSprites(document.body.dataset.sceneArt ?? './world-scene-atlas.webp'),
-  loadRageArt(document.body.dataset.rageRelicsArt ?? './world-rage-relics.webp'),
+  loadRageArt(document.body.dataset.rageRelicsArt ?? './world-rage-relics.webp',
+    document.body.dataset.rageSpiritsArt ?? './world-rage-spirits.webp',
+    document.body.dataset.rageAvatarsArt ?? './world-rage-avatars.webp'),
   loadGearIconArt(document.body.dataset.itemRelicArt ?? './item-relic-atlas.webp'),
   loadVillageUnitArt(document.body.dataset.villageUnitsArt,document.body.dataset.villageFieldArt),
   loadValleyTreeArt(document.body.dataset.treeArt ?? './valley-trees.png'),

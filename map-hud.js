@@ -1,3 +1,5 @@
+import { mythicLightStyle } from './map-equipment-appearance.js';
+
 const chromeGlyphs = {
   map:'M4 7L12 4L20 7L28 4V24L20 28L12 25L4 28ZM12 4V25M20 7V28',
   gear:'M13 4H19L20 8L24 9L27 7L30 12L27 15V18L30 21L27 26L23 24L20 25L19 29H13L12 25L8 24L5 26L2 21L5 18V15L2 12L5 7L9 9L12 8ZM16 11A5 5 0 1 1 15.99 11Z',
@@ -84,7 +86,7 @@ export function mountPlayerHud(paintPortrait) {
     effects.textContent=condition;
     if(polymorphBadge){
       polymorphBadge.hidden=!shape;
-      polymorphBadge.title=shape==='pvp'?'神話變身中 · 暗紅紫焰魔神':'神話變身中 · 聖金白玉神格';
+      polymorphBadge.title=shape?'神話變身中 · '+mythicLightStyle(role,shape)?.name+' · '+(shape==='pvp'?'霸主暗焰':'獵神聖輝'):'神話變身中';
     }
   };
 }

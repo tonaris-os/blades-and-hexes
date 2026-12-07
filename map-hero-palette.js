@@ -1,4 +1,5 @@
 import { offscreenSurface } from './map-render-viewport.js';
+import { mythicLightStyle } from './map-equipment-appearance.js';
 
 // Per-cel sampling anchors in the original atlas, relative to its foot pivot.
 const anchors={
@@ -41,17 +42,21 @@ const archetypeHue={
   knight:[162,178,195],greatsword:[130,134,146],berserker:[178,135,104],
 };
 const taoistRobe=[null,[166,152,107],[172,121,61],[97,111,132],[89,62,149],[99,68,123]];
-const mythicColors={
-  pve:{cloth:[[27,22,18],[218,194,150],[255,255,249]],weapon:[[37,27,19],[224,174,84],[255,251,218]],
-    pivot:.32,edge:[255,242,195],halo:[242,154,38]},
-  pvp:{cloth:[[12,9,20],[111,25,51],[242,116,146]],weapon:[[23,12,29],[139,46,151],[250,175,232]],
-    pivot:.53,edge:[252,113,180],halo:[143,45,238]},
-};
+
 const atlasCache=new WeakMap();
 const coloredLimit=96;
 const boxWeight=(x,y,cx,cy,rx,ry)=>Math.max(0,Math.min(1,2-2*Math.hypot((x-cx)/rx,(y-cy)/ry)));
 const mix=(a,b,t)=>a+(b-a)*t;
-const rimPadding=6, rimWidth=width+2*rimPadding, rimHeight=height+2*rimPadding;
+const rimPadding=11, rimWidth=width+2*rimPadding, rimHeight=height+2*rimPadding;
+export function heroWeaponLight(role,column){return weaponRegions[role.id]?.[column];}
+
+function echoFor(cel){
+  if(!cel.echo){
+    cel.echo=offscreenSurface(width,height);
+    cel.echo.getContext('2d').putImageData(cel.source,0,0);
+  }
+  return cel.echo;
+}
 
 function originalCel(atlas,role,column,cache){
   const key=role.id+'/'+column;
@@ -99,23 +104,25 @@ function rimDistance(cel){
 
 function glowFor(cel,tone){
   const {mask,distance}=cel.edge??=rimDistance(cel);
-  const image=offscreenSurface(rimWidth,rimHeight),context=image.getContext('2d');
-  const pixels=context.createImageData(rimWidth,rimHeight);
-  for(let i=0;i<mask.length;i++){
-    const d=distance[i];
-    if(mask[i]||d>=5.6)continue;
-    const inner=Math.max(0,Math.min(1,(3.2-d)/2));
-    const falloff=Math.max(0,1-d/5.6);
-    for(let c=0;c<3;c++)pixels.data[i*4+c]=Math.round(mix(tone.halo[c],tone.edge[c],inner));
-    pixels.data[i*4+3]=Math.round(255*(inner*.66+falloff*falloff*.38));
+  function layer(rgb,reach,gain,spread){
+    const image=offscreenSurface(rimWidth,rimHeight),context=image.getContext('2d');
+    const pixels=context.createImageData(rimWidth,rimHeight);
+    for(let i=0;i<mask.length;i++){
+      const d=distance[i];
+      if(mask[i]||d>=reach)continue;
+      const k=i*4;
+      pixels.data[k]=rgb[0];pixels.data[k+1]=rgb[1];pixels.data[k+2]=rgb[2];
+      pixels.data[k+3]=255*gain*(1-d/reach)**spread;
+    }
+    context.putImageData(pixels,0,0);
+    return image;
   }
-  context.putImageData(pixels,0,0);
-  return image;
+  return {inner:layer(tone.edge,2.9,.76,.88),outer:layer(tone.halo,10.4,.49,2)};
 }
 
 export function getHeroPaletteCel(atlas,role,column,appearance,route,rage=null){
-  if(!anchors[role.id]||!appearance||typeof document==='undefined')return null;
-  const {head,body,feet,main}=appearance;
+  if(!anchors[role.id]||typeof document==='undefined')return null;
+  const {head,body,feet,main}=appearance??{};
   const tiers=[head,body,feet,main].map(part=>palettes[part?.tier]?part.tier:0);
   if(!route&&!rage&&!tiers.some(Boolean))return null;
   let cache=atlasCache.get(atlas);
@@ -123,13 +130,21 @@ export function getHeroPaletteCel(atlas,role,column,appearance,route,rage=null){
     cache={original:new Map(),colored:new Map(),reader:offscreenSurface(width,height).getContext('2d',{willReadFrequently:true})};
     atlasCache.set(atlas,cache);
   }
-  const cacheKey=[role.id,column,route??tiers.join('.'),rage?.style??''].join('/');
+  const cacheKey=[role.id,column,route??(rage?'rage':tiers.join('.')),rage?.style??''].join('/');
   if(cache.colored.has(cacheKey)){
     const entry=cache.colored.get(cacheKey);
     cache.colored.delete(cacheKey);cache.colored.set(cacheKey,entry);
     return entry;
   }
-  const cel=originalCel(atlas,role,column,cache), mythic=mythicColors[route];
+  const cel=originalCel(atlas,role,column,cache);
+  const mythic=route?(appearance?.mythicLight??mythicLightStyle(role,route)):null;
+  const glowTone=rage?.palette?{halo:rage.palette[1],edge:rage.palette[2]}:mythic;
+  if(glowTone){
+    // Transformation color belongs to the emitted light. Keep the body on the original atlas.
+    const entry={image:null,echo:echoFor(cel),rim:glowFor(cel,glowTone)};
+    rememberPalette(cache,cacheKey,entry);
+    return entry;
+  }
   const image=offscreenSurface(width,height),context=image.getContext('2d');
   const pixels=context.createImageData(width,height);
   pixels.data.set(cel.source.data);
@@ -143,60 +158,45 @@ export function getHeroPaletteCel(atlas,role,column,appearance,route,rage=null){
     const r=pixels.data[i],g=pixels.data[i+1],b=pixels.data[i+2];
     // The face and hands stay unchanged, including warm, antialiased skin pixels.
     if(role.id!=='knight'&&y>=hy-3&&y<=hy+8&&Math.abs(x-hx)<5)continue;
-    const steel=weaponTone||mythic?weaponWeight(x+width/2,y+pivot,blade):0;
+    const steel=weaponTone?weaponWeight(x+width/2,y+pivot,blade):0;
     const skin=r>=132&&r>g*1.22&&g>b*1.2&&Math.abs(x-shoulder)>(role.id==='berserker'?6:13)&&
       y>hy+8&&y<hipY+6;
     if(skin&&steel<.55)continue;
-    const luminance=(r*.2126+g*.7152+b*.0722)/255;
-    if(mythic){
-      const level=Math.pow(luminance,route==='pve' ? .72 : .89);
-      const ramp=steel>.35?mythic.weapon:mythic.cloth;
-      const band=level<mythic.pivot?0:1;
-      const progress=band?(level-mythic.pivot)/(1-mythic.pivot):level/mythic.pivot;
-      for(let channel=0;channel<3;channel++)
-        pixels.data[i+channel]=Math.round(mix(pixels.data[i+channel],mix(ramp[band][channel],ramp[band+1][channel],progress),.94));
-      continue;
-    }
+    const valueAt=(r*.2126+g*.7152+b*.0722)/255;
     const crown=headTone?boxWeight(x,y,hx,hy-4,8,8):0;
     const tunic=bodyTone?boxWeight(x,y,shoulder,hipY-1,16,28):0;
     const shoe=feetTone?Math.max(boxWeight(x,y,hipX-stride,-5,5,8),boxWeight(x,y,hipX+stride,-5,5,8)):0;
     const weight=Math.max(crown,tunic,shoe,steel);
     if(!weight)continue;
     const tone=weight===steel?weaponTone:weight===crown?headTone:weight===shoe?feetTone:bodyTone;
-    const strength=tone.strength*weight*(.72+.28*luminance);
-    const value=weight===steel?Math.min(1,luminance*1.06):
-      luminance*mix(tone.darkFabric,1,Math.min(1,luminance*luminance*2.7));
+    const strength=tone.strength*weight*(.72+.28*valueAt);
+    const value=weight===steel?Math.min(1,valueAt*1.06):
+      valueAt*mix(tone.darkFabric,1,Math.min(1,valueAt*valueAt*2.7));
     for(let channel=0;channel<3;channel++){
       const color=tone.color[channel];
       const tinted=value<.5?color*value*2:mix(color,255,value*2-1);
       pixels.data[i+channel]=Math.round(mix(pixels.data[i+channel],tinted,strength));
     }
   }
-  if(rage?.palette){
-    const ramps=rage.palette;
-    for(let i=0;i<pixels.data.length;i+=4){
-      if(!pixels.data[i+3])continue;
-      const level=(pixels.data[i]*.2126+pixels.data[i+1]*.7152+pixels.data[i+2]*.0722)/255;
-      const band=level<.46?0:1;
-      const progress=band?(level-.46)/.54:level/.46;
-      // Preserve the underlying gear palette while adding the class awakening colors.
-      for(let channel=0;channel<3;channel++){
-        const tint=mix(ramps[band][channel],ramps[band+1][channel],progress);
-        pixels.data[i+channel]=Math.round(mix(pixels.data[i+channel],tint,.72));
-      }
-    }
-  }
   context.putImageData(pixels,0,0);
-  const rimTone=rage?.palette?{halo:rage.palette[1],edge:rage.palette[2]}:mythic;
-  const entry={image,rim:rimTone?glowFor(cel,rimTone):null};
-  cache.colored.set(cacheKey,entry);
-  if(cache.colored.size>coloredLimit)cache.colored.delete(cache.colored.keys().next().value);
+  const entry={image};
+  rememberPalette(cache,cacheKey,entry);
   return entry;
 }
 
+function rememberPalette(cache,key,entry){
+  cache.colored.set(key,entry);
+  if(cache.colored.size>coloredLimit)cache.colored.delete(cache.colored.keys().next().value);
+}
+
 export function paintHeroRim(ctx,rim,size,now,reduced){
+  if(!rim)return;
+  const x=-rimWidth*size/2,y=-(pivot+rimPadding)*size,w=rimWidth*size,h=rimHeight*size;
   ctx.save();ctx.globalCompositeOperation='lighter';
-  ctx.globalAlpha*=reduced ? .84 : .80+Math.sin(now/330)*.19;
-  ctx.drawImage(rim,-rimWidth*size/2,-(pivot+rimPadding)*size,rimWidth*size,rimHeight*size);
+  const alpha=ctx.globalAlpha;
+  ctx.globalAlpha=alpha*(reduced?.55:.59+Math.sin(now/470)*.25);
+  ctx.drawImage(rim.outer,x,y,w,h);
+  ctx.globalAlpha=alpha*(reduced?.82:.79+Math.sin(now/310+.65)*.20);
+  ctx.drawImage(rim.inner,x,y,w,h);
   ctx.restore();
 }

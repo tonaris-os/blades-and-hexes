@@ -21,6 +21,8 @@ export const assetFiles = [
   ['scene', './world-scene-atlas.webp', 'webp'], ['item-relic', './item-relic-atlas.webp', 'webp'],
   ['monster-painted', './world-monster-painted.webp', 'webp'],
   ['rage-relics', './world-rage-relics.webp', 'webp'],
+  ['rage-spirits', './world-rage-spirits.webp', 'webp'],
+  ['rage-avatars', './world-rage-avatars.webp', 'webp'],
   ['title', './title-crossed-greatswords.webp', 'webp'],
   ...monsterSpriteKeys.map(key => ['monster-' + key, './world-monster-' + key + '-32.webp', 'webp']),
 ];
