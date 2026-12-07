@@ -69,24 +69,25 @@ export function mountEconomyPane({loot,refreshScene,refreshShop}){
     icon.append(lootIcon(stack.id,stack),node('strong',gearName(stack)));
     content.append(icon);
     const scrolls=node('select');
-    scrolls.append(new Option('基礎卷軸','standard'),new Option('祝福卷軸','blessed'));
+    scrolls.append(new Option('一般武／防卷','standard'),new Option('受祝福武／防卷','blessed'),new Option('受詛咒武／防卷','cursed'),new Option('舊版通用祝福卷','legacyBlessed'));
+    scrolls.options[1].style.color='#e9d9ad';scrolls.options[2].style.color='#e75b5b';
     scrolls.value=scroll;
     scrolls.addEventListener('change',()=>{scroll=scrolls.value;render();});
     content.append(label('卷軸種類',scrolls));
     const quote=enchantQuote(stack,scroll,loot.researchBonuses.enchant);
     if(quote){
       const count=loot.countItem(quote.scrollId);
-      const protection=loot.countItem('enchant_protection');
+      const protection=loot.countItem('enchant_protection')+loot.countItem('enchant_ancient_ward');
       if(!protection||!quote.protectable)protect=false;
       const coat=node('input');
       coat.type='checkbox';coat.checked=protect&&quote.protectable;
       coat.disabled=!quote.protectable||!protection;
       coat.addEventListener('change',()=>{protect=coat.checked;render();});
-      const risk=quote.failure==='none'?'安定值，必定成功':protect&&protection?'失敗保留原等級':
+      const risk=quote.cursed?'必定降一級':quote.failure==='none'?'安定值，必定成功':protect&&protection?'失敗保留原等級':
         quote.failure==='shatter'?'失敗會碎裂':'失敗降一級';
       const result=quote.maxGain>1?'+1～+'+quote.maxGain+' 級':'+'+quote.next;
       const chance=new Intl.NumberFormat('zh-TW',{style:'percent',maximumFractionDigits:1}).format(quote.chance);
-      const terms=node('p',chance+' 成功 · '+result+' · '+risk);
+      const terms=node('p','安定值 +'+quote.safe+' · '+chance+' 成功 · '+(quote.cursed?'−1 級':result)+' · '+risk);
       terms.dataset.risk=quote.failure;
       terms.className='forge-quote';
       const submit=button('敲擊強化',()=>{
@@ -94,13 +95,13 @@ export function mountEconomyPane({loot,refreshScene,refreshShop}){
           success:'強化成功，升至 +'+outcome.level+'。',
           shattered:'裝備碎裂，獲得 '+outcome.powder+' 份強化粉末。',
           protected:'強化失敗，保護符已保留裝備及 +'+outcome.level+'。',
-          downgraded:'淬鍊失敗，降至 +'+outcome.level+'。',
+          downgraded:'詛咒生效，降至 +'+outcome.level+'。',
         })[outcome.status],true);
       });
       submit.disabled=!count||loot.wallet<quote.cost||protect&&!protection;
       content.append(terms,node('p',lootItems[quote.scrollId].name+' '+count+' 張 · 費用 '+coins(quote.cost)+' 枚'),
-        label('使用防爆保護符（'+protection+' 張）',coat),submit);
-    }else content.append(node('p','這件裝備已達 +20。'));
+        label('使用防爆符或古代保護卷（'+protection+' 張）',coat),submit);
+    }else content.append(node('p',scroll==='cursed'?'詛咒卷軸需要至少 +1 的裝備。':'這件裝備已達 +20。'));
     if(stack.rarity==='legendary'&&stack.enchant>=15){
       const count=loot.countItem('mythic_shard');
       const awaken=button('覺醒為 +0 神話',()=>trade(()=>loot.awaken(stack.uid,stack.enchant),

@@ -4,6 +4,7 @@ import { manualBonuses } from './map-skill-manuals.js';
 import { tomeBonuses } from './map-universal-tomes.js';
 import { equipmentBonus } from './map-equipment-system.js';
 import { equipmentAppearance } from './map-equipment-appearance.js';
+import { deathConsequence, vitalityBonus } from './map-dev08.js';
 
 export const maxHeroLevel = 60;
 export const heroStatKeys = ['str','vit','agi','dex','int','spi'];
@@ -28,10 +29,19 @@ const classicTotals = [
 
 export const classicHeroXpAt = level => classicTotals[level-1];
 
-export function heroXpForNext(level) {
+function legacyXpForNext(level) {
   if(level>=maxHeroLevel) return 0;
   const classic=classicHeroXpAt(level+1)-classicHeroXpAt(level);
   return Math.ceil(classic*1.5);
+}
+
+export function heroXpForNext(level) {
+  if(level>=maxHeroLevel)return 0;
+  if(level<=35)return legacyXpForNext(level);
+  // The two target costs require ~25.1% growth between Lv.40 and Lv.49.
+  if(level<40)return Math.round(legacyXpForNext(35)*(400_000/legacyXpForNext(35))**((level-35)/5));
+  if(level<=49)return Math.round(400_000*7.5**((level-40)/9));
+  return Math.round(3_000_000*1.20**(level-49));
 }
 
 function cumulativeThresholds(costForNext) {
@@ -41,6 +51,7 @@ function cumulativeThresholds(costForNext) {
 }
 
 const thresholds=cumulativeThresholds(heroXpForNext);
+const legacyClassicThresholds=cumulativeThresholds(legacyXpForNext);
 const cap=thresholds.at(-1);
 export const heroXpAt = level => thresholds[level-1];
 
@@ -49,14 +60,16 @@ const previousThresholds=cumulativeThresholds(level=>{
   const classic=classicHeroXpAt(stage+1)-classicHeroXpAt(stage);
   return Math.ceil((18+stage*3.2+2.25*classic**.52)/5)*5;
 });
-export const xpCurveVersion=2;
+export const xpCurveVersion=3;
 
-function migrateXp(record) {
+export function migrateHeroXp(record) {
   const xp=Number.isSafeInteger(record.xp)?Math.max(0,record.xp):0;
-  const index=previousThresholds.findIndex(value=>value>xp);
+  if(record.xpCurveVersion>=xpCurveVersion)return xp;
+  const old=record.xpCurveVersion===2?legacyClassicThresholds:previousThresholds;
+  const index=old.findIndex(value=>value>xp);
   if(index<0) return cap;
-  const from=previousThresholds[index-1];
-  const oldCost=previousThresholds[index]-from;
+  const from=old[index-1];
+  const oldCost=old[index]-from;
   return thresholds[index-1]+Math.floor((xp-from)*heroXpForNext(index)/oldCost);
 }
 
@@ -199,14 +212,14 @@ export function heroExpReward(mob, level) {
 }
 
 export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>0,
-  {receiptFor=()=>0,payReset=()=>({status:'funds'}),tomesFor=()=>null,gearFor=()=>undefined,npcXpFor=()=>0,minimumTomeLevel=0,researchFor=()=>({})}={}) {
+  {receiptFor=()=>0,payReset=()=>({status:'funds'}),tomesFor=()=>null,gearFor=()=>undefined,npcXpFor=()=>0,minimumTomeLevel=0,researchFor=()=>({}),alignmentFor=()=>0,boostsFor=()=>0}={}) {
   const cache=new Map();
   function load(id) {
     if(!cache.has(id)) {
       let record;
       try {record=JSON.parse(storage?.getItem(storageRoot+id)??'null');} catch { /* Start at level one. */ }
-      if(record?.xpCurveVersion===undefined && Number.isSafeInteger(record?.xp)) {
-        save(id,{...record,xp:migrateXp(record)});
+      if(Number.isSafeInteger(record?.xp)&&(record.xpCurveVersion??0)<xpCurveVersion) {
+        save(id,{...record,xp:migrateHeroXp(record)});
       }else if(Number.isSafeInteger(record?.xp)&&record.statVersion!==statLayoutVersion){
         save(id,record);
       }else{
@@ -227,12 +240,26 @@ export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>
   }
   return {
     level(role){return load(role.id).level;},
-    profile(role,equipment=gearFor(role.id)){return heroProfile(role,load(role.id),manualsFor(role.id),id=>skillRank(role.id,id),tomesFor(role.id),equipment,minimumTomeLevel,researchFor());},
-    award(role,mob) {
+    profile(role,equipment=gearFor(role.id)){
+      const profile=heroProfile(role,load(role.id),manualsFor(role.id),id=>skillRank(role.id,id),tomesFor(role.id),equipment,minimumTomeLevel,researchFor());
+      if(alignmentFor()>=10000){profile.armor+=2;profile.magicArmor+=2;profile.alignmentPotion=1.05;}
+      const boost=boostsFor();
+      profile.cooldown=Math.round(profile.cooldown*(1+profile.attackSpeed)/(1+profile.attackSpeed+boost));
+      profile.attackSpeed+=boost;
+      profile.moveSpeed*=1+boost;
+      return profile;
+    },
+    award(role,mob,blessed=false) {
       const before=load(role.id);
-      const xp=Math.min(cap-before.xp,Math.round(heroExpReward(mob,before.level)*(1+(researchFor().xp??0))));
+      const xp=Math.min(cap-before.xp,Math.round(heroExpReward(mob,before.level)*(1+(researchFor().xp??0))*(blessed?1+vitalityBonus:1)));
       const after=xp?save(role.id,{...before,xp:before.xp+xp}):before;
       return {xp,levels:after.level-before.level};
+    },
+    penalizeDeath(role,alignment){
+      const before=load(role.id), basis=heroXpForNext(before.level)||heroXpForNext(before.level-1);
+      const loss=Math.min(before.xp-thresholds[before.level-1],Math.ceil(basis*deathConsequence(alignment).xp));
+      if(loss>0)save(role.id,{...before,xp:before.xp-loss});
+      return loss;
     },
     spend(role,key) {
       const state=load(role.id);

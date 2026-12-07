@@ -2,7 +2,7 @@ import { extraSkills, passiveSkills } from './map-hero-extra-skills.js';
 
 // Range and area use map tiles. Timings are milliseconds.
 const skill = (name, icon, kind, range, power, mp, cooldown, style, color, description, spec={}) =>
-  Object.freeze({name,icon,kind,range,power,mp,cooldown,style,color,description,windup:350,...spec});
+  Object.freeze({name,icon,kind,range,power,mp,cooldown,style,color,description:description+(spec.push||spec.pull?' 對地圖首領（三階）以上目標無效。':''),windup:350,...spec});
 const sword='#ffc38b', ink='#c0e7ff', gold='#ffe38c', talisman='#f7bd4e', curse='#d28bff', poison='#a6ef59';
 const cyan='#a1e6ff', light='#fff4ad', green='#90e7b9', arrow='#ecc983', thunder='#b2ceff', shadow='#b7a4ff';
 
@@ -22,7 +22,7 @@ const kits = {
   knight: [
     skill('迴旋盾擊','shield','line',6.8,1.58,12,5800,'boomerang',gold,'金盾沿橢圓路線飛出並返回，可命中路徑上的多個敵人。',{width:1.32,windup:345}),
     skill('銅牆鐵壁','shield','self',0,0,18,11800,'dome',gold,'三面金盾繞身公轉，半圓防護罩基礎減傷 55%，維持 3 秒，精神會強化防護。',{duration:3000,aura:true,buff:{type:'guard',value:.55,duration:3000}}),
-    skill('審判鎖鏈','chain','selfRing',0,.62,16,9500,'chains','#a8b2c9','同時勾住周圍最多十個敵人，普通怪與首領皆可拉近。',{radius:6.2,cap:10,pull:4.5}),
+    skill('審判鎖鏈','chain','selfRing',0,.62,16,9500,'chains','#a8b2c9','同時勾住周圍最多十個敵人，可拉近一般怪與精英怪。',{radius:6.2,cap:10,pull:4.5}),
     skill('嘲諷','voice','selfRing',0,0,14,13500,'shout',gold,'令周圍最多十個敵人維持仇恨十二秒。',{radius:6.5,cap:10,taunt:12000,duration:780}),
   ],
   taoist: [

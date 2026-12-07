@@ -4,7 +4,7 @@ const weakness=(type,value,duration)=>({debuff:{type,value,duration}});
 const poison=(factor,duration,color)=>({dot:{name:'咒毒',factor,duration,color}});
 const gold='#ffe09b', steel='#bce6fb', red='#ff9b78', violet='#c5a3f5', green='#9ee58a', cyan='#92e7ee';
 const row=(name,icon,kind,range,power,mp,cooldown,style,color,description,spec={})=>
-  ({name,icon,kind,range,power,mp,cooldown,style,color,description,windup:350,...spec});
+  ({name,icon,kind,range,power,mp,cooldown,style,color,description:description+(spec.push||spec.pull?' 對地圖首領（三階）以上目標無效。':''),windup:350,...spec});
 const passive=(name,icon,color,description,mods)=>({name,icon,color,description,mods});
 
 export const extraSkills = {

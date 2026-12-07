@@ -16,6 +16,8 @@ import { HitFeedback } from './map-hit-feedback.js';
 import { heroBodyRadius, impactForce, lowHealthMultiplier, monsterBodyRadius, poiseLimit, swingImpactScale } from './map-combat-mechanics.js';
 
 import { potionResearch,researchDamage } from './map-research.js';
+import { weaponMonsterBonus } from './map-equipment-system.js';
+import { aggression,playerKillPenalty } from './map-dev08.js';
 import { tomeDamageBonus } from './map-universal-tomes.js';
 
 export const monsterMoves = {
@@ -67,7 +69,7 @@ export function strikeCovers(cast, point, radius=0) {
 const lineClear=traceWalkable;
 
 export function createCombat(region, layout, now = 0, registry = null, loot = null, heroRole = defaultCombatRole,
-  progression=createHeroProgression(),loadoutFor=null,{random=()=>Math.random(),strainByRole=new Map(),alliesAt=()=>[],zoneManager=null,initialHp,initialMp,onLevel=()=>{},onBossRespawn=()=>{},onWorldSettlement=()=>{},participantId='local-player',sandbox=null}={}) {
+  progression=createHeroProgression(),loadoutFor=null,{random=()=>Math.random(),strainByRole=new Map(),alliesAt=()=>[],zoneManager=null,initialHp,initialMp,onLevel=()=>{},onDeath=()=>{},onBossRespawn=()=>{},onWorldSettlement=()=>{},participantId='local-player',sandbox=null}={}) {
   const population=sandbox?{entry:sandbox.targets??[],targets:[],chunk:()=>[]}:createMonsterPopulation(region,layout);
   const telemetry=sandbox?.telemetry;
   let role = heroRole;
@@ -104,7 +106,9 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     mob.mpAt=time;
     mob.tier=monsterTier(spec);
     mob.ai=new MonsterAIController(mob,time);
-    if(mob.tier===MonsterTier.REGION_BOSS){mob.poiseMax=regionBossPoise(mob);mob.poise=mob.poiseMax;mob.poiseBrokenUntil=0;}
+    if([MonsterTier.MAP_BOSS,MonsterTier.REGION_BOSS,MonsterTier.WORLD_BOSS].includes(mob.tier)){
+      mob.poiseMax=regionBossPoise(mob);mob.poise=mob.poiseMax;mob.poiseBrokenUntil=0;
+    }
     if(mob.tier===MonsterTier.WORLD_BOSS)mob.contributions=new WorldBossContributions();
     mob.behavior=BossBehaviorProfile[spec.type?.behavior];
     if(mob.behavior)Object.assign(mob,{phase:1,addsSpawned:0,addsRetryAt:0});
@@ -116,6 +120,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     if(!sandbox?.rules?.invincible)player.hp=Math.max(0,before-damage);
     const actual=before-player.hp;
     telemetry?.incoming(time,actual,prevented,player.hp);
+    if(before>0&&!player.hp&&!sandbox)onDeath(lastHero??region.spawn);
     return actual;
   }
   const usesChunks=!sandbox&&!region.core;
@@ -178,12 +183,17 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     if(kind==='heal')recordHealing(player,lastHero??target,amount,time);
   }
 
-  function recordContribution(mob,source,kind,amount){
+  function recordContribution(mob,source,kind,amount,finisher=false){
     if(!mob.contributions||source?.escort||!amount)return;
     const actor=actors.get(actorId(source));
-    if(!source||source===player||actor?.pet){mob.contributions.add(participantId,role.id,kind,amount);return;}
+    if(!source||source===player||actor?.pet){
+      mob.contributions.add(participantId,role.id,kind,amount);
+      if(finisher)mob.contributions.markFinisher(participantId);
+      return;
+    }
     if(!actor||actor.escort)return;
     mob.contributions.add(actor.id,actor.roleId??actor.unit.classId,kind,amount);
+    if(finisher)mob.contributions.markFinisher(actor.id);
     if(actor.loot)contributorSinks.set(actor.id,actor.loot);
   }
 
@@ -852,14 +862,24 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       mob.training.add(effect.skillId);
     }
     const externalHit=effect.resolved&&effect.sourceUnit;
+    if(mob.localRival&&!externalHit&&!mob.engaged){
+      mob.engaged=true;
+      loot?.settlePlayerConduct?.(rules=>aggression(rules,mob,loot.now()));
+    }
     const research=externalHit?effect.sourceUnit.profile?.research:player.profile.research;
+    if(!externalHit&&!effect.condition&&!effect.sourceUnit&&!effect.tomeReflection&&!effect.magic){
+      const gear=loot?.gear?.(role.id), material=weaponMonsterBonus(gear,role.id,region,mob);
+      const arrowBonus=weaponMonsterBonus(gear,role.id,region,mob,true);
+      const silver=arrowBonus>material&&role.id==='archer'&&loot?.spendSilverArrow?.();
+      loss=Math.round(loss*(1+(silver?arrowBonus:material)));
+    }
     loss=Math.max(1,Math.round(loss*researchDamage(research,mob)));
     if(mob.poiseBrokenUntil>time)loss=Math.max(1,Math.round(loss*poiseBreakDamage));
     const actualAmount=Math.min(mob.hp,loss);
     if(telemetry&&!externalHit)telemetry.outgoing(time,actualAmount,effect.condition?'dot':effect.sourceUnit?'summon':
       effect.skillId||effect.tomeReflection?'skill':'basic',effect.skillId,mob);
     recordThreat(mob,effect.sourceUnit??player,actualAmount,time);
-    recordContribution(mob,effect.sourceUnit??player,'damage',actualAmount);
+    recordContribution(mob,effect.sourceUnit??player,'damage',actualAmount,actualAmount>=mob.hp);
     mob.hp = Math.max(0, mob.hp - loss);
     const heavy=effect.heavy||effect.critical||effect.strikeType==='hammer'||effect.strikeType==='earth';
     if(mob.hp&&mob.poise>0&&(heavy||effect.armorBreak)){
@@ -892,6 +912,13 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       mob.ai.reset(time);
       mob.step=null;
       skills.clearEnemyStatuses(mob);
+      if(mob.localRival){
+        loot?.settlePlayerConduct?.(rules=>playerKillPenalty({...rules,level:player.level},mob));
+        entry=entry.filter(unit=>unit!==mob);
+        if(selected===mob)selected=null;
+        message='本機交鋒結束 · 正義值 '+(loot?.hardRules?.alignment??0);
+        return false;
+      }
       if(mob.master){reinforcements.delete(mob);return false;}
       if(mob.escortBandit)return false;
       if(mob.behavior)clearBossEffects(mob,time);
@@ -900,12 +927,14 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
           registry?.defeatRoving(mob.rovingId,region.id,mob.seed,mob.home):registry?.defeat(region.id,mob.seed,mob.home);
         syncBoss(time, true);
         if(registry && !defeated) return false;
+        if(region.rift?.boss&&mob.tier===MonsterTier.MAP_BOSS)zoneManager?.defeatRiftBoss(region);
       } else {
         const wait=tierConfig(mob).respawnMs;
         mob.respawn=time+wait;
         if(mob.ecologyElite)zoneManager?.defeatElite(mob.ecologyElite,loot?.now?.()??Date.now(),wait);
       }
       if(sandbox)return false;
+      const blessed=loot?.recordAdventureKill?.(mob)??false;
       if(mob.contributions){
         const receipt=region.id+'-'+mob.id+'-'+(mob.coreSlot?.generation??0)+'-'+mob.seed;
         worldSettlement=mob.contributions.ranking().map(row=>{
@@ -917,15 +946,15 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
         contributorSinks.clear();
         if(!worldSettlement.some(row=>row.id===participantId))return false;
       }else loot?.drop(mob,region.id,hitPoint,role.id,0,player.level,(from,to)=>
-        !gates.has(pointKey(to.x,to.y))&&canStep(layout,from.x,from.y,to.x,to.y));
+        !gates.has(pointKey(to.x,to.y))&&canStep(layout,from.x,from.y,to.x,to.y),blessed,region);
       loot?.recordBountyKill?.(mob);
       const trained=new Set([...(mob.training??[]),...skills.supportSkills(time)]);
       const practice=loot?.addPractice?.(role.id,trained,mob,player.level)??0;
-      const earned=progression.award(role,mob);
+      const earned=progression.award(role,mob,blessed);
       if(earned.levels){
         refreshProfile('level');
         onLevel();
-      }else if(earned.xp)player.profile=roleProfile();
+      }else player.profile=roleProfile();
       if(earned.xp||practice){
         if(earned.xp)notify(hitPoint,time,'+'+earned.xp+' XP','#dbf3a2');
         message='擊倒 '+mob.name+(earned.xp?'，經驗 +'+earned.xp:'')+(practice?'，熟練度 +'+practice:'')+
@@ -941,6 +970,18 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
 
   return {
     player, targets: population.targets, casts, hazards, impacts, feedback, skills, update,
+    inviteLocalRival(hero,time){
+      if(sandbox||!player.hp||safe(hero)||(!region.core||region.id==='core-harbor')||entry.some(unit=>unit.localRival&&unit.hp))return false;
+      const neighbors=[[2,0],[0,2],[-2,0],[0,-2],[2,1],[1,2]];
+      const at=neighbors.map(([x,y])=>({x:Math.round(hero.x)+x,y:Math.round(hero.y)+y}))
+        .find(point=>!safe(point)&&!layout.getCell(point.x,point.y).blocked&&lineClear(layout,hero,point)&&
+          !active.some(unit=>unit.hp&&distance(unit,point)<1));
+      if(!at)return false;
+      const mob=load({...at,id:'local-rival-'+Math.floor(time),name:'白名旅人・本機模擬',family:'sentinel',rank:'normal',
+        level:player.level,alignment:0,aggro:false,localRival:true,attrs:monsterAttributes('sentinel',player.level,'normal')},time);
+      entry.push(mob);previousChunk='';refresh(hero,time);selected=mob;
+      return true;
+    },
     startCarriageAmbush(specs,escort,hero,time){
       if(!escort?.escort||!escort.player?.id||escortEnemies.size)return false;
       for(const spec of specs){
@@ -1080,12 +1121,15 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     },
     useSupply(item, time) {
       if(!player.hp||time<player.supplyReady)return false;
-      if (item.effect === 'heal') {
+      if (item.id==='grand_heal_scroll'||item.effect === 'heal') {
         if (player.hp === player.maxHp) return false;
         const before=player.hp;
-        const ratio = item.effectData?.ratio ?? (item.id === 'herb_bundle' ? .25 : .45);
+        const ratio = item.effectData?.ratio ?? (item.id==='grand_heal_scroll'?.35:item.id === 'herb_bundle' ? .25 : .45);
         player.hp = Math.min(player.maxHp, player.hp + Math.ceil(player.maxHp * ratio * (1+(player.profile.tomes?.potion??0)) * potionResearch(player.profile.research) * (1-skills.afflictions.value('antiheal',time))));
         skillThreat('heal',lastHero,time,player.hp-before);
+      } else if(item.id==='sanctuary_scroll'){
+        player.wardUntil=time+8000;
+        player.wardReduction=.50;
       } else if(item.effect==='mana'){
         if(!lastHero)return false;
         return this.drinkFromBag('mp',item,lastHero,time);

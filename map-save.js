@@ -12,8 +12,9 @@ import { cleanTradeMarket } from './map-player-trade.js';
 
 import { cleanTomeLibrary } from './map-universal-tomes.js';
 import { cleanAccountResearch,ResearchQueueManager } from './map-research.js';
+import { releaseVersion } from './map-dev08.js';
 
-export const saveVersion=7;
+export const saveVersion=8;
 const accountKey='xuanchao-account-v1';
 export const autosaveMs=30_000;
 export const slotIds=Object.freeze([1,2,3,4]);
@@ -29,6 +30,7 @@ const zoneKey='xuanchao-zone-progress-v1';
 const bossKey='xuanchao-boss-slot-v1:';
 const auxiliaryKeys=[zoneKey,'xuanchao-grand-roster-v1','xuanchao-core-bosses-v1'];
 const maxCodeSize=1_200_000;
+const maxEnvelopeSize=1_600_256;
 const starterBag=[{id:'red_potion',rarity:'common',level:1,quantity:5},{id:'blue_potion',rarity:'common',level:1,quantity:3}];
 
 function fail(message){throw new Error(message);}
@@ -65,7 +67,8 @@ function saveRecord(input, slot, now){
 
   const picked=parse(read(pk));
   const spending=heroStatKeys.map(key=>Math.max(0,uint(source.baseStats?.[key],startAttribute)-startAttribute));
-  const raw=picked??{statVersion:statLayoutVersion,xp:uint(source.exp??source.xp),spent:spending,xpCurveVersion};
+  const raw=picked??{statVersion:statLayoutVersion,xp:uint(source.exp??source.xp),spent:spending,
+    xpCurveVersion:(source.saveVersion??saveVersion)<saveVersion?2:xpCurveVersion};
   const migrated=createHeroProgression({getItem:()=>JSON.stringify(raw),setItem(){}}).profile(role);
   const progress={xpCurveVersion,statVersion:statLayoutVersion,xp:migrated.xp,spent:migrated.spent,resetReceipt:migrated.resetReceipt,npcXpReceipt:migrated.npcXpReceipt};
 
@@ -77,6 +80,8 @@ function saveRecord(input, slot, now){
     if(uid&&typeof candidate==='object'&&!items.some(item=>item.uid===uid))items.push(lootItem(candidate));
   }
   const savedLoot=normalizeLootSave(legacyLoot??{wallet:uint(source.gold),bag:items,
+    hardRules:source.hardRules??{alignment:source.alignment,vitality:source.vitality,trainingPity:source.trainingPity,
+      achievements:source.achievements},
     unlockedTomes:source.unlockedTomes,equippedTomeSlots:source.equippedTomeSlots,npcProgress:source.npcProgress,unlockedStations:source.unlockedStations,
     training:{[id]:record(source.learnedSkills)},equipped:{[id]:Object.fromEntries(
       Object.entries(gear).map(([position,value])=>[position,gearIdentifier(value)]))}},now,roleId=>roleId===id?migrated.level:Infinity);
@@ -111,11 +116,13 @@ function saveRecord(input, slot, now){
   const validPosition=gridX<zone.width&&gridY<zone.height;
   const profile=heroProfile(role,progress,{},()=>0,savedLoot,Object.fromEntries(Object.entries(equippedItems).map(([slot,item])=>[slot,lootItem(item)])));
   return {
-    saveVersion,slotId:slot,tradeIdentity:typeof source.tradeIdentity==='string'&&/^[a-z0-9-]{1,80}$/.test(source.tradeIdentity)?source.tradeIdentity:'legacy-'+slot,
+    saveVersion,version:releaseVersion,slotId:slot,tradeIdentity:typeof source.tradeIdentity==='string'&&/^[a-z0-9-]{1,80}$/.test(source.tradeIdentity)?source.tradeIdentity:'legacy-'+slot,
     characterName,classId:id,level:profile.level,exp:profile.xp,gold:savedLoot.wallet,
     availableAP:profile.remaining,baseStats:profile.baseAttributes,currentHP:vitals(source.currentHP,profile.maxHp),
     currentMP:vitals(source.currentMP,profile.maxMp),learnedSkills,hotbarSlots,autoCombatSettings,audioSettings,equippedItems,
     unlockedTomes:savedLoot.unlockedTomes,equippedTomeSlots:savedLoot.equippedTomeSlots,npcProgress:savedLoot.npcProgress,
+    hardRules:savedLoot.hardRules,alignment:savedLoot.hardRules.alignment,vitality:savedLoot.hardRules.vitality,
+    trainingPity:savedLoot.hardRules.trainingPity,achievements:savedLoot.hardRules.achievements,
     unlockedStations:savedLoot.unlockedStations,inventoryItems:savedLoot.bag.map(saveItem),currentZoneId:zone.id,gridX:validPosition?gridX:zone.spawn.x,
     gridY:validPosition?gridY:zone.spawn.y,tutorialStep,tutorialSeen:tutorialStep===tutorialLength,updatedAt:uint(source.updatedAt,now),
     revision:uint(source.revision),
@@ -124,8 +131,8 @@ function saveRecord(input, slot, now){
   };
 }
 
-function decode(raw){
-  if(typeof raw!=='string'||!raw.trim()||raw.length>maxCodeSize)fail('存檔代碼空白或超出大小限制。');
+function decode(raw,limit=maxCodeSize){
+  if(typeof raw!=='string'||!raw.trim()||raw.length>limit)fail('存檔代碼空白或超出大小限制。');
   try{
     const data=Uint8Array.from(atob(raw.trim()),char=>char.charCodeAt(0));
     return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(data));
@@ -138,13 +145,19 @@ function checked(value){
   if(!getHeroRole(value?.classId??value?.role))fail('存檔職業無法辨識。');
   return value;
 }
-function encode(value){
+function encode(value,limit=maxCodeSize){
   const bytes=new TextEncoder().encode(JSON.stringify(value));
   let text='';
   for(let offset=0;offset<bytes.length;offset+=8192)text+=String.fromCharCode(...bytes.subarray(offset,offset+8192));
   const code=btoa(text);
-  if(code.length>maxCodeSize)fail('此存檔已超過備份代碼大小限制。');
+  if(code.length>limit)fail('此存檔已超過備份代碼大小限制。');
   return code;
+}
+
+async function backupChecksum(payload){
+  if(!globalThis.crypto?.subtle)fail('存檔校驗需要 HTTPS 或 localhost。');
+  const digest=await globalThis.crypto.subtle.digest('SHA-256',new TextEncoder().encode(payload));
+  return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
 }
 
 export class SaveManager {
@@ -305,19 +318,26 @@ export class SaveManager {
     };
   }
 
-  export(slot){
+  async export(slot){
     const entry=this.inspect(slot);
     if(entry.state!=='ready')fail('這個角色欄位沒有可匯出的存檔。');
-    return encode(entry.data);
+    const payload=encode(entry.data);
+    return encode({version:releaseVersion,payload,sha256:await backupChecksum(payload)},maxEnvelopeSize);
   }
 
-  previewImport(code,slot){
+  async previewImport(code,slot){
     requireSlot(slot);
-    return saveRecord(checked(decode(code)),slot,this.now());
+    let input=decode(code,maxEnvelopeSize);
+    if(input?.version===releaseVersion&&Object.hasOwn(input,'payload')){
+      if(typeof input.payload!=='string'||!(/^[a-f0-9]{64}$/u).test(input.sha256??'')||
+        input.sha256!==await backupChecksum(input.payload))fail('存檔校驗碼不符。');
+      input=decode(input.payload);
+    }else if((input?.saveVersion??0)>=saveVersion||input?.version===releaseVersion)fail('此版本存檔缺少校驗碼。');
+    return saveRecord(checked(input),slot,this.now());
   }
 
-  import(code,slot,confirmOverwrite){
-    const data=this.previewImport(code,slot);
+  async import(code,slot,confirmOverwrite){
+    const data=await this.previewImport(code,slot);
     const raw=this.raw(slot);
     if(raw!==null&&this.confirmation(slot)!==confirmOverwrite)fail('覆寫必須輸入欄位的確認文字。');
     if(raw!==null)this.checkTradeEscrow(parse(raw)?.tradeIdentity??'legacy-'+slot);

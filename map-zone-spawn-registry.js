@@ -41,8 +41,9 @@ export const ZoneSpawnRegistry=Object.freeze({
     ],
     elite:{...species('lava-guard','sentinel','炎魔衛士','火','#ff9b61'),level:40,move:'hammerfall',attack:'炎獄砸擊'},
     [MAP_BOSS]:leader('magma-core','晶核熔岩巨像','general',44,'火',['hammerfall','晶核震地'],['breath','熔晶噴流'],{armorScale:2.1,magicArmorScale:.75}),
-    [REGION_BOSS]:leader('ignis','焚天炎龍・伊格尼斯','drake',45,'火',['dragonClaw','燼炎裂爪'],['breath','焚天龍息'],
+    [REGION_BOSS]:leader('ash-drake','灰燼翼龍・薩爾','drake',45,'火',['dragonClaw','燼炎裂爪'],['breath','焚天龍息'],
       {color:'#ff9467'}),
+    [WORLD_BOSS]:{id:'ignis',name:'焚天炎龍・伊格尼斯',level:55,element:'火',behavior:'flameDragon'},
   },
   'core-abyss':{
     normal:[],

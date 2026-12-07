@@ -10,7 +10,7 @@ export function mountEncounterHud(){
     let boss=null,best=-Infinity;
     for(const mob of units){
       const tier=monsterTier(mob);
-      if(!mob.hp||mob.ai?.returning||![MonsterTier.REGION_BOSS,MonsterTier.WORLD_BOSS].includes(tier))continue;
+      if(!mob.hp||mob.ai?.returning||![MonsterTier.MAP_BOSS,MonsterTier.REGION_BOSS,MonsterTier.WORLD_BOSS].includes(tier))continue;
       const distance=Math.hypot(mob.x-at.x,mob.y-at.y);
       const priority=(mob.active?30:0)+(tier===MonsterTier.WORLD_BOSS?20:0)-distance;
       if(distance<=13&&priority>best){best=priority;boss=mob;}
@@ -22,9 +22,9 @@ export function mountEncounterHud(){
     if(last===key)return;
     last=key;section.hidden=false;section.dataset.tier=tier;
     title.textContent=boss.name;
-    line.textContent=world?phaseText[boss.phase??1]:broken?'破防癱瘓 · 承傷 +35% · '+broken+' 秒':'地區首領';
+    line.textContent=broken?'破防癱瘓 · 承傷 +35% · '+broken+' 秒':world?(boss.behavior&&boss.element==='火'?'第 '+(boss.phase??1)+' 階段 · 焚天炎龍':phaseText[boss.phase??1]):MonsterTierConfig[tier].label;
     hp.max=boss.attrs.hp;hp.value=boss.hp;
-    poise.hidden=world||!boss.poiseMax;
+    poise.hidden=!boss.poiseMax;
     if(!poise.hidden){poise.max=boss.poiseMax;poise.value=boss.poise;}
     values.textContent=boss.hp.toLocaleString()+' / '+boss.attrs.hp.toLocaleString()+
       (poise.hidden?'':' HP · 韌性 '+boss.poise+' / '+boss.poiseMax);
@@ -66,3 +66,20 @@ export function mountBountyBoard(loot,{canClaim,onReward}){
   });
 }
 
+
+// This is a local HUD: strain stays tied to the active character's existing combat state.
+export function mountStrainHud(){
+  const hud=document.createElement('aside');
+  hud.setAttribute('aria-label','反噬值');
+  hud.style.cssText='position:absolute;left:1rem;top:8rem;z-index:5;padding:.4rem .65rem;background:#1d102cdd;border:1px solid #ae70df;border-radius:.45rem;color:#eddaff;font-size:12px;pointer-events:none';
+  const label=document.createElement('div'),bar=document.createElement('progress');
+  bar.max=100;bar.style.cssText='display:block;width:140px;height:9px;accent-color:#b866ef';
+  hud.append(label,bar);document.body.append(hud);
+  return (role,strain,now)=>{
+    hud.hidden=!['taoist','hexer','alchemist'].includes(role);
+    if(hud.hidden)return;
+    const value=Math.max(0,Math.min(100,Number(strain)||0));
+    bar.value=value;label.textContent='反噬 '+Math.floor(value)+'%'+(value>80?' · 危險':'');
+    hud.style.opacity=value>80&&Math.floor(now/350)%2===0?'.48':'1';
+  };
+}

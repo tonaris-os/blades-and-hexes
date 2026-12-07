@@ -12,7 +12,7 @@ import { lootItems } from './map-loot-catalog.js';
 import { heroActionFrame } from './map-hero-art.js';
 import { comboSwingFrame, skillStrikeType, strikeContact, strikePoseTime } from './map-strike-effects.js';
 
-const origin={x:259,y:257};
+const origin={x:25,y:40};
 const region=getRegion('zone-01-field-5'),layout=createLayout(region);
 function arrange(role='archer'){
   const combat=createCombat(region,layout,0,null,null,getHeroRole(role),undefined,null,{random:()=>.5});
@@ -98,8 +98,10 @@ function arrange(role='archer'){
 for(const role of ['knight','ninja']){
   const combat=createCombat(region,layout,0,null,null,getHeroRole(role),undefined,null,{random:()=>.5});
   combat.update(0,origin);
-  const target=combat.units.find(mob=>mob.hp&&Math.hypot(mob.x-origin.x,mob.y-origin.y)<12);
+  const target=combat.units.find(mob=>mob.hp&&mob.active&&Math.hypot(mob.x-origin.x,mob.y-origin.y)<12);
   assert.ok(target);
+  for(const mob of combat.units)mob.nextAction=Infinity;
+  Object.assign(target,{x:origin.x-.33,y:origin.y,active:true,step:null});
   const slot=role==='knight'?1:2, result=combat.castSkill(slot,origin,10);
   assert.ok(result.spec);
   const time=10+result.spec.windup+30;
@@ -118,7 +120,7 @@ for(const role of ['knight','ninja']){
 function arrangeCondition(role,random=()=>.5,{loadout,progression}={}){
   const combat=createCombat(region,layout,0,null,null,getHeroRole(role),progression,loadout?()=>loadout:null,{random});
   combat.update(0,origin);
-  const target=combat.units.find(mob=>mob.hp&&mob.rank!=='boss'&&Math.hypot(mob.x-origin.x,mob.y-origin.y)<12);
+  const target=combat.units.find(mob=>mob.hp&&mob.active&&mob.rank!=='boss'&&Math.hypot(mob.x-origin.x,mob.y-origin.y)<12);
   assert.ok(target);
   for(const mob of combat.units)mob.nextAction=Infinity;
   Object.assign(target,{x:origin.x-.32,y:origin.y,hp:900,rank:'normal',active:true,cast:null,step:null,steadyUntil:0});

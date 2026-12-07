@@ -90,6 +90,8 @@ export function shopOffers(npc, region) {
       local('red_potion',15),local('mid_red_potion',34),local('blue_potion',15),local('mid_blue_potion',34),
       local('antidote',12),local('return_scroll',14),local('blink_scroll',8),local('bookmark_scroll',30),
       local('taoist_paper',9),local('archer_arrows',9),local('hexer_incense',9),
+      local('swift_draught',28),local('brave_draught',65),local('ranger_biscuit',65),
+      local('grand_heal_scroll',54),local('sanctuary_scroll',90),
     ];
     return [
       fromReference('herb_bundle', 'heal'), fromReference('red_potion', 'strong'),

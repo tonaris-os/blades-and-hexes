@@ -90,14 +90,14 @@ assert.equal(normalizeEquipmentStack(old).uuid,normalizeEquipmentStack(old).uuid
 const manager=new SaveManager(memory());
 const legacy={saveVersion:3,characterName:'穿裝遷移',classId:'samurai',exp:heroXpAt(20),inventoryItems:[{...old,enchantLevel:7}],
   equippedItems:{body:old.uid}};
-const migrated=manager.import(Buffer.from(JSON.stringify(legacy)).toString('base64'),1);
+const migrated=await manager.import(Buffer.from(JSON.stringify(legacy)).toString('base64'),1);
 assert.equal(migrated.equippedItems.body.templateId,'gear_light_body');
 assert.equal(migrated.equippedItems.body.enchantLevel,7);
 assert.equal(migrated.equippedItems.body.tier,3);
 assert.deepEqual(migrated.equippedItems.body.affixes[0],old.affixes[0]);
-assert.equal(manager.import(manager.export(1),2).equippedItems.body.uuid,migrated.equippedItems.body.uuid);
+assert.equal((await manager.import(await manager.export(1),2)).equippedItems.body.uuid,migrated.equippedItems.body.uuid);
 const tooEarly={...legacy,exp:heroXpAt(10)};
-const unequipped=manager.import(Buffer.from(JSON.stringify(tooEarly)).toString('base64'),3);
+const unequipped=await manager.import(Buffer.from(JSON.stringify(tooEarly)).toString('base64'),3);
 assert.equal(unequipped.equippedItems.body,undefined);
 assert.equal(unequipped.inventoryItems[0].uid,old.uid);
 

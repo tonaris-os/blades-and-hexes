@@ -39,6 +39,7 @@ function random(seed) {
 
 export function regionMonsterLevel(region) {
   if(region.core)return region.core.levels[0];
+  if(region.rift)return clampLevel(1+Math.floor((region.rift.floor-1)/8));
   const stage = region.kind === 'dungeon' ? 3 + region.floor * 2 : Math.abs(region.grid?.x ?? 0) + Math.abs(region.grid?.y ?? 0);
   return clampLevel(1 + (region.district - 1) * 4 + stage);
 }

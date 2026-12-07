@@ -103,8 +103,8 @@ export function mountSaveTransfer(manager,{session}={}){
   }
   target.replaceChildren(...slotIds.map(slot=>new Option('第 '+slot+' 欄',slot)));
   target.addEventListener('change',()=>{confirmation.value='';refresh();});
-  byId('save-export').addEventListener('click',()=>{
-    try{session.flush();code.value=manager.export(session.slot);code.focus();code.select();feedback.textContent='備份代碼已產生。';}
+  byId('save-export').addEventListener('click',async()=>{
+    try{session.flush();code.value=await manager.export(session.slot);code.focus();code.select();feedback.textContent='備份代碼已產生。';}
     catch(error){saveStatus(feedback,error);}
   });
   byId('save-copy').addEventListener('click',async()=>{
@@ -112,10 +112,10 @@ export function mountSaveTransfer(manager,{session}={}){
     try{await navigator.clipboard.writeText(code.value);feedback.textContent='備份代碼已複製。';}
     catch{code.focus();code.select();feedback.textContent='已選取代碼，可使用系統的複製功能。';}
   });
-  byId('save-import').addEventListener('click',()=>{
+  byId('save-import').addEventListener('click',async()=>{
     const slot=Number(target.value);
     try{
-      const data=manager.import(code.value,slot,confirmation.value);
+      const data=await manager.import(code.value,slot,confirmation.value);
       code.value='';confirmation.value='';refresh();
       if(session?.slot===slot){session.detach();enterSlot(slot);return;}
       feedback.textContent=data.characterName+' 已匯入第 '+slot+' 欄。';

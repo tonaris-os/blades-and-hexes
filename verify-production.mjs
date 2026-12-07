@@ -81,10 +81,17 @@ try{
   await page.locator('#create-character-form button[type=submit]').tap();
   await page.waitForFunction(()=>document.getElementById('region-name').textContent==='潮汐港鎮');
   assert.equal(await page.locator('#hero-nameplate').textContent(),'港鎮試航');
+  await page.locator('#hardcore-hud').waitFor({state:'visible'});
+  assert.match(await page.locator('#hardcore-hud').textContent(),/白名 0.*活力 120\/120/);
+  assert.equal(await page.locator('#balance-version').textContent(),'DEV 0.8');
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')).classId),'knight');
+  await page.locator('#atlas-toggle').tap();
+  await page.locator('#atlas-search').fill('無盡裂隙・第 1 層');
+  await page.locator('[data-region="zone-01-town"]').tap();
+  await page.waitForFunction(()=>document.getElementById('region-name').textContent==='無盡裂隙・第 1 層',undefined,{timeout:15000});
   await page.reload();
   await page.locator('#title-start').tap();
-  assert.match(await page.locator('[data-slot="1"] .slot-description').textContent(),/潮汐港鎮/);
+  assert.match(await page.locator('[data-slot="1"] .slot-description').textContent(),/無盡裂隙/);
 
   await phone.setOffline(true);
   await page.goto(origin+'/play/refresh');

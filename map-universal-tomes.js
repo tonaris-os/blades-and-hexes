@@ -98,7 +98,8 @@ export function tomeBonuses(library,level,extra=false){
   for(const [id,count] of Object.entries(counts)){
     if(count>=2)resonance[tomeCivilizations[id].attribute]=count>=4?.15:.05;
   }
-  return {...bonuses,counts,resonance};
+  const relic=Object.keys(counts).find(id=>counts[id]>=4);
+  return {...bonuses,counts,resonance,relicColor:relic?tomeCivilizations[relic].color:null};
 }
 
 export function tomeDamageBonus(tomes,{basic=false,marked=false,distance=0,hpRatio=1}){

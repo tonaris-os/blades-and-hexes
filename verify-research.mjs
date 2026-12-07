@@ -32,8 +32,8 @@ assert.equal(potionResearch(max),1.2*1.35);
 
 let wall=50_000;
 const storage=memory(),manager=new SaveManager(storage,{now:()=>wall});
-manager.import(imported('knight','赤霧'),1);
-manager.import(imported('mage','望潮'),2);
+await manager.import(imported('knight','赤霧'),1);
+await manager.import(imported('mage','望潮'),2);
 const slotOne=manager.open(1);
 const lootOne=createLootStore(slotOne.storage,{accountVault:slotOne,now:()=>wall});
 const quote=researchQuote('temper',1),before=lootOne.wallet;
@@ -110,7 +110,7 @@ assert.ok(rollLoot(enemy,()=>0,'core-bamboo','knight').some(item=>item.id==='res
 }
 {
   const local=memory(), lab=new SaveManager(local,{now:()=>wall});
-  lab.import(imported('knight','石岸'),1);
+  await lab.import(imported('knight','石岸'),1);
   const slot=lab.open(1),bag=createLootStore(slot.storage,{accountVault:slot,now:()=>wall});
   const initial=bag.wallet, native=local.setItem;
   local.setItem=(key,value)=>{if(key==='xuanchao-account-v1')throw Error('disk');native(key,value);};

@@ -26,6 +26,7 @@ export const grandBossTemplates = Object.fromEntries(forge.map((row, index) => {
 export const grandBossIds = Object.keys(grandBossTemplates);
 
 export const worldBossTemplates = {
+  ignis: { id:'ignis', name:'焚天炎龍・伊格尼斯', behavior:'flameDragon', familyKey:'drake', element:'火', color:'#ff8651', sheet:'boss-grand-drake-tempest', size:2.48, weight:1.13, level:55, moves:[] },
   leviathan: { id: 'leviathan', name: '玄潮深淵・骸骨龍王', behavior: 'abyssDragon', familyKey: 'drake', element: '淵', color: '#80e9ec',
     sheet: 'boss-world-leviathan', size: 2.48, weight: 1.13, worldOrder: 1, level: 48, moves: [
       { name: '九潮噬星', base: 'frostBreath', rangeScale: 1.28, areaScale: 1.35, windupScale: 1.25 },
@@ -42,7 +43,7 @@ export const worldBossTemplates = {
       { name: '暮星逐光', base: 'cinderRush', rangeScale: 1.39, areaScale: 1.41, windupScale: 1.35 },
     ] },
 };
-export const worldBossIds = Object.keys(worldBossTemplates);
+export const worldBossIds = Object.keys(worldBossTemplates).filter(id=>id!=='ignis');
 export const rovingBossTemplates = { ...grandBossTemplates, ...worldBossTemplates };
 export const rovingBossIds = [...grandBossIds, ...worldBossIds];
 

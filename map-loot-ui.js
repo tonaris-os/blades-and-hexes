@@ -3,7 +3,7 @@ import { LootTableRegistry, lootQuantities, lootRankNames, lootRarities, lootSta
 import { potionFamily } from './map-auto-combat.js';
 import { economyMessage } from './map-economy-ui.js';
 import { soulbound,tradeCategory } from './map-player-trade.js';
-import { gearLabel } from './map-equipment-rules.js';
+import { gearLabel,scrollTint } from './map-equipment-rules.js';
 import { equipmentSlots,equipStatus,slotsFor,handLocked } from './map-equipment-system.js';
 import { equipmentComparison,equipmentNotes,equipmentRequirements } from './map-equipment-ui.js';
 import { itemWeight } from './map-economy.js';
@@ -118,7 +118,7 @@ function mountCatalog() {
 }
 
 export function mountLootPane({
-  loot, combatAt, profileAt, roleAt, openReset, useTravelScroll, learnManual, learnTome, openRewardBox, getBookmarkPoint, bookmarkMapName, useBookmarkScroll, beforeOpen, refreshScene, onEquipment=()=>{},useCombatPotion=()=>false,onPickup=()=>{},
+  loot, combatAt, profileAt, roleAt, openReset, useTravelScroll, useAdventureSupply, learnManual, learnTome, openRewardBox, getBookmarkPoint, bookmarkMapName, useBookmarkScroll, beforeOpen, refreshScene, onEquipment=()=>{},useCombatPotion=()=>false,onPickup=()=>{},
 }) {
   const dialog = byId('loot-dialog'), bag = byId('loot-bag'), rates = byId('loot-rates');
   const catalog = byId('loot-catalog'), bookmarks = byId('loot-bookmarks'), craft=byId('loot-craft');
@@ -186,7 +186,7 @@ export function mountLootPane({
     detail.hidden = false;
     const title = document.createElement('strong');
     title.textContent=(gearLabel(stack)??item.name)+'　'+rarity.name+'　×'+stack.quantity;
-    title.style.color = rarity.color;
+    title.style.color = scrollTint(stack.id)??rarity.color;
     const description = document.createElement('p');
     description.textContent = item.description;
     detail.replaceChildren(title, description);
@@ -261,7 +261,7 @@ export function mountLootPane({
       card.className = 'loot-card';
       card.dataset.item = key;
       card.setAttribute('aria-pressed', String(selected === key));
-      card.style.setProperty('--loot-rarity', rarityInfo[stack.rarity].color);
+      card.style.setProperty('--loot-rarity', scrollTint(stack.id)??rarityInfo[stack.rarity].color);
       name.textContent=gearLabel(stack)??item.name;
       subtype.textContent = rarityInfo[stack.rarity].name + ' · ' + kindLabels[item.kind] + ' ×' + stack.quantity;
       labels.append(name, subtype);
@@ -423,6 +423,11 @@ export function mountLootPane({
       if (!feedback.textContent) dialog.close();
       return;
     }
+    if(item?.effect==='swiftness'||item?.effect==='adventure'){
+      feedback.textContent=useAdventureSupply?.(selected,item)??'目前無法使用。';
+      showBag();refreshScene();
+      return;
+    }
     const family=potionFamily(item),time=performance.now();
     const consumed=family?useCombatPotion(family,time,selected):loot.consume(selected,supply=>combatAt()?.useSupply(supply,time)??false);
     if(!consumed) {
@@ -443,6 +448,7 @@ export function mountLootPane({
   world.addEventListener('change', showRates);
 
   function collect(region, hero, id = null, automatic = false) {
+    if(combatAt()?.player.hp===0)return false;
     const items = loot.collect(region, hero, id, automatic);
     if (!items.length) return false;
     toast('拾取 ' + readout(items));

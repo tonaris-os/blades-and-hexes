@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {SaveManager} from './map-save.js';
 import {createLootStore,lootStackKey,rollLoot} from './map-loot.js';
-import {createHeroProgression,heroXpAt} from './map-hero-progression.js';
+import {createHeroProgression,classicHeroXpAt} from './map-hero-progression.js';
 import {getHeroRole,heroRoles} from './map-hero-roles.js';
 import {researchEffects,researchQuote} from './map-research.js';
 import {PlayerTradeSystem} from './map-player-trade.js';
@@ -22,9 +22,9 @@ const role=getHeroRole('knight');
 const coins='tide_coin';
 const stack=(id,quantity)=>({id,quantity,rarity:'common',level:1});
 for(const slot of [1,2]){
-  const data={saveVersion:7,classId:role.id,characterName:'試航者'+slot,exp:heroXpAt(54),gold:45_000,
+  const data={saveVersion:7,classId:role.id,characterName:'試航者'+slot,exp:Array.from({length:53},(_,i)=>Math.ceil((classicHeroXpAt(i+2)-classicHeroXpAt(i+1))*1.5)).reduce((a,b)=>a+b,0),gold:45_000,
     inventoryItems:[stack('enchant_weapon',24)]};
-  saves.import(Buffer.from(JSON.stringify(data)).toString('base64'),slot);
+  await saves.import(Buffer.from(JSON.stringify(data)).toString('base64'),slot);
 }
 const seller=saves.open(1),buyer=saves.open(2);
 const openBag=session=>createLootStore(session.storage,{now:clock,random:()=>roll,accountVault:session,gearLevelAt:()=>54,

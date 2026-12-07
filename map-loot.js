@@ -21,7 +21,10 @@ import { cleanTomeLibrary,getTome,tomeSlotsFor,tomeUpgradeCosts,universalTomes }
 
 import { cleanStations,stationId } from './map-carriage-stations.js';
 import { cleanNpcProgress,harborQuest,marketOffers,fieldEventSchedule } from './map-npc-system.js';
-import { cleanTradeMarket,receiveTradeItem } from './map-player-trade.js';
+import { cleanTradeMarket,receiveTradeItem,soulbound } from './map-player-trade.js';
+import { cleanHardRules, cleanAlignment, deathConsequence, incrementAchievement, monsterAlignment,
+  offlineRewards, penitence, replenishVitality, trainingPityLimit, vitalityBonus } from './map-dev08.js';
+import { riftRewards } from './map-rift-rewards.js';
 
 export const lootRankNames=Object.fromEntries(Object.values(MonsterTierConfig).map(row=>[row.loot,row.label]));
 export const lootRarities = Object.keys(rarityInfo);
@@ -127,8 +130,9 @@ function pityMaterial(items,rule){
     (lootItems[item.id]?.kind==='material'||item.id==='boss_seal'));
 }
 
-export function rollLoot(mob,random=Math.random,regionId="",roleId,luck=0,pity=null,research=0) {
-  const dropMultiplier=(1+Math.min(.25,Math.max(0,luck)))*(1+research);
+export function rollLoot(mob,random=Math.random,regionId="",roleId,luck=0,pity=null,research=0,blessed=false) {
+  const blessing=blessed?1+vitalityBonus:1;
+  const dropMultiplier=(1+Math.min(.25,Math.max(0,luck)))*(1+research)*blessing;
   const tier = lootRank(mob);
   const profile = lootRates[tier] ?? lootRates.normal;
   const level = Math.min(60, Math.max(1, Math.round(mob.level ?? 1)));
@@ -156,9 +160,9 @@ export function rollLoot(mob,random=Math.random,regionId="",roleId,luck=0,pity=n
     const count = quantity(bounds.consumable, random);
     result.push(item ? entry(item, count) : { id: pick(options, random), rarity: 'common', quantity: count, level: 1 });
   }
-  const book=rollManual(mob,random,1+research);
+  const book=rollManual(mob,random,(1+research)*blessing);
   if(book)result.push(book);
-  const classBook=rollClassBook(mob,roleId,random,unit=>manualDropRate(unit)*(1+research));
+  const classBook=rollClassBook(mob,roleId,random,unit=>manualDropRate(unit)*(1+research)*blessing);
   if(classBook)result.push(classBook);
   const equipment=rollEquipmentDrops(tier,level,roleId,mob.type?.worldOrder,random,dropMultiplier);
   if(mob.guaranteedLoot==='altar'){
@@ -220,6 +224,7 @@ const validWorldReceipt=id=>typeof id==='string'&&/^[a-z0-9-]{8,120}$/.test(id);
 const worldCacheLoot={world_cache_bronze:{coins:110,shards:6},world_cache_silver:{coins:230,shards:9},world_cache_gold:{coins:400,shards:12}};
 const validEscortId=id=>typeof id==='string'&&/^[a-z0-9-]{8,80}$/.test(id);
 
+const saneHuntCount=(value,cap)=>Number.isSafeInteger(value)?Math.min(cap,Math.max(0,value)):0;
 export function normalizeLootSave(saved, now=Date.now(),levelAt=()=>Infinity) {
   const visitedGear=new Set(),visitedUuids=new Set();
   function cleanItems(items){
@@ -244,7 +249,13 @@ export function normalizeLootSave(saved, now=Date.now(),levelAt=()=>Infinity) {
   const library=cleanTomeLibrary(saved?.unlockedTomes,saved?.equippedTomeSlots,Infinity,saved?.equippedTomeSlots?.length>4);
   const bounties=Object.fromEntries(Object.entries(saved?.bounties??{}).filter(([tier,count])=>
     Object.hasOwn(MonsterTierConfig,tier)&&Number.isSafeInteger(count)&&count>=0&&count<=MonsterTierConfig[tier].quota));
-  return { ...library,bounties,worldReceipts:Array.isArray(saved?.worldReceipts)?saved.worldReceipts.filter(validWorldReceipt).slice(-128):[],
+  const hardRules=cleanHardRules(saved?.hardRules,now);
+  hardRules.offlineHunt=typeof saved?.hardRules?.offlineHunt==='string'?saved.hardRules.offlineHunt.slice(0,80):'';
+  hardRules.onlineHuntMs=saneHuntCount(saved?.hardRules?.onlineHuntMs,3_600_000);
+  hardRules.onlineHuntKills=saneHuntCount(saved?.hardRules?.onlineHuntKills,3_600);
+  hardRules.swiftUntil=Math.max(0,Math.min(now+300_000,Number(saved?.hardRules?.swiftUntil)||0));
+  hardRules.braveUntil=Math.max(0,Math.min(now+300_000,Number(saved?.hardRules?.braveUntil)||0));
+  return { ...library,hardRules,bounties,worldReceipts:Array.isArray(saved?.worldReceipts)?saved.worldReceipts.filter(validWorldReceipt).slice(-128):[],
     unlockedStations:cleanStations(saved?.unlockedStations),
     escortReceipts:Array.isArray(saved?.escortReceipts)?saved.escortReceipts.filter(validEscortId).slice(-48):[],npcProgress:cleanNpcProgress(saved?.npcProgress,now),wallet: Number.isSafeInteger(saved?.wallet) && saved.wallet >= 0 ? saved.wallet : 0,
     automatic: saved?.automatic !== false, filters:cleanFilters(saved?.filters),bag:settleTomeCopies(bag,library.unlockedTomes),warehouse,ground,equipped, bookmarks: cleanBookmarks(saved?.bookmarks),
@@ -419,7 +430,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
     },
     get exchangeMaterials(){return state.bag.reduce((total,stack)=>total+(monsterIngredient(stack.id)?stack.quantity:0),0);},
     equip(role,uid,wear=true,slot){return getHeroRole(role)?changeMarket(draft=>equipGear(draft,role,uid,wear,gearLevelAt(role),slot)):{status:'class'};},
-    enchant(uid,scroll,protect,expected){return ['standard','blessed'].includes(scroll)?
+    enchant(uid,scroll,protect,expected){return ['standard','blessed','cursed','legacyBlessed'].includes(scroll)?
       changeMarket(draft=>strengthen(draft,uid,scroll,protect,expected,random,researchAt().enchant)):{status:'invalid'};},
     awaken(uid,expected){return changeMarket(draft=>awakenGear(draft,uid,expected,random));},
     inherit(source,target,expected){return changeMarket(draft=>inheritGear(draft,source,target,expected));},
@@ -743,9 +754,119 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
     },
     get automatic() { return state.automatic; },
     get revision() { return revision; },
+    get hardRules(){return {...state.hardRules,achievements:{...state.hardRules.achievements}};},
+    combatBoosts(){
+      const stamp=now(),rules=state.hardRules;
+      return (rules.swiftUntil>stamp ? .15 : 0)+(rules.braveUntil>stamp ? .12 : 0);
+    },
+    settleAbsence(regionId,{safe,level,experience,coin,material}){
+      return changeMarket(draft=>{
+        const stamp=now(),rules=draft.hardRules;
+        const killRate=rules.onlineHuntMs>=60_000?Math.min(30,rules.onlineHuntKills*60_000/rules.onlineHuntMs):2;
+        const rewards=offlineRewards(rules.offlineAt?stamp-rules.offlineAt:0,{
+          safe:safe||rules.offlineHunt!==regionId,level,killRate,experience,coin,material});
+        draft.hardRules={...replenishVitality(rules,stamp,safe),offlineAt:stamp,offlineHunt:''};
+        if(rewards.kills){
+          draft.wallet=Math.min(maxCoinBalance,draft.wallet+rewards.gold);
+          draft.npcProgress={...draft.npcProgress,xp:Math.min(Number.MAX_SAFE_INTEGER,draft.npcProgress.xp+rewards.xp)};
+          const id='enchant_dust', capacity=Math.max(0,capacityAt()-bagWeight(draft.bag));
+          rewards.material=draft.bag.some(row=>row.id===id)||draft.bag.length<slotLimit()?
+            Math.min(rewards.material,Math.floor(capacity/itemWeight(id))):0;
+          if(rewards.material)grantItem(draft.bag,id,rewards.material);
+          draft.hardRules=incrementAchievement(draft.hardRules,'offlineClaims');
+        }
+        return {status:'success',...rewards};
+      });
+    },
+    stampAdventure(regionId,safe,hunting){
+      const stamp=now();
+      return changeMarket(draft=>{
+        const rules=draft.hardRules, elapsed=rules.offlineHunt===regionId&&hunting?Math.min(45_000,Math.max(0,stamp-rules.offlineAt)):0;
+        const reset=rules.onlineHuntMs+elapsed>3_600_000;
+        draft.hardRules={...replenishVitality(rules,stamp,safe),offlineAt:stamp,offlineHunt:hunting?regionId:'',
+          onlineHuntMs:reset?elapsed:rules.onlineHuntMs+elapsed,onlineHuntKills:reset?0:rules.onlineHuntKills};
+        return {status:'success'};
+      });
+    },
+    settlePlayerConduct(update){
+      return changeMarket(draft=>{
+        draft.hardRules=update(draft.hardRules);
+        return {status:'success',alignment:draft.hardRules.alignment};
+      });
+    },
+    donateForAbsolution(){
+      return changeMarket(draft=>{
+        if(draft.hardRules.alignment>=0)return {status:'neutral'};
+        if(draft.wallet<penitence.cost)return {status:'funds'};
+        draft.wallet-=penitence.cost;
+        draft.hardRules=incrementAchievement({...draft.hardRules,
+          alignment:Math.min(0,draft.hardRules.alignment+penitence.alignment)},'penitences');
+        return {status:'success',alignment:draft.hardRules.alignment};
+      });
+    },
+    tradeInsight(id){
+      return changeMarket(draft=>{
+        if(!Object.hasOwn(manualItems,id))return {status:'invalid'};
+        if(!spendItems(draft.bag,key=>key==='insight_page',3))return {status:'materials'};
+        const info=manualItems[id];
+        const existing=draft.bag.find(row=>row.id===id);
+        if(existing)existing.quantity++;
+        else draft.bag.push({id,rarity:info.rarity,level:info.level,quantity:1});
+        return {status:'success'};
+      });
+    },
+    useSwiftness(key,role){
+      return changeMarket(draft=>{
+        const stack=draft.bag.find(row=>lootStackKey(row)===key);
+        if(!stack||lootItems[stack.id]?.effect!=='swiftness')return {status:'invalid'};
+        if(stack.id==='brave_draught'&&role?.distance!=='近距離'||stack.id==='ranger_biscuit'&&role?.id!=='archer')return {status:'role'};
+        const field=stack.id==='swift_draught'?'swiftUntil':'braveUntil';
+        draft.hardRules={...draft.hardRules,[field]:now()+300_000};
+        stack.quantity--;
+        return {status:'success'};
+      });
+    },
+    spendSilverArrow(){
+      return changeMarket(draft=>({status:spendItems(draft.bag,id=>id==='silver_arrows',1)?'success':'missing'})).status==='success';
+    },
+    recordAdventureKill(mob){
+      const stamp=now(),aligned=replenishVitality(state.hardRules,stamp,false);
+      const blessed=aligned.vitality>0;
+      const alignment=cleanAlignment(aligned.alignment+(monsterAlignment[monsterTier(mob)]??10));
+      const next=incrementAchievement({...aligned,vitality:Math.max(0,aligned.vitality-1),alignment,
+        onlineHuntKills:Math.min(3600,aligned.onlineHuntKills+Number(huntingAt()))},'kills');
+      state={...state,hardRules:mob.rank==='boss'?incrementAchievement(next,'bosses'):next};
+      save();
+      return blessed;
+    },
+    deathDrop(region,point,canLand){
+      return changeMarket(draft=>{
+        const rules=deathConsequence(draft.hardRules.alignment);
+        draft.hardRules=incrementAchievement(draft.hardRules,'deaths');
+        if(random()>=rules.dropChance)return {status:'success',count:0};
+        const available=draft.bag.filter(row=>!row.favoriteLocked&&!soulbound(row)&&
+          (rules.materialOnly?lootItems[row.id]?.kind==='material':Boolean(lootItems[row.id])));
+        const count=Math.min(available.length,1+Math.floor(random()*rules.maxDrops));
+        if(!count)return {status:'success',count};
+        const positions=scatterDrop(point,count,canLand);
+        draft.ground=draft.ground.slice();
+        const stamp=now(),token=instance+'-death-'+(++serial);
+        for(let i=0;i<count;i++){
+          const index=Math.min(available.length-1,Math.floor(random()*available.length));
+          const [stack]=available.splice(index,1);
+          const dropped={...stack,quantity:1};
+          stack.quantity--;
+          if(stack.uid)for(const items of Object.values(draft.equipped))
+            for(const slot of Object.keys(items))if(items[slot]===stack.uid)delete items[slot];
+          draft.ground.push({...positions[i],id:token+'-'+i,region,source:'死亡掉落',
+            from:{x:point.x,y:point.y},fellAt:stamp,items:[dropped]});
+        }
+        return {status:'success',count};
+      });
+    },
     now,
     refresh: updateFromStorage,
-    drop(mob,region,point,roleId,luck=0,heroLevel,canLand) {
+    drop(mob,region,point,roleId,luck=0,heroLevel,canLand,blessed=false,regionData=null) {
       const life = mob.lootLife ?? 0;
       if (mob.hp !== 0 || defeated.get(mob) === life) return null;
       defeated.set(mob, life);
@@ -756,8 +877,14 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         floor:rule.floor,force:missed+1>=rule.guaranteed,bonus:.045*(missed-rule.starts+1),
       }:null;
       const token=instance+'-'+(++serial);
-      const items=rollLoot(mob,random,region,roleId,luck,pity,researchAt().loot??0).map(item=>
+      const items=[...rollLoot(mob,random,region,roleId,luck,pity,researchAt().loot??0,blessed),
+        ...riftRewards(regionData,mob,random)].map(item=>
         equipmentItems[item.id]?EquipmentGenerator.generate(item.id,item.level,item.rarity,{random,role:roleId}):item);
+      if(monsterTier(mob)===MonsterTier.ELITE){
+        const missedBook=items.some(row=>Object.hasOwn(manualItems,row.id))?0:state.hardRules.trainingPity+1;
+        if(missedBook>=trainingPityLimit)items.push({id:'insight_page',rarity:'rare',level:1,quantity:1});
+        state={...state,hardRules:{...state.hardRules,trainingPity:missedBook%trainingPityLimit}};
+      }
       const pityCounters={...state.pity};
       if(key){
         if(pityMaterial(items,rule))delete pityCounters[key];

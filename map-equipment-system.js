@@ -164,9 +164,20 @@ function skillBonus(template,role,random,existing){
   return skill?{classId:chosen,skillId:skill.id,amount:.10}:null;
 }
 
-function assemble(template,level,rarity,tier,identity,random,{enchant=0,affixes,skillEnhancement,role,favoriteLocked=false}={}){
+export const weaponMaterials=Object.freeze({silver:{name:'銀質',bonus:.15},holy:{name:'神聖',bonus:.20},orichalcum:{name:'奧里哈魯根',bonus:.30}});
+export function weaponMonsterBonus(gear,role,region,monster,silverArrows=false){
+  const zone=typeof region==='string'?region:region?.id;
+  if(!['core-crypt','core-abyss'].includes(zone))return 0;
+  const ids=[monster?.id,monster?.speciesId,monster?.ecologyElite,monster?.type?.id].filter(Boolean);
+  const eligible=monster?.element==='亡靈'||ids.some(id=>/^(wreck-wraith|white-jiangshi|crypt-ghoul|sea-general|ghost-admiral|abyss-fiend|cerberus|leviathan)(-|$)/.test(id))||
+    /亡靈|幽靈|骸骨|殭屍|惡魔|深淵邪靈/.test(monster?.name??'');
+  if(!eligible)return 0;
+  const bonus=weaponMaterials[gear?.weapon?.weaponMaterial]?.bonus??0;
+  return Math.min(.30,bonus+(role==='archer'&&silverArrows?.15:0));
+}
+function assemble(template,level,rarity,tier,identity,random,{enchant=0,affixes,skillEnhancement,role,favoriteLocked=false,weaponMaterial}={}){
   return {id:template.id,templateId:template.id,uid:identity.uid,uuid:identity.uuid,rarity,level,tier:tier.tier,
-    requiredLevel:tier.requiredLevel,quantity:1,enchant,affixes:rollAffixes(tier.tier,rarity,random,affixes),
+    requiredLevel:tier.requiredLevel,quantity:1,enchant,...(template.slot==='weapon'&&Object.hasOwn(weaponMaterials,weaponMaterial)?{weaponMaterial}:{}),affixes:rollAffixes(tier.tier,rarity,random,affixes),
     skillEnhancement:rarity==='legendary'?skillBonus(template,role,random,skillEnhancement):null,
     mythicEffect:rarity==='mythic'?template.slot:null,...(favoriteLocked===true?{favoriteLocked:true}:{})};
 }
@@ -176,7 +187,8 @@ export const EquipmentGenerator=Object.freeze({
     if(!template||!Object.hasOwn(EquipmentRarity,rarity))return null;
     const uuid=freshUuid();
     const sourceLevel=Math.min(60,Math.max(1,Math.round(Number(level)||1)));
-    return assemble(template,sourceLevel,rarity,tierFor(sourceLevel),{uid:uuid,uuid},random,{role});
+    const material=template.slot==='weapon'&&random()<.12?pick(Object.keys(weaponMaterials),random):undefined;
+    return assemble(template,sourceLevel,rarity,tierFor(sourceLevel),{uid:uuid,uuid},random,{role,weaponMaterial:material});
   },
   reforge(stack,locked,random){
     const template=gearTemplate(stack.id);
@@ -185,7 +197,7 @@ export const EquipmentGenerator=Object.freeze({
   },
   awaken(stack,random){
     const template=gearTemplate(stack.id);
-    return assemble(template,stack.level,'mythic',tierOf(stack),stack,random,{affixes:stack.affixes,favoriteLocked:stack.favoriteLocked});
+    return assemble(template,stack.level,'mythic',tierOf(stack),stack,random,{affixes:stack.affixes,favoriteLocked:stack.favoriteLocked,weaponMaterial:stack.weaponMaterial});
   },
 });
 export function normalizeEquipmentStack(stack){

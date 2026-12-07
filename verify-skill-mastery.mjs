@@ -108,11 +108,12 @@ assert.equal(final.upgradeSkill('mage',ice.id),'max');
 assert.ok(scaleCast(ice,10).power>ice.power);
 assert.ok(scaleCast(ice,10).cooldown<ice.cooldown);
 
-const region=getRegion('zone-01-field-5'),layout=createLayout(region),origin={x:259,y:257};
+const region=getRegion('zone-01-field-5'),layout=createLayout(region),origin={x:25,y:40};
 const practiceLoot=createLootStore(null);
 const realBar=createSkillLoadouts();
 const battle=createCombat(region,layout,0,null,practiceLoot,mage,undefined,realBar.get);
 battle.update(0,origin);
+for(const mob of battle.units)mob.nextAction=Infinity;
 const target=battle.units.find(mob=>battle.canAttackFrom(origin,mob));
 assert.ok(target);
 target.hp=1;target.nextAction=5000;battle.select(target);

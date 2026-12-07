@@ -1458,3 +1458,5 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
 @media (orientation:landscape) and (max-height:500px) and (max-width:740px) {
   .hud-tools {top:calc(var(--hud-top) + var(--hud-tools-offset,80px));left:var(--hud-left);right:auto;}
 }
+#hardcore-hud { display:block; font-size:10px; line-height:1.2; white-space:nowrap; text-shadow:0 1px 3px #030611; }
+#hardcore-hud[hidden], #local-rival[hidden] { display:none; }

@@ -68,10 +68,14 @@ export function cleanTradeMarket(raw){
 }
 
 const baseCosts={enchant_weapon:26,enchant_armor:25,enchant_blessed:100,enchant_protection:72,
+  enchant_weapon_blessed:140,enchant_armor_blessed:135,enchant_weapon_cursed:65,enchant_armor_cursed:60,enchant_ancient_ward:160,
   red_potion:5,blue_potion:6,mid_red_potion:14,mid_blue_potion:15,high_red_potion:28,high_blue_potion:32};
 export function referencePrice(item){
   if(gearTemplate(item.id))return Math.max(1,Math.round(equipmentValue(item,rarities.indexOf(item.rarity))*
-    (1.55+(item.enchant??0)*.11)));
+    (1.55+(item.enchant??0)*.11+Math.max(0,(item.enchant??0)-6)*.27)));
+  const floor=lootItems[item.id]?.floor;
+  if(floor)return 26+Math.ceil(floor/5);
+  if(lootItems[item.id]?.kind==='tomePage')return 42;
   const category=tradeCategory(item);
   return baseCosts[item.id]??Math.max(1,Math.round(({tome:56,scroll:14,material:5,potion:10,supply:12}[category]??6)*
     (1+rarities.indexOf(item.rarity)*.48)*Math.sqrt(item.level)));

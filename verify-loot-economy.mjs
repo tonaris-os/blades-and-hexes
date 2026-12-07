@@ -19,14 +19,25 @@ function make(key,bag,random=first,extra={}){
   return createLootStore(adapter,{storageKey:key,initialBag:bag,initialWallet:100000,gearLevelAt:()=>60,random,...extra});
 }
 function check(store,id,needed){assert.equal(store.countItem(id),needed,id);}
-const base='enchant_weapon', bless='enchant_blessed', protect='enchant_protection';
+const base='enchant_weapon', bless='enchant_weapon_blessed', protect='enchant_protection';
 assert.equal(enchantQuote(gear('a',5)).chance,1);
 assert.equal(enchantQuote(gear('a',6)).failure,'shatter');
-assert.equal(enchantQuote(gear('a',12)).failure,'downgrade');
+assert.equal(enchantQuote(gear('a',12)).failure,'shatter');
+assert.equal(enchantQuote({...gear('a',3),tier:5}).safe,4);
+assert.equal(enchantQuote({...gear('a',0),tier:6}).safe,0);
+assert.equal(enchantQuote({...gear('a',0,'common','gear_tide_ring'),tier:5}).safe,0);
+assert.equal(enchantQuote({...gear('a',0,'common','gear_warden_armor'),tier:5}).safe,4);
+assert.equal(enchantQuote(gear('a',6),'cursed').scrollId,'enchant_weapon_cursed');
 assert.equal(enchantQuote(gear('a',20)),null);
 assert.deepEqual([6,7,10,15].map(n=>enchantGlow(n)?.tier??0),[0,1,2,3]);
 
 {
+  const cursed=make('cursed',[gear('curse',6),stack('enchant_weapon_cursed',1)]);
+  assert.deepEqual(cursed.enchant('curse','cursed',false,6),{status:'downgraded',level:5});
+  check(cursed,'enchant_weapon_cursed',0);
+  const legacy=make('legacy-bless',[gear('old',1),stack('enchant_blessed',1)]);
+  assert.equal(legacy.enchant('old','legacyBlessed',false,1).status,'success');
+  check(legacy,'enchant_blessed',0);
   const safe=make('safe',[gear('aa',5),stack(bless,2)]);
   const success=safe.enchant('aa','blessed',false,5);
   assert.deepEqual(success,{status:'success',level:8});
@@ -37,9 +48,9 @@ assert.deepEqual([6,7,10,15].map(n=>enchantGlow(n)?.tier??0),[0,1,2,3]);
   assert.equal(lost.enchant('aa','standard',true,6).status,'protected');
   check(lost,protect,0);
   assert.equal(lost.gear('knight').weapon.enchant,6);
-  assert.equal(lost.enchant('bb','standard',false,12).level,11);
+  assert.equal(lost.enchant('bb','standard',false,12).status,'shattered');
   assert.equal(lost.enchant('aa','standard',false,6).status,'shattered');
-  check(lost,'enchant_dust',3);
+  check(lost,'enchant_dust',8);
   check(lost,base,0);
   assert.equal(lost.gear('knight').weapon,undefined);
   assert.equal(lost.bag.some(item=>item.uid==='aa'),false);
@@ -90,7 +101,7 @@ assert.deepEqual([6,7,10,15].map(n=>enchantGlow(n)?.tier??0),[0,1,2,3]);
   assert.ok(LootTableRegistry.chance('normal',60).gear>LootTableRegistry.chance('normal',1).gear);
   const boss={hp:0,level:55,rank:'boss',bossTier:'world',family:'drake',type:{worldOrder:2}};
   const prizes=rollLoot(boss,first,'zone-01-field-5','knight');
-  for(const id of ['tide_coin','gear_weapon_knight','enchant_blessed','enchant_dust','mythic_shard'])
+  for(const id of ['tide_coin','gear_weapon_knight','enchant_weapon_blessed','enchant_dust','mythic_shard'])
     assert.ok(prizes.some(item=>item.id===id),id);
   let time=1000, sounded;
   const field='zone-01-field-5', origin={x:10,y:12};
@@ -114,7 +125,7 @@ assert.deepEqual([6,7,10,15].map(n=>enchantGlow(n)?.tier??0),[0,1,2,3]);
 
 {
   const region=getRegion('zone-01-field-5'), layout=createLayout(region);
-  const pos={x:259,y:257}, role=getHeroRole('mage');
+  const pos={x:25,y:40}, role=getHeroRole('mage');
   const rounds=(key,max,initial)=> {
     const store=make(key,[stack('red_potion',initial)],first,{capacityAt:()=>max});
     const game=createCombat(region,layout,0,null,store,role,undefined,null,{random:()=>.4});

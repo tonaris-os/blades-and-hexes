@@ -79,13 +79,15 @@ assert.equal(loot.wallet,9000+coins-tomeUpgradeCosts.slice(1).reduce((sum,cost)=
 const slot=manager.inspect(1).data;
 assert.equal(slot.unlockedTomes.tyr,5);
 assert.deepEqual(slot.equippedTomeSlots,['giant','tyr','fenrir','germanic']);
-assert.equal(manager.import(manager.export(1),2).unlockedTomes.tyr,5);
+assert.equal((await manager.import(await manager.export(1),2)).unlockedTomes.tyr,5);
 assert.equal(manager.inspect(2).data.equippedTomeSlots[3],'germanic');
 manager.create(3,'knight','空白');
 assert.equal(manager.inspect(3).data.unlockedTomes.tyr,undefined);
-const v2=JSON.parse(Buffer.from(manager.export(3),'base64').toString('utf8'));
+const v2Envelope=JSON.parse(Buffer.from(await manager.export(3),'base64').toString('utf8'));
+const v2=JSON.parse(Buffer.from(v2Envelope.payload,'base64').toString('utf8'));
+delete v2.version;
 v2.saveVersion=2;delete v2.unlockedTomes;delete v2.equippedTomeSlots;
-assert.deepEqual(manager.import(Buffer.from(JSON.stringify(v2)).toString('base64'),4).equippedTomeSlots,emptyLibrary.equippedTomeSlots);
+assert.deepEqual((await manager.import(Buffer.from(JSON.stringify(v2)).toString('base64'),4)).equippedTomeSlots,emptyLibrary.equippedTomeSlots);
 
 const profile=(role,...ids)=>heroProfile(getHeroRole(role),{xp:heroXpAt(35)},{},()=>0,
   {unlockedTomes:Object.fromEntries(ids.map(id=>[id,5])),equippedTomeSlots:ids});

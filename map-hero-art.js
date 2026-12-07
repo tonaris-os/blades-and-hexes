@@ -43,28 +43,54 @@ function originalFrame(facing, action, frame) {
   return { column: (back ? 3 : 0) + (swing ? 2 : walking ? 1 : 0), mirror };
 }
 
-let wardrobeCanvas;
-function drawWardrobeFrame(ctx,sheet,flash,sx,sy,sw,sh,dx,dy,dw,dh,appearance){
-  const body=appearance?.body;
-  if(!body||flash||typeof document==='undefined'){
-    drawSprite(ctx,sheet,flash,sx,sy,sw,sh,dx,dy,dw,dh);return;
+// The source atlas is flattened. These small, independent accents sit over its
+// authored cels; they do not claim to remove or replace its baked equipment.
+function paintPaperdoll(ctx,appearance,facing,size,pass,action,frame,role){
+  if(!appearance)return;
+  const direction=((Math.round(facing/8)%8)+8)%8;
+  const back=direction>=5||direction===4;
+  // Each heading has its own hand anchor and depth relative to the body.
+  const hand=[[-12,-38,false],[-12,-39,false],[-11,-40,false],[-10,-41,true],
+    [-9,-42,true],[-10,-41,true],[-11,-40,false],[-12,-39,false]][direction];
+  ctx.save();ctx.scale(size,size);
+  const off=appearance.offhand;
+  if(off&&hand[2]===(pass==='back')){
+    ctx.save();ctx.translate(hand[0],hand[1]);
+    ctx.fillStyle=off.metal;ctx.strokeStyle=off.trim;ctx.lineWidth=1;
+    ctx.beginPath();
+    if(off.kind==='crossbow'){
+      ctx.moveTo(-5,-3);ctx.lineTo(5,-3);ctx.lineTo(3,1);ctx.lineTo(1,1);ctx.lineTo(1,6);ctx.lineTo(-1,6);ctx.lineTo(-1,1);ctx.lineTo(-3,1);ctx.closePath();
+    }else if(off.kind==='mirror'){
+      ctx.ellipse(0,0,5,6,0,0,fullTurn);
+    }else if(off.kind==='shield'){
+      ctx.moveTo(-5,-7);ctx.lineTo(5,-7);ctx.lineTo(5,2);ctx.lineTo(0,8);ctx.lineTo(-5,2);ctx.closePath();
+    }else{
+      ctx.moveTo(-4,-4);ctx.lineTo(4,-4);ctx.lineTo(3,4);ctx.lineTo(-3,4);ctx.closePath();
+    }
+    ctx.fill();ctx.stroke();ctx.restore();
   }
-  wardrobeCanvas??=document.createElement('canvas');
-  if(wardrobeCanvas.width<sw)wardrobeCanvas.width=sw;
-  if(wardrobeCanvas.height<sh)wardrobeCanvas.height=sh;
-  const frame=wardrobeCanvas.getContext('2d');
-  frame.clearRect(0,0,sw,sh);
-  frame.drawImage(sheet,sx,sy,sw,sh,0,0,sw,sh);
-  frame.save();frame.globalCompositeOperation='source-atop';
-  const tint=frame.createLinearGradient(0,sh*.20,0,sh*.74);
-  tint.addColorStop(0,body.metal+'00');
-  tint.addColorStop(.34,body.metal+'70');
-  tint.addColorStop(.58,body.metal+'5c');
-  tint.addColorStop(1,body.cloth+'00');
-  frame.fillStyle=tint;
-  frame.fillRect(sw*.28,sh*.20,sw*.44,sh*.54);
-  frame.restore();
-  ctx.drawImage(wardrobeCanvas,0,0,sw,sh,dx,dy,dw,dh);
+  if(pass==='front'){
+    const head=appearance.head,body=appearance.body,feet=appearance.feet;
+    // Greatsword's source cel is taller than the other ten roles.
+    const headY=role.id==='greatsword'?-69:-63;
+    if(head){
+      ctx.fillStyle=head.metal;ctx.strokeStyle=head.trim;ctx.lineWidth=.8;
+      ctx.beginPath();ctx.ellipse(0,headY,5,3,0,Math.PI,fullTurn);ctx.lineTo(5,headY+1);ctx.lineTo(-5,headY+1);ctx.closePath();ctx.fill();ctx.stroke();
+    }
+    if(body){
+      ctx.strokeStyle=body.trim;ctx.lineWidth=1.5;
+      ctx.beginPath();ctx.moveTo(-5,-47);ctx.lineTo(0,back?-44:-42);ctx.lineTo(5,-47);ctx.stroke();
+      ctx.fillStyle=body.metal;ctx.fillRect(-1.5,-45,3,4);
+    }
+    if(feet){
+      const stride=action==='walk'&&(frame===1||frame===2||frame===4||frame===5)?2:0;
+      ctx.fillStyle=feet.metal;ctx.strokeStyle=feet.trim;ctx.lineWidth=.7;
+      for(const [x,y] of [[-5,-4-stride],[5,-4+stride]]){
+        ctx.beginPath();ctx.ellipse(x,y,3.5,2,0,0,fullTurn);ctx.fill();ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
 }
 
 export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame = 0, scale = 1, fallen = false, marker = true, shadow = true, pose, hit, emerge=1, gait, opacity=1, weaponGlow, appearance } = {}) {
@@ -107,8 +133,10 @@ export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame 
   ctx.globalAlpha*=opacity;
   if(source.mirror)ctx.scale(-1,1);
   ctx.imageSmoothingEnabled=true;
-  drawWardrobeFrame(ctx,sheet,hit?.flash,source.column*width,row*height,width,height,
-    -width*size/2,-anchor*size,width*size,height*size,appearance);
+  if(!pet&&!hit?.flash)paintPaperdoll(ctx,appearance,facing,size,'back',action,frame,role);
+  drawSprite(ctx,sheet,hit?.flash,source.column*width,row*height,width,height,
+    -width*size/2,-anchor*size,width*size,height*size);
+  if(!pet&&!hit?.flash)paintPaperdoll(ctx,appearance,facing,size,'front',action,frame,role);
   const glow=appearance?.main?.glow??weaponGlow;
   if(glow&&!fallen&&!pet){
     const swing=action==='attack'?Math.min(1,frame/6):0;

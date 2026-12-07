@@ -22,7 +22,8 @@ export function placeTownPeople(region, cellAt, protectedRoad) {
     ...(region.id==='core-harbor'&&Object.hasOwn(harborServices,role.id)?{...harborServices[role.id],harbor:true}:{}),facing:16}));
   if(region.id==='core-harbor')profiles.push(
     {id:'auction',...harborServices.auction,home:[4,-3],harbor:true,facing:16},
-    {id:'researcher',...harborServices.researcher,home:[6,-5],harbor:true,facing:16});
+    {id:'researcher',...harborServices.researcher,home:[6,-5],harbor:true,facing:16},
+    {id:'confessor',...harborServices.confessor,home:[-2,-4],harbor:true,facing:16});
   const npcs = placePeople(region.spawn, profiles, cellAt, protectedRoad, { minDistance: 2, range: 7, separation: 2.3 });
   const jobs = workerJobs.map(job => ({ id: job.id, title: job.title, name: job.title,
     home: region.capital ? job.capitalHome : job.home, job }));

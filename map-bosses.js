@@ -43,7 +43,7 @@ function validRecord(record) {
 export function createBossRegistry(storage, { now = Date.now, random = Math.random, worldRegions = [] } = {}) {
   const fallback = new Map();
   const fixed=new Map(worldRegions.filter(region=>region.core?.boss).map(region=>[region.core.boss,region.id]));
-  const maps=worldRegions.filter(region=>region.kind!=='settlement'&&!region.core).map(region=>region.id);
+  const maps=worldRegions.filter(region=>region.kind!=='settlement'&&!region.core&&!region.rift).map(region=>region.id);
   const mapIds=new Set(maps);
   const nextSeed = previous => {
     const seed = Math.floor(random() * 0x100000000) >>> 0;
@@ -173,6 +173,7 @@ export function coreBossType(regionId,tier){
 }
 
 function bossFor(region, rovingId) {
+  if(region.rift&&!region.rift.boss)return null;
   if (rovingId) {
     const spec = rovingBossTemplates[rovingId];
     const weight = worldBossTemplates[rovingId] ? spec.weight : (spec?.weight ?? 0) - .46;
@@ -181,7 +182,7 @@ function bossFor(region, rovingId) {
   const script = smallBossTemplate(region);
   if (!script) return null;
   const base = bossTypes[script.familyKey], variant = script.skillVariant;
-  return { ...base, ...script, sheet: script.alternateBody ? 'boss-small-' + script.familyKey : base.sheet,
+  return { ...base, ...script, ...(region.rift?{name:'裂隙守門者・第 '+region.rift.floor+' 層'}:{}), sheet: script.alternateBody ? 'boss-small-' + script.familyKey : base.sheet,
     color: script.accent, size: base.size * (.93 + script.echelon * .015),
     moves: [{ base: base.skill, name: smallSkills[script.familyKey][variant],bar:'physical',
       rangeScale: [.95, 1, 1.08][variant], areaScale: [.85, 1, 1.12][variant], windupScale: [.90, 1, 1.16][variant] },

@@ -50,11 +50,14 @@ export function rollEquipmentDrops(tier,level,role,worldOrder,random,luck){
   if(eligible(row.scroll)){
     const roll=random();
     const blessing={normal:.015,elite:.07,small:.14,grand:.24,world:.43}[tier]??0;
-    drops.push(stack(roll<blessing?'enchant_blessed':roll<(1+blessing)/2?'enchant_weapon':'enchant_armor',
+    const weapon=random()<.5;
+    const scroll=roll<blessing?'enchant_'+(weapon?'weapon':'armor')+'_blessed':roll<blessing+.08?'enchant_'+(weapon?'weapon':'armor')+'_cursed':'enchant_'+(weapon?'weapon':'armor');
+    drops.push(stack(scroll,
       tier==='world'?2:1));
   }
   if(eligible(row.dust))drops.push(stack('enchant_dust',1+Math.floor(level/24)+(tier==='world'?3:tier==='grand'?2:tier==='small'?1:0)));
   if(eligible(row.protection))drops.push(stack('enchant_protection',tier==='world'?2:1));
+  if((tier==='grand'||tier==='world')&&eligible(tier==='world'?.14:.06))drops.push(stack('enchant_ancient_ward'));
   if(eligible(row.mythic))drops.push(stack('mythic_shard',amount(...row.fragments,random())+(tier==='world'?Math.max(0,(worldOrder??1)-1)*2:0)));
   return drops;
 }

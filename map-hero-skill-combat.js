@@ -173,10 +173,10 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
         hardContact=true;
         continue;
       }
-      if(control&&(immovableMonster(mob)||monsterTier(mob)!==MonsterTier.NORMAL&&mob.cast?.bar==='spell'&&!mob.cast.hit&&control==='all')){resisted=true;continue;}
+      if(control&&(immovableMonster(mob)||monsterTier(mob)!==MonsterTier.NORMAL&&mob.cast?.bar==='spell'&&!mob.cast.hit&&control==='all')){resisted=true;notify(location,time,'免疫控制','#d5d5d5');continue;}
       const family=statusFamily(type,def);
       const cycle=attempts.get(family)??{scale:monsterTier(mob)===MonsterTier.NORMAL?1:statusDiminishing(history,family,time),until:0};
-      if(!cycle.scale){resisted=true;continue;}
+      if(!cycle.scale){resisted=true;notify(location,time,'免疫控制','#d5d5d5');continue;} if(control&&cycle.scale<1)notify(location,time,'控制遞減 '+Math.round((1-cycle.scale)*100)+'%','#d5d5d5');
       const profile=player.profile;
       const boost=type==='fracture'?profile?.fractureBonus??0:skill.aura&&type==='weaken'?profile?.auraPower??0:0;
       const value=Math.min(1,item.value*(1+(type==='weaken'?boost:0))+(type==='fracture'?boost:0))*(type==='blind'&&mob.rank==='boss'?.4:1);
@@ -245,7 +245,8 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     return current;
   }
   function push(mob,from,time,amount,toward=false,launch=false) {
-    if(mob.trainingDummy||immovableMonster(mob)||mob.ai?.returning)return false;
+    if(immovableMonster(mob)){notify(positionAt(mob,time),time,toward?'免疫拉拽':'免疫擊退','#d5d5d5');return false;}
+    if(mob.trainingDummy||mob.ai?.returning)return false;
     const pos=positionAt(mob,time);
     const range=toward?Math.min(amount,Math.max(0,gap(pos,from)-1.02)):amount;
     if(!range) return;
@@ -457,9 +458,9 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       if(!mob.hp || !first) continue;
       const bonus=cast.lucky&&profile?.attackType&&random()<cast.lucky.chance+(profile.statusHitBonus??0)?cast.lucky:null;
       const hardContact=(cast.inflict.length||bonus)&&applyConditions(cast,mob,time,bonus);
-      if(skill.pull&&!(mob.cast?.bar==='spell'&&!mob.cast.hit))push(mob,origin,time,skill.pull,true);
+      if(skill.pull&&(immovableMonster(mob)||!(mob.cast?.bar==='spell'&&!mob.cast.hit)))push(mob,origin,time,skill.pull,true);
       const countered=skill.push&&onControl(mob,'knockback',time);
-      const knocked=skill.push&&!immovableMonster(mob)&&!(monsterTier(mob)!==MonsterTier.NORMAL&&mob.cast?.bar==='spell'&&!mob.cast.hit)&&
+      const knocked=skill.push&&(immovableMonster(mob)||!(monsterTier(mob)!==MonsterTier.NORMAL&&mob.cast?.bar==='spell'&&!mob.cast.hit))&&
         push(mob,origin,time,skill.push,false,skill.launch);
       if(hardContact||knocked||countered)onHeavy(mob,time,cast.effect.starts);
     }
@@ -724,7 +725,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     },
     recoverTomeHealth(hero,time,amount){return recover(hero,time,amount);},
     drinkPotion(kind,hero,time,ratio){
-      ratio*=(1+(player.profile?.tomes?.potion??0))*potionResearch(player.profile?.research);
+      ratio*=(1+(player.profile?.tomes?.potion??0))*potionResearch(player.profile?.research)*(player.profile?.alignmentPotion??1);
       const color=kind==='hp'?'#a5f3a2':'#82cdff', appearance={role:roleAt().id,color,duration:850};
       if(kind==='hp'){
         const amount=recover(hero,time,Math.ceil(player.maxHp*ratio));

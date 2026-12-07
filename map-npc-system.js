@@ -7,6 +7,7 @@ export const harborServices=Object.freeze({
   warehouse:{name:'金庫',title:'倉庫管理員',mark:'箱',reply:'同一帳號的四個角色，都能在這裡存取共用倉庫。'},
   teleporter:{name:'海螺',title:'潮汐傳送師',mark:'門',reply:'選擇已解鎖的區域，我會開啟潮汐傳送陣。'},
   researcher:{name:'奧古斯都',title:'首席研究員',mark:'研',reply:'帶回群島各地的素材，替帳號角色解鎖永久研究成果。'},
+  confessor:{name:'慈舟',title:'祝禱祭司',mark:'✦',reply:'擊退群島的妖物能恢復正義；若要贖罪，也可在此捐獻。'},
   auction:{name:'金算盤',title:'拍賣行總管',mark:'秤',reply:'群島各地的貨在這裡買賣。寄售成功後，記得回來領款。'},
 });
 export const harborQuest={title:'淺灘草藥補給',item:'hemostatic_herb',quantity:2,gold:45,xp:80};
@@ -16,7 +17,7 @@ export const scoutDuration=480_000;
 export const marketOffers=Object.freeze([
   {id:'enchant_protection',price:55,quantity:2,regular:85},
   {id:'enchant_blessed',price:75,quantity:2,regular:115},
-  {id:'epic_cache',price:175,quantity:1,regular:250},
+  {id:'enchant_weapon_blessed',price:115,quantity:1,regular:150},
 ]);
 
 function hash(text){

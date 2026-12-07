@@ -24,6 +24,11 @@ export const exchangeRecipes={
   enchant_armor:{name:'防具強化卷軸',dust:6,beast:3},
   herb_bundle:{name:'旅人草包 ×3',dust:1,beast:2,quantity:3},
   crawler_shell:{name:'潮行甲殼 ×2',dust:2,beast:3,quantity:2},
+  enchant_weapon_blessed:{name:'受祝福的武器強化卷軸',dust:6,beast:0,ingredient:'fire_crystal',amount:3},
+  enchant_armor_blessed:{name:'受祝福的防具強化卷軸',dust:6,beast:0,ingredient:'fire_crystal',amount:3},
+  enchant_weapon_cursed:{name:'受詛咒的武器強化卷軸',dust:4,beast:3},
+  enchant_armor_cursed:{name:'受詛咒的防具強化卷軸',dust:4,beast:3},
+  silver_arrows:{name:'銀箭矢 ×10',dust:2,beast:3,quantity:10},
   enchant_blessed:{name:'祝福強化卷軸',dust:6,beast:0,ingredient:'fire_crystal',amount:3},
   enchant_protection:{name:'防爆保護符',dust:7,beast:0,ingredient:'tempered_sand',amount:4},
 };
@@ -89,7 +94,8 @@ export function strengthen(draft,uid,scroll,protect,expected,random,research=0){
   if(protect&&!quote.protectable)return status('invalid');
   if(draft.wallet<quote.cost)return status('funds');
   if(!spendItems(draft.bag,id=>id===quote.scrollId,1))return status('scroll');
-  if(protect&&!spendItems(draft.bag,id=>id==='enchant_protection',1))return status('protection');
+  if(protect&&!spendItems(draft.bag,id=>id==='enchant_protection',1)&&
+    !spendItems(draft.bag,id=>id==='enchant_ancient_ward',1))return status('protection');
   const result=enchantOutcome(stack,quote,protect,random);
   draft.wallet-=quote.cost;
   if(result.status==='shattered'){

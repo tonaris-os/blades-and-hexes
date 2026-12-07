@@ -18,10 +18,10 @@ assert.equal(classicHeroXpAt(2),125);
 assert.equal(classicHeroXpAt(50)-classicHeroXpAt(49),36065092);
 assert.equal(heroXpForNext(1),188);
 assert.equal(heroXpForNext(35),268487);
-assert.equal(heroXpForNext(49),54097638);
-assert.equal(heroXpForNext(59),54097638);
-assert.equal(heroXpAt(60),624692844);
-for(let level=1;level<60;level++){
+assert.equal(heroXpForNext(40),400000);
+assert.equal(heroXpForNext(49),3000000);
+assert.equal(heroXpForNext(59),Math.round(3000000*1.2**10));
+for(let level=1;level<=35;level++){
   const original=classicHeroXpAt(level+1)-classicHeroXpAt(level);
   assert.equal(heroXpAt(level+1)-heroXpAt(level),Math.ceil(original*1.5));
 }

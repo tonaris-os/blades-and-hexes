@@ -13,13 +13,21 @@ export class ZoneManager {
     try{raw=JSON.parse(storage?.getItem(zoneKey)??'null');}catch{ /* Use defaults. */ }
     this.visited=new Set([mainTownId,coreZoneIds[1],...(Array.isArray(raw?.visited)?raw.visited.filter(id=>coreZoneIds.includes(id)):[])]);
     this.elites=Object.fromEntries(Object.entries(raw?.elites??{}).filter(([id,time])=>eliteSpeciesIds.some(species=>id===species||species==='abyss-fiend'&&/^abyss-fiend-\d{1,2}$/.test(id))&&Number.isFinite(time)&&time>0));
+    this.riftBoss=Math.max(0,Math.min(500,Number.isInteger(raw?.riftBoss)?Math.floor(raw.riftBoss/10)*10:0));
   }
-  save(){try{this.storage?.setItem(zoneKey,JSON.stringify({visited:[...this.visited],elites:this.elites}));}catch{ /* Keep progress in this session. */ }}
+  save(){try{this.storage?.setItem(zoneKey,JSON.stringify({visited:[...this.visited],elites:this.elites,riftBoss:this.riftBoss}));}catch{ /* Keep progress in this session. */ }}
+  canEnterRift(region){return !region?.rift||region.rift.requiredBoss<=this.riftBoss;}
+  defeatRiftBoss(region){
+    const floor=region?.rift?.floor;
+    if(!region?.rift?.boss||floor!==this.riftBoss+10)return false;
+    this.riftBoss=floor;this.save();return true;
+  }
   enter(region){
     if(!region.core||this.visited.has(region.id))return;
     this.visited.add(region.id);this.save();
   }
   unlocked(region,level){
+    if(region.rift)return this.canEnterRift(region);
     return !region.core||this.visited.has(region.id)||level>=region.core.levels[0];
   }
   routes(regions,level,{includeHome=false}={}){

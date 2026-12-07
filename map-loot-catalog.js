@@ -3,6 +3,7 @@ import { manualItems } from './map-skill-manuals.js';
 import { economyItems } from './map-equipment-rules.js';
 import { classBooks } from './map-skill-mastery.js';
 import { tomeLootItems } from './map-universal-tomes.js';
+import { riftScrolls } from './map-rift-rewards.js';
 
 export { lootOrigins } from './map-loot-variants.js';
 
@@ -22,6 +23,19 @@ export const lootItems = {
   ...manualItems,
   ...classBooks,
   ...tomeLootItems,
+  ...riftScrolls,
+  insight_page:{id:'insight_page',name:'素質研習殘頁',kind:'material',level:1,rarity:'rare',icon:22,
+    description:'湊齊三張可在秘術工坊兌換指定的單一素質技能書。'},
+  swift_draught:{id:'swift_draught',name:'加速術藥水',kind:'consumable',effect:'swiftness',level:1,rarity:'uncommon',icon:1,
+    description:'5 分鐘內攻速與移速各提高 15%。'},
+  brave_draught:{id:'brave_draught',name:'勇敢藥水',kind:'consumable',effect:'swiftness',level:1,rarity:'rare',icon:1,
+    description:'近戰專用。提供 5 分鐘第二段加速，攻速與移速各提高 12%。'},
+  ranger_biscuit:{id:'ranger_biscuit',name:'精靈餅乾',kind:'consumable',effect:'swiftness',level:1,rarity:'rare',icon:1,
+    description:'弓箭手專用。提供 5 分鐘第二段加速，攻速與移速各提高 12%。'},
+  grand_heal_scroll:{id:'grand_heal_scroll',name:'高級治癒術卷軸',kind:'consumable',effect:'adventure',level:1,rarity:'rare',icon:1,
+    description:'以治療魔法回復最大生命的 35%。'},
+  sanctuary_scroll:{id:'sanctuary_scroll',name:'聖結界卷軸',kind:'consumable',effect:'adventure',level:1,rarity:'rare',icon:15,
+    description:'8 秒內受到的傷害降低 50%。'},
   ...economyItems,
   research_hourglass:{id:'research_hourglass',name:'秘術沙漏',kind:'material',icon:22,weight:0,
     description:'在潮汐秘術研究所消耗一個，立即完成一項進行中的研究。'},
@@ -42,7 +56,7 @@ export const lootItems = {
     description:'開封後隨機獲得潮紋幣、強化粉末或火晶藥水。'},
   ...Object.fromEntries([['bronze','銅印'],['silver','銀印'],['gold','金印']].map(([grade,label])=>{
     const id='world_cache_'+grade;
-    return [id,{id,name:label+'・世界首領戰利品箱',kind:'consumable',icon:22,weight:0,effect:'world_cache',personal:true,
+    return [id,{id,name:label+'・深淵龍骨寶箱',kind:'consumable',icon:22,weight:0,effect:'world_cache',personal:true,
       description:'世界首領參戰獎勵，含傳說裝備、潮紋幣及神話覺醒碎片。獎勵依貢獻級別增加。'}];
   })),
   epic_cache:{id:'epic_cache',name:'走私史詩裝備箱',kind:'consumable',icon:22,effect:'epic_cache',

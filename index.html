@@ -16,7 +16,7 @@
 </head>
 <body>
   <h1 class="sr-only">刃與咒</h1>
-  <button type="button" id="balance-version" class="balance-version" aria-label="版本 DEV 0.6，連點五次開啟測試面板">DEV 0.6</button>
+  <button type="button" id="balance-version" class="balance-version" aria-label="版本 DEV 0.8，連點五次開啟測試面板">DEV 0.8</button>
   <dialog id="balance-console" class="trade-dialog balance-dialog" aria-labelledby="balance-title">
     <header class="trade-heading"><div><p>BLADES &amp; HEXES · 開發者工具</p><h2 id="balance-title">GM 測試沙盒</h2></div>
       <form method="dialog"><button aria-label="關閉 GM 測試沙盒">×</button></form></header>
@@ -177,6 +177,7 @@
             <progress id="combat-mana-bar" aria-label="角色法力" max="1" value="1"></progress><span aria-hidden="true"></span>
           </div>
           <p id="hero-hud-effects" hidden></p>
+          <small id="hardcore-hud" hidden></small>
         </div>
       </section>
       <aside class="location" aria-label="目前地圖">
@@ -189,6 +190,7 @@
           <p id="district"></p>
           <div class="map-coordinates"><span id="coordinates"></span><time id="taipei-clock" title="台北時間" aria-label="台北時間"></time></div>
           <button type="button" id="atlas-toggle" aria-label="世界地圖" aria-controls="atlas" aria-expanded="false">世界圖</button>
+          <button type="button" id="local-rival" hidden>本機交鋒</button>
           <p class="sr-only" id="region-detail"></p><span class="sr-only" id="map-count"></span>
         </div>
       </aside>

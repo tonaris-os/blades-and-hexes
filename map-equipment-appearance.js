@@ -17,7 +17,7 @@ export function equipmentAppearance(gear={}){
   const main=appearance(gear.weapon),offhand=appearance(gear.offhand);
   if(offhand){
     const role=gearTemplate(gear.offhand.id)?.role;
-    offhand.kind=role==='taoist'?'mirror':role==='alchemist'?'crossbow':undefined;
+    offhand.kind=role==='knight'?'shield':role==='taoist'?'mirror':role==='alchemist'?'crossbow':undefined;
   }
   return {main,offhand,body:appearance(gear.body),head:appearance(gear.head),feet:appearance(gear.feet)};
 }

@@ -1,7 +1,7 @@
 import { visibleInterval } from './map-runtime-clock.js';
 import { lootItems,rarityInfo } from './map-loot-catalog.js';
 import { lootIcon } from './map-loot-art.js';
-import { gearLabel } from './map-equipment-rules.js';
+import { gearLabel,scrollTint } from './map-equipment-rules.js';
 import { gearTemplate,armorLabels,slotsFor,tierOf } from './map-equipment-system.js';
 import { equipmentComparison,equipmentNotes } from './map-equipment-ui.js';
 import { getHeroRole,heroRoles } from './map-hero-roles.js';
@@ -46,7 +46,7 @@ function itemRow(item,meta){
   const row=el('div',undefined,'trade-item');
   const text=el('span');
   const name=el('strong',title(item));
-  name.style.color=rarityInfo[item.rarity].color;
+  name.style.color=scrollTint(item.id)??rarityInfo[item.rarity].color;
   text.append(name,el('small',meta));row.append(lootIcon(item.id,item),text);
   return row;
 }

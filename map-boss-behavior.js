@@ -1,6 +1,12 @@
 import { monsterArenaRadius } from './map-monster-ai.js';
 
 export const BossBehaviorProfile=Object.freeze({
+  flameDragon:Object.freeze({
+    thresholds:[.70,.30], primary:['dragonClaw','flameBreath'],
+    roar:{move:'flameRoar',interval:25000},
+    adds:{count:3,name:'熔焰守衛',family:'sentinel',color:'#ff9b61',element:'火'},
+    enrage:{attackSpeed:1.25,moveSpeed:1.25,cooldown:.70},
+  }),
   abyssDragon:Object.freeze({
     thresholds:[.70,.30],
     primary:['dragonClaw','corrosiveBreath'],
@@ -16,6 +22,10 @@ export const dragonMoves={
   dragonClaw:{name:'龍爪順劈',shape:'cone',angle:Math.PI/4,range:4.3,size:5.4,windup:1120,recovery:630,factor:1.25},
   corrosiveBreath:{name:'腐蝕吐息',shape:'pool',bar:'spell',elemental:true,range:7,size:2.55,windup:1400,recovery:700,
     factor:.85,zone:{duration:6000,interval:1000,factor:.36}},
+  flameBreath:{name:'焚天龍息',shape:'pool',bar:'spell',elemental:true,range:7,size:2.55,windup:1400,recovery:700,
+    factor:.85,zone:{duration:6000,interval:1000,factor:.36}},
+  flameRoar:{name:'焚天怒吼',shape:'ring',arena:true,bar:'spell',elemental:true,range:monsterArenaRadius,size:monsterArenaRadius,
+    windup:3000,recovery:1200,factor:2.65,afflictions:[{type:'fear',value:1,duration:2200},{type:'weaken',value:.32,duration:6500}]},
   worldRoar:{name:'滅世龍吟',shape:'ring',arena:true,bar:'spell',elemental:true,range:monsterArenaRadius,size:monsterArenaRadius,
     windup:3000,recovery:1200,factor:2.65,afflictions:[
       {type:'fear',value:1,duration:2200},{type:'weaken',value:.32,duration:6500},
