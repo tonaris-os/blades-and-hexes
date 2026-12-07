@@ -69,7 +69,7 @@ for(const role of heroRoles){
     for(const slot of Object.keys(worn)){
       const partial={...worn,[slot]:undefined};
       assert.equal(mythicPolymorph(partial,role.id),null);
-      assert.equal(equipmentAppearance(partial,role.id).shimmer,true);
+      assert.equal(equipmentAppearance(partial,role.id).polymorph,null);
       assert.equal(mythicPolymorph({...worn,[slot]:{...worn[slot],durability:0}},role.id),null);
     }
     const other=sets.find(piece=>piece.route&&piece.route!==set.route);
@@ -79,6 +79,7 @@ for(const role of heroRoles){
     assert.equal(mythicPolymorph({...worn,ring2:worn.ring1,ring1:null},role.id).setId,set.id);
     const profile=gear=>heroProfile(role,{xp:heroXpAt(60)},{},()=>0,undefined,gear);
     const transformed=profile(worn);
+    assert.equal(transformed.polymorph.scale,undefined);
     // Keep the same item stats and resonance while moving a core piece to an invalid slot.
     const untransformed=profile({...five,offhand:neck});
     assert.equal(untransformed.polymorph,null);

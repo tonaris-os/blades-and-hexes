@@ -18,11 +18,6 @@ function appearance(stack,role){
 export function equipmentAppearance(gear={},role){
   const main=appearance(gear.weapon,role),offhand=appearance(gear.offhand,role);
   const polymorph=mythicPolymorph(gear,role);
-  const shimmer=Object.values(gear).some(stack=>stack?.rarity==='mythic'&&stack.durability!==0);
-  if(main&&polymorph){
-    main.glow=polymorph.route==='pve'?{color:'#ffbf50',highlight:'#fff4c3',gain:.82,tier:3}:
-      {color:'#f259a6',highlight:'#e0baff',gain:.82,tier:3};
-  }
-  return {main,offhand,body:appearance(gear.body,role),head:appearance(gear.head,role),feet:appearance(gear.feet,role),shimmer,polymorph};
+  return {main,offhand,body:appearance(gear.body,role),head:appearance(gear.head,role),feet:appearance(gear.feet,role),polymorph};
 }
 

@@ -62,7 +62,7 @@ export function mountPlayerHud(paintPortrait) {
     effects.textContent=condition;
     if(polymorphBadge){
       polymorphBadge.hidden=!shape;
-      polymorphBadge.title=shape==='pvp'?'神話變身中 · 暗紅紫電魔神':'神話變身中 · 聖金日冕神格';
+      polymorphBadge.title=shape==='pvp'?'神話變身中 · 暗紅紫焰魔神':'神話變身中 · 聖金白玉神格';
     }
   };
 }

@@ -1,6 +1,5 @@
 import { drawSprite } from './map-vfx-drawing.js';
-import { paintMythicAura,paintMythicWings } from './map-hit-feedback.js';
-import { getHeroPaletteCel,paintHeroGlints } from './map-hero-palette.js';
+import { getHeroPaletteCel,paintHeroRim } from './map-hero-palette.js';
 
 let original, summoned;
 const fullTurn = Math.PI * 2;
@@ -44,7 +43,27 @@ function originalFrame(facing, action, frame) {
   return { column: (back ? 3 : 0) + (swing ? 2 : walking ? 1 : 0), mirror };
 }
 
-export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame = 0, scale = 1, fallen = false, marker = true, shadow = true, pose, hit, emerge=1, gait, opacity=1, weaponGlow, appearance, time=0, reduced=false } = {}) {
+function paintMythicTrail(ctx,role,appearance,route,facing,frame,size,scale){
+  const angle=facing*fullTurn/heroDirections, dx=Math.cos(angle),dy=Math.sin(angle);
+  ctx.save();
+  ctx.globalCompositeOperation='lighter';
+  const alpha=ctx.globalAlpha;
+  for(let step=2;step>=1;step--){
+    const {column,mirror}=originalFrame(facing,'walk',(frame+cycles.walk-step)%cycles.walk);
+    const sprite=getHeroPaletteCel(original,role,column,appearance,route);
+    if(!sprite)continue;
+    ctx.save();
+    ctx.translate(-dx*step*8*scale,-dy*step*8*scale);
+    if(mirror)ctx.scale(-1,1);
+    ctx.globalAlpha=alpha*(step===1 ? .24 : .11);
+    paintHeroRim(ctx,sprite.rim,size,0,true);
+    ctx.drawImage(sprite.image,-72*size,-100*size,144*size,112*size);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame = 0, scale = 1, fallen = false, marker = true, shadow = true, pose, hit, emerge=1, gait, opacity=1, appearance, time=0, reduced=false } = {}) {
   const pet = role.id === 'jiangshi';
   const sheet=pet?summoned:original;
   if(!sheet)return;
@@ -54,10 +73,8 @@ export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame 
   const row=pet?summonRow[Math.floor(facing/16)]:role.row;
   const width=pet?104:144, height=pet?96:112;
   const anchor=pet?81:100;
-  const polymorph=!pet&&!fallen?appearance?.polymorph:null;
-  const visualScale=scale*(polymorph?.scale??1);
-  const size=(pet?1.44:.93)*visualScale;
-  if(polymorph)paintMythicAura(ctx,x,y,visualScale,polymorph,time,reduced);
+  const route=!pet&&!fallen?appearance?.polymorph?.route:null;
+  const size=(pet?1.44:.93)*scale;
   ctx.save();
   ctx.translate(x, y);
   if(shadow){
@@ -83,17 +100,16 @@ export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame 
     ctx.beginPath();ctx.rect(-100,-120,200,122);ctx.clip();
     ctx.translate(0,Math.max(0,1-emerge)*61*scale);
   }
-  const bob=fallen?0:(gait?.bob??0)*visualScale;
+  const bob=fallen?0:(gait?.bob??0)*scale;
   ctx.translate((pose?.offsetX??0)+(hit?.x??0),(pose?.offsetY??0)+(hit?.y??0)-bob);
   ctx.globalAlpha*=opacity;
-  if(polymorph)paintMythicWings(ctx,visualScale,polymorph.route,facing,time,reduced);
+  if(route&&action==='walk'&&!reduced)paintMythicTrail(ctx,role,appearance,route,facing,frame,size,scale);
   if(source.mirror)ctx.scale(-1,1);
   ctx.imageSmoothingEnabled=true;
-  const style=appearance??(weaponGlow?{main:{glow:weaponGlow}}:null);
-  const palette=!pet&&!hit?.flash?getHeroPaletteCel(sheet,role,source.column,style):null;
+  const palette=pet?null:getHeroPaletteCel(sheet,role,source.column,appearance,route);
+  if(palette?.rim)paintHeroRim(ctx,palette.rim,size,time,reduced);
   drawSprite(ctx,palette?.image??sheet,hit?.flash,palette?.image?0:source.column*width,palette?.image?0:row*height,width,height,
     -width*size/2,-anchor*size,width*size,height*size);
-  if(palette&&!fallen&&!reduced)paintHeroGlints(ctx,palette,style,size,time);
   ctx.restore();
 }
 

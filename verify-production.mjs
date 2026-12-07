@@ -570,10 +570,19 @@ try{
     const canvas=document.createElement('canvas');canvas.width=144;canvas.height=120;
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
     const drawImage=ctx.drawImage.bind(ctx);
-    let trace;
+    let trace,bodyOnly=false,rims=0,actorTrails=[],usedOriginal=false;
     ctx.drawImage=(image,...args)=>{
-      if(image===heroAtlas()||(args[2]===144&&args[3]===112)){
+      if(image===heroAtlas()||(args.length===8&&args[2]===144&&args[3]===112)){
         const {a,b,c,d}=ctx.getTransform();trace=[a,b,c,d,args[6],args[7]];
+        usedOriginal=image===heroAtlas();
+      }else if(args.length===4&&ctx.globalCompositeOperation==='lighter'){
+        if(image.width===156&&image.height===124){
+          rims++;
+          if(bodyOnly)return;
+        }else if(image.width===144&&image.height===112){
+          const {e,f}=ctx.getTransform();
+          actorTrails.push([e,f]);
+        }
       }
       drawImage(image,...args);
     };
@@ -586,21 +595,26 @@ try{
         return [slot,{id,rarity:set.rarity,tier,level:60}];
       })),role);
     }
-    function frame(role,facing,action,cel,appearance){
+    function frame(role,facing,action,cel,appearance,{only=true,reduced=true,time=1150}={}){
       ctx.clearRect(0,0,144,120);
+      bodyOnly=only; rims=0; actorTrails=[];
       // Compare native sprite pixels to avoid browser-specific downsampling of Image and Canvas sources.
-      paintHero(ctx,role,72,103,{facing,action,frame:cel,appearance,scale:1/.93,time:1150,marker:false,shadow:false,reduced:true});
+      paintHero(ctx,role,72,103,{facing,action,frame:cel,appearance,scale:1/.93,time,marker:false,shadow:false,reduced});
       const [a,b,c,d,width,height]=trace;
-      const size=appearance?.polymorph?.scale??1;
-      if(Math.abs(a)!==1||b!==0||c!==0||d!==1||Math.abs(width-144*size)>1e-9||Math.abs(height-112*size)>1e-9)
+      if(Math.abs(a)!==1||b!==0||c!==0||d!==1||Math.abs(width-144)>1e-9||Math.abs(height-112)>1e-9)
         throw Error('Stretched base sprite');
       return ctx.getImageData(0,0,144,120).data;
     }
     let count=0;
     for(const role of heroRoles){
       const outfits=[1,2,3,4,5].map(tier=>style(role.id,tier));
-      outfits.push(style(role.id,6,'pve',true));
       const forms=['pve','pvp'].map(route=>style(role.id,6,route));
+      const incomplete=['pve','pvp'].map(route=>style(role.id,6,route,true));
+      const originalWeapon=frame(role,8,'attack',2);
+      const weaponTint=frame(role,8,'attack',2,{main:outfits[4].main});
+      if(!weaponTint.some((value,index)=>index%4!==3&&Math.abs(value-originalWeapon[index])>2)||
+          weaponTint.some((value,index)=>index%4===3&&value!==originalWeapon[index]))
+        throw Error('Weapon tint does not preserve the source in '+role.id);
       for(let direction=0;direction<64;direction+=8){
         for(const [action,cel] of [['idle',0],['walk',2],['attack',2],['skill',3]]){
           const original=frame(role,direction,action,cel);
@@ -611,9 +625,36 @@ try{
             if(!dressed.some((value,index)=>value!==original[index]))
               throw Error('Missing tint for '+role.id+' '+direction+' '+action);
           }
-          for(const form of forms)frame(role,direction,action,cel,form);
+          for(const partial of incomplete){
+            const unrestored=frame(role,direction,action,cel,partial);
+            // Chrome can round premultiplied RGB differently after switching canvas backings.
+            if(!usedOriginal||rims!==0||actorTrails.length!==0||
+                unrestored.some((value,index)=>Math.abs(value-original[index])>(index%4===3?0:1)))
+              throw Error('Partial mythic gear affected the original sprite '+role.id);
+          }
+          const shifts=forms.map(form=>frame(role,direction,action,cel,form));
+          for(const shifted of shifts)
+            if(shifted.some((value,index)=>index%4===3&&value!==original[index]))
+              throw Error('Mythic tint changed the original alpha '+role.id);
+          if(rims!==1||actorTrails.length!==0||!shifts[0].some((value,index)=>value!==shifts[1][index]))
+            throw Error('Missing route-specific sprite palette or rim '+role.id);
           count++;
         }
+      }
+      for(const form of forms){
+        const body=frame(role,8,'idle',0,form);
+        const glow=frame(role,8,'idle',0,form,{only:false,reduced:false,time:500});
+        const pulse=frame(role,8,'idle',0,form,{only:false,reduced:false,time:1500});
+        if(!glow.some((value,index)=>index%4===3&&body[index]===0&&value>12)||
+            !glow.some((value,index)=>value!==pulse[index]))
+          throw Error('Missing exterior pulse '+role.id);
+        if(glow.some((value,index)=>body[index-index%4+3]===255&&value!==body[index]))
+          throw Error('Glow changed an opaque sprite pixel '+role.id);
+        frame(role,24,'walk',2,form,{only:false,reduced:false});
+        if(rims!==3||actorTrails.length!==2||actorTrails.some(([x,y])=>x<=72||y>=103))
+          throw Error('Missing echoes behind the moving sprite '+role.id);
+        frame(role,24,'walk',2,incomplete[0],{only:false,reduced:false});
+        if(rims!==0||actorTrails.length!==0)throw Error('Echoes continued after removing equipment '+role.id);
       }
     }
     if(!proof)return {count};
@@ -621,7 +662,7 @@ try{
     const context=board.getContext('2d');
     context.fillStyle='#151a24';context.fillRect(0,0,board.width,board.height);
     context.fillStyle='#f3e1b8';context.font='bold 24px "Microsoft JhengHei", sans-serif';
-    context.fillText('萬神紀元：刃與咒｜原畫格與神話變身',20,33);
+    context.fillText('萬神紀元：刃與咒｜原畫格調色與神話輪廓光',20,33);
     context.font='15px "Microsoft JhengHei", sans-serif';
     const columns=[['原畫格',0,null,8],['T3 精鋼',3,null,8],['T5 龍骨',5,null,8],
       ['T6 散件',6,'pve',8,true],['T6 獵神變身',6,'pve',8],['T6 霸主變身',6,'pvp',8]];
