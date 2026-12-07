@@ -70,6 +70,7 @@ export function localVillageActors(network,local,now){
     const defaultVillage=i===3?null:peerVillage(id,now);
     actors.set(id,{id,name:names[i]??'萬國地產商隊',zone:territoryHomeMap(Math.min(4,i+2)),role:['knight','archer','samurai'][i]??'knight',level:18+i*10,
       village:structuredClone(saved?saved.village:defaultVillage),wallet:saved?.wallet??2000,
+      villageRebuildCooldownUntil:saved?.villageRebuildCooldownUntil??0,
       estateFunds:saved?.estateFunds??(i===3?10_000_000:0),bag:structuredClone(saved?.bag??[]),peer:true});
   }
   return actors;

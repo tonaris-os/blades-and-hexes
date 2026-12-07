@@ -6,7 +6,7 @@ import { passivesFor } from './map-hero-skills.js';
 import { booksByTier } from './map-skill-mastery.js';
 import { academyCost,academyMaterials,academyDrop,militaryBlueprintDrop,militaryResearchCost,militaryTechnology,
   territoryHomeMap,villageDay } from './map-village-economy.js';
-import { advanceVillage,createVillage,villageOrder,villageReserve,villageSquads,villageUnitStats } from './map-village-rts.js';
+import { advanceVillage,createVillage,truceSeconds,villageCenterLevel,villageOrder,villageReserve,villageSquads,villageUnitStats } from './map-village-rts.js';
 import { resourceNodes,villageBuildings,villageUnits } from './map-village-rts-data.js';
 import { activeVillageSiege,advanceVillageWar,villageRelation,cleanVillageNetwork,applyVillageNetwork,joinedVillageSiege } from './map-village-network.js';
 import { createLayout } from './map-layout.js';
@@ -212,6 +212,16 @@ assert.equal(networkCommand(ally,{kind:'leave-defense'},43231).status,'success')
 assert.equal(joinedVillageSiege(scrimmage,ally.id),undefined);
 assert.equal(networkCommand(ally,{kind:'join-defense',to:host.id},43232).status,'success');
 assert.equal(battle.allies.ally.hero.mp,allyMp-12);
+host.villageRebuildCooldownUntil=0;
+defending.center=0;
+assert.equal(networkCommand(invader,{kind:'tick'},43233).status,'success');
+assert.equal(battle.result,'attack');
+assert.equal(host.village.age,0);
+assert.equal(villageCenterLevel(host.village),1);
+assert.equal(host.village.buildings.length,1);
+assert.equal(host.village.truceUntil,battle.tick+truceSeconds);
+assert.equal(host.villageRebuildCooldownUntil,0);
+assert.equal(villageOrder(host.village,{type:'rebuild'}),'success');
 
 const draft=structuredClone(academy.data.villageRTS);
 const barracksId=draft.buildings.find(b=>b.kind==='barracks').id;

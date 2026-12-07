@@ -21,6 +21,11 @@ const byId=id=>document.getElementById('village-'+id);
 const number=n=>n.toLocaleString('zh-TW');
 const names=cost=>Object.entries(cost).map(([id,n])=>resourceNames[id]+' '+number(n)).join(' · ');
 const elapsed=n=>n>=60?Math.floor(n/60)+' 分 '+n%60+' 秒':n+' 秒';
+function rebuildTime(remaining){
+  if(remaining<60_000)return Math.ceil(remaining/1000)+' 秒';
+  const minutes=Math.floor(remaining/60_000);
+  return Math.floor(minutes/1440)+' 天 '+Math.floor(minutes%1440/60)+' 小時 '+minutes%60+' 分';
+}
 const journalTime=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',
   hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const logLabels={resources:'資源刷新',wages:'薪水',mint:'鑄幣',market:'市場',visit:'訪客',siege:'戰報',honor:'授勳'};
@@ -33,6 +38,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
   if(!session||!dialog)return {open:()=>false,openBorder:()=>false,openHeroes:()=>false,openEstate:()=>false,canForge:()=>false,background(){},worldClock(){}};
   const canvas=byId('field'), scene=new VillageScene(canvas,byId('radar'));
   const builds=byId('contents'),summary=byId('selection'),notice=byId('notice'),drawer=byId('drawer');
+  const cooldownLabel=byId('rebuild-cooldown');
   const collapseAlert=byId('defeat'),tabs=[...dialog.querySelectorAll('[data-village-tab]')];
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   let village=structuredClone(session.data.villageRTS),selected=emptySelection(),tab='workers',enemy=false,site='shogun',placement=null,goal=false;
@@ -47,6 +53,14 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
   let battlefieldHero={...villageCenter},defense={},ancientDirty=false,offlineReplay=false,raidNotice=-1;
   let fieldHitAt=0,viewedReport=0;
   const reportDialog=byId('offline-report');
+  const rebuildRemaining=(now=Date.now())=>session.data.villageRTS?0:Math.max(0,session.data.villageRebuildCooldownUntil-now);
+  function renderRebuildCooldown(now){
+    const left=rebuildRemaining(now),wasActive=!cooldownLabel.hidden;
+    const text=left?'領地產權轉讓冷卻中，尚需等待 '+rebuildTime(left)+' 後方可重新建立村莊。':'';
+    cooldownLabel.hidden=!left;
+    if(cooldownLabel.textContent!==text)cooldownLabel.textContent=text;
+    return wasActive!==(left>0);
+  }
   function reloadVillage(){
     village=structuredClone(session.data.villageRTS);savePending=false;wageCharges=0;ancientDirty=false;
   }
@@ -488,17 +502,19 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
       if(result.status==='success'){
         reloadVillage();loot.refresh();community.refresh();
         const receipt=result.receipt;
-        tradeMessage=receipt?(receipt.seller===session.villageOwner?'領地已售出，實收 '+number(receipt.price-receipt.tax)+' 潮紋幣。':
+        tradeMessage=receipt?(receipt.seller===session.villageOwner?'領地已售出，實收 '+number(receipt.price-receipt.tax)+' 潮紋幣。已開始 5 天重建冷卻。':
           '產權已轉移，已接收村莊。'):'產權掛牌已更新。';
         if(receipt&&!dialog.open)announce(tradeMessage);
       }else if(!quiet)tradeMessage=({owned:'帳號已有領地，或掛牌已成交。',funds:'潮紋幣不足。',locked:'攻城與遠征結束後才能交割。',
-        escrow:'請先下架村莊市場的寄售品。',invalid:'請輸入有效價格。'})[result.status]??'交易未完成。';
+        escrow:'請先下架村莊市場的寄售品。',cooldown:'領地產權轉讓冷卻中，期滿後可購買領地。',
+        invalid:'請輸入有效價格。'})[result.status]??'交易未完成。';
       if(!quiet||result.status==='success')render();
       return result.status==='success';
     }catch{if(!quiet){tradeMessage='帳號資料已更新，請重試。';render();}return false;}
   }
   function estatePane(){
     const {network,actors}=session.villageDirectory(),who=session.villageOwner,listing=network.estateListings[who];
+    const rebuildLocked=rebuildRemaining()>0;
     if(village){
       const input=element('input');input.type='number';input.min='1';input.max='1000000000';input.value=String(listing?.price??askingPrice);
       input.setAttribute('aria-label','領地出售價格');input.id='village-estate-price';
@@ -507,20 +523,22 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
       row(listing?'掛牌 '+number(listing.price)+' 潮紋幣':'尚未掛牌',listing?'預計實收 '+number(listing.price-estateTax(listing.price)):'自訂價格由其他帳號或商隊收購。',
         command(listing?'調整開價':'掛牌出售',()=>estateCommand({kind:'estate-list',price:askingPrice}),{id:'village-estate-list'}));
       if(listing)row('寄售中','可在成交前取消。',command('撤銷掛牌',()=>estateCommand({kind:'estate-cancel'})));
-    }else row('帳號目前無領地','可從黑暗時代建立新村莊，或購買已發展領地。',
+    }else row('帳號目前無領地',rebuildLocked?'流浪期間仍可拜訪其他領地與使用友好市場。':
+      '可從黑暗時代建立新村莊，或購買已發展領地。',
       command('開墾新村莊',()=>{
         try{
           session.syncVillageFromNetwork();
           if(session.data.villageRTS){reloadVillage();render();return;}
+          if(rebuildRemaining()>0){render();return;}
           session.commitVillage(createVillage());reloadVillage();setTab('workers');
         }catch{tradeMessage='村莊資料已更新，請重試。';render();}
-      },{id:'village-found'}));
+      },{id:'village-found',disabled:rebuildLocked}));
     for(const actor of actors.filter(actor=>actor.id!==who&&actor.village&&network.estateListings[actor.id])){
       const {price}=network.estateListings[actor.id];
       row(actor.name+' · 城鎮中心 Lv.'+villageCenterLevel(actor.village),
         villageAges[actor.village.age].name+' · '+actor.village.buildings.length+' 座建築 · '+number(price)+' 潮紋幣',
         command('購買領地',()=>estateCommand({kind:'estate-buy',to:actor.id}),
-          {id:'village-estate-buy-'+actor.id,disabled:Boolean(village)||loot.wallet<price}));
+          {id:'village-estate-buy-'+actor.id,disabled:Boolean(village)||rebuildLocked||loot.wallet<price}));
     }
     for(const sale of network.estateSales.filter(r=>r.seller===who||r.buyer===who).slice(-5).reverse())
       row(sale.seller===who?'已出售領地':'已收購領地',journalTime.format(new Date(sale.at))+' · 成交 '+number(sale.price)+
@@ -575,15 +593,23 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
 
   function render(){
     if(!dialog.open)return;
+    renderRebuildCooldown(Date.now());
     const model=community.presentation(village);
     if(!model){
-      byId('map-title').textContent=tab==='heroes'?'古代英雄':'領地產權交易';
-      byId('population').textContent='本帳號無領地';
+      const border=community.view==='roster'||tab==='diplomacy';
+      byId('map-title').textContent=border?'領地邊境入口':tab==='heroes'?'古代英雄':'領地產權交易';
+      byId('population').textContent=rebuildRemaining()>0?'無領地流浪狀態':'本帳號無領地';
+      byId('leave').textContent=community.gateZone?'返回野外入口':'回潮汐港鎮';
       for(const id of [...Object.keys(resourceNames),'age','morale','protection','arrival'])byId(id).textContent='';
       byId('battle').hidden=true;notice.textContent=tradeMessage;summary.textContent='';
       builds.replaceChildren();
       for(const button of tabs)button.setAttribute('aria-pressed',String(button.dataset.villageTab===tab));
-      if(community.view==='roster'||tab==='diplomacy')community.roster(context());
+      if(border){
+        community.roster(context());
+        row('領地產權','確認重建資格及村莊掛牌。',command('查看領地產權',()=>{
+          community.returnOwn();setTab('estate');
+        }));
+      }
       else if(tab==='heroes')heroesPane();
       else estatePane();
       return;
@@ -599,7 +625,10 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
     byId('map-title').textContent=community.view==='roster'?'領地邊境入口':community.view==='visit'?'訪問其他村莊':
       community.view==='war'&&community.war()?'正式攻城結界':enemy&&village.campaign?villageCampaigns[village.campaign.site].name:'古文明專屬領地';
     byId('leave').textContent=community.gateZone?'返回野外入口':'回潮汐港鎮';
-    if(!village){builds.replaceChildren();community.pane(context());return;}
+    if(!village){
+      notice.textContent=tradeMessage;summary.textContent='';
+      builds.replaceChildren();community.pane(context());return;
+    }
     byId('arrival').textContent=village.raid?'敵軍入侵 · '+village.raid.units.length+' 名':
       village.buildings.length>=3?'下次巡界 '+elapsed(Math.max(0,village.nextRaid-village.time)):'興建三座設施後，留意領地邊界。';
     byId('arrival').dataset.danger=String(Boolean(village.raid));
@@ -717,7 +746,8 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
     if(!dialog.open)return;
     if(time-lastTick>500){
       lastTick=time;
-      if(update(Date.now())&&!document.activeElement?.matches('#village-contents select,#village-contents input'))render();
+      const now=Date.now(),activity=update(now),cooldownChanged=renderRebuildCooldown(now);
+      if((activity||cooldownChanged)&&!document.activeElement?.matches('#village-contents select,#village-contents input'))render();
     }
     if(time-lastDraw>30){
       lastDraw=time;

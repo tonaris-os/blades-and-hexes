@@ -689,11 +689,16 @@ try{
   await rts.clock.setFixedTime(new Date(epoch));
   await rts.goto(origin+'/');
   await rts.evaluate(async assets=>{
-    const {SaveManager}=await import(assets+'map-save.js');
+    const [{SaveManager},{createLayout},{getRegion}]=await Promise.all(
+      ['map-save.js','map-layout.js','map-world.js'].map(file=>import(assets+file)));
     const manager=new SaveManager(localStorage);
-    for(const [slot,name] of [[1,'領地手機實測'],[2,'帳號共用實測']]){
+    for(const [slot,name] of [[1,'領地手機實測'],[2,'帳號共用實測'],[3,'漫遊訪問實測']]){
       manager.create(slot,'knight',name);
       const session=manager.open(slot);
+      if(slot===3){
+        const gate=getRegion('pantheon-007'),guard=createLayout(gate).npcs.find(npc=>npc.id==='territory-guard');
+        session.bind(()=>({currentZoneId:gate.id,gridX:guard.approach.x,gridY:guard.approach.y}));
+      }
       session.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:25000,bag:[]}));
       session.dismissTutorial();
     }
@@ -729,6 +734,33 @@ try{
   const sold=await readEstate();
   assert.equal(sold.village,null);
   assert.equal(sold.ancient.hero.id,'ancient-1');
+  const rebuildAt=epoch+100_000+432_000_000;
+  assert.equal(sold.villageRebuildCooldownUntil,rebuildAt);
+  assert.match(await rts.locator('#village-rebuild-cooldown').textContent(),/5 天 0 小時 0 分/);
+  assert.equal(await rts.locator('#village-found').isDisabled(),true);
+  assert.equal(await rts.locator('#village-estate-buy-caravan-2').isDisabled(),true);
+  await rts.goto(origin+'/play/village?cooldown=1#play-3');
+  await rts.locator('#hud-drawer-toggle').tap();
+  await rts.locator('.hud-navigation summary').tap();
+  await rts.locator('#exit-select').selectOption('npc-territory-guard');
+  await rts.locator('#route-exit').tap();
+  await rts.locator('#village-rts[open]').waitFor();
+  assert.equal(await rts.locator('#village-map-title').textContent(),'領地邊境入口');
+  await rts.locator('#village-rebuild-cooldown').waitFor({state:'visible'});
+  await rts.getByLabel('選擇領地').selectOption('caravan-2');
+  await rts.locator('#village-visit-target').tap();
+  await rts.getByText('鳴砂戍團 · 中立',{exact:true}).waitFor();
+  await rts.getByRole('button',{name:'購買',exact:true}).first().tap();
+  await rts.waitForFunction(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:3')).inventoryItems
+    .some(item=>item.id==='academy_rune'));
+  assert.equal(await rts.locator('#village-notice').textContent(),'操作已完成。');
+  await rts.getByRole('button',{name:'返回訪問名冊'}).tap();
+  await rts.getByRole('button',{name:'查看領地產權'}).tap();
+  await rts.clock.setFixedTime(new Date(rebuildAt-1));
+  await rts.waitForFunction(()=>document.querySelector('#village-rebuild-cooldown').textContent.includes('1 秒'));
+  assert.equal(await rts.locator('#village-found').isDisabled(),true);
+  await rts.clock.setFixedTime(new Date(rebuildAt));
+  await rts.locator('#village-rebuild-cooldown').waitFor({state:'hidden'});
   await rts.locator('#village-found').tap();
   const founded=await readEstate();
   assert.equal(founded.village.age,0);
@@ -736,17 +768,17 @@ try{
   assert.equal(founded.village.units.length,1);
   await rts.locator('[data-village-tab=workers]').tap();
   await rts.locator('#village-job-wood').tap();
-  await rts.clock.setFixedTime(new Date(epoch+138_000));
+  await rts.clock.setFixedTime(new Date(rebuildAt+38_000));
   await rts.waitForFunction(()=>+document.querySelector('#village-wood').textContent>=35);
   await rts.locator('#village-worker-2').selectOption('stone');
-  await rts.clock.setFixedTime(new Date(epoch+168_000));
+  await rts.clock.setFixedTime(new Date(rebuildAt+68_000));
   await rts.waitForFunction(()=>+document.querySelector('#village-stone').textContent>=9);
   await rts.locator('[data-village-tab=build]').tap();
   await rts.locator('#village-build-house').tap();
   const villageBoard=rts.locator('#village-field'),villageView=await villageBoard.boundingBox();
   await villageBoard.tap({position:{x:villageView.width/2-25,y:villageView.height*.48+112.5}});
   assert.ok((await readEstate()).village.buildings.some(building=>building.kind==='house'));
-  await rts.clock.setFixedTime(new Date(epoch+190_000));
+  await rts.clock.setFixedTime(new Date(rebuildAt+90_000));
   await rts.waitForFunction(()=>document.querySelector('#village-population').textContent.includes('住屋 1/11'));
   await rts.locator('#village-collapse').tap();
   await rts.locator('[data-village-tab=war]').tap();

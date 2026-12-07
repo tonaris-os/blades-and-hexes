@@ -5,6 +5,7 @@ export const estateOffers=[
 ];
 export const validEstatePrice=price=>Number.isSafeInteger(price)&&price>=1&&price<=1_000_000_000;
 export const estateTax=price=>Math.ceil(price*.05);
+export const villageRebuildCooldownMs=5*24*60*60*1000;
 const busy=(network,actor)=>activeVillageSiege(network,actor.id)||actor.village?.campaign||actor.village?.raid;
 export function estimateEstate(village){
   if(!village)return 0;
@@ -28,9 +29,11 @@ export function changeEstate(network,actors,self,action,now){
   if(action.kind==='estate-auto'){
     if(!listing||now-listing.at<90_000||listing.price>estimateEstate(me.village)*1.08)return {status:'none'};
     seller=me;price=listing.price;
-    buyer=[...actors.values()].find(actor=>actor.peer&&!actor.village&&actor.estateFunds>=price);
+    buyer=[...actors.values()].find(actor=>actor.peer&&!actor.village&&actor.estateFunds>=price&&
+      (actor.villageRebuildCooldownUntil??0)<=now);
   }
   if(!buyer||!seller||buyer===seller||buyer.village||!seller.village||!validEstatePrice(price))return {status:'owned'};
+  if(buyer.villageRebuildCooldownUntil>now)return {status:'cooldown'};
   if(busy(network,seller)||busy(network,buyer))return {status:'locked'};
   if(network.listings.some(row=>row.seller===seller.id))return {status:'escrow'};
   const wallet=buyer.peer?'estateFunds':'wallet';
@@ -39,6 +42,7 @@ export function changeEstate(network,actors,self,action,now){
   if(!Number.isSafeInteger(seller.wallet+received))return {status:'capacity'};
   buyer[wallet]-=price;seller.wallet+=received;
   buyer.village=seller.village;seller.village=null;
+  seller.villageRebuildCooldownUntil=now+villageRebuildCooldownMs;
   delete network.estateListings[seller.id];
   const receipt={seller:seller.id,buyer:buyer.id,price,tax:price-received,at:now};
   (network.estateSales??=[]).push(receipt);

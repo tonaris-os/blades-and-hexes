@@ -1714,6 +1714,8 @@ body:has(.game[data-portrait]) #combat-xp-bar {height:4px;}
 .village-resources b {color:#fae1af;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;}
 .village-metrics {color:#d1ddcd;font-size:11px;flex-wrap:wrap;}
 #village-arrival[data-danger=true] {color:#ff9d8f;}
+#village-rebuild-cooldown {margin:6px 0 0;padding-top:6px;border-top:1px solid #aa93636b;color:#ffdfa4;
+  font-size:12px;line-height:1.45;font-variant-numeric:tabular-nums;}
 .village-navigation {position:absolute;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));
   display:grid;justify-items:end;gap:4px;}
 .village-navigation canvas {width:104px;height:104px;border:1px solid #af9768;box-shadow:0 4px 12px #10221d;cursor:pointer;}
