@@ -64,7 +64,8 @@ const makeUnit=(id,kind,x,y,level=1)=>({id,kind,x,y,level,hp:villageUnitStats({k
     ...(villageUnits[kind].building==='enemy'?{}:cleanSoldierHonor({}))})});
 function newVillage(time,seed){
   return {version:3,time,seq:2,age:0,seed,resources:blank(),resourceDay:villageDay(time),
-    deposits:{},wageDay:villageDay(time),wageDebt:0,rebuild:false,militaryTech:cleanMilitaryTech(),truceUntil:0,rationTicks:0,log:[],
+    deposits:{},wageDay:villageDay(time),wageDebt:0,rebuild:false,onboardingComplete:false,
+    militaryTech:cleanMilitaryTech(),truceUntil:0,rationTicks:0,log:[],
     buildings:[makeBuilding(1,'center',villageCenter.x,villageCenter.y)],units:[makeUnit(2,'villager',60,65)],
     nextRaid:time+villageRaidInterval,raid:null,wilds:[],nextWilds:time,huntLoot:{},campaign:null,victories:[],rewards:[],losses:0,lastEvent:null};
 }
@@ -143,6 +144,7 @@ export function cleanVillage(raw,now=Date.now()){
   data.units=[...cleanUnits(raw.units,villageCaps.villagers,k=>k==='villager'),
     ...cleanUnits(raw.units,villageCaps.army,k=>k!=='villager'&&villageUnits[k].building!=='enemy')].filter(unit=>accept(unit.id));
   if(!data.units.length&&!Array.isArray(raw.units))data.units=[makeUnit(2,'villager',60,65)];
+  data.onboardingComplete=raw.onboardingComplete===true||villageOnboardingComplete(data);
   data.seq=Math.max(data.seq,...data.buildings.map(b=>b.id),...data.units.map(u=>u.id),2);
   data.nextRaid=(raw.version??0)<3?time+villageRaidInterval:int(raw.nextRaid,time,time+24*3600,time+villageRaidInterval);
   data.nextWilds=int(raw.nextWilds,0,time+600,time);
@@ -541,6 +543,11 @@ function workQueues(state,board){
   }
 }
 
+function villageOnboardingComplete(state){
+  return state.units.some(unit=>armyMember(unit)&&unit.hp>0)&&
+    ['house','mint'].every(kind=>state.buildings.some(b=>b.kind===kind&&ready(b)));
+}
+
 function contact(state,source,target,kind,enemy=false,fort=false){
   if(state.impacts.length<54)state.impacts.push({from:{x:source.x,y:source.y},to:{x:target.x,y:target.y},kind,enemy,fort});
 }
@@ -832,6 +839,7 @@ export function advanceVillage(state,now=Date.now(),maxSteps=Infinity,payWages=n
     }
     workVillagers(state,board,paths);
     workQueues(state,board);
+    if(!state.onboardingComplete&&villageOnboardingComplete(state))state.onboardingComplete=true;
     const force=state.units.filter(u=>armyMember(u)&&u.hp>0);
     const fed=consumeVillageRations(state,force.length);
     const activeRaid=state.raid, buildingsBefore=state.buildings.length;

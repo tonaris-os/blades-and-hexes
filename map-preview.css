@@ -1804,9 +1804,7 @@ body:has(.game[data-portrait]) #combat-xp-bar {height:4px;}
 .village-drawer {position:absolute;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
   width:min(calc(100% - 20px),740px);background:#162520f0;border:1px solid #a187576e;border-radius:10px;
   box-shadow:0 8px 30px #101917dd;padding:7px 9px;}
-.village-drawer[data-collapsed=true] :is(.village-tabs,#village-contents,#village-offline) {display:none;}
 #village-notice {margin:0 0 5px;color:#eed1a0;font-size:12px;line-height:1.3;}
-#village-selection {flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:#c6d0bf;}
 .village-tabs {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;margin:6px 0;}
 .territory-siege-clock {margin:5px 0;color:#ffd6a3;background:#472b2c;border:1px solid #d58d70;
   border-radius:5px;padding:4px 10px;font-size:12px;text-align:center;font-variant-numeric:tabular-nums;}
@@ -1831,10 +1829,9 @@ body:has(.game[data-portrait]) #combat-xp-bar {height:4px;}
 #village-contents :is(select,input) {min-height:35px;max-width:100%;color:#f0e3cb;background:#222e28;border:1px solid #8f805b;
   border-radius:5px;padding:4px 6px;font:inherit;font-size:12px;}
 #village-contents input[type=number] {width:105px;}
-.village-worker-menu {display:flex;justify-content:space-between;align-items:center;gap:6px;}
 .village-tabs button {padding-inline:3px!important;}
 #village-contents {max-height:min(31vh,260px);overflow:auto;overscroll-behavior:contain;display:grid;gap:4px;}
-#village-contents p,#village-offline {margin:3px 0;color:#b9c7b8;font-size:11px;}
+#village-contents p {margin:3px 0;color:#b9c7b8;font-size:11px;}
 .village-row {display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #7e8e752e;padding:4px 0;}
 .village-row strong,.village-row small {display:block;}
 .village-row strong {font-size:13px;color:#f0e2c9;}

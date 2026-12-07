@@ -297,39 +297,111 @@ body .hero-xp-footer, body:has(.game[data-portrait]) .hero-xp-footer {
   .relic-xp-track::before { animation: none; }
 }
 
-#village-workers-toggle {
-  margin-top: 5px;
-  min-height: 34px;
+/* The dock stays independent of the panels, so closing a panel restores the map. */
+.village-surface {
+  --village-dock-height: 46px;
+  --village-bottom: max(6px, env(safe-area-inset-bottom));
+  --village-panel-bottom: calc(var(--village-bottom) + var(--village-dock-height) + 5px);
+}
+.village-dock {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  bottom: var(--village-bottom);
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: min(calc(100% - 20px), 480px);
+  height: var(--village-dock-height);
+  gap: 1px;
+  border: 1px solid var(--relic-bronze);
+  background: #80613c;
+  box-shadow: 0 2px 7px #100b07c0;
+}
+#village-rts .village-dock button {
+  border: 0;
+  border-radius: 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 3px;
+  white-space: nowrap;
+  font: 700 clamp(10px, 3.1vw, 13px)/1.2 var(--relic-serif);
   color: var(--relic-gold);
 }
-#village-rts #village-worker-panel {
-  position: absolute;
+#village-rts .village-dock button[aria-expanded="true"] { box-shadow: inset 0 0 0 1px #deb573, inset 0 0 12px #d3935050; }
+#village-rts .village-drawer {
   z-index: 2;
-  top: calc(100% + 5px);
-  inset-inline-start: -1px;
-  width: min(100%, 340px);
-  max-height: min(38dvh, 318px);
+  bottom: var(--village-panel-bottom);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: min(calc(100% - 20px), 660px);
+  max-height: min(62dvh, 502px);
+  padding: 6px 8px;
+  background-color: #201a13e8;
+}
+#village-rts .village-drawer[data-group="workers"] { max-height: 30dvh; width: min(calc(100% - 20px), 415px); }
+#village-rts .village-drawer[data-group="build"] { max-height: min(28dvh, 228px); }
+.village-drawer-head { flex: none; min-height: 27px; }
+.village-drawer-head h3 { margin: 0; font-size: 14px; }
+#village-rts #village-collapse {
+  min-height: 28px;
+  min-width: 34px;
+  line-height: 1;
+  font-size: 17px;
+  padding: 0 6px;
+}
+#village-rts .village-tabs, #village-blueprints {
+  display: flex;
+  align-items: stretch;
+  flex: none;
+  gap: 4px;
+  margin: 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  touch-action: pan-x;
+  scrollbar-width: thin;
+  scroll-padding-inline: 3px;
+}
+#village-rts .village-tabs button, #village-rts #village-blueprints button { flex: 0 0 auto; white-space: nowrap; }
+#village-rts #village-blueprints button {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  width: 100px;
+  padding: 3px;
+  color: var(--relic-gold);
+}
+#village-blueprints canvas { width: 45px; height: 45px; pointer-events: none; }
+#village-blueprints strong { font-size: 11px; }
+#village-blueprints small { white-space: normal; text-align: center; font-size: 9px; line-height: 1.2; color: #ddc2a2; }
+#village-rts #village-contents, #village-rts #village-worker-panel {
+  min-height: 0;
+  max-height: none;
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
-  padding: 5px 7px;
-  border: 1px solid var(--relic-bronze);
-  border-radius: 4px;
-  background: var(--relic-stone);
-  box-shadow: var(--relic-frame);
 }
+#village-worker-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+#village-worker-actions small { color: #e1c79c; font-size: 10px; text-align: end; }
 .village-worker-card {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) minmax(126px, auto);
-  column-gap: 6px;
+  grid-template-columns: 34px minmax(0, 1fr) minmax(120px, auto);
+  gap: 5px;
   align-items: center;
-  padding-block: 3px;
+  padding-block: 2px;
   color: var(--relic-ink);
 }
 .village-worker-card + .village-worker-card { border-top: 1px solid var(--relic-seam); }
 .village-worker-card canvas {
-  width: 36px;
-  height: 38px;
+  width: 33px;
+  height: 36px;
   background: var(--relic-button);
   border: 1px solid var(--relic-bronze);
 }
@@ -337,29 +409,88 @@ body .hero-xp-footer, body:has(.game[data-portrait]) .hero-xp-footer {
 .village-worker-card strong { color: var(--relic-gold); font: 700 12px/1.2 var(--relic-serif); }
 .village-worker-card small { color: #c2d3a5; font-size: 10px; line-height: 1.2; }
 .village-worker-card[data-unpaid="true"] small { color: #ffb28a; }
-.village-worker-card select { width: 100%; min-width: 0; min-height: 44px; padding: 3px; font-size: 12px; }
-.village-worker-empty { padding: 7px 3px; font-size: 12px; }
-.village-hotkeys {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 3px;
-  margin-top: 5px;
+#village-rts .village-worker-card select { width: 100%; min-width: 0; min-height: 44px; padding: 3px; font-size: 12px; }
+.village-worker-empty { padding: 5px 3px; font-size: 12px; }
+.village-drawer .village-navigation { position: static; justify-items: start; }
+.village-feedback { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.village-feedback:has(#village-notice:empty):has(#village-clear[hidden]) { display: none; }
+.village-surface > .village-feedback {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: var(--village-panel-bottom);
+  transform: translateX(-50%);
+  width: min(calc(100% - 20px), 480px);
+  padding: 4px 6px;
+  border: 1px solid var(--relic-bronze);
+  background: var(--relic-glass);
 }
-.village-hotkeys:not(:has(button:not([hidden]))) { display: none; }
-#village-rts .village-hotkeys button {
-  min-height: 44px;
-  padding: 3px 1px;
-  font-size: clamp(9px, 2.5vw, 12px);
-  line-height: 1.12;
+#village-notice { margin: 0; }
+#village-rts #village-clear { min-height: 30px; flex: none; }
+#village-rts #village-next-step {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  min-height: 18px;
+  margin: 0;
+  padding: 0 3px;
+  border: 0;
   border-radius: 2px;
-  color: var(--relic-gold);
+  color: #ffdf9b;
+  text-align: start;
+  box-shadow: inset 0 0 0 1px #deaa6559;
 }
-.village-hotkeys button span { display: block; margin-bottom: 2px; font-size: 16px; line-height: 1; }
-@media (max-width: 710px) {
-  .village-navigation { top: calc(max(10px, env(safe-area-inset-top)) + 176px); }
-  #village-rts #village-worker-panel { max-width: calc(100vw - 103px); }
-  .village-worker-card { grid-template-columns: 34px minmax(0, 1fr) minmax(112px, auto); }
+#village-rts #village-next-step[aria-disabled="true"] { cursor: default; }
+#village-next-copy { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#village-rts [data-guide] {
+  outline: 1px solid #ffcc79;
+  outline-offset: -2px;
+  animation: village-guide-pulse 2s ease-in-out infinite;
 }
-@media (max-height: 480px) {
-  #village-rts #village-worker-panel { max-height: 47dvh; }
+@keyframes village-guide-pulse { 50% { outline-color: #d3935257; } }
+@media (prefers-reduced-motion: reduce) { #village-rts [data-guide] { animation: none; } }
+
+@media (max-width: 767px) and (orientation: portrait) {
+  #village-rts .village-hud {
+    display: grid;
+    grid-template-columns: minmax(58px, .36fr) minmax(0, 1fr) 26px;
+    grid-template-rows: 19px auto;
+    align-items: center;
+    gap: 1px 4px;
+    top: max(5px, env(safe-area-inset-top));
+    left: max(6px, env(safe-area-inset-left));
+    right: max(6px, env(safe-area-inset-right));
+    max-width: none;
+    padding: 1px 4px;
+  }
+  #village-rts .village-heading { display: contents; }
+  .village-heading > div { min-width: 0; grid-column: 1; grid-row: 1; }
+  #village-rts #village-map-title { font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #village-map-title::before, #village-age, .village-metrics { display: none; }
+  #village-rts #village-leave {
+    grid-column: 3;
+    grid-row: 1;
+    min-height: 19px;
+    height: 19px;
+    padding: 0;
+    font-size: 0;
+  }
+  #village-leave::after { content: '↩'; font-size: 13px; line-height: 1; }
+  #village-rts .village-resources {
+    grid-column: 2;
+    grid-row: 1;
+    gap: 2px;
+    margin: 0;
+  }
+  #village-rts .village-resources span { padding: 1px 2px; gap: 2px; font-size: clamp(8px, 2.6vw, 10px); }
+  .village-resources abbr { text-decoration: none; }
+  .village-resources b { min-width: 0; }
+  #village-rts #village-next-step { grid-column: 1 / -1; grid-row: 2; font-size: 10px; }
+  #village-siege-clock, #village-rebuild-cooldown { grid-column: 1 / -1; margin: 1px 0; }
+  #village-rts .village-drawer { width: calc(100% - 12px); }
+  .village-dock, .village-surface > .village-feedback { width: calc(100% - 12px); }
+  #village-rts #village-worker-actions button { min-height: 31px; }
 }

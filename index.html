@@ -566,19 +566,18 @@
           <button type="button" id="village-leave">回潮汐港鎮</button>
         </div>
         <div class="village-resources" aria-label="領地資源">
-          <span>食物 <b id="village-food">0</b></span>
-          <span>木材 <b id="village-wood">0</b></span>
-          <span>黃金 <b id="village-gold">0</b></span>
-          <span>石頭 <b id="village-stone">0</b></span>
+          <span><abbr title="食物">食</abbr> <b id="village-food">0</b></span>
+          <span><abbr title="木材">木</abbr> <b id="village-wood">0</b></span>
+          <span><abbr title="黃金">金</abbr> <b id="village-gold">0</b></span>
+          <span><abbr title="石頭">石</abbr> <b id="village-stone">0</b></span>
         </div>
+        <button type="button" id="village-next-step" hidden><span aria-hidden="true">▶</span><span id="village-next-copy" aria-live="polite"></span></button>
         <div class="village-metrics"><span id="village-population"></span><span id="village-arrival"></span></div>
         <div class="village-metrics village-status"><span id="village-protection"></span><span id="village-morale"></span></div>
         <p id="village-siege-clock" class="territory-siege-clock" role="status" hidden></p>
         <p id="village-rebuild-cooldown" role="timer" hidden></p>
-        <button type="button" id="village-workers-toggle" aria-controls="village-worker-panel" aria-expanded="false" hidden>村民工作</button>
-        <section id="village-worker-panel" aria-label="村民工作指派" hidden></section>
       </header>
-      <aside class="village-navigation" aria-label="戰場鏡頭">
+      <aside class="village-navigation" aria-label="戰場鏡頭" hidden>
         <canvas id="village-radar" width="120" height="120" aria-label="領地小地圖"></canvas>
         <div>
           <button type="button" id="village-far" aria-label="縮小">−</button>
@@ -587,40 +586,45 @@
         </div>
         <button type="button" id="village-battle" hidden>觀看攻城前線</button>
       </aside>
-      <section id="village-drawer" class="village-drawer" data-collapsed="false" aria-label="領地命令">
+      <div class="village-feedback">
         <p id="village-notice" role="status"></p>
-        <div class="village-drawer-head">
-          <span id="village-selection"></span>
-          <button type="button" id="village-clear">取消指令</button>
-          <button type="button" id="village-collapse" aria-controls="village-contents" aria-expanded="true">指揮選單</button>
+        <button type="button" id="village-clear" hidden>取消指令</button>
+      </div>
+      <section id="village-drawer" class="village-drawer" aria-labelledby="village-panel-title" hidden>
+        <header class="village-drawer-head">
+          <h3 id="village-panel-title">領地事務</h3>
+          <button type="button" id="village-collapse" aria-label="關閉領地面板">×</button>
+        </header>
+        <nav class="village-tabs" aria-label="領地功能分頁" hidden>
+          <button type="button" data-village-tab="train" data-village-group="military">募兵</button>
+          <button type="button" data-village-tab="army" data-village-group="military">指揮與授勳</button>
+          <button type="button" data-village-tab="heroes" data-village-group="military">古代英雄</button>
+          <button type="button" data-village-tab="overview" data-village-group="affairs">城鎮與時代</button>
+          <button type="button" data-village-tab="finance" data-village-group="affairs">鑄幣</button>
+          <button type="button" data-village-tab="academy" data-village-group="affairs">研究院</button>
+          <button type="button" data-village-tab="forge" data-village-group="affairs">鐵匠舖</button>
+          <button type="button" data-village-tab="market" data-village-group="affairs">市場</button>
+          <button type="button" data-village-tab="diplomacy" data-village-group="affairs">外交與攻城</button>
+          <button type="button" data-village-tab="war" data-village-group="affairs">遠征</button>
+          <button type="button" data-village-tab="log" data-village-group="affairs">日誌</button>
+          <button type="button" data-village-tab="rewards" data-village-group="affairs">戰利品</button>
+          <button type="button" data-village-tab="estate" data-village-group="affairs">領地產權</button>
+          <button type="button" data-village-tab="camera" data-village-group="affairs">鏡頭與小地圖</button>
+        </nav>
+        <div id="village-worker-panel" aria-label="村民工作指派" hidden></div>
+        <div id="village-worker-actions" hidden>
+          <button type="button" id="village-train-villager">訓練新村民 · 食物 40</button>
+          <small id="village-train-status"></small>
         </div>
-        <nav class="village-hotkeys" aria-label="領地快捷操作">
-          <button type="button" data-village-shortcut="house"><span aria-hidden="true">⌂</span>建造房屋</button>
-          <button type="button" data-village-shortcut="train"><span aria-hidden="true">⚔</span>訓練士兵</button>
-          <button type="button" data-village-shortcut="academy"><span aria-hidden="true">✥</span>研究院</button>
-          <button type="button" data-village-shortcut="forge"><span aria-hidden="true">⚒</span>鐵匠舖</button>
-          <button type="button" data-village-shortcut="market"><span aria-hidden="true">⚖</span>市場</button>
-          <button type="button" data-village-shortcut="diplomacy"><span aria-hidden="true">⚑</span>外交攻城</button>
-        </nav>
-        <nav class="village-tabs" aria-label="建設與指揮分類">
-          <button type="button" data-village-tab="workers">村民</button>
-          <button type="button" data-village-tab="build">建造</button>
-          <button type="button" data-village-tab="train">募兵</button>
-          <button type="button" data-village-tab="army">指揮</button>
-          <button type="button" data-village-tab="war">攻城</button>
-          <button type="button" data-village-tab="log">領地日誌</button>
-          <button type="button" data-village-tab="rewards">戰利品</button>
-          <button type="button" data-village-tab="diplomacy">外交</button>
-          <button type="button" data-village-tab="market">市場</button>
-          <button type="button" data-village-tab="estate">領地產權</button>
-          <button type="button" data-village-tab="heroes">古代英雄</button>
-          <button type="button" data-village-tab="academy">研究院</button>
-          <button type="button" data-village-tab="finance">鑄幣</button>
-          <button type="button" data-village-tab="forge">鐵匠舖</button>
-        </nav>
-        <div id="village-contents"></div>
-        <small id="village-offline"></small>
+        <div id="village-blueprints" aria-label="建築圖示，可左右滑動" tabindex="0" hidden></div>
+        <div id="village-contents" hidden></div>
       </section>
+      <nav class="village-dock" aria-label="領地快捷操作">
+        <button type="button" id="village-workers-toggle" data-village-dock="workers" aria-controls="village-drawer" aria-expanded="false">村民 (0/6)</button>
+        <button type="button" data-village-dock="build" aria-controls="village-drawer" aria-expanded="false">建造建築</button>
+        <button type="button" data-village-dock="military" aria-controls="village-drawer" aria-expanded="false">軍事與英雄</button>
+        <button type="button" data-village-dock="affairs" aria-controls="village-drawer" aria-expanded="false">領地事務 ≡</button>
+      </nav>
       <section id="village-defeat" class="village-defeat" aria-label="領地戰敗" role="alert" hidden>
         <div>
           <h2>城鎮中心已被夷為平地</h2>

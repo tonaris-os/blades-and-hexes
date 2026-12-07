@@ -3,7 +3,7 @@ import { villageSize,resourceNodes } from './map-village-rts-data.js';
 import { villageArtCanvas,villageSurfaces } from './map-village-art-assets.js';
 
 export const villageIsoX=25,villageIsoY=12.5;
-const block=8,detail=16,bleed=3,cacheLimit=56;
+const block=8,detail=16,bleed=3,cacheLimit=80;
 const tileSize=block*detail+bleed*2;
 const paths=[
   [[36,62],[44,58],[53,60],[62,60],[75,59],[90,63]],
@@ -69,12 +69,15 @@ export class VillageGround {
     const xs=corners.map(c=>c.x),ys=corners.map(c=>c.y);
     const low=values=>Math.max(0,Math.floor((Math.min(...values)-1)/block)*block);
     const high=values=>Math.min(villageSize,Math.max(...values)+2);
+    const halfWidth=scene.width/(2*scene.zoom),top=-scene.height*.48/scene.zoom,bottom=scene.height*.52/scene.zoom;
+    const halfBlock=(block+bleed*2/detail)*villageIsoX,blockHeight=(block+bleed*2/detail)*villageIsoY*2;
     for(let x=low(xs);x<high(xs);x+=block)for(let y=low(ys);y<high(ys);y+=block){
+      const [sx,sy]=scene.project(x-.5-bleed/detail,y-.5-bleed/detail);
+      if(sx+halfBlock< -halfWidth||sx-halfBlock>halfWidth||sy+blockHeight<top||sy>bottom)continue;
       const key=(enemy?'fort:':'field:')+x+':'+y;
       let image=this.cache.get(key);
       if(!image)image=makeBlock(x,y,enemy,materials);
       this.cache.delete(key);this.cache.set(key,image);
-      const [sx,sy]=scene.project(x-.5-bleed/detail,y-.5-bleed/detail);
       c.save();c.transform(villageIsoX/detail,villageIsoY/detail,-villageIsoX/detail,villageIsoY/detail,sx,sy);
       c.drawImage(image,0,0);
       c.restore();

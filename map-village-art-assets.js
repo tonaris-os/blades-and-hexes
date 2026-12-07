@@ -67,3 +67,9 @@ export function villageWorkerPortrait(canvas){
     if(art)ctx.drawImage(art.image,art.x+48,art.y+23,64,64,0,0,canvas.width,canvas.height);
   },()=>{});
 }
+export function villageBuildingPortrait(canvas,kind){
+  loadVillageArt().then(()=>{
+    const art=sprites.get(kind),ctx=canvas.getContext('2d');
+    if(art)ctx.drawImage(art.image,art.x,art.y,cell,cell,0,0,canvas.width,canvas.height);
+  },()=>{});
+}

@@ -7,6 +7,13 @@ import { loadVillageArt,paintVillageSprite,villageArtCanvas } from './map-villag
 import { VillageGround,villageIsoX as isoX,villageIsoY as isoY } from './map-village-ground-art.js';
 
 const nodeTone={food:'#b26b72',wood:'#79a17d',gold:'#d6ab5d',stone:'#aab7bc'};
+const startingNodeReach=Math.max(...['berries','woods','gold','stone'].map(id=>{
+  const {x,y}=resourceNodes.find(node=>node.id===id);
+  return Math.abs(x-y-villageCenter.x+villageCenter.y)*isoX;
+}));
+export const villageMinZoom=.35;
+export const villageOverviewZoom=(width,portrait)=>portrait?Math.max(villageMinZoom,
+  Math.min(1,(width-24)/(2*(startingNodeReach+42)))):1;
 const hash=(x,y,seed=0)=>(Math.imul(x+seed,204231)^(Math.imul(y-seed,1013917)))>>>0;
 const campaignShades={
   shogun:'sepia(0.28) saturate(1.2)',

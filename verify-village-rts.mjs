@@ -8,6 +8,7 @@ import { createLayout } from './map-layout.js';
 import { getRegion,mainTown } from './map-world.js';
 import { findPath } from './map-path.js';
 import { SaveManager } from './map-save.js';
+import { villageGuide } from './map-village-guide.js';
 
 const start=1_800_000_000_000;
 const begin=()=>createVillage(start,()=>.37);
@@ -23,6 +24,34 @@ function erected(state,kind,index=0){
   state.buildings.push(building);return building;
 }
 const treasury={food:5000,wood:5000,gold:5000,stone:5000};
+
+const tutorial=begin(),next=()=>villageGuide(tutorial,5000);
+assert.deepEqual([next().stage,next().tab],['wood','workers']);
+assert.equal(order(tutorial,'job',{id:2,kind:'wood'}),'success');
+assert.deepEqual([next().stage,next().tab],['house',null]);
+tutorial.resources={...treasury};
+assert.equal(next().kind,'house');
+assert.equal(order(tutorial,'build',{kind:'house',x:64,y:65,worker:2}),'success');
+assert.equal(next().tab,null,'The guide must wait until the house is finished');
+second(tutorial,30);
+assert.equal(next().kind,'mill');
+erected(tutorial,'mill',2);
+assert.equal(next().kind,'barracks');
+const tutorialBarracks=erected(tutorial,'barracks',3);
+assert.equal(next().tab,'overview');
+assert.equal(order(tutorial,'age'),'success');
+assert.equal(next().tab,null);
+second(tutorial,65);
+assert.equal(next().kind,'mint');
+erected(tutorial,'mint',1);
+assert.equal(next().tab,'train');
+assert.equal(order(tutorial,'train',{kind:'militia',id:tutorialBarracks.id}),'success');
+assert.equal(next().tab,null);
+second(tutorial,84);
+assert.equal(next(),null);
+assert.equal(tutorial.onboardingComplete,true);
+tutorial.units=tutorial.units.filter(unit=>unit.kind==='villager');
+assert.equal(villageGuide(cleanVillage(tutorial,start+84_000),5000),null);
 
 const repair=begin(),repairCenter=repair.buildings[0];
 repairCenter.hp-=18;repair.resources={food:0,wood:2,gold:0,stone:1};
