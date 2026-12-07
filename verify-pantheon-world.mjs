@@ -53,7 +53,7 @@ for(const map of explorationMaps){
     assert.ok(findPath(layout,map.spawn,gate,()=>true,3000),map.name+' '+gate.direction);
     assert.ok(!layoutAt(target).getCell(arrival.x,arrival.y).blocked,target.name);
   }
-  assert.equal(Boolean(layout.station),map.number%10===0,map.name);
+  assert.equal(Boolean(layout.station),map.number%10===0||map.number%50===1,map.name);
   if(layout.station){
     const camp=layout.station.approach;
     assert.ok(layout.isSafeArea(camp.x,camp.y));
@@ -76,10 +76,11 @@ assert.deepEqual(explorationMaps.filter(map=>ZoneSpawnRegistry[map.id][REGION_BO
 assert.ok(ZoneSpawnRegistry[worldBossMapId][WORLD_BOSS]);
 assert.equal(worldStationIds.length,21);
 for(const to of worldStationIds.slice(1)){
-  assert.ok(planCarriageRoute(mainTown.id,to,getRegion,layoutAt)?.length,to);
-  assert.ok(planCarriageRoute(to,mainTown.id,getRegion,layoutAt)?.length,to);
+  const number=getRegion(to).number, entry=worldMapId(Math.floor((number-1)/50)*50+1);
+  assert.ok(planCarriageRoute(entry,to,getRegion,layoutAt)?.length,to);
+  assert.ok(planCarriageRoute(to,entry,getRegion,layoutAt)?.length,to);
 }
-assert.ok(planCarriageRoute(worldMapId(50),worldMapId(200),getRegion,layoutAt)?.some(leg=>leg.region===mainTown));
+assert.equal(planCarriageRoute(worldMapId(50),worldMapId(200),getRegion,layoutAt),null);
 
 const finalMap=getRegion(worldBossMapId);
 let time=1000;

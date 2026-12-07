@@ -1,12 +1,12 @@
 import { bookmarkKey, bookmarkLimit, bookmarkNameLimit, isBookmarkPoint } from './map-bookmarks.js';
 
-export function mountBookmarkPane({ loot, getPoint, mapName, travel, close, refreshScene }) {
+export function mountBookmarkPane({ loot, getPoint, mapName, walkTo, refreshScene }) {
   const byId = name => document.getElementById('bookmark-' + name);
   const root = document.getElementById('loot-bookmarks');
   const form = byId('form'), position = byId('position'), name = byId('name');
   const list = byId('list'), count = byId('count'), remove = byId('remove');
-  const confirm = byId('confirm'), cancel = byId('cancel'), status = byId('status');
-  let point, scroll, selected = '';
+  const walk = byId('walk'), status = byId('status');
+  let point, selected = '';
 
   const place = entry => mapName(entry.region) + ' · ' + entry.x + '，' + entry.y;
   name.maxLength = bookmarkNameLimit;
@@ -15,7 +15,7 @@ export function mountBookmarkPane({ loot, getPoint, mapName, travel, close, refr
     for (const button of list.querySelectorAll('[data-bookmark]')) {
       button.setAttribute('aria-pressed', String(button.dataset.bookmark === selected));
     }
-    confirm.disabled = remove.disabled = !selected;
+    walk.disabled = remove.disabled = !selected;
   }
 
   function refresh() {
@@ -44,19 +44,16 @@ export function mountBookmarkPane({ loot, getPoint, mapName, travel, close, refr
     updateSelection();
   }
 
-  function show(scrollKey) {
-    scroll = scrollKey;
+  function show() {
     selected = '';
-    if (!scroll) point = getPoint();
-    const canSave = !scroll && isBookmarkPoint(point);
+    point = getPoint();
+    const canSave = isBookmarkPoint(point);
     form.hidden = !canSave;
     if (canSave) {
       position.textContent = place(point);
       name.value = loot.bookmarks.find(entry => bookmarkKey(entry) === bookmarkKey(point))?.name ?? '';
     }
-    remove.hidden = Boolean(scroll);
-    confirm.hidden = cancel.hidden = !scroll;
-    status.textContent = scroll ? '選擇地點後，確認傳送會消耗一張指定傳送卷軸。' : point?.error ?? '';
+    status.textContent = point?.error ?? '';
     root.hidden = false;
     refresh();
     list.scrollTop = 0;
@@ -95,7 +92,7 @@ export function mountBookmarkPane({ loot, getPoint, mapName, travel, close, refr
   });
 
   remove.addEventListener('click', () => {
-    if (!selected || scroll) return;
+    if (!selected) return;
     const result = loot.removeBookmark(selected);
     status.textContent = result === 'success' ? '已刪除選取的記憶座標。' :
       result === 'storage' ? '存檔失敗，記憶座標仍保留。' : '這個記憶座標已移除。';
@@ -103,15 +100,10 @@ export function mountBookmarkPane({ loot, getPoint, mapName, travel, close, refr
     refreshScene();
   });
 
-  confirm.addEventListener('click', () => {
-    if (!scroll || !selected) return;
-    const error = travel(scroll, selected);
-    if (error) {
-      status.textContent = error;
-      refresh();
-    } else close();
+  walk.addEventListener('click', () => {
+    const entry=loot.bookmarks.find(point=>bookmarkKey(point)===selected);
+    if(entry)walkTo(entry);
   });
-  cancel.addEventListener('click', () => close('bag'));
 
   return { show, refresh };
 }

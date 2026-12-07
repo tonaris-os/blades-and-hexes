@@ -8,7 +8,6 @@ const roles = [
   { id: 'healer', title: '煉金與兌換商', home: [1, 3], names: ['芮雅', '蘇菈', '荷芙', '阿妲', '彌羅', '露芮', '艾莎', '諾琳', '瑪榛', '西蘭', '妮爾', '莉菲'] },
   { id: 'guide', title: '旅路嚮導', home: [0, -3], names: ['塔維', '洛森', '莫蘭', '拉傑', '伊恩', '坎托', '烏澤', '狄爾', '菲斯', '凱諾', '奧文', '席洛'] },
   { id: 'warehouse', title: '倉庫管理員', home: [-1, 4], names: ['瑟芮', '羅恩', '奧菈', '梅塔', '赫林', '瑪梧', '凱勒', '艾蓮', '伊森', '羅嵐', '奈薇', '塔洛'] },
-  { id: 'teleporter', title: '傳送師', home: [-4, 4], names: ['伊芮', '葛恩', '賽菈', '達赫', '尤札', '諾彌', '札倫', '珂薇', '嶺音', '賽嘉', '安禾', '米婭'] },
 ];
 
 const capitalHomes = { guard: [3, -2], merchant: [-6, 6], smith: [-2, -2], healer: [2, 6], guide: [2, 2], warehouse: [-4, 5], teleporter: [-4, 2] };
@@ -21,6 +20,7 @@ export function placeTownPeople(region, cellAt, protectedRoad) {
     home:region.capital?capitalHomes[role.id]:role.home,
     ...(region.id==='core-harbor'&&Object.hasOwn(harborServices,role.id)?{...harborServices[role.id],harbor:true}:{}),facing:16}));
   if(region.id==='core-harbor')profiles.push(
+    {id:'route_keeper',...harborServices.route_keeper,home:[-4,4],harbor:true,facing:16},
     {id:'auction',...harborServices.auction,home:[4,-3],harbor:true,facing:16},
     {id:'researcher',...harborServices.researcher,home:[6,-5],harbor:true,facing:16},
     {id:'confessor',...harborServices.confessor,home:[-2,-4],harbor:true,facing:16});
@@ -90,7 +90,6 @@ export function townNpcDialogue(npc, region) {
     case 'smith': return '把裝備和強化卷軸交給我。強化前可以查看成功率與失敗風險。';
     case 'healer': return '帶來強化粉末和怪物材料，就能換武防卷軸或煉金材料。';
     case 'warehouse': return '寄放的道具可到任一城鎮的倉庫管理員處領取。';
-    case 'teleporter': return '選擇目的地，我會送你到當地倉庫附近。';
     default: return '我熟悉' + region.name + '附近的路。選一條路，我可以把方向指給你看。';
   }
 }

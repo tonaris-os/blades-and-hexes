@@ -119,13 +119,13 @@ function mountCatalog() {
 }
 
 export function mountLootPane({
-  loot, combatAt, profileAt, roleAt, openReset, useTravelScroll, useAdventureSupply, learnManual, learnTome, openRewardBox, getBookmarkPoint, bookmarkMapName, useBookmarkScroll, beforeOpen, refreshScene, onEquipment=()=>{},useCombatPotion=()=>false,onPickup=()=>{},
+  loot, combatAt, profileAt, roleAt, openReset, useTravelScroll, useAdventureSupply, learnManual, learnTome, openRewardBox, getBookmarkPoint, bookmarkMapName, walkToBookmark, beforeOpen, refreshScene, onEquipment=()=>{},useCombatPotion=()=>false,onPickup=()=>{},
 }) {
   const dialog = byId('loot-dialog'), bag = byId('loot-bag'), rates = byId('loot-rates');
   const catalog = byId('loot-catalog'), bookmarks = byId('loot-bookmarks'), craft=byId('loot-craft');
   const recipes=byId('loot-recipes'), craftFeedback=byId('loot-craft-feedback');
   const memory = mountBookmarkPane({ loot, getPoint: getBookmarkPoint, mapName: bookmarkMapName,
-    travel: useBookmarkScroll, close: pane => pane ? changePane(pane) : dialog.close(), refreshScene });
+    walkTo: entry=>{dialog.close();walkToBookmark(entry);}, refreshScene });
   const grid = byId('loot-inventory-grid'), detail = byId('loot-detail');
   const feedback = byId('loot-bag-feedback');
   const wallet = byId('loot-wallet'), walletDialog = byId('loot-wallet-dialog'), auto = byId('loot-auto-collect');
@@ -225,7 +225,7 @@ export function mountLootPane({
     const action = document.createElement('button');
     action.type = 'button';
     action.dataset.action = 'use';
-    action.textContent = item.kind==='tome'?'收錄':item.kind==='manual'?'使用技能書':item.effect==='respec'?'前往洗點':item.travel==='bookmark'?'選擇記憶地點':'使用';
+    action.textContent = item.kind==='tome'?'收錄':item.kind==='manual'?'使用技能書':item.effect==='respec'?'前往洗點':'使用';
     detail.append(action);
   }
 
@@ -316,7 +316,7 @@ export function mountLootPane({
   });
 
   const showCatalog = mountCatalog();
-  function changePane(key, scrollKey) {
+  function changePane(key) {
     bag.hidden = key !== 'bag';
     rates.hidden = key !== 'rates';
     catalog.hidden = key !== 'catalog';
@@ -326,7 +326,7 @@ export function mountLootPane({
       tab.setAttribute('aria-pressed', String(tab.dataset.lootPane === key));
     if (key === 'rates') showRates();
     else if (key === 'catalog') showCatalog();
-    else if (key === 'bookmarks') memory.show(scrollKey);
+    else if (key === 'bookmarks') memory.show();
     else if (key === 'craft') showCraft();
     else showBag();
   }
@@ -416,9 +416,11 @@ export function mountLootPane({
       showBag();refreshScene();return;
     }
     if(item?.effect==='respec'){dialog.close();openReset();return;}
-    if (item?.travel === 'bookmark') {
-      changePane('bookmarks', selected);
-      return;
+    if(item?.effect==='sailor_cache'){
+      const result=loot.openSailorCache();
+      feedback.textContent=result.status==='success'?'已取得 '+lootItems[result.id].name+' ×'+result.quantity+'。':economyMessage(result);
+      if(result.status==='success')openRewardBox?.();
+      showBag();refreshScene();return;
     }
     if (item?.travel) {
       feedback.textContent = useTravelScroll(selected, item);

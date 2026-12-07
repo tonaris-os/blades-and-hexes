@@ -1,45 +1,70 @@
-import { carriageStationIds,stationFare } from './map-carriage-stations.js';
+import { linkedCarriageStations,stationFare } from './map-carriage-stations.js';
+import { departureAt,transportModes,vehicleRoutes } from './map-transport-routes.js';
 
 const byId=id=>document.getElementById(id);
-const errors={locked:'先步行靠近目的地驛站，才能搭乘快車。',funds:'潮紋幣不足。',
-  storage:'存檔失敗。車資保持原狀。',road:'目前沒有可通行的商隊道路。',busy:'目前無法上車。'};
+export const charterSurcharge=25;
+const errors={locked:'先步行靠近目的地驛站，才能購票。',funds:'潮紋幣不足。',storage:'存檔失敗，車資未扣除。',
+  road:'目前找不到可行駛的路線。',busy:'請靠近站點或登船口。',red:'港務守衛攔下了紅名旅客。可走陸橋或向野外走私船長買票。',
+  permit:'前往高危地區需要 Lv.25 或遠征通行證。'};
 
-export function mountCarriageUI({loot,world,ready,start,fare=stationFare}){
-  const dialog=byId('carriage-dialog'), stations=byId('carriage-stations'), express=byId('carriage-express');
-  const caravan=byId('carriage-free'), status=byId('carriage-order'), note=byId('carriage-fare');
-  let origin, target;
-  function render(){
-    const known=new Set(loot.unlockedStations), fee=fare(origin,target);
-    const destination=world(target);
+export function mountCarriageUI({loot,world,ready,board,discount,rule,walk}){
+  const dialog=byId('carriage-dialog'), stations=byId('carriage-stations'), button=byId('travel-board');
+  const charter=byId('travel-charter'), status=byId('carriage-order');
+  let kind, origin, routes, selection, timer;
+
+  function refreshQuote(){
+    const route=selection;
+    if(!route)return;
+    const scheduled=kind==='ship';
+    const fare=discount(route.fare);
+    const locked=rule(route),wait=Math.ceil((departureAt(Date.now())-Date.now())/1000);
     byId('carriage-wallet').textContent=loot.wallet.toLocaleString('zh-TW')+' 枚潮紋幣';
-    stations.replaceChildren(...carriageStationIds.map((id,index)=>{
-      const button=document.createElement('button'), ordinal=document.createElement('b'), text=document.createElement('span'), state=document.createElement('small');
-      button.type='button';button.dataset.station=id;button.setAttribute('aria-pressed',String(target===id));
-      button.disabled=id===origin;ordinal.textContent=String(index+1).padStart(2,'0');
-      text.textContent=world(id).name;state.textContent=id===origin?'本站':known.has(id)?'已解鎖':'未探索';
-      button.addEventListener('click',()=>{target=id;status.textContent='';render();stations.querySelector('[aria-pressed=true]')?.focus();});
-      button.append(ordinal,text,state);
-      return button;
+    byId('carriage-fare').textContent=world(route.to).name+' · '+fare+' 枚潮紋幣';
+    byId('carriage-lock-note').textContent=errors[locked]??(scheduled?'下一班 '+Math.max(0,wait)+' 秒後開航。':
+      kind==='airship'?'起飛後可預約在中途浮空棧台離船。':'');
+    button.textContent=scheduled?'買票登上甲板':kind==='carriage'?'付費搭乘馬車':'買票登船';
+    button.disabled=Boolean(locked)||loot.wallet<fare;
+    charter.hidden=!scheduled;
+    charter.textContent='包船開航 · '+(fare+charterSurcharge)+' 枚';
+    charter.disabled=Boolean(locked)||loot.wallet<fare+charterSurcharge;
+  }
+  function select(route){
+    selection=route;status.textContent='';
+    for(const entry of stations.querySelectorAll('button'))entry.setAttribute('aria-pressed',String(entry.dataset.station===route.to));
+    refreshQuote();
+  }
+  function book(booking){
+    if(!selection||!ready(kind)){status.textContent=errors.busy;return;}
+    const result=board(selection,booking);
+    if(result==='success'){dialog.close();return;}
+    status.textContent=errors[result]??errors.busy;
+    refreshQuote();
+  }
+  button.addEventListener('click',()=>book('scheduled'));
+  charter.addEventListener('click',()=>book('charter'));
+  byId('travel-walk').addEventListener('click',()=>{dialog.close();if(selection)walk(selection.to);});
+  dialog.addEventListener('close',()=>clearInterval(timer));
+  return {open(id,service,npc,recommended){
+    if(dialog.open||!ready(service))return false;
+    origin=id;kind=service;
+    routes=kind==='carriage'?linkedCarriageStations(origin).map(to=>({kind,from:origin,to,fare:stationFare(origin,to)})):
+      vehicleRoutes(origin,kind);
+    if(!routes.length)return false;
+    byId('travel-agent').textContent=npc.name+' · '+npc.title;
+    byId('travel-walk').hidden=Boolean(world(origin).transit);
+    byId('carriage-title').textContent=transportModes[kind].name;
+    stations.replaceChildren(...routes.map(({to},index)=>{
+      const route=routes[index], entry=document.createElement('button'), ordinal=document.createElement('b');
+      const label=document.createElement('span'), restriction=document.createElement('small');
+      entry.type='button';entry.dataset.station=to;ordinal.textContent=String(index+1).padStart(2,'0');
+      label.textContent=world(to).name;restriction.textContent=rule(route)==='locked'?'未探索':discount(route.fare)+' 枚';
+      entry.addEventListener('click',()=>select(route));entry.append(ordinal,label,restriction);
+      return entry;
     }));
-    note.textContent=destination.name+' · 快車 '+fee+' 枚 · 巡迴免費';
-    express.disabled=!known.has(target)||loot.wallet<fee;caravan.disabled=false;
-    byId('carriage-lock-note').textContent=known.has(target)?'':'此站可免費搭乘抵達。下車後步行靠近站牌，可解鎖快車。';
-  }
-  function book(mode){
-    if(!ready())return;
-    const answer=start(origin,target,mode);
-    if(answer==='success'){dialog.close();return;}
-    status.textContent=errors[answer]??errors.busy;
-    render();
-  }
-  express.addEventListener('click',()=>book('express'));
-  caravan.addEventListener('click',()=>book('free'));
-  return {open(id){
-    if(dialog.open||!ready())return false;
-    origin=id;
-    const index=carriageStationIds.indexOf(id);
-    target=carriageStationIds[index+1]??carriageStationIds[index-1];
-    status.textContent='';render();dialog.showModal();return true;
+    select(routes.find(route=>route.to===recommended)??routes.find(route=>!rule(route))??routes[0]);
+    dialog.showModal();
+    clearInterval(timer);
+    if(kind==='ship')timer=setInterval(refreshQuote,1000);
+    return true;
   }};
 }
-

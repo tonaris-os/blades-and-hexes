@@ -1,12 +1,13 @@
-import { stationId,walkableRoad } from './map-carriage-stations.js';
+import { sharedCarriageBlock,walkableRoad } from './map-carriage-stations.js';
 import { routeThroughPortals } from './map-zone-manager.js';
 import { monsterAttributes } from './map-monsters.js';
 import { canStep,findPath } from './map-path.js';
 import { facingOf } from './map-monster-facing.js';
+import { departureAt,transportModes,travelDeck,vehicleRoutes } from './map-transport-routes.js';
 
-export const expressDuration=1200;
-export const encounterChance=.25;
-const durationPerTile=148;
+export const encounterChance=transportModes.carriage.chance;
+const durationPerTile=92;
+const layoverDuration=3000;
 const key=point=>point.x+','+point.y;
 const near=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[-1,1],[1,-1]];
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -25,8 +26,8 @@ function ambushSites(region,layout,point){
 }
 
 export function planCarriageRoute(from,to,world,layoutAt){
-  if(from===to||!stationId(from)||!stationId(to))return null;
-  const route=routeThroughPortals(from,to,world);
+  if(from===to||!sharedCarriageBlock(from,to))return null;
+  const route=routeThroughPortals(from,to,world,gate=>gate.mode!=='landbridge');
   if(!route)return null;
   const legs=[];
   let entry;
@@ -79,18 +80,11 @@ export class CarriageSystem {
   }
   get riding(){return this.current?.mode==='ride';}
   get active(){return Boolean(this.current);}
-  get onBoard(){return this.riding||this.current?.mode==='express';}
+  get onBoard(){return ['ride','waiting','layover'].includes(this.current?.mode);}
   get escort(){return ['ambush','reward'].includes(this.current?.mode)?this.current:null;}
   get ally(){
     const ride=this.escort;
     return ride?.mode==='ambush'&&ride.cart.hp>0?{position:ride.position,player:ride.cart,escort:true}:null;
-  }
-  beginExpress(from,to,now){
-    if(this.active||!stationId(from)||!stationId(to)||from===to)return null;
-    const region=this.world(to),layout=this.layoutAt(region);
-    if(!layout.station)return null;
-    this.current={mode:'express',region,layout,at:layout.station.approach,begin:now,until:now+expressDuration};
-    return this.current;
   }
   start(from,to,now,pets=[]){
     if(this.active)return null;
@@ -98,15 +92,33 @@ export class CarriageSystem {
     if(!legs)return null;
     const event=this.random()<encounterChance?pickEncounter(legs,this.random):null;
     const id=identify();
-    this.current={id,mode:'ride',legs,legIndex:0,offset:0,position:legs[0].start,anchor:legs[0].start,started:now,
-      facing:12,odometer:0,event,pets,goal:legs.at(-1).region,cart:null,step:null};
+    this.current={id,kind:'carriage',mode:'ride',legs,legIndex:0,offset:0,position:legs[0].start,anchor:legs[0].start,started:now,
+      facing:12,odometer:0,event,pets,goal:legs.at(-1).region,cart:null,step:null,progress:0};
     return this.current;
+  }
+  startVehicle(from,to,kind,booking,now,epoch,pets=[]){
+    const route=vehicleRoutes(from,kind).find(item=>item.to===to);
+    if(this.active||!route)return null;
+    const deck=travelDeck(kind),config=transportModes[kind];
+    const wait=kind==='ship'&&booking==='scheduled'?departureAt(epoch)-epoch:750;
+    const hasEvent=this.random()<config.chance;
+    this.current={id:identify(),kind,route,mode:'waiting',pets,goal:this.world(to),deck,origin:this.world(from),
+      progress:0,elapsed:0,started:now+wait,anchor:deck.spawn,position:deck.spawn,facing:12,
+      duration:route.stop?config.duration:Math.round(config.duration*(kind==='smuggler'?1:.58)),
+      encounterAt:hasEvent?(this.random()<.5?.33:.69):1.1,stopped:false,cart:null};
+    return this.current;
+  }
+  requestLanding(){
+    const ride=this.current;
+    if(!ride||ride.kind==='carriage'||!this.onBoard)return false;
+    ride.leaveAtStop=!ride.leaveAtStop;
+    return true;
   }
   cancel(){const ride=this.current;this.current=null;return ride;}
   update(now,heroLevel=1){
     const ride=this.current;
     if(!ride)return null;
-    if(ride.mode==='express')return now>=ride.until?{type:'express',ride:this.cancel()}:null;
+    if(ride.kind!=='carriage')return this.updateVehicle(ride,now,heroLevel);
     if(ride.mode!=='ride')return null;
     const leg=ride.legs[ride.legIndex];
     for(let i=0;i<20;i++){
@@ -123,6 +135,7 @@ export class CarriageSystem {
         ride.facing=facingOf(next.x-ride.anchor.x,next.y-ride.anchor.y,ride.facing);
       }
       const {from,next,end,length}=ride.step, fraction=Math.min(1,Math.max(0,(now-ride.started)/(end-ride.started)));
+      ride.progress=(ride.legIndex+(ride.offset+fraction)/Math.max(1,leg.path.length))/ride.legs.length;
       ride.position={x:from.x+(next.x-from.x)*fraction,y:from.y+(next.y-from.y)*fraction};
       if(fraction<1)return null;
       ride.anchor=next;ride.started=end;ride.odometer+=length;ride.step=null;
@@ -135,11 +148,58 @@ export class CarriageSystem {
     }
     return null;
   }
+  updateVehicle(ride,now,level){
+    if(ride.mode==='waiting'){
+      if(now<ride.started)return null;
+      ride.mode='ride';ride.started=now;return {type:'depart',ride};
+    }
+    if(ride.mode==='layover'){
+      if(ride.leaveAtStop)return {type:'dock',ride:this.cancel(),region:this.world(ride.route.stop)};
+      if(now<ride.started)return null;
+      ride.mode='ride';ride.started=now;
+    }
+    if(ride.mode!=='ride')return null;
+    const progress=Math.min(1,(ride.elapsed+Math.max(0,now-ride.started))/ride.duration);
+    const checkpoint=!ride.stopped&&ride.route.stop?.length?0.5:2;
+    if(progress>=ride.encounterAt&&ride.encounterAt<checkpoint){
+      ride.progress=ride.encounterAt;ride.elapsed=ride.progress*ride.duration;
+      ride.encounterAt=2;ride.mode='ambush';
+      return this.makeVehicleAmbush(ride,level);
+    }
+    if(progress>=checkpoint){
+      ride.progress=checkpoint;ride.elapsed=ride.progress*ride.duration;
+      ride.stopped=true;ride.mode='layover';ride.started=now+layoverDuration;
+      return {type:'layover',ride,region:this.world(ride.route.stop)};
+    }
+    ride.progress=progress;
+    if(progress===1)return {type:'dock',ride:this.cancel(),region:ride.goal};
+    return null;
+  }
+  makeVehicleAmbush(ride,level){
+    const sky=ride.kind==='airship',undead=!sky&&ride.route.endsAtCrypt;
+    const roster=sky?[['石像鬼翼衛','sentinel','岩','spike'],['天狗突襲者','sentinel','風','pounce'],['羽蛇飛龍','drake','火','dragonClaw']]:
+      [[undead?'幽靈海盜':'深海登船獸',undead?'sentinel':'crawler',undead?'亡靈':'潮','pounce'],['深海精英・幕浪使','wisp','潮','pool']];
+    level=Math.min(60,Math.max(1,level));
+    ride.cart=this.escortVehicle(ride,level);
+    const start=Math.floor(this.random()*roster.length);
+    const origins=[[-3,-1],[3,1],[2,-2]];
+    const specs=Array.from({length:sky?3:2},(_,index)=>{
+      const [name,family,element,move]=roster[(start+index)%roster.length];
+      const [dx,dy]=origins[index];
+      return {x:ride.anchor.x+dx,y:ride.anchor.y+dy,id:ride.id+'-raider-'+index,name,family,element,level,
+        rank:'elite',attrs:monsterAttributes(family,level,'elite'),escortBandit:true,escortGroup:ride.id,
+        type:{moves:[{base:move,name:name+'・突襲',bar:'physical'}]},color:sky?'#f3d592':'#99e4ef',aggro:false};
+    });
+    return {type:'ambush',ride,specs};
+  }
+  escortVehicle(ride,level){
+    const maxHp=270+level*13;
+    return {id:'escort-'+ride.id,hp:maxHp,maxHp,profile:{armor:3+level*.25,magicArmor:4+level*.30}};
+  }
   makeAmbush(ride,leg,event,heroLevel){
     const [lo,hi]=leg.region.core.levels;
     const level=Math.min(60,hi,Math.max(lo,heroLevel));
-    const maxHp=270+level*13;
-    ride.cart={id:'escort-'+ride.id,hp:maxHp,maxHp,profile:{armor:3+level*.25,magicArmor:4+level*.30}};
+    ride.cart=this.escortVehicle(ride,level);
     const raised=['europe','abyss'].includes(leg.region.block);
     const count=3+Math.floor(this.random()*3), sites=event.sites.slice(), specs=[];
     for(let i=0;i<count;i++){
@@ -159,7 +219,8 @@ export class CarriageSystem {
     if(!ride)return null;
     if(!playerAlive||!ride.cart.hp)return {type:'failure',ride:this.cancel()};
     if(alive)return null;
-    if(award(ride.id)!=='success'){ride.mode='reward';return {type:'pending',ride};}
+    if(ride.kind==='carriage')ride.escorted=true;
+    else if(award(ride.id,ride.kind)!=='success'){ride.mode='reward';return {type:'pending',ride};}
     ride.mode='ride';ride.started=now;ride.cart=null;
     return {type:'victory',ride};
   }

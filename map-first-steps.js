@@ -2,7 +2,7 @@ const instructions=[
   {title:'歡迎踏入《萬神紀元：刃與咒》的潮汐港鎮',text:'下一步會帶你準備補給，然後前往青苔淺灘。',button:'開始探索',event:'start'},
   {title:'在港鎮走幾步',text:'用左半側搖桿移動，也可點一下可行走的地面。',event:'move'},
   {title:'熟悉背包',text:'打開背包，確認出發用的生命與法力藥水。',button:'查看背包',event:'bag'},
-  {title:'前往青苔淺灘',text:'從潮汐港鎮北門出發，沿河童渡口探索第一張野外地圖。',button:'前往傳送門',event:'zone'},
+  {title:'前往青苔淺灘',text:'從潮汐港鎮沿北側陸橋步行，可抵達河童渡口。',button:'前往陸橋',event:'zone'},
   {title:'第一次戰鬥',text:'鎖定附近的怪物。用右側普攻或技能命中一次。',button:'尋找附近怪物',event:'hit'},
 ];
 export const tutorialLength=instructions.length;

@@ -1,5 +1,6 @@
 import { makeCoreRegions,mainTownId } from './map-core-zones.js';
 import { explorationName,worldBlocks,worldMapId } from './map-world-regions.js';
+import { getTransportStop } from './map-transport-routes.js';
 
 export const regions=[];
 const byId=new Map();
@@ -22,12 +23,12 @@ const terrainProfiles={
   abyss:['abyss','ruins','ruins','深淵海溝'],sunken:['abyss','ruins','ruins','沉沒金字塔'],
   altar:['abyss','ruins','stone','萬神交鋒祭壇'],
 };
-function connect(a,b,side){
+function connect(a,b,side,mode='portal'){
   const back=directions[side].opposite;
   function link(from,to,facing,arrival){
     const gate=directions[facing], at=gate.point(from.width), other=directions[arrival], landing=other.point(to.width);
     const exit={...at,to:to.id,toX:landing.x+other.land.x,toY:landing.y+other.land.y,
-      label:gate.label+'門 · '+to.name,mode:'portal',direction:facing};
+      label:gate.label+(mode==='landbridge'?'側陸橋':'門')+' · '+to.name,mode,direction:facing};
     from.portals.push(exit);
     to.arrivals.push({x:exit.toX,y:exit.toY});
   }
@@ -55,10 +56,10 @@ for(const [blockIndex,block] of worldBlocks.entries()){
     if(column)connect(grid[offset-1],map,block.direction==='west'?'west':'east');
     if(row)connect(grid[offset-10],map,block.direction==='north'?'north':'south');
   }
-  connect(mainTown,grid[0],block.direction);
+  connect(mainTown,grid[0],block.direction,'landbridge');
 }
 export const explorationMaps=regions.slice(1);
-export const getRegion=id=>byId.get(id);
+export const getRegion=id=>byId.get(id)??getTransportStop(id);
 export const returnTownFor=()=>mainTown;
 export const townTravelRoutes=()=>[];
 // Archived scroll item IDs are retained in inventory; their maps are no longer reachable.

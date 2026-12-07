@@ -1,4 +1,5 @@
 import { createCoreLayout } from './map-core-zones.js';
+import { createTransportLayout } from './map-transport-layout.js';
 import { tileFlags } from './map-isometric-tilemap.js';
 import { createValleyPlan } from './map-valley.js';
 import { createCapitalPlan } from './map-capital.js';
@@ -174,6 +175,7 @@ function townFootprints(spawn, radius, paths, marks, seed, center, capital) {
 }
 
 export function createLayout(region) {
+  if(region.transit)return createTransportLayout(region);
   if(region.core)return createCoreLayout(region);
   const { width, height, kind, theme, spawn, portals = [], landmarks = [], arrivals = [] } = region;
   const valley = region.design === 'valley' ? createValleyPlan(region) : null;

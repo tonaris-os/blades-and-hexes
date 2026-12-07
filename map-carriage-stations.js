@@ -1,13 +1,17 @@
 import { findPath } from './map-path.js';
 import { carterProfile } from './map-npc-system.js';
 import { capitalId,worldNumber,worldStationIds,worldMapId } from './map-world-regions.js';
+import { branchEntries } from './map-transport-routes.js';
 
-export const carriageStationIds=worldStationIds;
+export const carriageStationIds=[...branchEntries,...worldStationIds.filter(id=>id!==capitalId)];
 export const stationId=id=>carriageStationIds.includes(id);
 const migratedStations=Object.fromEntries([1,51,101,151].map(number=>[worldMapId(number),worldMapId(number+9)]));
+const block=id=>Math.floor(((worldNumber(id)??0)-1)/50);
+export const sharedCarriageBlock=(from,to)=>stationId(from)&&stationId(to)&&block(from)===block(to);
+export const linkedCarriageStations=from=>carriageStationIds.filter(id=>id!==from&&sharedCarriageBlock(from,id));
 export function stationFare(from,to){
-  if(!stationId(from)||!stationId(to)||from===to)return 0;
-  return 2+Math.ceil(Math.abs((worldNumber(from)??0)-(worldNumber(to)??0))/25);
+  if(!sharedCarriageBlock(from,to)||from===to)return 0;
+  return 15+Math.floor(Math.max(0,Math.abs(worldNumber(from)-worldNumber(to))-10)*25/39);
 }
 export const cleanStations=ids=>Array.isArray(ids)?carriageStationIds.filter(id=>ids.includes(id)||
   ids.some(old=>migratedStations[old]===id)):[];

@@ -67,6 +67,8 @@ export function paintRadar(c,{region,layout,localLayout=layout,hero,units=[],all
     c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill();
   }
   for(const portal of region.portals)marker(portal,'#ffd58a',3);
+  for(const facility of localLayout.facilities??[])marker(facility.anchor,facility.kind==='airship'?'#cab4ff':'#78e4ff',3.3);
+  if(localLayout.station)marker(localLayout.station.post,'#e7a86d',3);
   for(const npc of localLayout.npcs??[])marker(npc,'#93f19a',2.4);
   for(const npc of fieldNpcs)marker(npc,'#f4c678',3);
   for(const node of resources)marker(node,'#caaf76',1.5);
@@ -81,7 +83,7 @@ export function paintRadar(c,{region,layout,localLayout=layout,hero,units=[],all
   for(const unit of unitsVisible){const tier=monsterTier(unit);if(tier!==MonsterTier.NORMAL)enemy(positionAt(unit,now),tier);}
   if(overview)for(const row of bossRoster)if(row.point&&row.seconds>0)enemy(row.point,row.tier,true);
   for(const ally of allies)if(ally.hp!==0)marker(ally.position??ally,'#6bd6ff',2.5);
-  marker(hero,'#fff8cb',3);
+  if(hero)marker(hero,'#fff8cb',3);
   return {iso,camera};
 }
 

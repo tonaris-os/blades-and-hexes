@@ -89,6 +89,7 @@ try{
   phone=await chromium.launchPersistentContext('',{executablePath:process.env.XUANCHAO_CHROME,
     viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   const page=phone.pages()[0]??await phone.newPage();
+  await page.addInitScript(()=>{Math.random=()=>.81;});
   const errors=[],badResponses=[];
   page.on('pageerror',error=>errors.push(error.message));
   page.on('response',response=>{if(response.status()>=400)badResponses.push(response.url()+' '+response.status());});
@@ -132,6 +133,15 @@ try{
   await page.locator('#hero-stats-open').tap();
   assert.match(await page.locator('[data-stat-milestone="vit"]').textContent(),/基礎 18.*每級 HP \+3.*下階 25/);
   await page.locator('#hero-stats form button').tap();
+  await page.evaluate(async assets=>{
+    const {SaveManager}=await import(assets+'map-save.js');
+    const session=new SaveManager(localStorage).open(1);
+    session.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:300,bag:[]}));
+    session.dismissTutorial();
+  },region);
+  await page.goto(origin+'/play/refresh#play-1');
+  await page.reload();
+  await page.waitForFunction(()=>document.getElementById('region-name').textContent==='潮汐港鎮・萬國樞紐');
   await page.locator('#hud-drawer-toggle').tap();
   assert.ok(await page.locator('#hud-drawer #hud-settings-open').isVisible());
   assert.equal(await page.locator('#hud-drawer #balance-version').count(),1);
@@ -143,10 +153,24 @@ try{
   await page.locator('#atlas-civilizations summary').tap();
   await page.locator('#atlas-search').fill('維齊洛波奇特利');
   assert.equal(await page.locator('#atlas-results [data-region]').count(),1);
-  assert.equal(await page.locator('#atlas-results button').getAttribute('data-boss-tier'),'WORLD_BOSS');
+  assert.equal(await page.locator('#atlas-results [data-region]').getAttribute('data-boss-tier'),'WORLD_BOSS');
+  await page.locator('[data-preview-map="pantheon-200"]').tap();
+  await page.locator('#region-map-title').waitFor();
+  assert.equal(await page.locator('#region-map-title').textContent(),'200 萬神終焉祭壇');
+  assert.match(await page.locator('#radar-boss-roster').textContent(),/奧西里斯/);
+  await page.getByRole('button',{name:'關閉區域地圖'}).tap();
   await page.locator('#atlas-search').fill('002');
   await page.locator('[data-region="pantheon-002"]').tap();
-  await page.waitForFunction(()=>document.getElementById('region-name').textContent.startsWith('002 青苔淺灘'),undefined,{timeout:30000});
+  await page.locator('#carriage-dialog').waitFor({state:'visible',timeout:15000});
+  assert.equal(await page.locator('#carriage-title').textContent(),'遠洋三桅帆船');
+  assert.equal(await page.locator('#carriage-stations [data-station="core-bamboo"]').getAttribute('aria-pressed'),'true');
+  assert.equal(await page.locator('#npc-teleport,#bookmark-confirm,#carriage-express').count(),0);
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')).gold),300);
+  await page.locator('#travel-charter').tap();
+  await page.waitForFunction(()=>document.getElementById('region-name').textContent==='遠洋三桅帆船',undefined,{timeout:10000});
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')).gold),225);
+  await page.waitForFunction(()=>document.querySelector('#travel-progress').value>.15,undefined,{timeout:8000});
+  await page.waitForFunction(()=>document.getElementById('region-name').textContent.startsWith('002 青苔淺灘'),undefined,{timeout:35000});
   await page.waitForFunction(()=>document.querySelector('#hero-skill-bar [data-skill-slot="1"]')?.getAttribute('aria-label')==='迴旋盾擊');
   assert.equal(await page.locator('#hero-skill-bar [data-skill-slot]:disabled').count(),5);
   await portraitDimensions(page);

@@ -227,7 +227,7 @@
             <button type="button" data-combat-supply="hp" aria-label="快捷 HP 藥水"><canvas width="32" height="32" data-glyph="potion" data-ink="#f2a08f" aria-hidden="true"></canvas><span>HP</span></button>
             <button type="button" data-combat-supply="mp" aria-label="快捷 MP 藥水"><canvas width="32" height="32" data-glyph="potion" data-ink="#96cbf7" aria-hidden="true"></canvas><span>MP</span></button>
             <button type="button" data-combat-supply="return_scroll" aria-label="回城卷軸"><canvas width="32" height="32" data-glyph="tome" aria-hidden="true"></canvas><span>回城</span></button>
-            <button type="button" data-combat-supply="blink_scroll" aria-label="瞬間移動卷軸"><canvas width="32" height="32" data-glyph="exit" aria-hidden="true"></canvas><span>瞬移</span></button>
+            <button type="button" data-combat-supply="blink_scroll" aria-label="隨機瞬移卷軸"><canvas width="32" height="32" data-glyph="exit" aria-hidden="true"></canvas><span>瞬移</span></button>
             <button type="button" data-combat-supply="swift_draught" aria-label="加速藥水"><canvas width="32" height="32" data-glyph="potion" data-ink="#b7e4a2" aria-hidden="true"></canvas><span>加速</span></button>
             <button type="button" data-combat-supply="buff" aria-label="長冷卻增益"><canvas width="32" height="32" data-glyph="stats" aria-hidden="true"></canvas><span>增益</span></button>
             <button type="button" data-combat-supply="roll" aria-label="快捷翻滾"><canvas width="32" height="32" data-glyph="roll" aria-hidden="true"></canvas><span>翻滾</span></button>
@@ -248,15 +248,16 @@
       </section>
       <div id="map-fade" aria-hidden="true" hidden></div>
       <div id="return-channel" hidden>
-        <label for="return-progress">回城卷軸 · 傳送中</label><progress id="return-progress" max="1" value="0"></progress>
+        <label for="return-progress" id="travel-scroll-label">卷軸讀條</label><progress id="return-progress" max="1" value="0"></progress>
         <button id="cancel-return" type="button">取消</button>
       </div>
       <p id="hero-weight-warning" role="status" hidden></p>
       <p id="npc-broadcast" role="status" hidden></p>
       <p id="carriage-notice" role="status" hidden></p>
-      <section id="carriage-hud" aria-label="商隊旅程" hidden>
+      <section id="carriage-hud" aria-label="載具旅程" hidden>
         <div><strong id="carriage-hud-title"></strong><small id="carriage-hud-detail"></small>
-        <progress id="carriage-hp" aria-label="馬車生命" max="1" value="1" hidden></progress></div>
+        <progress id="travel-progress" aria-label="旅程進度" max="1" value="0"></progress>
+        <progress id="carriage-hp" aria-label="載具生命" max="1" value="1" hidden></progress></div>
         <button type="button" id="carriage-retry" hidden>重試領取</button>
         <button type="button" id="carriage-dismount">跳下馬車</button>
       </section>
@@ -573,8 +574,7 @@
       <p id="bookmark-status" class="loot-feedback" role="status"></p>
       <div class="bookmark-actions">
         <button id="bookmark-remove" type="button" disabled>刪除選取地點</button>
-        <button id="bookmark-cancel" type="button" hidden>返回背包</button>
-        <button id="bookmark-confirm" type="button" hidden disabled>確認傳送</button>
+        <button id="bookmark-walk" type="button" disabled>步行前往</button>
       </div>
     </section>
     <section id="loot-rates" aria-label="掉落率" hidden>
@@ -613,17 +613,18 @@
     <form method="dialog"><button type="submit" autofocus>關閉</button></form>
   </dialog>
   <dialog id="carriage-dialog" class="trade-dialog carriage-dialog" aria-labelledby="carriage-title">
-    <header class="trade-heading"><div><p>驛站車伕 · 成吉思・老車輪</p><h2 id="carriage-title">《萬神紀元：刃與咒》群島驛站路線圖</h2></div>
+    <header class="trade-heading"><div><p id="travel-agent"></p><h2 id="carriage-title">群島交通</h2></div>
       <form method="dialog"><button aria-label="關閉驛站路線圖">×</button></form></header>
     <p id="carriage-wallet"></p>
-    <nav id="carriage-stations" aria-label="五大驛站"></nav>
+    <nav id="carriage-stations" aria-label="可搭乘路線"></nav>
     <p id="carriage-fare"></p>
     <p id="carriage-lock-note"></p>
     <div class="carriage-choices">
-      <button type="button" id="carriage-express">極速直達<small>付費快車</small></button>
-      <button type="button" id="carriage-free">商隊巡迴<small>免費實景搭乘</small></button>
+      <button type="button" id="travel-board"></button>
+      <button type="button" id="travel-charter" hidden>包船開航</button>
     </div>
     <p id="carriage-order" class="trade-feedback" role="status"></p>
+    <button type="button" id="travel-walk">沿道路步行</button>
   </dialog>
   <dialog id="auction-dialog" class="trade-dialog" aria-labelledby="auction-title">
     <header class="trade-heading">
@@ -753,19 +754,6 @@
         </div>
       </div>
       <p id="warehouse-status" class="shop-status" role="status"></p>
-      <button type="button" id="warehouse-visit-teleporter">前往傳送師</button>
-    </section>
-    <section id="npc-teleport" aria-labelledby="teleport-title" hidden>
-      <div class="shop-heading">
-        <h3 id="teleport-title">城鎮傳送</h3>
-        <p>潮紋幣 <strong id="teleport-wallet">0</strong></p>
-      </div>
-      <div id="teleport-destinations" aria-label="傳送目的地"></div>
-      <div class="shop-order teleport-order">
-        <span id="teleport-quote"></span>
-        <button type="button" id="teleport-confirm" disabled>確認傳送</button>
-      </div>
-      <p id="teleport-status" class="shop-status" role="status"></p>
     </section>
     <form method="dialog"><button id="npc-close" autofocus>結束對話</button></form>
   </dialog>

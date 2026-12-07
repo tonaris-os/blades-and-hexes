@@ -23,7 +23,7 @@ const rows=[
   ['alchemy','bestiary','獵魔弱點圖鑑','對精英及各級首領傷害','hunter',.02,.15],
   ['alchemy','compass','尋寶羅盤校準','掉寶機率與打怪金幣','loot',.03,.25],
   ['alchemy','crystal','經驗結晶提煉','打怪經驗值','xp',.03,.20],
-  ['logistics','pass','驛站貴賓通行證','馬車與傳送費用折扣','fare',.05,.50],
+  ['logistics','pass','驛站貴賓通行證','馬車、帆船與飛船票價折扣','fare',.05,.50],
   ['logistics','pack','隨身行囊擴容','背包格數','slots',10,50,'flat'],
   ['logistics','auction','遠程拍賣終端','野外拍賣行','remoteAuction',1,1,'switch'],
   ['logistics','salvage','自動分解過濾器','掛機拾取時分解白／綠裝','autoSalvage',1,1,'switch'],

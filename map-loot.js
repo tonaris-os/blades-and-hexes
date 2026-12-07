@@ -181,6 +181,10 @@ export function rollLoot(mob,random=Math.random,regionId="",roleId,luck=0,pity=n
     mob.family==='beast'?'beast_fang':mob.family==='crawler'?'crawler_shell':null;
   const researchMaterialRate={normal:.025,elite:.09,small:.16,grand:.23,world:.35}[tier];
   if(researchMaterial&&random()<researchMaterialRate*(1+research))result.push({id:researchMaterial,rarity:'common',level:1,quantity:1});
+  if(random()<(tier==='normal'?.016:.07)*dropMultiplier)
+    result.push({id:random()<.5?'return_scroll':'blink_scroll',rarity:'common',level:1,quantity:1});
+  if(level>=16&&tier!=='normal'&&random()<.025*dropMultiplier)
+    result.push({id:'expedition_pass',rarity:'common',level:1,quantity:1});
   return result;
 }
 
@@ -537,14 +541,33 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       try{accountVault.commitCarriageTravel(draft,to,at);state=draft;revision++;return 'success';}
       catch{return 'storage';}
     },
-    awardCarriageEscort(id){
+    awardCarriageEscort(id,kind='carriage'){
       if(!validEscortId(id))return 'invalid';
       const result=changeMarket(draft=>{
         if(draft.escortReceipts.includes(id))return {status:'known'};
+        const reward=kind==='carriage'?'carriage_gift':kind==='airship'?'enchant_weapon':'sailor_cache';
+        const add=(item,quantity)=>grantItem(draft.bag,item,quantity);
+        if(!lootItems[reward])return {status:'invalid'};
         draft.escortReceipts=[...draft.escortReceipts.slice(-47),id];
-        grantItem(draft.bag,'carriage_gift',1);return {status:'success'};
+        add(reward,1);
+        if(kind==='carriage')draft.wallet=Math.min(maxCoinBalance,draft.wallet+24);
+        else if(kind==='airship')add(random()<.5?'primordial_mithril':'fire_crystal',2);
+        else add(random()<.7?'moonlit_silver_ore':'sea_chart',1);
+        if(bagWeight(draft.bag)>capacityAt()&&bagWeight(draft.bag)>bagWeight(state.bag))return {status:'weight'};
+        return {status:'success'};
       });
       return result.status==='known'?'success':result.status;
+    },
+    openSailorCache(){
+      return changeMarket(draft=>{
+        if(!draft.bag.some(item=>item.id==='sailor_cache'))return {status:'empty'};
+        const roll=random(),id=roll<.55?'moonlit_silver_ore':roll<.90?'sea_chart':'expedition_pass';
+        const quantity=id==='moonlit_silver_ore'?3:1;
+        spendItems(draft.bag,id=>id==='sailor_cache',1);
+        grantItem(draft.bag,id,quantity);
+        if(bagWeight(draft.bag)>capacityAt())return {status:'weight'};
+        return {status:'success',id,quantity};
+      });
     },
     openCarriageGift(){
       return changeMarket(draft=>{

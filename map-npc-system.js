@@ -7,13 +7,22 @@ export const harborServices=Object.freeze({
   merchant:{name:'波卡洪塔斯・海風',title:'雜貨商',culture:'powhatan',origin:'波瓦坦草藥與貿易商',mark:'錢',reply:'出港前補好藥水與卷軸。我也有三本你的職業初階秘傳。'},
   healer:{name:'尼可・勒梅・星塵',title:'秘術煉金師',culture:'medieval',origin:'歐洲中世紀煉金術師',mark:'✦',reply:'我能重鑄裝備詞綴、調配藥水，也收換心法殘頁。'},
   warehouse:{name:'沈萬三・金庫',title:'倉庫管理員',culture:'east',origin:'東方商幫掌櫃',mark:'箱',reply:'同一帳號的四個角色，都能在這裡存取共用倉庫。'},
-  teleporter:{name:'羽蛇祭司・魁札爾',title:'潮汐傳送師',culture:'mexica',origin:'阿茲特克／瑪雅星門祭司',mark:'門',reply:'選擇已解鎖的區域，我會開啟潮汐傳送陣。'},
+  route_keeper:{name:'羽蛇祭司・魁札爾',title:'群島航路司',culture:'mexica',origin:'中美洲航路守望者',mark:'航',reply:'南碼頭有東亞與歐洲航班。往黑曜火山或深淵前哨，請到中央高塔搭飛船。'},
   researcher:{name:'奧古斯都・亞歷山大',title:'首席研究員',culture:'medieval',origin:'羅馬與亞歷山大圖書館學者',mark:'研',reply:'帶回群島各地的素材，替帳號角色解鎖永久研究成果。'},
   confessor:{name:'阿努比斯使者・瑪特',title:'萬國祭壇／贖罪祭司',culture:'egypt',origin:'古埃及秤心審判官',mark:'秤',reply:'萬國祭壇可祈禱補充活力。若你的正義為負，也可在此捐獻贖罪。'},
   auction:{name:'美第奇・金算盤',title:'拍賣行總管',culture:'medieval',origin:'文藝復興銀行家',mark:'秤',reply:'群島各地的貨在這裡買賣。寄售成功後，記得回來領款。'},
 });
 export const carterProfile={name:'成吉思・老車輪',title:'驛站車伕',culture:'steppe',origin:'歐亞草原驛站使者',mark:'車'};
 export const blackMarketProfile={name:'黑鬍子・灰帆',title:'黑市走私商',culture:'atlantic',origin:'加勒比海與大西洋海盜',mark:'錢'};
+export function transportNpc(kind,region){
+  if(kind==='ship')return region==='core-crypt'?
+    {name:'黑鬍子・灰帆',title:'遠洋船長',culture:'atlantic',mark:'帆'}:
+    {name:'鄭和船隊領航員',title:'遠洋領航員',culture:'east',mark:'帆'};
+  if(kind==='airship')return region==='core-harbor'?
+    {name:'阿黛拉・星輪',title:'煉金機械師',culture:'medieval',mark:'翼'}:
+    {name:'伊希切爾・星軌',title:'瑪雅星象領航員',culture:'maya',mark:'翼'};
+  return {...blackMarketProfile,title:'走私船長',mark:'帆'};
+}
 const startingBookPrices=[360,540,720];
 export function harborSkillBooks(role){
   return booksByTier.basic.filter(book=>book.role===(role?.id??role))

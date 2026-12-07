@@ -1348,7 +1348,11 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
 #carriage-hud progress {width:100%;height:6px;accent-color:#f27662;}
 #carriage-dismount,#carriage-retry {min-height:39px;padding:5px 8px;border:1px solid #dfa555;
   border-radius:5px;background:#523421;color:#fce5b7;font-size:.81rem;white-space:nowrap;}
-.game:is([data-carriage="ride"],[data-carriage="express"]) :is(.combat-panel,#hero-joystick,#minimap-toggle,#atlas-toggle,#auction-open) {visibility:hidden;}
+.game[data-carriage="aboard"] :is(.combat-panel,#hero-joystick,#minimap-toggle,#atlas-toggle,#auction-open) {visibility:hidden;}
+#travel-progress {accent-color:#a7d7d7;}
+#travel-walk {margin-top:8px;}
+.atlas-travel-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;align-items:stretch;}
+.atlas-travel-row > [data-preview-map] {padding:0 8px;font-size:12px;}
 #encounter-hud {
   position:absolute;z-index:5;top:calc(var(--hud-top) + 106px);left:50%;translate:-50% 0;
   width:min(540px,calc(100% - 32px));padding:7px 12px 6px;border:1px solid #a9655d;

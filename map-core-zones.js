@@ -2,12 +2,13 @@ import { tileFlags,ZoneFlag } from './map-isometric-tilemap.js';
 import { makeCarriageStation,atCarriageCamp } from './map-carriage-stations.js';
 import { placeTownPeople } from './map-town-npcs.js';
 import { zoneCivilizations } from './map-civilizations.js';
+import { transportFacilities,transportInfrastructure } from './map-transport-layout.js';
 
 export const coreZoneIds=['core-harbor','core-bamboo','core-crypt','core-lava','core-abyss'];
 export const mainTownId=coreZoneIds[0];
 const profiles=[
   {name:'潮汐港鎮・萬國樞紐',kind:'settlement',theme:'coast',size:92,levels:[1,60],zone:'SAFE_ZONE',
-    feature:'羽蛇星門傳送陣',terrain:'plaza',dress:'harbor'},
+    feature:'萬國航路廣場',terrain:'plaza',dress:'harbor'},
   {name:'青苔淺灘',kind:'field',theme:'forest',size:104,levels:[1,15],zone:'COMBAT_ZONE',
     feature:'百鬼水澤・翠霧塘',terrain:'meadow',dress:'bamboo',district:2,resources:['hemostatic_herb','basic_ore']},
   {name:'沉船墓灣',kind:'field',theme:'ruins',size:116,levels:[16,30],zone:'COMBAT_ZONE',
@@ -47,6 +48,7 @@ export function createCoreLayout(region){
   const fordX=map==='crypt'?mid-9:mid+15;
   const key=(x,y)=>x+','+y;
   const cached=new Map(), layoutNpcs=new Map(), roads=[];
+  const facilities=transportFacilities(region);
   for(const portal of region.portals)roads.push(portal);
   function onRoad(x,y){
     const dx=x-mid,dy=y-mid;
@@ -59,6 +61,8 @@ export function createCoreLayout(region){
     const road=onRoad(x,y), landmark=region.landmarks[0];
     let terrain=core.terrain,prop=null,blocked=false,bridge=null,shallow=false;
     if(x<1||y<1||x>=width-1||y>=height-1)return border;
+    const infrastructure=transportInfrastructure(facilities,spawn,x,y);
+    if(infrastructure)return {...infrastructure,flags:tileFlags(infrastructure,core.zone)};
     if(map==='harbor'){
       const shore=x<mid-12+Math.round(Math.sin(y*.12)*2);
       const quay=Math.abs(dy)<=1||x>=mid-27&&Math.abs(dy)<=3||x>=mid-23&&Math.abs(dy-10)<=1;
@@ -125,7 +129,14 @@ export function createCoreLayout(region){
       if(biome==='sunken'&&!road&&!plaza&&!blocked&&Math.abs(dy-11)<3){terrain='shallow-water';shallow=true;}
     }
     if(x===landmark.x&&y===landmark.y){prop=null;blocked=false;terrain='stone';}
-    if(roads.some(portal=>portal.x===x&&portal.y===y)){prop=null;blocked=false;terrain='stone';}
+    const causeway=roads.find(portal=>portal.mode==='landbridge'&&Math.abs(x-portal.x)+Math.abs(y-portal.y)<=2&&
+      (['north','south'].includes(portal.direction)?x===portal.x:y===portal.y));
+    if(causeway){
+      prop=null;blocked=false;terrain='timber';
+      bridge=['north','south'].includes(causeway.direction)?'y':'x';
+    }else if(roads.some(portal=>portal.x===x&&portal.y===y)){
+      prop=null;blocked=false;terrain='stone';
+    }
     const elevation=road||safe||blocked||shallow?0:Math.max(0,Math.min(5,Math.hypot(dx,dy)*.13-2));
     const cell={terrain,prop,blocked,height:elevation,bridge,shallow};
     return {...cell,flags:tileFlags(cell,core.zone)};
@@ -138,10 +149,12 @@ export function createCoreLayout(region){
     return cached.get(id);
   }
   const {npcs,workers}=safe?placeTownPeople(region,raw,(x,y)=>onRoad(x,y)||raw(x,y).bridge):{npcs:[],workers:[]};
+  npcs.push(...facilities.map(facility=>facility.npc));
   const station=makeCarriageStation(region,raw,[...npcs,...workers]);
   if(station)npcs.push(station.carter);
   for(const npc of [...npcs,...workers])layoutNpcs.set(key(npc.x,npc.y),npc);
-  const isSafeArea=(x,y)=>safe||atCarriageCamp(station,x,y);
+  const isSafeArea=(x,y)=>safe||atCarriageCamp(station,x,y)||facilities.some(({kind,anchor})=>
+    kind!=='smuggler'&&Math.abs(anchor.x-x)<=3&&Math.abs(anchor.y-y)<=2);
   const flagsAt=(cell,x,y)=>tileFlags(cell,core.zone,isSafeArea(x,y));
   function getCell(x,y){
     x=Math.floor(x);y=Math.floor(y);
@@ -155,7 +168,7 @@ export function createCoreLayout(region){
       raw(lx,ly+1).height*(1-xf)*yf+raw(lx+1,ly+1).height*xf*yf;
   };
   return {width,height,getCell,getHeight,getFlags:(x,y)=>flagsAt(getCell(x,y),x,y),
-    getNaturalTerrain:(x,y)=>getCell(x,y).terrain,isSafeArea,npcs,workers,station,
+    getNaturalTerrain:(x,y)=>getCell(x,y).terrain,isSafeArea,npcs,workers,station,facilities,
     walks:['bamboo','crypt'].includes(map)?[[{x:fordX-3,y:mid},{x:fordX+3,y:mid}]]:[],
     waypoints:region.landmarks,bossAnchors:region.landmarks,
     terrainOriginX:0,terrainOriginY:0};
