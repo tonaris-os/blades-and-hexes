@@ -428,6 +428,32 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
   border-radius: 4px; font-size: 11px; line-height: 15px; font-weight: 800;
 }
 .hero-hud-readouts { min-width: 0; display: grid; gap: 4px; }
+.hero-hud-identity { display:flex; align-items:center; justify-content:space-between; gap:3px; min-width:0; }
+#hero-hud-cp {
+  flex:none; padding:0 4px; min-height:0; line-height:14px; border-radius:3px;
+  color:#ffdf9a; border:1px solid #a9874d; background:#302419; font:700 10px/14px system-ui; white-space:nowrap;
+}
+[data-portrait] #hero-hud-cp { padding:0 2px; font-size:9px; line-height:12px; }
+#hero-power-details { margin:8px 0; padding:8px 10px; border:1px solid #806940; border-radius:5px; background:#29241c; }
+#hero-power-details summary { color:#ffe1a0; font-weight:750; cursor:pointer; }
+#hero-power-details p { color:#d0bd9c; font-size:11px; margin-top:5px; }
+#hero-power-breakdown { margin:5px 0 0; }
+#hero-power-breakdown div { display:flex; justify-content:space-between; gap:8px; padding-block:2px; font-size:12px; }
+#hero-power-breakdown dd { text-align:end; font-variant-numeric:tabular-nums; margin:0; color:#ffde97; }
+#combat-power-toast {
+  position:fixed; inset:clamp(108px,20dvh,185px) 8px auto; margin:0 auto; width:max-content;
+  max-width:calc(100vw - 16px); border:1px solid #c49a52; border-radius:6px;
+  color:#ffdb98; background:#211b14f2; padding:6px 9px; font:700 12px/1.4 system-ui;
+  box-shadow:0 3px 18px #151009a0; pointer-events:none; text-align:center; z-index:100;
+}
+#combat-power-toast strong {color:#c4ef9d;}
+#combat-power-toast:popover-open {animation:power-rise 230ms ease-out both;}
+@keyframes power-rise {from {opacity:0;transform:translateY(9px);}to {opacity:1;transform:translateY(0);}}
+@media (prefers-reduced-motion:reduce) { #combat-power-toast:popover-open {animation:none;} }
+.map-cp-rating {display:block;color:#e7d3a6;font-size:11px;line-height:1.4;font-variant-numeric:tabular-nums;}
+#region-map-cp:not([hidden]) {display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:4px;}
+.siege-power-assessment {margin:4px 0;color:#e7d3a6;font-size:12px;font-variant-numeric:tabular-nums;}
+.power-warning {color:#ff9e75;}
 #combat-role {
   color: #ffebc5; font-size: clamp(11px, 2.8vw, 14px); font-weight: 750;
   text-overflow: ellipsis; white-space: nowrap; overflow: hidden;

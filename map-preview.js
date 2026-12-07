@@ -1,4 +1,4 @@
-import { ZoneManager,ReturnChannel,routeThroughPortals,transportNavigation } from './map-zone-manager.js';
+import { ZoneManager,ReturnChannel,routeThroughPortals,transportNavigation,zoneCombatPower } from './map-zone-manager.js';
 import { worldBossMapId } from './map-world-regions.js';
 import { ZoneSpawnRegistry,bossMapIds,pantheonWorldBosses } from './map-zone-spawn-registry.js';
 import { civilizations } from './map-civilizations.js';
@@ -203,6 +203,7 @@ const skillLoadouts=createSkillLoadouts(localSave,(role,id)=>loot.knowsSkill(rol
 let npcXpFor=()=>0,gearFor=()=>undefined,tomesFor=()=>null, manualsFor=()=>({}), skillRank=()=>0, resetReceiptFor=()=>0, payForReset=()=>({status:'funds'}),hardStats=()=>({alignment:0}),haste=()=>0;
 const progression=createHeroProgression(localSave,id=>manualsFor(id),(role,id)=>skillRank(role,id),{
   alignmentFor:()=>hardStats().alignment,hasteFor:()=>haste(),weaknessFor:()=>Date.now()<soulWeaknessUntil,
+  researchLevelsFor:()=>cachedResearch?.accountResearchLevels,
   minimumTomeLevel:sandbox?35:0,researchFor:()=>activeResearch,npcXpFor:id=>npcXpFor(id),gearFor:id=>gearFor(id),tomesFor:id=>tomesFor(id),receiptFor:id=>resetReceiptFor(id),payReset:(id,method,receipt)=>payForReset(id,method,receipt),
 });
 let heroRole = defaultHeroRole;
@@ -349,7 +350,16 @@ const researchLab=mountResearchLab({loot,available:()=>Boolean(slotSession&&regi
 researchButton.addEventListener('click',researchLab.open);
 let bossOption, grandOption, worldOption, rosterTimer, rosterKey = '';
 const attackButton = byId('combat-attack'), huntButton=byId('combat-auto');
-const syncPlayerHud=mountPlayerHud(paintHeroPortrait);
+const paintPlayerHud=mountPlayerHud(paintHeroPortrait);
+let shownPower;
+function syncPlayerHud(role,profile,...vitals){
+  paintPlayerHud(role,profile,...vitals);
+  heroStats.refreshStatus(profile);
+  const power=profile.combatPower?.total;
+  if(power===shownPower)return;
+  shownPower=power;
+  updatePowerWarnings(atlasResults,power);
+}
 const huntPreferences=loadHuntPreferences(localSave);
 const avoidMajor=byId('auto-avoid-major');
 avoidMajor.checked=huntPreferences.avoidMajorBosses;
@@ -1662,6 +1672,21 @@ function coreZoneLabel(zone){
   return levels+' · '+types[config.zone];
 }
 
+const cpText=value=>value.toLocaleString('zh-TW');
+function updatePowerWarnings(container,power){
+  for(const label of container.querySelectorAll('[data-cp-required]')){
+    label.classList.toggle('power-warning',power<Number(label.dataset.cpRequired));
+  }
+}
+function mapPowerLabel(rating,power,title){
+  const label=document.createElement('small');
+  label.textContent=title+' '+cpText(rating)+' CP';
+  label.dataset.cpRequired=rating;
+  label.className='map-cp-rating';
+  if(power<rating)label.classList.add('power-warning');
+  return label;
+}
+
 function legacyCanopy(prop){
   if(/tree|oak|pine|palm|cypress|birch|house/.test(prop))return {width:/house/.test(prop)?104:72,height:145,cut:53};
   if(prop==='town-center'||prop==='capital-keep')return {width:132,height:180,cut:70};
@@ -1762,6 +1787,19 @@ function drawRegionBossRadar(){
       seconds:Math.max(0,Math.ceil((slot.readyAt-stamp)/1000)),hp:Number(!slot.readyAt||slot.readyAt<=stamp)}))}:radarData(time,true);
   if(!inspectedMap)combat?.observeCarriageTravel(displayedPlayer(time),time);
   paintRadar(regionRadarCanvas.getContext('2d'),data);
+  const recommendation=zoneCombatPower(data.region), readout=byId('region-map-cp');
+  if(readout&&readout.dataset.region!==data.region.id){
+    readout.dataset.region=data.region.id;
+    readout.hidden=!recommendation;
+    readout.replaceChildren();
+    if(recommendation){
+      readout.append(mapPowerLabel(recommendation.field,shownPower,'野外建議'));
+      for(const [tier,rating] of Object.entries(recommendation.bosses)){
+        readout.append(mapPowerLabel(rating,shownPower,MonsterTierConfig[tier].label+'建議'));
+      }
+    }
+  }
+  if(readout)updatePowerWarnings(readout,shownPower);
   const rows=byId('radar-boss-roster');
   rows.replaceChildren(...data.bossRoster.map(row=>{
     const line=document.createElement('p'),title=document.createElement('strong');
@@ -2171,7 +2209,6 @@ function refreshCombatPanel(now) {
     status.textContent = seconds ? rank + '重生倒數 ' + formatBossWait(seconds) :
       engaged ? rank + '反擊中' : trail ? rank + '在場・受到攻擊才會反擊' : '搜尋首領蹤跡中';
   }
-  heroStats.refreshStatus(hero.profile);
   syncPlayerHud(heroRole,hero.profile,hero.hp,combat.skills.mp,
     [playerStates[0],hero.resting?'坐下休息':'',boons.at(-1)??(['taoist','hexer'].includes(heroRole.id)?(heroRole.id==='taoist'?'殭屍 ':'小鬼 ')+combat.skills.summons.length+' / '+combat.skills.summonCapacity:'')].filter(Boolean).join(' · '));
   if (target&&updateTargetBar) {
@@ -2207,7 +2244,6 @@ function refreshHeroLoadout(){
   if(townVitals)adoptTownRole(profile);
   syncPlayerHud(heroRole,profile,combat?.player.hp??Math.floor(townVitals?.hp??profile.maxHp),
     combat?.skills.mp??Math.floor(townVitals?.mp??profile.maxMp));
-  heroStats.refreshStatus(profile);
   flushCharacter();
   requestFrame();
 }
@@ -2215,7 +2251,10 @@ function refreshHeroLoadout(){
 function learnTome(item){
   if(combat?.player.hp===0)return '復活後可收錄典籍。';
   const result=loot.learnTome(item.tomeId);
-  if(result.status==='success')return '已收錄 '+item.name+'。';
+  if(result.status==='success'){
+    refreshHeroLoadout();
+    return '已收錄 '+item.name+'。';
+  }
   return {known:'這本典籍已收錄。',missing:'背包中沒有這本典籍。',storage:'目前無法儲存收錄結果。'}[result.status]??'目前無法收錄。';
 }
 
@@ -2241,9 +2280,8 @@ function upgradeSkill(id,key=null){
   const before=loot.skillProgress(heroRole.id,id)?.rank;
   const result=loot.upgradeSkill(heroRole.id,id,key);
   if(result==='success'){
-    combat?.refreshStats();
+    refreshHeroLoadout();
     const rank=loot.skillProgress(heroRole.id,id).rank;
-    requestFrame();
     return before?'技能已升到 Lv.'+rank+'。':'已領悟技能 Lv.1。';
   }
   if(result==='trained')return '已研讀同名書，熟練度 +'+duplicateBookPractice+'。';
@@ -2992,6 +3030,11 @@ function renderAtlas() {
       const label=document.createElement('small');label.className='atlas-small-boss';
       label.textContent=current.id===worldBossMapId?'三大世界首領輪替':leader.name+' · Lv.'+leader.level;
       name.append(label);
+    }
+    const recommendation=zoneCombatPower(current);
+    if(recommendation){
+      name.append(mapPowerLabel(recommendation.field,shownPower,'野外建議'));
+      if(tier)name.append(mapPowerLabel(recommendation.bosses[tier],shownPower,MonsterTierConfig[tier].label+'建議'));
     }
     const row=document.createElement('div'), preview=document.createElement('button');
     row.className='atlas-travel-row';

@@ -1,9 +1,12 @@
-import { passiveEffectsFor } from './map-hero-skills.js';
+import { passiveEffectsFor,passivesFor,skillsFor,starterSkillsFor } from './map-hero-skills.js';
 import { manualBonuses } from './map-skill-manuals.js';
 
-import { tomeBonuses } from './map-universal-tomes.js';
-import { equipmentBonus,mythicPolymorph } from './map-equipment-system.js';
+import { allTomes,tomeBonuses,tomeMaxRank } from './map-universal-tomes.js';
+import { EquipmentRarity,equipmentBonus,gearTemplate,mythicPolymorph,tierOf } from './map-equipment-system.js';
+import { maxEnchant,safeEnchant } from './map-equipment-rules.js';
 import { equipmentAppearance } from './map-equipment-appearance.js';
+import { poiseLimit } from './map-combat-mechanics.js';
+import { ResearchTechRegistry,researchMaxLevel } from './map-research.js';
 import { deathConsequence, vitalityBonus } from './map-dev08.js';
 import { classMoveFactors,hasteBonus,movementFactor } from './map-hero-movement.js';
 import { resurrectionPenalty } from './map-sanctuary.js';
@@ -303,8 +306,48 @@ export function heroExpReward(mob, level) {
   return Math.max(1,Math.round((18+mob.level*3.3)*(tierXP[tier]??(mob.rank==='boss'?tierXP.small:1))*modifier));
 }
 
+function cpRank(value,cap){
+  return Number.isFinite(value)?clamp(Math.floor(value),0,cap):0;
+}
+
+export function heroCombatPower(role,profile,{loadout,rankAt=()=>0,library,researchLevels}={}){
+  const {milestones}=profile;
+  const attributes=heroStatKeys.reduce((sum,key)=>sum+profile.attributes[key],0);
+  const seen=new Set();
+  let gear=0;
+  for(const item of Object.values(loadout??{})){
+    const rarity=Object.hasOwn(EquipmentRarity,item?.rarity)?EquipmentRarity[item.rarity]:null;
+    if(!rarity||item.durability===0||!gearTemplate(item?.id)||seen.has(item.uid??item))continue;
+    seen.add(item.uid??item);
+    const enchant=cpRank(item.enchant,maxEnchant), safe=safeEnchant(item);
+    gear+=(tierOf(item).tier*55+enchant*15+Math.max(0,enchant-safe)*30+Math.max(0,enchant-6)*25)*rarity.multiplier;
+  }
+  const starters=new Set(starterSkillsFor(role).map(skill=>skill.id));
+  const skillRanks=skillsFor(role).reduce((sum,skill)=>sum+Math.max(Number(starters.has(skill.id)),cpRank(rankAt(skill.id),10)),0);
+  const passiveRanks=passivesFor(role).reduce((sum,skill)=>sum+cpRank(rankAt(skill.id),5),0);
+  const tomeRanks=allTomes.reduce((sum,tome)=>sum+cpRank(library?.unlockedTomes?.[tome.id],tomeMaxRank),0);
+  const technologyRanks=Object.keys(ResearchTechRegistry).reduce((sum,id)=>sum+cpRank(researchLevels?.[id],researchMaxLevel),0);
+  const physicalCritical=role.id==='alchemist'?profile.throwCritical:profile.critical;
+  const critical=profile.attackType==='magic'?profile.magicCritical*800+physicalCritical*300:
+    physicalCritical*800+profile.magicCritical*300;
+  const polymorph=profile.polymorph?2500:0;
+  const parts={
+    attributes:Math.round(profile.level*50+attributes*12+400*(milestones.meleeAccuracy+milestones.physicalMitigation+
+      milestones.evasion+milestones.manaReduction+milestones.statusResistance)),
+    combat:Math.round(profile.maxHp*.4+profile.maxMp*.2+(profile.physicalPower+profile.magicPower)*3.5+
+      (profile.armor+profile.magicArmor)*4+poiseLimit(role,profile)*2.5+
+      critical+(profile.attackSpeed+(profile.passives.haste??0))*600+profile.armorBreak*8+
+      Math.max(0,profile.criticalDamage-1.55)*300),
+    equipment:Math.round(gear)+polymorph,
+    skills:skillRanks*80+passiveRanks*200,
+    knowledge:tomeRanks*35+technologyRanks*25,
+  };
+  return {total:Object.values(parts).reduce((sum,value)=>sum+value,0),parts,polymorph,
+    skillRanks,passiveRanks,tomeRanks,technologyRanks};
+}
+
 export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>0,
-  {receiptFor=()=>0,payReset=()=>({status:'funds'}),tomesFor=()=>null,gearFor=()=>undefined,npcXpFor=()=>0,minimumTomeLevel=0,researchFor=()=>({}),alignmentFor=()=>0,hasteFor=()=>0,weaknessFor=()=>false}={}) {
+  {receiptFor=()=>0,payReset=()=>({status:'funds'}),tomesFor=()=>null,gearFor=()=>undefined,npcXpFor=()=>0,minimumTomeLevel=0,researchFor=()=>({}),researchLevelsFor=()=>undefined,alignmentFor=()=>0,hasteFor=()=>0,weaknessFor=()=>false}={}) {
   const cache=new Map();
   function load(id) {
     if(!cache.has(id)) {
@@ -345,8 +388,16 @@ export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>
   return {
     level(role){return load(role.id).level;},
     profile(role,equipment=gearFor(role.id),soulWeakness=weaknessFor()){
-      const profile=heroProfile(role,load(role.id),manualsFor(role.id),id=>skillRank(role.id,id),tomesFor(role.id),equipment,minimumTomeLevel,researchFor(),soulWeakness);
-      if(alignmentFor()>=10000){profile.armor+=2;profile.magicArmor+=2;profile.alignmentPotion=1.05;}
+      const state=load(role.id), manuals=manualsFor(role.id), library=tomesFor(role.id), research=researchFor();
+      const rankAt=id=>skillRank(role.id,id);
+      const stable=heroProfile(role,state,manuals,rankAt,library,equipment,minimumTomeLevel,research);
+      const profile=soulWeakness?heroProfile(role,state,manuals,rankAt,library,equipment,minimumTomeLevel,research,true):stable;
+      if(alignmentFor()>=10000){
+        stable.armor+=2;stable.magicArmor+=2;
+        if(soulWeakness){profile.armor+=2;profile.magicArmor+=2;}
+        profile.alignmentPotion=1.05;
+      }
+      profile.combatPower=heroCombatPower(role,stable,{loadout:equipment,rankAt,library,researchLevels:researchLevelsFor()});
       profile.hasteStages=hasteFor();
       const boost=hasteBonus(profile.hasteStages), passive=profile.passives.haste??0;
       profile.attackSpeed+=(1+profile.attackSpeed+passive)*boost;

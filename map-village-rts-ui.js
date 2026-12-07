@@ -1,7 +1,7 @@
 import { canAffordVillage,canPlaceVillageBuilding,createVillage,advanceVillage,hasVillageBuilding,villageBirthLevel,villageOrder,
   villagePopulation,villageSquads,villageUnitStats,villageSiegeProtection,rationSeconds,villageCenterLevel,villageBuildingUpgrade,
-  villageMonsterRange,villageTerrain,villageFieldStrike,villageSafePoint } from './map-village-rts.js';
-import { ancientHeroes,ancientHero,ancientLevel,ancientMaxHp,ancientMedals } from './map-ancient-heroes.js';
+  villageMonsterRange,villageTerrain,villageFieldStrike,villageSafePoint,villageMilitaryPower } from './map-village-rts.js';
+import { ancientHeroes,ancientHero,ancientLevel,ancientMaxHp,ancientMedals,ancientCanArm } from './map-ancient-heroes.js';
 import { soldierMedals } from './map-village-honor.js';
 import { estimateEstate,estateTax } from './map-village-estate.js';
 import { VillageScene } from './map-village-rts-art.js';
@@ -245,6 +245,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
     const [first,last]=villageMonsterRange(village);
     row('城鎮中心 Lv.'+villageCenterLevel(village),'核心安全區 · 外圍怪物 Lv.'+first+'～'+last,
       command('建築升級',()=>{selected.building=center.id;setTab('build');}));
+    territoryPowerRow();
     row('訓練村民','食物 40 · 16 秒',command('訓練',()=>issue({type:'train',kind:'villager',id:center.id}),
       {id:'village-train-villager',disabled:village.resources.food<40||pop.villagers+pop.queuedVillagers>=villageCaps.villagers||
         pop.villagers+pop.army+pop.queuedVillagers+pop.queuedArmy>=pop.housing}));
@@ -256,9 +257,14 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
           disabled:!available||!canAffordVillage(village,next.cost)||center.queue.some(q=>q.kind==='age')}));
     }
   }
+  function territoryPowerRow(){
+    const power=villageMilitaryPower(village,(ancientDirty?defense.ancient:session.ancient)?.hero);
+    row('領地總軍力 '+number(power.total),'古代英雄 '+number(power.ancient)+' · 駐軍 '+number(power.army)+' · 防禦工事 '+number(power.defenses));
+  }
   function buildingPane(){
     const structure=village.buildings.find(b=>b.id===selected.building&&!b.work);
     if(structure){
+      if(structure.kind==='center')territoryPowerRow();
       const upgrade=villageBuildingUpgrade(village,structure);
       row(villageBuildings[structure.kind].name+' · Lv.'+(structure.level??1),upgrade?
         names(upgrade.cost)+(upgrade.locked==='center'?' · 須先升級城鎮中心':upgrade.locked?' · 須達指定時代':''):'已達最高 Lv.10',
@@ -564,6 +570,13 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
       const slider=element('input');slider.type='range';slider.min='0';slider.max='20';slider.value=String(hero.guardSize);
       slider.setAttribute('aria-label','古代英雄親衛人數');slider.addEventListener('change',()=>{guardSize=slider.valueAsNumber;assign('duty',{duty:hero.duty,guardSize});});
       row('親衛軍團 '+hero.guardSize+'／20','駐守時親衛隨英雄集結。',slider);
+      const weapons=session.sharedStorage.items.filter(item=>ancientCanArm(hero,item));
+      const arms=element('select');arms.setAttribute('aria-label','古代英雄主手武器');
+      arms.append(new Option('使用原配武器',''),...weapons.map(item=>new Option(gearLabel(item,def.role),item.uid)));
+      arms.value=hero.armament?.uid??'';
+      arms.addEventListener('change',()=>assign('arm',{uid:arms.value}));
+      row('古代英雄武備',hero.armament?'共用倉庫武器 · 基礎攻擊 +'+hero.armament.power+' · 領取武器後解除加成。':
+        '可從共用倉庫選用符合英雄職業與等級的主手武器。',arms);
       row('賞賜','85 潮紋幣 · 忠誠 +12',command('賞賜',()=>assign('gift'),{disabled:loot.wallet<85}));
       row('英雄授勳',hero.medal>=3?'已滿階':'需 '+(6+hero.medal*5)+' 軍功與 '+(90+hero.medal*80)+' 潮紋幣。',
         command('授勳',()=>assign('medal'),{disabled:hero.medal>=3||hero.merit<6+hero.medal*5||loot.wallet<90+hero.medal*80}));

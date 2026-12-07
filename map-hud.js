@@ -37,11 +37,32 @@ export function mountPlayerHud(paintPortrait) {
   const get=id=>document.getElementById(id);
   const portrait=get('hero-hud-portrait'), badge=get('hero-hud-level');
   const polymorphBadge=get('hero-polymorph-status');
+  const cpBadge=get('hero-hud-cp'), toast=get('combat-power-toast');
+  const format=new Intl.NumberFormat('zh-TW');
+  const compact=new Intl.NumberFormat('zh-TW',{maximumFractionDigits:2});
   const name=get('combat-role'), hp=get('combat-hp'), hpBar=get('combat-health');
   const mp=get('combat-mana'), mpBar=get('combat-mana-bar'), effects=get('hero-hud-effects');
-  let key, roleId;
+  let key, roleId, power, toastTimer;
   return (role,profile,life=profile.maxHp,mana=profile.maxMp,condition='')=>{
     const shape=life>0?profile.polymorph?.route:undefined;
+    const nextPower=profile.combatPower?.total;
+    if(cpBadge&&Number.isFinite(nextPower)&&(power!==nextPower||roleId!==role.id)){
+      cpBadge.hidden=false;
+      cpBadge.textContent='CP '+(nextPower>=10000?compact.format(nextPower/10000)+'萬':format.format(nextPower));
+      cpBadge.title='戰力 CP '+format.format(nextPower)+' · 查看構成';
+      cpBadge.setAttribute('aria-label',cpBadge.title);
+      if(toast&&roleId===role.id&&nextPower>power){
+        const gain=document.createElement('strong');
+        gain.textContent='▲ 戰力提升 +'+format.format(nextPower-power);
+        toast.replaceChildren(gain,document.createTextNode('（當前 CP '+format.format(nextPower)+'）'));
+        toast.hidden=false;
+        toast.hidePopover?.();
+        toast.showPopover?.();
+        clearTimeout(toastTimer);
+        toastTimer=setTimeout(()=>{toast.hidePopover?.();toast.hidden=true;},2300);
+      }
+      power=nextPower;
+    }
     const nextKey=[role.id,profile.level,life,profile.maxHp,mana,profile.maxMp,condition,shape].join('|');
     if(key===nextKey)return;
     key=nextKey;

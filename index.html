@@ -170,7 +170,10 @@
           <span id="hero-polymorph-status" role="img" aria-label="神話變身中" title="神話變身中" hidden>✦</span>
         </button>
         <div class="hero-hud-readouts">
-          <p id="combat-role"></p>
+          <div class="hero-hud-identity">
+            <p id="combat-role"></p>
+            <button id="hero-hud-cp" type="button" aria-haspopup="dialog" hidden></button>
+          </div>
           <div class="hud-meter hp-meter">
             <p id="combat-hp" class="sr-only"></p>
             <progress id="combat-health" aria-label="角色生命" max="1" value="1"></progress><span aria-hidden="true"></span>
@@ -335,6 +338,7 @@
   <dialog id="region-map" aria-labelledby="region-map-title">
     <header class="loot-heading"><h2 id="region-map-title"></h2><form method="dialog"><button aria-label="關閉區域地圖">×</button></form></header>
     <p id="region-map-rule"></p>
+    <p id="region-map-cp" hidden></p>
     <details class="npc-navigation"><summary>主城 NPC 快速導航</summary><div id="radar-npc-navigation"></div></details>
     <canvas id="region-map-canvas" width="408" height="264" aria-label="點擊座標前往"></canvas>
     <div class="radar-legend"><span>◆ 傳送門</span><span>● NPC</span><span>● 隊友</span><span>● 一般</span><span>◇ 精英</span><span>骷髏 · 地圖</span><span>王冠 · 地區</span><span>龍骷髏 · 世界</span></div>
@@ -453,6 +457,11 @@
       <h2 id="hero-stats-title">角色素質</h2>
       <form method="dialog"><button type="submit" aria-label="關閉角色素質">×</button></form>
     </header>
+    <details id="hero-power-details" open>
+      <summary id="hero-power-total"></summary>
+      <dl id="hero-power-breakdown"></dl>
+      <p>戰力依常駐屬性與養成項目計算。短效增益、受傷與耗魔期間維持相同評分。</p>
+    </details>
     <div class="hero-growth-progress">
       <p id="hero-stat-points" aria-live="polite"></p>
       <p id="hero-stat-xp"></p>
@@ -883,6 +892,7 @@
     <button type="button" id="save-import">匯入角色</button>
     <p id="save-transfer-status" role="status"></p>
   </dialog>
+  <div id="combat-power-toast" role="status" popover="manual" hidden></div>
   <div role="status" class="sr-only" id="status"></div>
   <script type="module" src="./map-preview.js"></script>
 </body>

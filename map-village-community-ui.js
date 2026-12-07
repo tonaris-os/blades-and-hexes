@@ -1,7 +1,7 @@
 import { activeVillageSiege,cleanVillageNetwork,commodityName,defensiveVillageSiege,joinedVillageSiege,relations,
   villageCommodities,villageMarketOffers,villageRelation } from './map-village-network.js';
 import { academyCost,academyMaterials,militaryTechnology } from './map-village-economy.js';
-import { hasVillageBuilding,villageMorale,villageResearchQuote,villageSiegeProtection,villageUnitStats } from './map-village-rts.js';
+import { hasVillageBuilding,villageMilitaryPower,villageMorale,villageResearchQuote,villageSiegeProtection,villageUnitStats } from './map-village-rts.js';
 import { accountKey } from './map-save.js';
 import { lootItems } from './map-loot-catalog.js';
 import { passivesFor,skillsFor } from './map-hero-skills.js';
@@ -184,6 +184,15 @@ export function mountVillageCommunity({session,loot,roleAt,stats,announce,sound,
     builds.append(rowOptions(Object.entries(relations),relation(host.id),id=>run({kind:'relation',to:host.id,relation:id}),'外交關係'));
     const protection=villageSiegeProtection(host.village,seconds(Date.now()));
     const own=bridge.state();
+    const yours=villageMilitaryPower(own,session.ancient.hero), theirs=villageMilitaryPower(host.village,host.ancientHero);
+    const assessment=document.createElement('p');
+    assessment.className='siege-power-assessment';
+    const difference=yours.total<theirs.total;
+    assessment.classList.toggle('power-warning',difference);
+    assessment.textContent='對方領地總軍力 '+number(theirs.total)+' · 我方 '+number(yours.total)+
+      (difference?' · 我方低於目標軍力':'');
+    row('攻城軍力評估','古代英雄 '+number(theirs.ancient)+' · 駐軍 '+number(theirs.army)+' · 防禦工事 '+number(theirs.defenses));
+    builds.append(assessment);
     const details=protection==='truce'?truceText(host.village):protection==='novice'?'黑暗時代新手庇護。升至封建時代後開放宣戰。':
       '請在 '+titleFor(host.zone)+' 號守衛處登記，備戰 30 秒後開啟結界。'+
         (own?.truceUntil>seconds(Date.now())?' 成功宣戰會解除自己的休戰保護。':'');

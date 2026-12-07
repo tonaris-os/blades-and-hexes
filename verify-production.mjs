@@ -198,6 +198,7 @@ try{
     const {getRegion}=await import(assets+'map-world.js');
     const {createLayout}=await import(assets+'map-layout.js');
     const {createMonsterPopulation}=await import(assets+'map-monsters.js');
+    const {heroXpAt,xpCurveVersion,statLayoutVersion}=await import(assets+'map-hero-progression.js');
     const zone=getRegion('core-bamboo'), layout=createLayout(zone);
     const mob=createMonsterPopulation(zone,layout).entry.find(unit=>unit.family==='bandit')??
       createMonsterPopulation(zone,layout).entry[0];
@@ -207,12 +208,34 @@ try{
     manager.create(1,'knight','潮汐巡衛');
     const session=manager.open(1);
     session.bind(()=>({currentZoneId:zone.id,gridX:point.x,gridY:point.y}));
+    session.storage.setItem('xuanchao-role-progress-v1-knight',
+      JSON.stringify({xp:heroXpAt(2),xpCurveVersion,statVersion:statLayoutVersion,spent:[]}));
     session.dismissTutorial();
   },region);
   await portrait.goto(origin+'/#play-1');
   await portrait.reload();
   await portrait.waitForFunction(()=>document.querySelector('[data-skill-slot="1"]')?.getAttribute('aria-label')==='迴旋盾擊');
   await portraitDimensions(portrait);
+  const cpBadge=portrait.locator('#hero-hud-cp');
+  await cpBadge.tap();
+  assert.match(await portrait.locator('#hero-power-total').textContent(),/戰力 CP [\d,]+/u);
+  assert.equal(await portrait.locator('#hero-power-breakdown > div').count(),5);
+  const initialBadge=await cpBadge.textContent();
+  await portrait.getByRole('button',{name:'體質加1'}).tap();
+  await portrait.locator('#combat-power-toast:popover-open').waitFor();
+  assert.match(await portrait.locator('#combat-power-toast').textContent(),/戰力提升 \+[\d,]+/u);
+  assert.notEqual(await cpBadge.textContent(),initialBadge);
+  await portrait.getByRole('button',{name:'關閉角色素質'}).tap();
+  await portrait.locator('#hud-drawer-toggle').tap();
+  await portrait.locator('#atlas-toggle').tap();
+  await portrait.locator('#atlas-search').fill('萬神終焉祭壇');
+  const ratingRow=portrait.locator('.atlas-travel-row').filter({hasText:'萬神終焉祭壇'});
+  assert.equal(await ratingRow.locator('.map-cp-rating.power-warning').count(),2);
+  await ratingRow.getByRole('button',{name:/查看 .*地形/u}).tap();
+  await portrait.locator('#region-map[open]').waitFor();
+  assert.match(await portrait.locator('#region-map-cp').textContent(),/野外建議.*世界首領建議/u);
+  await portrait.getByRole('button',{name:'關閉區域地圖'}).tap();
+  await portrait.locator('#atlas-close').tap();
   await portrait.locator('#hud-drawer-toggle').tap();
   await portrait.locator('#hud-settings-open').tap();
   const impactMode=portrait.getByLabel('戰鬥噴血與戰場血漬特效');
@@ -748,6 +771,7 @@ try{
   assert.equal(await rts.locator('#village-map-title').textContent(),'領地邊境入口');
   await rts.locator('#village-rebuild-cooldown').waitFor({state:'visible'});
   await rts.getByLabel('選擇領地').selectOption('caravan-2');
+  assert.match(await rts.locator('.siege-power-assessment.power-warning').textContent(),/對方領地總軍力 [\d,]+ · 我方 [\d,]+/u);
   await rts.locator('#village-visit-target').tap();
   await rts.getByText('鳴砂戍團 · 中立',{exact:true}).waitFor();
   await rts.getByRole('button',{name:'購買',exact:true}).first().tap();
@@ -767,6 +791,7 @@ try{
   assert.deepEqual(founded.village.buildings.map(b=>b.kind),['center']);
   assert.equal(founded.village.units.length,1);
   await rts.locator('[data-village-tab=workers]').tap();
+  await rts.getByText(/^領地總軍力 [\d,]+$/u).waitFor();
   await rts.locator('#village-job-wood').tap();
   await rts.clock.setFixedTime(new Date(rebuildAt+38_000));
   await rts.waitForFunction(()=>+document.querySelector('#village-wood').textContent>=35);

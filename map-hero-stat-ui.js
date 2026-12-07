@@ -41,6 +41,27 @@ export function mountHeroStats({ current, progress, onSpend, beforeOpen, resourc
   const milestones=byId('hero-stat-milestones'), reset=byId('hero-stat-reset');
   const resetDetails=byId('hero-reset-details'), resetFeedback=byId('hero-reset-feedback');
   const hudLevel=byId('hero-xp-level'), hudXp=byId('combat-xp'), hudPercent=byId('hero-xp-percent'), hudBar=byId('combat-xp-bar');
+  const powerTotal=byId('hero-power-total'), powerBreakdown=byId('hero-power-breakdown');
+  const powerRows=new Map();
+  for(const [id,name] of Object.entries({attributes:'等級、六維與門檻',combat:'攻防、生存與戰鬥屬性',
+    equipment:'穿戴裝備、強化與變身',skills:'主動技能與村莊被動',knowledge:'典籍收錄與帳號研究'})){
+    if(!powerBreakdown)break;
+    const row=document.createElement('div'), title=document.createElement('dt'), value=document.createElement('dd');
+    title.textContent=name;row.append(title,value);powerBreakdown.append(row);powerRows.set(id,value);
+  }
+  let lastPowerText='';
+  function refreshPower(power){
+    if(!powerTotal||!power)return;
+    const key=[...Object.values(power.parts),power.polymorph].join('/');
+    if(lastPowerText===key)return;
+    lastPowerText=key;
+    powerTotal.textContent='戰力 CP '+fmt(power.total)+' · 構成明細';
+    for(const [id,value] of powerRows){
+      const rating=power.parts[id];
+      value.textContent=fmt(rating)+' · '+percent.format(rating/Math.max(1,power.total))+
+        (id==='equipment'&&power.polymorph?'（變身 +'+fmt(power.polymorph)+'）':'');
+    }
+  }
 
   for(let level=1;level<=maxHeroLevel;level++){
     const row=curve.insertRow();
@@ -148,6 +169,7 @@ export function mountHeroStats({ current, progress, onSpend, beforeOpen, resourc
   }
 
   function refreshStatus(profile=progress.profile(current())) {
+    refreshPower(profile.combatPower);
     const label=profile.remaining?'素質 +'+profile.remaining:'素質';
     if(button.getAttribute('aria-label')!==label){
       button.title=label;button.setAttribute('aria-label',label);
@@ -180,6 +202,7 @@ export function mountHeroStats({ current, progress, onSpend, beforeOpen, resourc
     if(!dialog.open)dialog.showModal();
   }
   button.addEventListener('click',()=>open());
+  byId('hero-hud-cp')?.addEventListener('click',()=>open());
   return {dialog,refreshStatus,open};
 }
 

@@ -1,5 +1,8 @@
 import { coreZoneIds,mainTownId } from './map-core-zones.js';
-import { eliteSpeciesIds } from './map-zone-spawn-registry.js';
+import { eliteSpeciesIds,ZoneSpawnRegistry,pantheonWorldBosses } from './map-zone-spawn-registry.js';
+import { coreBossType } from './map-bosses.js';
+import { MonsterTier,MonsterTierConfig,regionBossPoise } from './map-monster-tiers.js';
+import { monsterAttributes } from './map-monsters.js';
 import { ZoneFlag } from './map-isometric-tilemap.js';
 import { worldNumber } from './map-world-regions.js';
 import { linkedCarriageStations,stationId } from './map-carriage-stations.js';
@@ -9,6 +12,35 @@ import { sanctuaryRecovery } from './map-sanctuary.js';
 export const scrollChannelMs=1500;
 const zoneKey='xuanchao-zone-progress-v1';
 const eliteIds=new Set(eliteSpeciesIds);
+
+const recommendedPowers=new WeakMap();
+export function zoneCombatPower(region){
+  if(!region||!ZoneSpawnRegistry[region.id])return null;
+  if(recommendedPowers.has(region))return recommendedPowers.get(region);
+  const round=value=>Math.ceil(value/50)*50;
+  const ecology=ZoneSpawnRegistry[region.id], level=region.core.levels[1];
+  const threat=({hp,attack,focus,armor})=>hp*.4+(attack+focus)*3.5+armor*4;
+  const normal=Math.max(...ecology.normal.map(species=>threat(monsterAttributes(species.family,level,'normal'))));
+  const elite=Math.max(...ecology.elites.map(species=>threat(monsterAttributes(species.family,species.level,'elite'))));
+  const field=round(850+level*68+normal+elite*.65);
+  const bosses={};
+  for(const tier of [MonsterTier.MAP_BOSS,MonsterTier.REGION_BOSS,MonsterTier.WORLD_BOSS]){
+    if(!ecology[tier])continue;
+    const grade=MonsterTierConfig[tier].loot;
+    const variants=tier===MonsterTier.WORLD_BOSS?pantheonWorldBosses.length:1;
+    const ratings=Array.from({length:variants},(_,index)=>{
+      const boss=coreBossType(region.id,tier,index+1);
+      const stats=monsterAttributes(boss.family,boss.level,boss.worldOrder>1?'world'+boss.worldOrder:grade);
+      stats.hp*=boss.hp;
+      stats.armor*=boss.armorScale??1;
+      return threat(stats)+regionBossPoise(boss)*2.5;
+    });
+    bosses[tier]=round(field+Math.max(...ratings)*(tier===MonsterTier.WORLD_BOSS?1.65:1.25));
+  }
+  const result={field,bosses};
+  recommendedPowers.set(region,result);
+  return result;
+}
 
 export function routeThroughPortals(from,to,world,canUse=()=>true){
   if(from===to)return [];

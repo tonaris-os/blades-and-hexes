@@ -1,4 +1,5 @@
 import { MonsterTier,monsterTier } from './map-monster-tiers.js';
+import { equipStatus,gearTemplate,itemEquipmentStats } from './map-equipment-system.js';
 
 // Myth and history share this roster. Combat identities are original game mechanics.
 export const ancientCanFight=mob=>Boolean(mob&&!mob.localRival&&!mob.escortBandit&&!mob.trainingDummy&&!mob.master&&
@@ -47,6 +48,17 @@ export const ancientHero=id=>byId.get(id);
 export const ancientCooldownMs=10*24*3600*1000;
 export const ancientLevel=hero=>Math.min(60,1+Math.floor(Math.sqrt((hero?.xp??0)/22)));
 export const ancientMaxHp=hero=>155+ancientLevel(hero)*19;
+export function ancientCanArm(hero,item){
+  const profile=ancientHero(hero?.id), template=gearTemplate(item?.id);
+  return Boolean(profile&&template?.slot==='weapon'&&item.uid&&item.durability!==0&&
+    equipStatus(template,item,profile.role,ancientLevel(hero))==='success');
+}
+export function ancientArmament(hero,warehouse){
+  const item=hero?.weaponUid&&warehouse?.find(stack=>stack.uid===hero.weaponUid);
+  if(!ancientCanArm(hero,item))return null;
+  const stats=itemEquipmentStats(item);
+  return {uid:item.uid,power:Math.max(0,Math.round(Math.max(stats.attack??0,stats.magicAttack??0)*.35))};
+}
 const bounded=(n,max,fallback=0)=>Number.isFinite(n)?Math.min(max,Math.max(0,Math.floor(n))):fallback;
 export function cleanAncientState(input){
   const row=input?.hero;
@@ -57,6 +69,7 @@ export function cleanAncientState(input){
   }:null;
   if(hero){
     hero.hp=bounded(row.hp,ancientMaxHp(hero),ancientMaxHp(hero));
+    if(typeof row.weaponUid==='string'&&row.weaponUid.length>0&&row.weaponUid.length<=96)hero.weaponUid=row.weaponUid;
   }
   return {hero,readyAt:bounded(input?.readyAt,Number.MAX_SAFE_INTEGER),reason:input?.reason==='desertion'?'desertion':input?.reason==='fallen'?'fallen':null};
 }

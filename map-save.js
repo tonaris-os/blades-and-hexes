@@ -19,7 +19,7 @@ import { cleanVillage,hasVillageBuilding,researchVillageMilitary,villageOrder,lo
 import { villageUnits } from './map-village-rts-data.js';
 import { applyVillageNetwork,activeVillageSiege,cleanVillageNetwork,localVillageActors } from './map-village-network.js';
 import { territoryHomeMap } from './map-village-economy.js';
-import { ancientOrder,ancientMaxHp,cleanAncientState,settleAncient } from './map-ancient-heroes.js';
+import { ancientArmament,ancientCanArm,ancientOrder,ancientMaxHp,cleanAncientState,settleAncient } from './map-ancient-heroes.js';
 import { changeEstate,estateOffers } from './map-village-estate.js';
 import { cleanTradeMarket } from './map-player-trade.js';
 import { spendItems } from './map-economy.js';
@@ -425,6 +425,12 @@ export class SaveManager {
       },
     };
     const thisManager=this;
+    function ancientWithArmament(){
+      const {hero}=estate.ancient;
+      if(!hero?.weaponUid)return estate.ancient;
+      const armament=ancientArmament(hero,thisManager.accountEnvelope().saved?.sharedStorage);
+      return {...estate.ancient,hero:{...hero,armament}};
+    }
     function villageActors(network,includeVillage){
       const loot=JSON.parse(data.modules[lootKey]);
       const items=new Map(loot.bag.filter(item=>item.uid).map(item=>[item.uid,item]));
@@ -433,7 +439,7 @@ export class SaveManager {
       const player={slot,id:estate.id,name:data.characterName,zone:estate.home,role:data.classId,
         gear:{pvpMitigation:stats.pvpMitigation,pvpControl:stats.pvpControl,pvpDuration:stats.pvpDuration,pvpPierce:stats.pvpPierce,
           pvpTrueDamage:stats.pvpTrueDamage,pvpRetaliation:stats.pvpRetaliation,pvpShield:stats.pvpShield,siegeArmor:stats.armor,skillRanks:stats.skillRanks},
-        appearance:equipmentAppearance(worn,data.classId),
+        appearance:equipmentAppearance(worn,data.classId),ancientHero:ancientWithArmament().hero,
         level:data.level,learned:data.learnedSkills,village:structuredClone(estate.village&&
           (includeVillage===undefined?estate.village:includeVillage)),
         villageRebuildCooldownUntil:estate.villageRebuildCooldownUntil,
@@ -444,7 +450,7 @@ export class SaveManager {
       slot,storage,get data(){return {...data,villageRTS:estate.village,ancientHeroes:estate.ancient,
         villageRebuildCooldownUntil:estate.villageRebuildCooldownUntil};},
       get villageOwner(){return estate.id;},
-      get ancient(){return estate.ancient;},
+      get ancient(){return ancientWithArmament();},
       get sharedStorage(){const account=thisManager.account();return {items:account.sharedStorage,capacity:account.warehouseCapacity,revision:account.revision};},
       commitShared(next,items,revision,capacity){return commit({...data.modules,[lootKey]:JSON.stringify(next)},{},{items,revision,capacity});},
       get tradeMarket(){const account=thisManager.account();return {market:account.tradeMarket,revision:account.revision,vault:account.sharedStorage};},
@@ -455,7 +461,18 @@ export class SaveManager {
       ancientCommand(action){
         const ancient=cleanAncientState(estate.ancient);
         const loot=JSON.parse(data.modules[lootKey]);
-        const result=ancientOrder(ancient,action,loot.wallet,thisManager.now());
+        let result;
+        if(action.kind==='arm'){
+          if(!ancient.hero||!ancient.hero.hp||ancient.hero.loyalty<30)return {status:'missing'};
+          const account=thisManager.account();
+          if(activeVillageSiege(account.villageNetwork,estate.id))return {status:'locked'};
+          if(action.uid){
+            const item=account.sharedStorage.find(stack=>stack.uid===action.uid);
+            if(!ancientCanArm(ancient.hero,item))return {status:'invalid'};
+            ancient.hero.weaponUid=item.uid;
+          }else delete ancient.hero.weaponUid;
+          result={status:'success',coins:0};
+        }else result=ancientOrder(ancient,action,loot.wallet,thisManager.now());
         if(result.status!=='success')return result;
         loot.wallet-=result.coins;
         commit({...data.modules,[lootKey]:JSON.stringify(loot)},{ancient});

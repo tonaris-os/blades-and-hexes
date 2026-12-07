@@ -782,7 +782,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       ancientActor.castAt=time;ancientActor.special=special;
       ancientActor.heading=[ancientTarget.x-ancientActor.x,ancientTarget.y-ancientActor.y];
       if(special){ancientActor.skillReady=time+4600;notify({...ancientTarget},time,spec.skill,'#ffe2a2');}
-      const power=Math.round((9+level*3.6+(saved?.medal??0)*4)*(special?spec.power:1));
+      const power=Math.round((9+level*3.6+(saved?.medal??0)*4+(saved?.armament?.power??0))*(special?spec.power:1));
       hurt(ancientTarget,power,time,'#efc873',{sourceUnit:ancientActor,origin:ancientActor,ancient:true,
         resolved:true,magic:spec.range>4,strikeType:special?'holy':'blade'});
       if(!ancientTarget.hp)ancientField.write(ancientActor.heroId,{xp:Math.max(3,ancientTarget.level),merit:1,loyalty:1});

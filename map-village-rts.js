@@ -239,6 +239,33 @@ export function villageUnitStats(unit,age=0){
     attack:Math.round(def.attack*(1+levels*.12)*honor.attack*monster),speed:def.speed*honor.health,
     armor:Math.min(.70,(levels*.055+1)*honor.defense-1),critical:honor.critical};
 }
+const defenseWeights={center:1,tower:.75,gate:.58,wall:.34};
+const ancientVillageAttack=(hero,profile)=>Math.round((12+ancientLevel(hero)*2.9+hero.medal*4+
+  (hero.armament?.power??0))*profile.power);
+export function villageMilitaryPower(state,hero){
+  const profile=ancientHero(hero?.id);
+  const ancient=profile&&hero.hp>0&&hero.loyalty>=30?Math.round(
+    (ancientLevel(hero)*35+ancientMaxHp(hero)*.4+ancientVillageAttack(hero,profile)*9+profile.aura*200)*
+    (.75+hero.loyalty*.005)):0;
+  if(!state)return {total:ancient,ancient,army:0,defenses:0};
+  const morale=villageMorale(state.resources.food>0);
+  let army=0,defenses=0;
+  for(const unit of state.units){
+    if(!armyMember(unit)||unit.hp<=0||unit.order==='expedition')continue;
+    const {hp,attack,armor,critical}=villageUnitStats(unit,state.age);
+    const family=villageUnits[unit.kind].family;
+    // Existing troops retain their training level. The academy also rates
+    // the readiness to replace troops in their own weapon family.
+    const reserve=Math.max(0,(state.militaryTech?.[family]??0)-(unit.level??1))*8;
+    army+=hp*.4+attack*morale.attack*7+armor*180+critical*200+(1-morale.incoming)*180+reserve;
+  }
+  for(const building of state.buildings){
+    if(!Object.hasOwn(defenseWeights,building.kind)||!ready(building))continue;
+    defenses+=defenseWeights[building.kind]*(villageBuildingMax(building,state.age)*.32+(building.level??1)*45);
+  }
+  army=Math.round(army);defenses=Math.round(defenses);
+  return {total:ancient+army+defenses,ancient,army,defenses};
+}
 export const villageBirthLevel=(state,kind)=>Math.max(1,state.militaryTech?.[villageUnits[kind].family]??0);
 export function villageResearchQuote(state,family){
   const level=state?.militaryTech?.[family]??0;
@@ -623,7 +650,7 @@ function dispatchAncient(state,defense,board,paths){
   if(!enemies.some(u=>u.hp>0))return;
   const anchor=defense.anchor??={...villageCenter};
   const target=nearest(live(enemies),anchor);
-  const level=ancientLevel(hero),squad=army.slice(0,state.raid&&defense.offline?army.length:hero.guardSize);
+  const squad=army.slice(0,state.raid&&defense.offline?army.length:hero.guardSize);
   const commanded=new Set(squad.map(unit=>unit.id));
   for(const soldier of squad){
     if(dist(soldier,target)>villageUnits[soldier.kind].range)
@@ -632,7 +659,7 @@ function dispatchAncient(state,defense,board,paths){
   move(anchor,target,2.7,board,paths);
   if(dist(anchor,target)>profile.range+2||state.time<(defense.nextHeroAttack??0))return commanded;
   defense.nextHeroAttack=state.time+3;
-  const power=Math.round((12+level*2.9+hero.medal*4)*profile.power);
+  const power=ancientVillageAttack(hero,profile);
   target.hp-=power;contact(state,anchor,target,'ancient');
   for(const soldier of squad.filter(u=>dist(u,target)<8))target.hp-=Math.max(1,Math.round(villageUnitStats(soldier).attack*profile.aura));
   if(profile.guard){
