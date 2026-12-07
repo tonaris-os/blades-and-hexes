@@ -786,6 +786,30 @@ try{
   assert.deepEqual(rtsErrors,[]);
   await rts.close();
   if(process.env.XUANCHAO_VFX_QA){
+    const liveFire=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
+    const liveErrors=[];
+    liveFire.on('pageerror',error=>liveErrors.push(error.message));
+    await liveFire.addInitScript(()=>{
+      Math.random=()=>.08;
+      window.fireFrames={wheel:0,blast:0};
+      const fill=CanvasRenderingContext2D.prototype.fill;
+      CanvasRenderingContext2D.prototype.fill=function(...args){
+        if(this.canvas.id==='scene'&&this.globalCompositeOperation==='lighter'){
+          if(this.fillStyle==='#ff5216')window.fireFrames.wheel++;
+          if(this.fillStyle==='#ff4b10')window.fireFrames.blast++;
+        }
+        return fill.apply(this,args);
+      };
+    });
+    await liveFire.goto(origin+'/play/vfx#balance-sandbox/ninja/35/epic');
+    const fireSkill=liveFire.getByRole('button',{name:'火遁・裂菱手裏劍',exact:true});
+    await fireSkill.waitFor();
+    await liveFire.keyboard.press('Backquote');
+    await liveFire.locator('[data-spawn="dummy"]').tap();
+    await fireSkill.tap();
+    await liveFire.waitForFunction(()=>window.fireFrames.wheel>0&&window.fireFrames.blast>0,undefined,{timeout:7000});
+    assert.deepEqual(liveErrors,[]);
+    await liveFire.close();
     const effectsPage=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
     const effectsErrors=[];
     effectsPage.on('pageerror',error=>effectsErrors.push(error.message));
@@ -814,7 +838,7 @@ try{
         requestAnimationFrame(frame);
       });
       const project=(x,y)=>[w/2+(x+y)*28,h*.58+(y-x)*14];
-      const samples=['samurai-1','berserker-6','taoist-1','mage-1','hexer-2','mage-2','archer-3','knight-3','ninja-2','alchemist-4','priest-2'];
+      const samples=['samurai-1','berserker-6','taoist-1','mage-1','hexer-4','mage-2','archer-3','knight-3','ninja-2','alchemist-4','priest-2','greatsword-1'];
       const recipes=samples.map(sample=>{
         const [role,index]=sample.split('-');
         return {...skillsFor(role)[Number(index)-1],role};
@@ -860,10 +884,13 @@ try{
             while(effects[0]?.ends<=now)effects.shift();
             vfx.sync(effects,[],[],now);
             ctx.fillStyle=dark;ctx.fillRect(0,0,w,h);
-            const view={width:w,height:h,quality:budget.quality};
+            const view={width:w,height:h,quality:vfx.renderQuality(budget.quality,effects.length)};
+            vfx.collectLights(effects,null,project,now,view);
+            vfx.paintLights(ctx);
             feedback.paintImpactGround(ctx,project,now,view);
-            vfx.paintGround(ctx,effects,[],[],project,now,false,budget.quality);
-            vfx.paintAfterimages(ctx,project,now,paintHero,budget.quality);
+            vfx.paintGround(ctx,effects,[],[],project,now,false,view.quality);
+            vfx.paintAfterimages(ctx,project,now,paintHero,view.quality);
+            vfx.paintLights(ctx,true);
             feedback.paintImpactAir(ctx,project,now,view);
             vfx.paintAir(ctx,effects,[],project,null,now,view);
             peak=Math.max(peak,vfx.particles.size+vfx.afterimages.size+vfx.contacts.size);
@@ -884,8 +911,9 @@ try{
       const gallery=document.createElement('main');
       gallery.style.cssText='max-width:670px;margin:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px';
       document.body.replaceChildren(gallery);
-      const featured=new Set(['samurai-1','berserker-6','taoist-1','mage-1','hexer-2','mage-2']);
+      const featured=new Set(['samurai-1','berserker-6','taoist-1','mage-1','hexer-4','mage-2','ninja-2','priest-2','greatsword-1']);
       for(const [index,sample] of samples.entries()){
+        if(!featured.has(sample))continue;
         const skill=recipes[index], role=getHeroRole(skill.role);
         const card=document.createElement('section');
         card.style.cssText='overflow:hidden;border:1px solid #604758;border-radius:4px;background:#21192b;padding:4px';
@@ -896,8 +924,16 @@ try{
         const preview=mountSkillPreview(card,{manual:true});
         preview.show(role,skill,1);
         preview.renderAt(skill.windup-60);
-        preview.renderAt(skill.windup+(sample==='taoist-1'?170:sample==='mage-2'?262:125));
-        if(!featured.has(sample))card.remove();
+        preview.renderAt(skill.windup+(sample==='ninja-2'?118:sample==='taoist-1'?170:sample==='mage-2'?262:125));
+        if(sample==='ninja-2'){
+          const impact=card.cloneNode(true);
+          gallery.append(impact);
+          const replay=mountSkillPreview(impact,{manual:true});
+          replay.show(role,skill,1);
+          impact.querySelector('h3').textContent='火遁・命中爆破';
+          replay.renderAt(skill.windup-60);
+          replay.renderAt(skill.windup+276);
+        }
       }
       return {baseline,typical,saturated};
     },region);

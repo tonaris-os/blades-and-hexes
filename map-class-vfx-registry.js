@@ -15,6 +15,22 @@ const impactLooks={
   'priest-cast-2':'holySeal','priest-cast-4':'holySeal',
 };
 const ultimateStops={'samurai-cast-1':52,'samurai-cast-3':46,'mage-cast-1':56,'taoist-cast-1':54,'berserker-cast-3':58};
+const elementalTones={
+  fire:'#FF4500', lightning:'#00E5FF', frost:'#53AAFF', holy:'#FFC96A',
+  talisman:'#FFB54D', shadow:'#B026FF', poison:'#79DB48',
+};
+export function energyTone(profile){
+  if(!profile)return null;
+  const {role,body,flavor,ground}=profile;
+  const type=body==='storm'||body==='lightning'||['shock','thunderWard','returnHammer','titan'].includes(flavor)?'lightning':
+    body==='ice'||body==='blizzard'||ground==='ice'||flavor==='frost'||body==='dual'?'frost':
+    body==='meteor'||['fire','fireBottle','fireSword','blast','fallingStar','redCrystal','dualSlam','eighteen','fallingBlade'].includes(flavor)||
+      ['fireArc','fireLine','phoenix'].includes(body)?'fire':
+    role==='priest'||role==='knight'?'holy':role==='taoist'?'talisman':
+    role==='hexer'||role==='ninja'?(body==='toxin'||body==='swarm'||flavor==='venom'?'poison':'shadow'):
+    role==='mage'?'frost':null;
+  return elementalTones[type]??null;
+}
 function contactLook(role,id,body,flavor){
   const tier=skillBookTier(role,{id});
   const stop=ultimateStops[id]??(tier==='signature'?48:0);

@@ -67,3 +67,56 @@ export function diamond(c,x,y,r,color){
   path(c,[[x,y-r],[x+r*.55,y],[x,y+r],[x-r*.55,y]],null,1,color);
 }
 
+export function fillOval(c,x,y,rx,ry,color,angle=0){
+  c.beginPath();c.ellipse(x,y,Math.max(.1,rx),Math.max(.1,ry),angle,0,TAU);
+  c.fillStyle=color;c.fill();
+}
+
+// The same solid, tapered wake works behind arrows, bottles, blades and spells.
+export function energyTail(c,x,y,angle,length,width,tint,phase=0){
+  c.save();c.translate(x,y);c.rotate(angle);
+  const alpha=c.globalAlpha, bend=Math.sin(phase*TAU)*width*.85;
+  const draw=(reach,thick,color,opacity)=>{
+    c.globalAlpha=alpha*opacity;c.fillStyle=color;c.beginPath();
+    c.moveTo(-reach,bend);
+    c.quadraticCurveTo(-reach*.43,-thick*1.48,thick*.20,-thick);
+    c.quadraticCurveTo(thick*1.55,0,thick*.20,thick);
+    c.quadraticCurveTo(-reach*.40,thick*1.25,-reach,bend);c.fill();
+  };
+  draw(length,width*1.85,tint,.19);
+  draw(length*.82,width,tint,.74);
+  draw(length*.51,width*.40,'#FFFFFF',.97);
+  c.restore();
+}
+
+export function crescentRibbon(c,x,y,angle,radius,sweep,tint,width,lit,phase=0){
+  c.save();c.translate(x,y);c.rotate(angle);
+  const base=c.globalAlpha;
+  const point=(u,offset)=>{
+    const a=(u-.5)*sweep, taper=Math.sin(Math.PI*u)**.64;
+    const r=radius*(.79+.21*u)+offset*taper;
+    return [Math.cos(a)*r,Math.sin(a)*r*.69];
+  };
+  const band=(from,to,outer,inner,color,opacity)=>{
+    c.globalAlpha=base*opacity;
+    c.fillStyle=color;c.beginPath();
+    const span=to-from;
+    for(let i=0;i<=14;i++)c[i?'lineTo':'moveTo'](...point(from+span*i/14,outer));
+    for(let i=14;i>=0;i--)c.lineTo(...point(from+span*i/14,inner));
+    c.closePath();c.fill();
+  };
+  if(lit){
+    band(0,1,width*.52,-width*1.58,tint,.21);
+    band(.02,.99,width*.21,-width*.78,tint,.78);
+    band(.12,.96,width*.08,-width*.17,'#FFFFFF',.99);
+    for(let i=0;i<3;i++){
+      const start=.13+i*.20+(phase%1)*.07;
+      band(start,start+.12,-width*(.28+i*.11),-width*(.40+i*.11),'#FFFFFF',.32-i*.065);
+    }
+  }else{
+    band(0,1,width*.22,-width*1.22,tint,.42);
+    band(.12,.86,-width*.41,-width*.94,'#111018',.40);
+  }
+  c.restore();
+}
+

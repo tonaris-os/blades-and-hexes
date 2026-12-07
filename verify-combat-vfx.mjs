@@ -4,7 +4,8 @@ import { HitFeedback,hitFlashMs,hitstopMs,impactLimits,impactMaterial,isMeleeWea
 import { MonsterTier } from './map-monster-tiers.js';
 import { ZoneSpawnRegistry } from './map-zone-spawn-registry.js';
 import { isoTilemap } from './map-isometric-tilemap.js';
-import { VFXManager,skillVFX,vfxCapacity } from './map-vfx-manager.js';
+import { VFXManager,combatParticleCap,skillVFX,vfxCapacity } from './map-vfx-manager.js';
+import { fireBlastRadius } from './map-skill-impact-art.js';
 import { ClassVFXRegistry } from './map-class-vfx-registry.js';
 import { ActionTimelineRunner } from './map-action-timeline-runner.js';
 import { heroRoles } from './map-hero-roles.js';
@@ -198,9 +199,55 @@ highlights.emitAfterimages({...echo(knight,'knight-cast-6'),visualBlocked:true},
 assert.equal(highlights.afterimages.size,6);
 for(let i=0;i<15;i++)highlights.burst(center,350,'#bbcff5',75);
 assert.equal(highlights.particles.size,vfxCapacity.particles);
-assert.equal(Object.values(vfxCapacity).reduce((a,b)=>a+b),350);
+assert.equal(vfxCapacity.particles+impactLimits.airborne,combatParticleCap);
+assert.equal(combatParticleCap,400);
+assert.equal(highlights.renderQuality(2,1),0);
 highlights.sync([],[],[],3000);
 assert.equal(highlights.particles.size+highlights.contacts.size+highlights.afterimages.size,0);
+assert.equal(highlights.renderQuality(2,1),2);
+
+const fireball=ClassVFXRegistry.skill('ninja-cast-2');
+const wheel={id:fireball.id,role:'ninja',starts:50,release:180,flight:104,ends:1100,hitInterval:110,
+  origin:{x:1,y:1},aimTarget:center,pulses:[{at:284,index:0,targets:[center]}]};
+const fireFx=new VFXManager();
+fireFx.sync([wheel],[],[],219);
+const flyingKinds=new Set();
+fireFx.particles.each(219,particle=>flyingKinds.add(particle.shape));
+for(const kind of ['flame','smoke','spark'])assert.ok(flyingKinds.has(kind));
+const fieldLight=(time,effects)=>{
+  const samples=[],blends=[];
+  const c={globalAlpha:1,save(){},restore(){},translate(x,y){samples.push([x,y]);},scale(){},
+    createRadialGradient(){return {addColorStop(){}};},fillRect(){blends.push(this.globalCompositeOperation);}};
+  fireFx.collectLights(effects,null,(x,y)=>isoTilemap.worldToScreen(x,y,{screenX:100,screenY:100}),time,
+    {quality:2,width:390,height:844});
+  fireFx.paintLights(c);
+  assert.ok(blends.every(blend=>blend==='lighter'));
+  return samples;
+};
+const [firstLamp]=fieldLight(219,[wheel]),[secondLamp]=fieldLight(242,[wheel]);
+assert.ok(secondLamp[0]>firstLamp[0],'The light follows the flying wheel across the ground');
+fireFx.sync([wheel],[],[],284);
+let blast;
+fireFx.contacts.each(284,contact=>{blast=contact;});
+assert.equal(blast.kind,'fireStar');
+assert.equal(blast.mark,'char');
+assert.ok(Math.abs(blast.radius/(isoTilemap.halfWidth*Math.SQRT2)*2-2.5)<1e-9);
+assert.equal(blast.radius,fireBlastRadius);
+assert.ok(fieldLight(284,[wheel]).length>=1);
+const fireCamera=new HitFeedback();
+fireCamera.hit(mob,{...impact,skillId:fireball.id});
+assert.ok(Math.abs(Math.hypot(fireCamera.camera(100).x,fireCamera.camera(100).y)-5)<1e-9);
+const lightning=new HitFeedback(), flashes=[];
+lightning.cast({id:'taoist-cast-1',origin:wheel.origin,target:center},100);
+const viewportFlash={globalAlpha:1,save(){},restore(){},fillRect(...area){flashes.push({area,blend:this.globalCompositeOperation});}};
+lightning.paintLightningFlash(viewportFlash,390,844,100);
+lightning.paintLightningFlash(viewportFlash,390,844,106,true);
+lightning.paintLightningFlash(viewportFlash,390,844,176);
+assert.deepEqual(flashes,[{area:[0,0,390,844],blend:'screen'}]);
+const falling={...wheel,id:'mage-cast-2',role:'mage',flight:0,pulses:[]};
+const sky=new VFXManager();
+sky.sync([falling],[],[],401);
+assert.equal(sky.contacts.size,3,'Meteor columns occur at all three ground strikes even without an enemy');
 
 const animator=new ProceduralActionAnimator();
 const project=(x,y)=>[x*24,y*12];
@@ -212,6 +259,6 @@ assert.ok(animator.sample(270,test,project).offsetX<1);
 const quick={...test,clip:'draw'};
 assert.deepEqual(animator.sample(100,quick,project),{offsetX:5,offsetY:0});
 assert.equal(animator.sample(280,quick,project),null);
-console.log('110 skill and 11 basic profiles, directional 4–10px shake, 30/52ms pose holds, delayed sparks, six echoes, 350 pooled VFX slots and reclamation verified.');
+console.log('110 skills and 11 basic profiles, moving ground light, 2.5-tile fire blast, 5px impact shake, lightning flash and 400 combat particles verified.');
 console.log('35° melee spray, 8–18/25–35 drops per burst, material palettes, boss bracing, display modes and 96/120 resident caps verified.');
 

@@ -65,7 +65,7 @@ import { paintSkillEffects } from './map-skill-fx.js';
 import { paintProtection, paintSupportGround, paintSupportEffects, paintSupportMarks, paintSupportPet } from './map-support-fx.js';
 import { counterFor } from './map-hero-afflictions.js';
 import { conditions } from './map-skill-conditions.js';
-import { managedBasic, VFXManager } from './map-vfx-manager.js';
+import { fallbackImpact, managedBasic, VFXManager } from './map-vfx-manager.js';
 import { ProceduralActionAnimator } from './map-procedural-action-animator.js';
 
 import { mountHeroRoster } from './map-hero-ui.js';
@@ -1391,6 +1391,7 @@ function drawScene(now) {
   }
   let vfx=combat?battleVFX.get(combat):null;
   const subjects=[];
+  const secondaryImpacts=combat?.impacts.filter(fallbackImpact);
   if(combat&&!vfx){vfx=new VFXManager();battleVFX.set(combat,vfx);}
   const supportState=combat?.skills.supportState(now)??[];
   const selfCondition=combat?.skills.selfCondition(now);
@@ -1402,6 +1403,9 @@ function drawScene(now) {
   }
   if (combat) {
     vfx.sync(combat.skills.visuals,combat.impacts,combat.skills.supportEffects,now,combat.heroStrike);
+    battleViewport.quality=vfx.renderQuality(renderBudget.quality,combat.skills.visuals.length);
+    vfx.collectLights(combat.skills.visuals,combat.heroStrike,battleProject,now,battleViewport);
+    vfx.paintLights(ctx);
     if(!reducedMotion.matches){
       const activeCast=combat.skills.motion;
       const strike=combat.heroStrike;
@@ -1412,7 +1416,7 @@ function drawScene(now) {
     if(entries.length)subjects.push({...explorer,unit:combat.player,height:56,entries});
     combat.feedback.paintImpactGround(ctx,battleProject,now,battleViewport);
     paintSupportGround(ctx,combat.skills.supportEffects,supportState,battleProject,explorer,now);
-    paintPhysicalGround(ctx,combat.impacts,battleProject,now,(x,y)=>{
+    paintPhysicalGround(ctx,secondaryImpacts,battleProject,now,(x,y)=>{
       const tile=sceneLayout.getCell(Math.round(x),Math.round(y));
       return tile.shallow?'shallow-water':tile.terrain;
     });
@@ -1441,9 +1445,9 @@ function drawScene(now) {
       const entries=combat.skills.supportMarks(mob,now);
       if(mob.hp&&entries.length)subjects.push({...position,unit:mob,height:72*size+12,entries});
     }
-    vfx.paintGround(ctx,combat.skills.visuals,combat.skills.supportEffects,subjects,battleProject,now,reducedMotion.matches,renderBudget.quality);
+    vfx.paintGround(ctx,combat.skills.visuals,combat.skills.supportEffects,subjects,battleProject,now,reducedMotion.matches,battleViewport.quality);
     vfx.paintBasicGround(ctx,combat.heroStrike,battleProject,now);
-    if(!reducedMotion.matches)vfx.paintAfterimages(ctx,battleProject,now,paintHero,renderBudget.quality);
+    if(!reducedMotion.matches)vfx.paintAfterimages(ctx,battleProject,now,paintHero,battleViewport.quality);
   }
   if(!core)addLighting(foreground,w,h);
   if(core)beginEnchantPass(ctx);
@@ -1585,8 +1589,8 @@ function drawScene(now) {
     paintSkillEffects(ctx,combat.skills.visuals,battleProject,now,explorer,true);
     if(!managedBasic(combat.heroStrike?.role)&&(!combat.heroStrike||!paintPhysicalSwing(ctx,combat.heroStrike,battleProject,now,explorer)))
       paintPixelBasic(ctx,combat.heroStrike,battleProject,now);
-    paintPixelHits(ctx,combat.impacts,battleProject,now);
-    paintPhysicalHits(ctx,combat.impacts,battleProject,now,combat.feedback.impactMode);
+    paintPixelHits(ctx,secondaryImpacts,battleProject,now);
+    paintPhysicalHits(ctx,secondaryImpacts,battleProject,now,combat.feedback.impactMode);
     paintMonsterBursts(ctx,combat,battleProject,now,false);
     paintSupportEffects(ctx,combat.skills.supportEffects,supportState,battleProject,explorer,now,positionAt);
   }
@@ -1614,6 +1618,7 @@ function drawScene(now) {
     }
     if(combat)paintBattleEffects();
   }
+  if(combat)vfx.paintLights(ctx,true);
   for(const {npc,sx:npcX,sy:npcY} of npcLabels)paintNpcMarker(ctx,npc,npcX,npcY,npcMarker(npc),visualTime);
   if(!surveyingCapital&&!carriage.onBoard&&!deathDialog?.open&&layout.sanctuaryAt?.(explorer.x,explorer.y)){
     ctx.save();ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.fillStyle='#ffe4a3';
@@ -1624,8 +1629,9 @@ function drawScene(now) {
   if(combat){
     combat.feedback.paintImpactAir(ctx,battleProject,now,battleViewport);
     vfx.paintAir(ctx,combat.skills.visuals,subjects,battleProject,explorer,now,battleViewport);
-    vfx.paintBasic(ctx,combat.heroStrike,battleProject,now);
+    vfx.paintBasic(ctx,combat.heroStrike,battleProject,now,battleViewport.quality);
     paintEnchantedBasic(ctx,combat.heroStrike,battleProject,now);
+    combat.feedback.paintLightningFlash(ctx,w,h,now,reducedMotion.matches);
     for(const subject of subjects)paintSupportMarks(ctx,...battleProject(subject.x,subject.y),subject.height,subject.entries,now,true);
     for(const node of visibleMonsters)paintMonsterCastBar(ctx,node.monster,node.sx,node.sy,now);
     vfx.paintText(ctx,battleProject,now,battleText);

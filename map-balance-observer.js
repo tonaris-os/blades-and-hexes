@@ -1,7 +1,7 @@
 import { heroHeadingOf,heroMotionFrame,paintHero } from './map-hero-art.js';
 import { paintMonster,paintMonsterCastBar,paintMonsterWarnings } from './map-monster-art.js';
 import { positionAt } from './map-combat.js';
-import { VFXManager } from './map-vfx-manager.js';
+import { fallbackImpact,VFXManager } from './map-vfx-manager.js';
 import { ProceduralActionAnimator } from './map-procedural-action-animator.js';
 import { paintSkillEffects } from './map-skill-fx.js';
 import { paintSupportEffects,paintSupportGround,paintSupportPet } from './map-support-fx.js';
@@ -43,6 +43,8 @@ export function balanceObserver(canvas,impactMode=()=> 'full'){
       ctx.closePath();ctx.fill();ctx.stroke();
     }
     effects.sync(skills.visuals,combat.impacts,skills.supportEffects,time,strike);
+    effects.collectLights(skills.visuals,strike,project,time,canvas);
+    effects.paintLights(ctx);
     if(!reduced.matches)effects.emitAfterimages(motion??strike,time,{role,facing});
     feedback.paintImpactGround(ctx,project,time,canvas);
     paintMonsterWarnings(ctx,combat.casts,project,time,combat.hazards);
@@ -68,12 +70,14 @@ export function balanceObserver(canvas,impactMode=()=> 'full'){
         effects.paintSustained(ctx,auras,sx,sy,facing,time);
       }
     }
+    effects.paintLights(ctx,true);
     paintSkillEffects(ctx,skills.visuals,project,time,hero,true);
-    paintPhysicalHits(ctx,combat.impacts,project,time,feedback.impactMode);
+    paintPhysicalHits(ctx,combat.impacts.filter(fallbackImpact),project,time,feedback.impactMode);
     feedback.paintImpactAir(ctx,project,time,canvas);
     paintSupportEffects(ctx,skills.supportEffects,auras,project,hero,time,positionAt);
     effects.paintAir(ctx,skills.visuals,subjects,project,hero,time,canvas);
     effects.paintBasic(ctx,strike,project,time);
+    feedback.paintLightningFlash(ctx,canvas.width,canvas.height,time,reduced.matches);
     for(const subject of mobActors)paintMonsterCastBar(ctx,subject.mob,...project(subject.x,subject.y),time);
     effects.paintText(ctx,project,time);
   };

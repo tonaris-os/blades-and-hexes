@@ -100,7 +100,7 @@ class MeleeSplatter {
     const height=Math.min(105,Math.max(18,hit.height??29));
     for(let i=0,limit=Math.min(count,this.#particles.free);i<limit;i++){
       const angle=direction+(random()*2-1)*spread;
-      const speed=(.068+random()*.15)*(heavy?1.22:1);
+      const speed=(.086+random()*.18)*(heavy?1.27:1);
       const vx=Math.cos(angle)*speed,vy=Math.sin(angle)*speed;
       const gridX=(vx/halfWidth-vy/halfHeight)*.5,gridY=(vx/halfWidth+vy/halfHeight)*.5;
       const z=height*(.86+random()*.23),lift=.045+random()*.13;
@@ -109,7 +109,7 @@ class MeleeSplatter {
         material==='undead'?(i%3?'ichor':'bone'):'blood';
       const pool=palettes[kind];
       this.#particles.acquire({x,y,start:time,end:time+duration,angle,gridX,gridY,vx,vy,z,lift,kind,
-        size:(.85+random()*2.3)*(heavy?1.23:1),color:pool[i%pool.length],sample:random(),stainLife:6000+random()*4000});
+        size:(1.05+random()*2.75)*(heavy?1.28:1),color:pool[i%pool.length],sample:random(),stainLife:6000+random()*4000});
     }
   }
 
@@ -195,6 +195,7 @@ export class HitFeedback {
   #targets=new WeakMap();
   #actor=null;
   #shake=null;
+  #lightningAt=-Infinity;
   #signatures=new Map();
   #mode;
   #splatter;
@@ -223,6 +224,7 @@ export class HitFeedback {
   cast(action,time){
     const level=ClassVFXRegistry.skill(action.id)?.power??0;
     if(level)this.#jolt(time,[0,4.5,5.6,7][level],direction(action.origin,action.aimTarget??action.target));
+    if(action.id==='taoist-cast-1')this.#lightningAt=time;
   }
 
   hit(target,impact){
@@ -248,11 +250,25 @@ export class HitFeedback {
       const material=this.#mode==='sparks'?'sparks':impactMaterial(target);
       this.#splatter.emit(impact,vector,material,force);
     }
-    if(first||heavy){
+    if(profile?.impact==='fireStar'){
+      this.promote(target,time,actionStart,5,stop,vector);
+    }else if(profile?.body==='meteor'){
+      this.promote(target,time,actionStart,heavy?8:6,stop,vector);
+    }else if(first||heavy){
       const strength=first?Math.min(10,8.5+(impact.critical?1.5:0)):
         impact.critical?(impact.role==='berserker'?9:6.8):impact.role==='berserker'?6:4.2;
       this.promote(target,time,actionStart,strength,stop,vector);
     }
+  }
+
+  paintLightningFlash(c,width,height,now,reduced=false){
+    const age=now-this.#lightningAt;
+    if(reduced||age<0||age>=76)return;
+    c.save();
+    c.globalCompositeOperation='screen';
+    c.globalAlpha*=.28*(1-age/76)**1.5;
+    c.fillStyle='#FFFFFF';c.fillRect(0,0,width,height);
+    c.restore();
   }
 
   #jolt(time,strength,vector){
