@@ -190,7 +190,7 @@ function projectile(c,profile,x,y,a,t,pulse,lit,quality=2){
   }else if(wheel){
     fireWheel(c,x,y,a,t,lit);
   }else if(body==='fireArc'){
-    crescent(c,x-8,y,a,31,1.9,tone,lit,11);
+    crescent(c,x-8,y,a,flavor==='fireCrescent'?56:31,1.9,flavor==='waves'?'#eafaff':tone,lit,flavor==='fireCrescent'?19:11);
     if(lit)glow(c,x,y,29,tone,.48);
   }else if(body==='orb'){
     fillOval(c,x,y,lit?6.4:8.7,lit?5.4:7.4,lit?'#FFFFFF':tint,a);
@@ -365,14 +365,15 @@ export function paintClassGround(c,e,profile,project,now){
   });
 }
 
-export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2){
+export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2,actorOffset=0){
   const {body,tint,flavor}=profile;
   const {elapsed,release,impact}=line;
   const {x:ax,y:ay}=actor??e.origin;
-  const [x,y]=project(ax,ay);
+  const [baseX,baseY]=project(ax,ay);
   const target=e.aimTarget??e.target??e.origin;
   const [tx,ty]=project(target.x,target.y);
   const a=aimFor(e,project);
+  const x=baseX+Math.cos(a)*actorOffset,y=baseY+Math.sin(a)*actorOffset;
   const age=unit(elapsed/780), q=ease(age);
   c.save();c.lineJoin='round';c.lineCap='round';
   if(elapsed<0){
@@ -428,7 +429,7 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2)
       const [ox,oy]=project(e.origin.x,e.origin.y);
       const px=lerp(ox,tx,far)-Math.sin(a)*bend,py=lerp(oy,ty,far)+Math.cos(a)*bend*.57-22;
       if(lit)energyTail(c,px,py,a+(p>.5?PI:0),45,7,tint,p);
-      if(body==='shieldThrow')shield(c,px,py,18,25,tint,lit);
+      if(body==='shieldThrow'){c.save();c.translate(px,py);c.rotate(p*TAU*2.5);shield(c,0,0,18,25,tint,lit);c.restore();}
       else {c.save();c.translate(px,py);c.rotate(p*TAU*1.6+i);path(c,[[-13,-10],[13,-10],[14,0],[4,3],[3,17],[-3,17],[-4,3],[-14,0]],tint,1.3,lit?null:'#575287d9');c.restore();}
       if(lit)for(let j=1;j<=5;j++){
         const b=Math.max(0,p-j*.028), f=Math.sin(b*PI), side=Math.sin(b*TAU)*30;
@@ -455,7 +456,7 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2)
         for(let i=1;i<struck.length;i++)
           lightning(c,[struck[i-1][0],struck[i-1][1]-21],[struck[i][0],struck[i][1]-21],i+now*.02,tint,lit);
       }else for(const [px,py] of struck)
-        lightning(c,[px+Math.sin(pulse.index)*18,py-155],[px,py-5],pulse.index*3.6,tint,lit,flavor==='lance');
+        lightning(c,flavor==='lance'?[x,y-27]:[px+Math.sin(pulse.index)*18,py-155],[px,py-5],pulse.index*3.6,tint,lit,flavor==='lance');
       c.restore();
     }
   }else if(body==='decoy'||body==='smoke'||body==='blink'||body==='ghost'){
@@ -500,16 +501,20 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2)
     const sam=profile.role==='samurai', knight=profile.role==='knight';
     const r=profile.role==='greatsword'?52:hammer?41:knight?27:30;
     const span=profile.role==='greatsword'?PI*5/6:sam?PI*.78:hammer?PI*.86:PI*.58;
-    const bodyElapsed=elapsed-(twoHands?Math.floor(elapsed/112)*112:0);
+    const follow=e.basic&&e.followHit&&now>=e.followHit-45;
+    const bodyElapsed=follow?Math.max(0,now-(e.followHit-45)):elapsed-(twoHands?Math.floor(elapsed/112)*112:0);
     const side=(e.basic?e.side??0:Math.floor(elapsed/112))%2?1:-1;
     if(bodyElapsed<280&&elapsed<(twoHands?Math.max(180,(e.hits??1)*112):320)){
       const phase=unit(bodyElapsed/250);
       c.save();c.globalAlpha*=1-phase;
-      const angle=body==='fracture'?(flavor==='vertical'?PI*.53:a+PI*.37):a+(hammer?side*.60:0);
+      const angle=body==='fracture'?(flavor==='vertical'?PI*.53:a+PI*.37):a+(hammer?side*.60:(sam&&e.basic?side*.48:0));
       crescent(c,x+side*(hammer?7:0),y-(body==='slam'?10:24),angle,r*(.86+phase*.32),span,tint,lit,
-        sam?2:profile.role==='greatsword'?13:hammer?11:6);
+        sam?8:profile.role==='greatsword'?13:hammer?11:9);
+      if(sam&&e.basic&&e.side===2&&lit)energyStroke(c,[[x,y-25],[x+Math.cos(a)*67,y-25+Math.sin(a)*67]],'#fff7ed',4);
+      if(flavor==='returnBlade'&&lit)crescent(c,x,y-24,a-.8,r,span,'#ffccd4',true,8);
+      if(follow&&knight&&lit)energyStroke(c,[[x,y-25],[x+Math.cos(a)*55,y-25+Math.sin(a)*55]],'#fff3bb',5);
       if(sam&&lit&&phase>.45)glow(c,x+Math.cos(a)*18,y-27,11+phase*5,'#FFFFFF',.70);
-      if(body==='dash'&&lit)energyTail(c,x+Math.cos(a)*36,y-20,a,68,9,tint,phase);
+      if((body==='dash'||flavor==='iai')&&lit)energyTail(c,x+Math.cos(a)*36,y-20,a,68,9,tint,phase);
       if(body==='whirl'&&lit){
         for(let i=0;i<3;i++)crescent(c,x,y-15-i*8,now/100+i*2.1,34+i*5,2.3,tint,true,5);
       }
@@ -518,7 +523,16 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2)
     for(const pulse of impactPoints(e,now,320))for(const point of pulse.targets.slice(0,6)){
       const [px,py]=project(point.x,point.y),t=unit((now-pulse.at)/320);
       c.save();c.globalAlpha*=1-t;
-      if(body==='fracture'){
+      if(flavor==='nine'){
+        const heading=a+pulse.index*PI*.75;
+        const slash=pulse.index%2?'#ff496b':'#fae5ef';
+        const [sx,sy]=polar(px,py-25,13,heading+PI);
+        crescent(c,sx,sy,heading,28+18*ease(t),PI*.77,slash,lit,9);
+        if(pulse.index===8&&lit){
+          for(let i=0;i<9;i++)crescent(c,px,py-25,a+i*TAU/9,18+25*ease(t),.74,i%2?'#ff3858':'#fbd6dd',true,6);
+          glow(c,px,py-25,23+18*ease(t),'#ff576b',.62*(1-t));
+        }
+      }else if(body==='fracture'||flavor==='shieldQuake'){
         fracture(c,px,py-23,tint,28,pulse.index,lit);
         c.save();c.translate(px,py-23);c.rotate(PI*.50);fracture(c,0,0,tint,23,1,lit);c.restore();
       }else if(lit)glow(c,px,py-13,11+ease(t)*(hammer?32:17),tint,hammer?.58:.44);
@@ -526,6 +540,7 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2)
     }
   }else if(body==='spires'||body==='crystal'){
     const events=impactPoints(e,now,535);
+    if(flavor==='purpleCrystal')for(const pulse of events){const points=pulse.targets.slice(0,5).map(point=>project(point.x,point.y));for(let i=1;i<points.length;i++)lightning(c,[points[i-1][0],points[i-1][1]-24],[points[i][0],points[i][1]-24],i+now*.02,tint,lit);}
     const count=body==='spires'?3:Math.max(1,Math.min(4,events.length));
     for(let i=0;i<count;i++){
       const deadline=body==='spires'?impact+i*58:events[i]?.at??impact;
@@ -573,7 +588,10 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2)
     if(lit)glow(c,lerp(tx,x,q),lerp(ty,y,q)-27,13,tint,.56);
   }else if(actorFields.has(body)||body==='net'){
     c.globalAlpha*=1-age;
-    if(body==='ward'&&!lit){
+    if(flavor==='parry'){
+      crescent(c,x+Math.cos(a)*10,y-28,a,19+q*12,1.56,tint,lit,6);
+      if(lit)glow(c,x+Math.cos(a)*26,y-29,18,tint,.64);
+    }else if(body==='ward'&&!lit){
       for(const side of [-1,1])shield(c,x+side*19,y-23,15,30,tint,lit);
     }else if(lit){
       if(body==='shout')for(let i=0;i<3;i++)crescent(c,x,y-29-i*4,a,14+q*23+i*5,1.56,tint,true,4);
@@ -596,6 +614,19 @@ export function paintClassSustain(c,entry,profile,x,y,facing,now){
   if(kind==='dome'){
     dome(c,x,y-3,49,profile.tint,now/410,false);
     additive(c,ctx=>dome(ctx,x,y-3,49,profile.tint,now/410,true));
+  }else if(kind==='sakura'){
+    additive(c,ctx=>{
+      for(let i=0;i<10;i++){
+        const t=(now/1350+i/10)%1,angle=now/395+i*2.399;
+        const px=x+Math.cos(angle)*(17+t*26),py=y-12-t*36+Math.sin(angle)*8;
+        const size=2.4+(i%3)*.55;
+        ctx.save();ctx.translate(px,py);ctx.rotate(angle);
+        ctx.globalAlpha*=Math.sin(t*PI)*.82;
+        fillOval(ctx,0,0,size*1.65,size,'#fa729c');
+        fillOval(ctx,-size*.4,-size*.35,size*.60,size*.35,'#ffd5df');
+        ctx.restore();
+      }
+    });
   }else if(kind==='fireSword'){
     const a=facing*TAU/64, h=x+Math.cos(a)*24,v=y-23+Math.sin(a)*8;
     additive(c,ctx=>{

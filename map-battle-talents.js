@@ -12,9 +12,9 @@ const flammable=new Set(['poison','burn','bleed','exposed','fracture','weaken','
 const castSource=effect=>effect.basic||effect.skillId;
 
 export function createBattleTalents({player,roleAt,rankAt,gauge,skills,units,pointAt,canHit,blinkBehind,hasShield,hit,show,random}) {
-  const pending=[],rammed=new WeakMap();
+  const pending=[],rammed=new WeakMap(),poisoned=new WeakMap();
   let ward=0,wardUntil=0,lastElement=null,lastElementAt=0,lifesaverReady=0,
-    stealthUsed=-1,windUntil=0,previousPoint=null;
+    stealthUsed=-1,windUntil=0,previousPoint=null,advancedCritReady=0,advancedWardReady=0,advancedSkillReady=0,plagueReady=0;
   const role=()=>roleAt().id;
   const rank=(slot=1)=>rankAt(role()+'-passive-'+slot);
   const form=time=>gauge.active(time)?rageForms[role()]:null;
@@ -87,8 +87,43 @@ export function createBattleTalents({player,roleAt,rankAt,gauge,skills,units,poi
     gauge.add(time,effect.critical?'critical':'hit');
     const later=time+105;
     const option={magic:effect.magic,skillId:effect.skillId};
+    // Apply a real ticking poison, using the same status store as skill ailments.
+    const poisonLevel=id==='ninja'?rank(6):id==='archer'?rank(8):0;
+    if(poisonLevel&&time>=(poisoned.get(mob)??0)){
+      poisoned.set(mob,time+4000);
+      const damage=Math.max(1,Math.round((player.profile.dotPower??player.profile.spellPower??player.profile.power)*rankScale(poisonLevel,.12,.20)));
+      const skillId=id+'-passive-'+(id==='ninja'?6:8);
+      skills().spreadTalentStatus(mob,[['poison',{value:1,damage,weight:poisonLevel,until:time+4000,
+        style:'poison',color:'#b7eb7b',skillId,
+        tick:(target,amount,stamp,_color)=>hit(target,amount,stamp,'#b7eb7b',{origin:hero,proc:true,condition:'poison',magic:false,scaled:false,skillId})}]],time);
+    }
+    if(id==='hexer'&&rank(5)&&time>=plagueReady){
+      const curses=skills().supportMarks(mob,time).filter(([type])=>flammable.has(type));
+      if(curses.length){
+        plagueReady=time+4000;
+        for(const target of neighbors(at,time,2.9,mob))skills().spreadTalentStatus(target,curses,time);
+        show('miasma',at,at,time,'萬蠱傳染');
+      }
+    }
+    const signature=rank(5);
+    if(signature&&chance(signature,.18,.30)){
+      const amount=loss*rankScale(signature,.22,.38);
+      const kind={greatsword:'cleave',samurai:'cleave',knight:'holy',berserker:'thunder',ninja:'backstab',archer:'wind',taoist:'thunder',hexer:'miasma',alchemist:'alchemy',mage:'thunder',priest:'holy'}[id];
+      if(kind){
+        if(id==='archer'||id==='alchemist'||id==='mage')area(at,amount,later,kind,option,mob,2.4);
+        else schedule(mob,amount,later,hero,kind,option);
+      }
+    }
+    if(rank(6)&&effect.critical&&time>=advancedCritReady){
+      advancedCritReady=time+2500;
+      schedule(mob,loss*rankScale(rank(6),.28,.48),later,hero,id==='berserker'||id==='taoist'?'thunder':id==='knight'||id==='priest'?'holy':'cleave',option);
+    }
+    if(rank(8)&&effect.skillId&&time>=advancedSkillReady){
+      advancedSkillReady=time+4000;
+      area(at,loss*rankScale(rank(8),.22,.38),later,id==='hexer'?'miasma':id==='archer'?'wind':id==='priest'||id==='knight'?'holy':'alchemy',option,mob,2.7);
+    }
     if(level){
-      if(id==='samurai')skills().recoverTomeHealth(hero,time,Math.max(1,Math.round(loss*rankScale(level,.08,.15))));
+      if(id==='samurai')skills().recoverTomeHealth(hero,time,Math.max(1,Math.round(loss*rankScale(level,.08,.15)*(rank(7)&&skills().boons(time).some(boon=>boon.id==='samurai-cast-7')?1+rankScale(rank(7),.20,.40):1))));
       if(id==='greatsword'&&effect.basic&&chance(level,.25,.39))
         schedule(mob,loss*rankScale(level,.44,.70),later,hero,'cleave',{magic:false});
       if(id==='taoist'&&effect.rune&&chance(level,.25,.40))
@@ -153,6 +188,12 @@ export function createBattleTalents({player,roleAt,rankAt,gauge,skills,units,poi
 
   function incoming(mob,damage,time,at,physical,melee,guardedPreview=false) {
     if(!guardedPreview){
+      if(rank(7)&&player.hp<=player.maxHp*.35&&time>=advancedWardReady){
+        advancedWardReady=time+30000;
+        wardUp(player.maxHp*rankScale(rank(7),.08,.16),time,5000);
+        if(['knight','priest','taoist'].includes(role()))skills().priestWard(at,time,0);
+        show(role()==='knight'||role()==='priest'?'holy':'wind',at,at,time,'護身');
+      }
       if(physical&&role()==='samurai'&&melee&&chance(rank(2),.18,.28)){
         show('cleave',at,pointAt(mob,time),time,'心眼反擊');
         const counter=player.profile.power*rankScale(rank(2),.80,1.05)*attackCritMultiplier(player.profile,false);
@@ -235,6 +276,6 @@ export function createBattleTalents({player,roleAt,rankAt,gauge,skills,units,poi
     },
     addWard:wardUp,
     wardAt:time=>wardUntil>time?Math.floor(ward):0,
-    clear(){pending.length=0;ward=wardUntil=windUntil=lifesaverReady=0;lastElement=null;previousPoint=null;stealthUsed=-1;},
+    clear(){pending.length=0;ward=wardUntil=windUntil=lifesaverReady=advancedCritReady=advancedWardReady=advancedSkillReady=plagueReady=0;lastElement=null;previousPoint=null;stealthUsed=-1;},
   };
 }

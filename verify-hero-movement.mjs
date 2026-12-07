@@ -77,7 +77,7 @@ near(hasteBonus(loot.hasteStages()),.32);
 now+=300_000;
 near(progression.profile(knight).moveSpeed,normal.moveSpeed);
 
-for(const [roleId,name,stage] of [['alchemist','速效煉劑',hasteStages.first],['samurai','水月返步',hasteStages.second]]){
+for(const [roleId,name,stage] of [['alchemist','腎上腺素・狂熱藥劑',hasteStages.first]]){
   const role=getHeroRole(roleId),spec=skillsFor(role).find(item=>item.name===name);
   const profile=heroProfile(role), player={hp:profile.maxHp,maxHp:profile.maxHp,profile,level:1,staggerUntil:0};
   const hero={x:10,y:10};

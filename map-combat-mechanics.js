@@ -43,12 +43,12 @@ export function lowHealthMultiplier(role,player){
 }
 
 export function actionTiming(skill,clip,profile){
-  const windup=Math.round(skill.windup*(1-(profile?.castHaste??0)));
+  const windup=Math.round(skill.windup*(1-(profile?.castHaste??0))*(1-(profile?.universalPassives?.windupReduction??0)));
   return {windup,recovery:skill.recovery??castRecovery[clip]??218};
 }
 
 export function skillManaCost(skill,profile){
-  return Math.round(skill.mp*(1-(profile?.manaReduction??0))*100)/100;
+  return Math.round(skill.mp*(1-(profile?.manaReduction??0))*(1-(profile?.universalPassives?.manaCostReduction??0))*100)/100;
 }
 
 export function statusHitChance(base,sourceSpi,targetSpi){

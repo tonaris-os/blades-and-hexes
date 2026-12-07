@@ -5,6 +5,19 @@ const setupStatuses=new Set(['weaken','slow','root','poison','burn','fracture','
 export const huntRanges={hold:'4格原地',small:'8格小範圍',full:'全圖巡邏'};
 export const huntRadius=(_map,mode)=>mode==='full'?Infinity:mode==='small'||mode==='half'?8:4;
 
+export const questArrivalRadius=3;
+
+export function questApproaches(layout,target,origin,allowed=()=>true){
+  const points=[];
+  for(let y=Math.ceil(target.y-questArrivalRadius);y<=Math.floor(target.y+questArrivalRadius);y++){
+    for(let x=Math.ceil(target.x-questArrivalRadius);x<=Math.floor(target.x+questArrivalRadius);x++){
+      if(Math.hypot(x-target.x,y-target.y)>questArrivalRadius||layout.getCell(x,y).blocked||!allowed(x,y))continue;
+      points.push({x,y});
+    }
+  }
+  return points.sort((a,b)=>Math.hypot(a.x-origin.x,a.y-origin.y)-Math.hypot(b.x-origin.x,b.y-origin.y));
+}
+
 export function autoRotation(loadout,{enabled,hp,mp,fighting,castingLocked,restrained,canCleanse,
   activeBuff,liveSummons,marked,role,bossFight=false,burstScore=()=>0}){
   return loadout.flatMap((skill,slot)=>{

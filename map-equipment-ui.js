@@ -97,7 +97,7 @@ export function equipmentRequirements(stack){
     '需求 Lv.'+(stack.requiredLevel??tierOf(stack).requiredLevel)].filter(Boolean).join(' · ');
 }
 
-export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,openBag,movement=profile=>({factor:profile.moveSpeed})}){
+export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,onPresetApplied=()=>{},openBag,movement=profile=>({factor:profile.moveSpeed})}){
   const dialog=byId('character-equipment'), slots=byId('gear-paper-slots');
   const canvas=byId('gear-paper-canvas'), ctx=canvas.getContext('2d');
   const portrait=new HeroGait(), reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -127,7 +127,7 @@ export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,
     }
     const result=loot.changeEquipmentPreset(role.id,presetId,'apply');
     presetStatus.textContent=result.status==='success'?'已換上所選方案。':presetMessage[result.status]??economyMessage(result);
-    if(result.status==='success')onChanged();
+    if(result.status==='success'){onPresetApplied(presetId);onChanged();}
     render();
   });
   byId('gear-preset-save')?.addEventListener('click',()=>{

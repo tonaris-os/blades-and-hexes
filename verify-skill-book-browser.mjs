@@ -29,7 +29,7 @@ try{
   await click(page.locator('#hero-roster-enter'));
   const cast=page.locator('#hero-skill-bar [data-skill-slot]');
   assert.equal(await cast.count(),7);
-  await page.waitForFunction(()=>document.querySelector('[data-skill-slot="1"]').getAttribute('aria-label')==='霜潮暴雪');
+  await page.waitForFunction(()=>document.querySelector('[data-skill-slot="1"]').getAttribute('aria-label')==='極地奧義・暴風雪結界');
   const measurements=await cast.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().width));
   assert.ok(measurements.every(width=>width>=44));
   await click(page.locator('#hero-skill-open'));
@@ -37,17 +37,17 @@ try{
   assert.equal(await book.locator('[data-configure-slot]').count(),7);
   await click(book.locator('[data-configure-slot="7"]'));
   await click(book.getByRole('button',{name:'輔助',exact:true}));
-  await click(book.getByRole('button',{name:'裝備 魔力屏障'}));
-  await book.getByText('快捷格 7 已換成 魔力屏障。').waitFor();
+  await click(book.getByRole('button',{name:'裝備 星象結界・奧術護盾'}));
+  await book.getByText('快捷格 7 已換成 星象結界・奧術護盾。').waitFor();
   await click(book.getByRole('button',{name:'被動',exact:true}));
   await click(book.getByRole('button',{name:'學習 元素學識'}));
   assert.match(await book.locator('[data-skill-id=mage-passive-1]').textContent(),/Lv\.1/);
   if(touch)await page.screenshot({path:'技能冊-七格與被動.png'});
   await click(book.getByRole('button',{name:'關閉技能冊'}));
-  await page.waitForFunction(()=>document.querySelector('[data-skill-slot="7"]').getAttribute('aria-label')==='魔力屏障');
+  await page.waitForFunction(()=>document.querySelector('[data-skill-slot="7"]').getAttribute('aria-label')==='星象結界・奧術護盾');
   if(touch)await page.screenshot({path:'技能冊-直式七格.png'});
   await click(cast.nth(6));
-  await page.waitForFunction(()=>document.querySelector('#combat-mana').textContent.includes('魔力屏障'));
+  await page.waitForFunction(()=>document.querySelector('#combat-mana').textContent.includes('星象結界・奧術護盾'));
   await page.waitForFunction(()=>document.querySelector('[data-skill-slot="1"]').dataset.ready==='true');
   await click(cast.nth(0));
   const hit=page.locator('#combat-attack');
@@ -59,7 +59,7 @@ try{
   }
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('xuanchao-hero-trial-v1')).training.mage['mage-cast-1'].practice>=10000);
   await click(page.locator('#hero-skill-open'));
-  await click(book.getByRole('button',{name:'升級 霜潮暴雪'}));
+  await click(book.getByRole('button',{name:'升級 極地奧義・暴風雪結界'}));
   assert.match(await book.locator('[data-skill-id=mage-cast-1]').textContent(),/Lv\.2/);
   await click(book.getByRole('button',{name:'關閉技能冊'}));
   await click(page.locator('#loot-open'));

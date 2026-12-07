@@ -160,12 +160,12 @@ if(process.argv.includes('--browser')){
     assert.ok(createButton.y+createButton.height<=390,'create button fits in the landscape viewport');
     if(process.argv.includes('--proof'))await page.screenshot({path:'玄潮群島-角色大廳實測.png'});
     await tap('#creation-skill');
-    assert.equal(await page.locator('#creation-demo h3').textContent(),'操屍術');
+    assert.equal(await page.locator('#creation-demo h3').textContent(),'茅山趕屍・陰兵召喚');
     await page.waitForFunction(()=>Boolean(document.querySelector('#creation-demo [role="status"]').textContent));
     await tap('#creation-demo [data-close-skill-preview]');
     const previews={
-      greatsword:'沉星墜劍',samurai:'一刀居合・獅子猛進',knight:'銅牆鐵壁',berserker:'轟雷踏地',
-      ninja:'朧月連刃',archer:'散星箭雨',hexer:'骨印詛咒',alchemist:'灼晶連爆',mage:'落星火雨',priest:'晨星審決',
+      greatsword:'天墜・泰坦巨劍落',samurai:'神速居合・一閃',knight:'鐵壁盾陣・龜甲防禦',berserker:'英靈践踏・地震波',
+      ninja:'影舞・朧月五連斬',archer:'不列顛・遮天箭雨',hexer:'南洋降頭・白骨死印',alchemist:'磷火結晶・連環爆破',mage:'星象禁咒・末日隕石雨',priest:'天罰・晨星聖光柱',
     };
     for(const [id,skill] of Object.entries(previews)){
       await tap('[data-class-id="'+id+'"]');

@@ -1,3 +1,4 @@
+import { basicChainLength,demoStrikeRange } from './map-action-timeline-runner.js';
 import { heroHeadingOf, heroMotionFrame, paintHero } from './map-hero-art.js';
 import { createHeroSkills } from './map-hero-skill-combat.js';
 import { paintSkillEffects } from './map-skill-fx.js';
@@ -48,7 +49,7 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
     panel.hidden=false;
     label.textContent=skill.name;progress.textContent='';
     const hero={x:0,y:0};
-    const distance=Math.min(3.6,Math.max(.65,(skill.range||2.1)*.8));
+    const distance=demoStrikeRange(role,skill);
     const monster={x:distance*.64,y:distance*.77,name:'木樁',hp:100000,rank:'normal',attrs:{armor:16},family:'wisp',trainingDummy:true};
     const player={hp:150,maxHp:280,level:24,profile:{maxMp:320,power:75,spellPower:80,manaRegen:8,support:1}};
     const impacts=[], healing=[], visibleHits=[], seenConditions=new Set();
@@ -95,23 +96,40 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
     const challenge={control:'quake',ward:'frostBreath',mobility:'frostBreath'}[counter?.ward];
     const dotSpan=Math.max(0,...skillConditions(cast.spec).filter(entry=>entry.factor).map(entry=>entry.duration));
     const basicProfile=isBasic?createHeroProgression().profile(role):null;
-    const strikes=isBasic?[0,1].map(side=>buildBasicStrike(role,basicProfile,hero,monster,begin+side*960,0,side)):[];
-    const duration=isBasic?2100:Math.min(8000,Math.max(1450,engine.visuals.at(-1).ends-begin+560,
+    const strikes=isBasic?Array.from({length:basicChainLength(role.id)},(_,side)=>
+      buildBasicStrike(role,basicProfile,hero,monster,begin+side*760,0,side)):[];
+    const contacts=strikes.flatMap(strike=>strike.followHit?
+      [{strike,at:strike.hitAt,weight:.39},{strike,at:strike.followHit,weight:.61,follow:true}]:[{strike,at:strike.hitAt,weight:1}]);
+    const duration=isBasic?strikes.at(-1).ends-begin+390:Math.min(8000,Math.max(1450,engine.visuals.at(-1).ends-begin+560,
       dotSpan?dotSpan+cast.spec.windup+850:0,skillBacklash(skill)?(cast.spec.hits??1)*(engine.motion?.hitInterval??112)+cast.spec.windup+1800:0));
     let shake={x:0,y:0};
     const project=(x,y)=>[94+(x+y)*32+shake.x,147+(y-x)*16+shake.y];
     const direction=heroHeadingOf(monster.x,monster.y), start=performance.now();
-    let time=begin, showedGuard=false, challenged=false, protectedOnce=false, nextBasic=0;
+    let time=begin, showedGuard=false, challenged=false, protectedOnce=false, nextBasic=0, travel=null;
     function tick(real){
       const next=begin+Math.min(duration,Math.max(0,real-start));
       while(time<next){
-        time=Math.min(time+16,next);engine.update(time,hero);
-        const due=strikes[nextBasic];
-        if(due&&time>=due.hitAt){
+        time=Math.min(time+16,next);
+        if(travel){
+          const t=Math.min(1,(time-travel.at)/travel.duration);
+          hero.x=travel.from.x+(travel.to.x-travel.from.x)*t;
+          hero.y=travel.from.y+(travel.to.y-travel.from.y)*t;
+          if(t===1)travel=null;
+        }
+        engine.update(time,hero);
+        const move=engine.takeMove(time);
+        if(move){
+          if(move.mode==='run')travel={from:{...hero},to:move,at:time,duration:Math.max(115,Math.hypot(move.x-hero.x,move.y-hero.y)*50)};
+          else Object.assign(hero,{x:move.x,y:move.y});
+        }
+        const contact=contacts[nextBasic];
+        if(contact&&time>=contact.at){
+          const due=contact.strike;
           nextBasic++;
           const {loss,critical,magic}=basicDamage(basicProfile,monster.attrs.armor,{random:()=>due.side===1?.03:.9});
-          recordHit(monster,loss,time,critical?'#fff2a2':role.color,{critical,magic,origin:hero,
-            strikeType:due.strikeType,actionStart:due.time,actor:!due.flight});
+          recordHit(monster,Math.max(1,Math.round(loss*contact.weight)),time,critical?'#fff2a2':role.color,{critical,magic,origin:hero,
+            strikeType:contact.follow?'blade':due.strikeType,basicCombo:due.side,role:role.id,actionStart:due.time,actor:!due.flight,
+            heavy:role.id==='samurai'&&due.side===2});
         }
         if(!challenged&&time>=challengeAt){
           challenged=true;
@@ -172,7 +190,7 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
       const opacity=auras.some(entry=>entry.id==='ninja-cast-7')?.66:1;
       const active=action==='skill'?motion:action==='attack'?strike:null;
       const spriteFrame=active?heroMotionFrame(action,poseTime-active.time,(active.lock??active.ends)-active.time):0;
-      paintHero(ctx,role,...project(hero.x,hero.y),{facing:direction,scale:.94,marker:false,action,pose,frame:spriteFrame,opacity});
+      paintHero(ctx,role,...project(hero.x,hero.y),{facing:heroHeadingOf(monster.x-hero.x,monster.y-hero.y,direction),scale:.94,marker:false,action,pose,frame:spriteFrame,opacity});
       vfx.paintSustained(ctx,auras,...project(hero.x,hero.y),direction,time);
       vfx.paintLights(ctx,true);
       paintSkillEffects(ctx,engine.visuals,project,time,hero,true);
@@ -181,7 +199,7 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
       paintSupportEffects(ctx,engine.supportEffects,auras,project,hero,time,mob=>mob);
       if(engine.afflictions.protectedBy(time).length)paintProtection(ctx,...project(hero.x,hero.y),time);
       vfx.paintAir(ctx,engine.visuals,subjects,project,hero,time,canvas);
-      vfx.paintBasic(ctx,strike,project,time);
+      vfx.paintBasic(ctx,strike,project,time,2,hero);
       feedback.paintLightningFlash(ctx,canvas.width,canvas.height,time,reduced.matches);
       for(const subject of subjects)paintSupportMarks(ctx,...project(subject.x,subject.y),subject.height,subject.entries,time,true);
       vfx.paintText(ctx,project,time);

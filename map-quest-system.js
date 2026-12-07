@@ -40,15 +40,15 @@ export const mainQuests=[
   chapter('crossing',18,'第二章・跨海遠征歐陸冥霧','搭帆船追蹤冥霧，用月光銀抵抗亡靈。建立巡邏部隊，奪回被幽冥霸主封鎖的渡口。',[
     voyage('搭遠洋三桅帆船抵達 051 幽靈棧橋','ship',worldMapId(51)),
     goal('在村莊鐵匠舖鑄造銀質武器','silver',village('forge')),
-    goal('將村莊升至封建時代','age',village('workers'),{age:1}),
-    goal('將村莊升至城堡時代','age',village('workers'),{age:2}),
+    goal('將村莊升至封建時代','age',village('overview'),{age:1}),
+    goal('將村莊升至城堡時代','age',village('overview'),{age:2}),
     goal('組建至少 5 名駐村巡邏士兵','patrol',village('train'),{},5),
     kill('擊敗 100 冥界死神男爵・薩麥迪',worldMapId(100),REGION_BOSS),
   ],spoils(20500,2800,{enchant_dust:14,enchant_weapon:2})),
   chapter('sun',34,'第三章・飛船直上黑曜太陽神殿','空路穿過火山灰，借鐵匠之手試煉兵刃。讓村莊的神匠熔爐在太陽祭壇的陰影下升起。',[
     voyage('搭煉金秘術飛船抵達 101 捷豹林道','airship',worldMapId(101)),
     goal('成功強化一件裝備，體驗安定值','enchant',npc('smith')),
-    goal('將村莊升至帝王時代','age',village('workers'),{age:3}),
+    goal('將村莊升至帝王時代','age',village('overview'),{age:3}),
     goal('將村莊鐵匠舖升至 Lv.5，啟用神匠熔爐','furnace',village('forge')),
     kill('擊敗 150 焚天羽蛇炎龍',worldMapId(150),REGION_BOSS),
   ],spoils(125000,6200,{enchant_dust:24,enchant_armor_blessed:1})),
@@ -153,6 +153,17 @@ export function cleanQuestState(raw,now,level=1,{legacy=false}={}){
     tracked:typeof tracked==='string'&&/^(main|daily|side|weekly)\/[a-z0-9-]{1,30}$/u.test(tracked)?tracked:null};
 }
 
+export function questArrivalAction({event,route={}}){
+  if(route.village)return 'village';
+  if(route.openBag)return 'bag';
+  if(route.scout||route.scoutId||route.npcId)return 'npc';
+  if(route.landmark)return 'landmark';
+  if(route.transport||route.vehicle)return 'transport';
+  if([MAP_BOSS,REGION_BOSS,WORLD_BOSS].includes(route.tier))return 'boss';
+  if(route.tier||event==='material')return 'hunt';
+  return 'visit';
+}
+
 export function questEventMatches(step,event){
   if(step.event!==event.type)return false;
   return Object.entries(step.match).every(([key,wanted])=>event[key]===wanted);
@@ -217,7 +228,7 @@ export function questRows(state,group,context={}){
     const steps=quest.steps.map((step,i)=>{
       const stock=step.event==='material'?context.count?.(step.match.item)??0:0;
       const count=main?Math.max(state.main.marks[quest.id+'/'+i]??0,existingMainProgress(step,context)):Math.max(row?.count??0,stock);
-      return {...step,done:claimed?step.count:Math.min(step.count,count)};
+      return {...step,index:i,done:claimed?step.count:Math.min(step.count,count)};
     });
     return {...quest,key:group+'/'+quest.id,skipped,claimed,locked,accepted,steps,
       ready:accepted&&steps.every(step=>step.done>=step.count)};

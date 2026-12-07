@@ -1,4 +1,5 @@
 import { extraSkills, passiveSkills } from './map-hero-extra-skills.js';
+import { classCulture } from './map-class-culture.js';
 
 // Range and area use map tiles. Timings are milliseconds.
 const skill = (name, icon, kind, range, power, mp, cooldown, style, color, description, spec={}) =>
@@ -89,19 +90,54 @@ export const battlePassiveDescriptions=Object.freeze({
   priest:[['聖恩追擊','治療或增益有機率淨化及加盾，對不死與惡魔追加 25% 神聖傷害。']],
 });
 
+const bleed=(factor=.12)=>({type:'bleed',factor,duration:4000});
+const castUpdates={
+  'greatsword-5':{stagger:480}, 'greatsword-6':{kind:'line',range:5.8,width:.95,style:'waves'},'greatsword-8':{hits:2},
+  'samurai-1':{kind:'target',range:4.25,style:'ghost',travel:'orbit'},
+  'samurai-2':{travel:'through',style:'iai'},
+  'samurai-3':{kind:'target',range:2.85,hits:1,advance:0,style:'sundering',armor:.50,stagger:620,windup:510},
+  'samurai-4':{conditions:[bleed(.08)]},
+  'samurai-5':{conditions:[bleed()]},
+  'samurai-6':{dot:null,conditions:[bleed(.16)]},
+  'samurai-7':{buff:{type:'power',value:1.20,duration:120000}},
+  'samurai-8':{kind:'self',retreat:0,swiftStep:0,parry:true,duration:1250,buff:{type:'guard',value:.28,duration:1250}},
+  'samurai-9':{hits:1,dotStyle:'emberCoat',dot:{factor:.14,duration:4000}},
+  'samurai-10':{parry:false,mana:.22},
+  'knight-6':{travel:'charge',advance:4.7},
+  'knight-8':{buff:{type:'reflect',value:.24,duration:3600},duration:3600},
+  'berserker-3':{hits:3},'berserker-4':{style:'thunder'},
+  'berserker-5':{travel:'charge',advance:3.6,stagger:800},
+  'berserker-8':{advance:1.3},
+  'ninja-1':{travel:'through'},'ninja-4':{hits:5,travel:'orbit'},
+  'ninja-5':{hits:2,travel:'through'},'ninja-6':{dot:{factor:.10,duration:3000}},'ninja-10':{travel:'through',execute:.14},
+  'archer-7':{coverShot:true},'archer-8':{conditions:[{type:'root',value:1,duration:680}]},
+  'taoist-4':{hits:3},
+  'alchemist-4':{throwable:true},'alchemist-5':{kind:'pool',radius:2.15},'alchemist-6':{chain:true},
+  'mage-1':{conditions:[{type:'root',value:1,duration:720}]},
+  'mage-6':{kind:'line',width:.83,style:'arcLance'},
+  'priest-2':{dot:{factor:.11,duration:4000}},
+  'priest-5':{purge:true},'priest-6':{heal:.12,push:1.12},'priest-10':{stagger:850},
+};
+
 const catalog=Object.fromEntries(Object.entries(kits).map(([role,base])=>{
-  const casts=[...base,...extraSkills[role]].map((item,index)=>Object.freeze({
-    ...item,id:role+'-cast-'+(index+1),category:item.power>0?'attack':'support',
-  }));
+  const casts=[...base,...extraSkills[role]].map((item,index)=>{
+    const spec={...item,...castUpdates[role+'-'+(index+1)]};
+    const [name,copy]=classCulture[role][index];
+    return Object.freeze({...spec,name,description:copy+(spec.push||spec.pull?' 對地圖首領（三階）以上目標無效。':''),
+      id:role+'-cast-'+(index+1),category:spec.power>0?'attack':'support'});
+  });
   const passive=passiveSkills[role].map((item,index)=>Object.freeze({
     ...item,id:role+'-passive-'+(index+1),category:'passive',
-    ...(battlePassiveDescriptions[role]?.[index]?{description:item.description+' '+battlePassiveDescriptions[role][index].join(' · ')}:{}),
+    description:item.description+(battlePassiveDescriptions[role]?.[index]?' '+battlePassiveDescriptions[role][index].join(' · '):'')+
+      (index===5?' 爆擊時追加 28%–48% 傷害，冷卻 2.5 秒。':index===6?' 生命低於或等於 35% 受擊時獲得最大生命 8%–16% 護盾，持續 5 秒，冷卻 30 秒。':index===7?' 技能命中時對附近其他敵人追加 22%–38% 傷害，冷卻 4 秒。':''),
   }));
   return [role,{casts:Object.freeze(casts),passive:Object.freeze(passive)}];
 }));
 export function skillsFor(role) {return catalog[role?.id??role]?.casts??[];}
 export function passivesFor(role) {return catalog[role?.id??role]?.passive??[];}
 export const academyOnly=(role,id)=>passivesFor(role).some(skill=>skill.id===id);
+export const academyGate=id=>[1,1,2,3,4,5,6,8][Number(id.split('-').at(-1))-1]??Infinity;
+export const academyAdvanced=id=>academyGate(id)>=4;
 
 // Skill IDs stay stable across save, loot, and animation registries.
 const bookProgression={

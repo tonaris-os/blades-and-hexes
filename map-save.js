@@ -7,6 +7,7 @@ import { legacyWorldId } from './map-world-regions.js';
 import { heroProfile, heroStatKeys, startingAttributes, legacyStartAttribute, statLayoutVersion, xpCurveVersion,
   migrateHeroStats, migrateHeroXp } from './map-hero-progression.js';
 import { createSkillLoadouts } from './map-skill-loadout.js';
+import { universalPassiveEffects } from './map-universal-passives.js';
 import { skillsFor } from './map-hero-skills.js';
 import { skillConditions } from './map-skill-conditions.js';
 import { equipmentBonus } from './map-equipment-system.js';
@@ -113,6 +114,7 @@ function saveRecord(input, slot, now){
     hardRules:source.hardRules??{alignment:source.alignment,vitality:source.vitality,trainingPity:source.trainingPity,
       achievements:source.achievements},
     unlockedTomes:source.unlockedTomes,equippedTomeSlots:source.equippedTomeSlots,npcProgress:source.npcProgress,unlockedStations:source.unlockedStations,
+    universalPassives:source.universalPassives,universalMercyUntil:source.universalMercyUntil,
     training:{[id]:record(source.learnedSkills)},equipped:{[id]:Object.fromEntries(
       Object.entries(gear).map(([position,value])=>[position,gearIdentifier(value)]))}},now,roleId=>roleId===id?migrated.level:Infinity);
   const savedQuests=savedLoot.questState??source.questState;
@@ -175,6 +177,7 @@ function saveRecord(input, slot, now){
     soulWeaknessUntil:weaknessUntil>now?Math.min(weaknessUntil,now+resurrectionSicknessMs):0,
     learnedSkills,hotbarSlots,autoCombatSettings,audioSettings,impactMode,equippedItems,equipmentPresets:savedLoot.equipmentPresets,
     unlockedTomes:savedLoot.unlockedTomes,equippedTomeSlots:savedLoot.equippedTomeSlots,npcProgress:savedLoot.npcProgress,
+    universalPassives:savedLoot.universalPassives,universalMercyUntil:savedLoot.universalMercyUntil,
     questState:savedLoot.questState,
     hardRules:savedLoot.hardRules,alignment:savedLoot.hardRules.alignment,vitality:savedLoot.hardRules.vitality,
     trainingPity:savedLoot.hardRules.trainingPity,achievements:savedLoot.hardRules.achievements,
@@ -452,7 +455,8 @@ export class SaveManager {
       const items=new Map(loot.bag.filter(item=>item.uid).map(item=>[item.uid,item]));
       const worn=Object.fromEntries(Object.entries(loot.equipped[data.classId]??{}).map(([slot,uid])=>[slot,items.get(uid)]).filter(([,item])=>item));
       const stats=equipmentBonus(worn);
-      const player={slot,id:estate.id,name:data.characterName,zone:estate.home,role:data.classId,
+      const activePreset=parse(data.modules[hotbarKey(data.classId)])?.active??'hunt';
+      const player={slot,id:estate.id,name:data.characterName,zone:estate.home,role:data.classId,universalPassives:universalPassiveEffects(loot.universalPassives,activePreset),
         gear:{pvpMitigation:stats.pvpMitigation,pvpControl:stats.pvpControl,pvpDuration:stats.pvpDuration,pvpPierce:stats.pvpPierce,
           pvpTrueDamage:stats.pvpTrueDamage,pvpRetaliation:stats.pvpRetaliation,pvpShield:stats.pvpShield,siegeArmor:stats.armor,skillRanks:stats.skillRanks},
         appearance:equipmentAppearance(worn,data.classId),ancientHero:ancientWithArmament().hero,

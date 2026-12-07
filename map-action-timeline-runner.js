@@ -1,6 +1,33 @@
 import { ClassVFXRegistry } from './map-class-vfx-registry.js';
 import { unit } from './map-vfx-drawing.js';
 
+export const closeCombatRoles=new Set(['greatsword','samurai','knight','berserker','ninja']);
+export const isCloseCombat=role=>closeCombatRoles.has(role?.id??role);
+export const basicChainLength=role=>role==='samurai'?3:2;
+export const demoStrikeRange=(role,skill)=>isCloseCombat(role)&&(skill.basic||skill.power&&
+  (skill.range<=3.2||skill.kind==='selfRing')&&!['boomerang','shuriken'].includes(skill.style))?1.28:
+  Math.min(3.6,Math.max(.65,(skill.range||2.1)*.8));
+
+export function weaponStep(action,now,screenDistance){
+  const spec=action.spec;
+  if(!isCloseCombat(action.role)||spec?.travel||(!action.basic&&(!spec?.power||spec.range>3.2&&spec.kind!=='selfRing')))return null;
+  const release=action.releaseAt, lock=action.lock??action.ends;
+  const cap=Math.min(action.role==='berserker'?26:action.role==='samurai'?24:22,screenDistance*.76);
+  if(now<release){
+    const t=unit((now-action.time)/Math.max(1,release-action.time));
+    return cap*(t<.32?-Math.sin(t/.32*Math.PI)*.10:(t-.32)/.68);
+  }
+  const t=unit((now-release)/Math.max(1,lock-release));
+  return cap*(1-t*t*(3-2*t));
+}
+
+export function skillTravelPoint(mode,origin,target,index){
+  const direction=Math.atan2(target.y-origin.y,target.x-origin.x);
+  const angle=mode==='orbit'?direction+Math.PI+index*Math.PI*3/4:direction;
+  const skirt=mode==='charge'?1.60:1.46;
+  return {x:target.x+Math.cos(angle)*skirt,y:target.y+Math.sin(angle)*skirt};
+}
+
 export class ActionTimelineRunner {
   #state=new WeakMap();
 

@@ -28,8 +28,8 @@ const additions = {
   'greatsword-cast-2':[effect('disarm',1200)],
   'greatsword-cast-5':[effect('fracture',5000,.22)],
   'samurai-cast-2':[effect('stagger',650)],
-  'samurai-cast-3':[dot('bleed',4000,.13)],
-  'samurai-cast-4':[dot('burn',4000,.12)],
+  'samurai-cast-3':[effect('fracture',4800,.24)],
+  'samurai-cast-4':[dot('bleed',4000,.08)],
   'samurai-cast-5':[dot('bleed',3000,.12)],
   'knight-cast-1':[effect('disarm',1200)],
   'knight-cast-5':[effect('stagger',1250)],
@@ -81,9 +81,9 @@ export function skillConditions(skill) {
   }
   if(skill.stagger)entries.set('stagger',effect('stagger',skill.stagger));
   if(skill.taunt)entries.set('taunt',effect('taunt',skill.taunt));
-  for(const item of additions[skill.id]??[]){
+  for(const item of [...(additions[skill.id]??[]),...(skill.conditions??[])]){
     if(item.duration===0)entries.delete(item.type);
-    else entries.set(item.type,{...item,rankScale:1+((skill.rank??1)-1)*.06});
+    else entries.set(item.type,{value:1,...item,rankScale:1+((skill.rank??1)-1)*.06});
   }
   return [...entries.values()].map(item=>conditions[item.type].dot?{
     ...item,style:styleByDot[item.type],color:item.color??colorsByDot[item.type],

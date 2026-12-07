@@ -4,7 +4,7 @@ import { academyCost,academyMaterials,militaryTechnology } from './map-village-e
 import { hasVillageBuilding,villageMilitaryPower,villageMorale,villageResearchQuote,villageSiegeProtection,villageUnitStats } from './map-village-rts.js';
 import { accountKey } from './map-save.js';
 import { lootItems } from './map-loot-catalog.js';
-import { passivesFor,skillsFor } from './map-hero-skills.js';
+import { passivesFor,skillsFor,academyGate,academyAdvanced } from './map-hero-skills.js';
 import { worldNumber } from './map-world-regions.js';
 
 const byId=id=>document.getElementById(id);
@@ -260,19 +260,22 @@ export function mountVillageCommunity({session,loot,roleAt,stats,announce,sound,
         bridge.researchMilitary(family,tech.name);
       },{disabled:!enough,id:'village-tech-'+family}));
     }
-    row('職業被動','可消耗各文明研究素材習得或提升專屬被動。');
+    row('職業被動','研究院 Lv.1–3 開放基礎，Lv.4–8 開放進階。');
+    const academyLevel=village.buildings.find(b=>b.kind==='academy'&&b.hp>0&&b.work<=0)?.level??1;
     const role=roleAt();
     for(const skill of passivesFor(role)){
-      const rank=loot.skillProgress(role.id,skill.id).rank,cost=academyCost(rank+1);
-      const material=cost?Object.entries(cost).map(([id,n])=>commodityName(id)+' '+loot.countItem(id)+'／'+n).join(' · '):'已達 Lv.5';
+      const gate=academyGate(skill.id),advanced=academyAdvanced(skill.id);
+      if(skill.id.endsWith('-1')||skill.id.endsWith('-5'))row(advanced?'進階奧義被動（5～8）':'基礎流派被動（1～4）',advanced?'精英、地圖首領、區域首領掉落素材':'一般怪物掉落研究素材');
+      const rank=loot.skillProgress(role.id,skill.id).rank,cost=academyCost(rank+1,advanced),gold=(rank+1)*(advanced?500:100);
+      const material=cost?'研究院 Lv.'+gate+' · 潮紋幣 '+number(loot.wallet)+'／'+number(gold)+' · '+Object.entries(cost).map(([id,n])=>commodityName(id)+' '+loot.countItem(id)+'／'+n).join(' · '):'已達 Lv.5';
       row(skill.name+' · '+(rank?'Lv.'+rank:'未學會'),material,command(rank?'升級':'研究',()=>{
         const result=loot.researchVillagePassive(role.id,skill.id);
         bridge.message(result.status==='success'?'已研究 '+skill.name+' Lv.'+result.rank+'。':labels[result.status]??'研究未完成。');
         if(result.status==='success')bridge.statsChanged();
         bridge.render();
-      },{disabled:!cost||Object.entries(cost).some(([id,n])=>loot.countItem(id)<n),id:'village-academy-'+skill.id}));
+      },{disabled:!cost||academyLevel<gate||loot.wallet<gold||Object.entries(cost).some(([id,n])=>loot.countItem(id)<n),id:'village-academy-'+skill.id}));
     }
-    row('研究素材產地','001–050 符文石 · 051–100 樹心 · 101–150 黑曜結晶 · 151–200 深淵魔核');
+    row('研究素材產地','一般：001–050 符文石 · 051–100 樹心 · 101–150 黑曜結晶 · 151–200 深淵魔核；進階：精英、地圖首領及區域首領。');
   }
   function manaHero(unit,side,x,y){
     return {...unit,x,y,enemy:side,role:unit.role??'knight'};

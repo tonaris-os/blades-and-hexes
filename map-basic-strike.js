@@ -6,8 +6,9 @@ export function buildBasicStrike(role,profile,origin,target,time,haste=0,side=0,
   const pace=1/(1+(profile.passives.haste??0)+(profile.attackSpeed??0)+haste);
   const flight=Math.round(Math.hypot(origin.x-target.x,origin.y-target.y)*speed);
   const releaseAt=instant?time:time+windup*pace, hitAt=releaseAt+flight;
-  return {origin:{...origin},target:{x:target.x,y:target.y},time,releaseAt,hitAt,
-    ends:Math.max(hitAt+95,releaseAt+recovery*pace),flight,role:role.id,fx:role.fx,
+  const followHit=role.id==='knight'?hitAt+Math.round(112*pace):null;
+  return {origin:{...origin},target:{x:target.x,y:target.y},time,releaseAt,hitAt,followHit,
+    ends:Math.max((followHit??hitAt)+95,releaseAt+recovery*pace),flight,role:role.id,fx:role.fx,
     color:role.color,strikeType:basicStrikeType(role.id),basic:true,side};
 }
 
@@ -20,9 +21,16 @@ export function physicalHitChance(profile,target,melee=false){
   return Math.min(1,Math.max(.05,.93+accuracy-Math.min(.75,evasion)-rankPenalty-higherLevel*.009));
 }
 
+export function universalWeakness(profile,target){
+  const maximum=target?.attrs?.hp??target?.maxHp;
+  const equipped=profile?.universalPassives;
+  return maximum>0&&target.hp<maximum*.30&&equipped?
+    {chance:equipped.executeCrit??0,damage:equipped.executeCritDamage??0}:{chance:0,damage:0};
+}
+
 export function attackCritical(profile,bonus=0,random=Math.random,throwing=false){
   const magic=profile.attackType==='magic'&&!throwing;
-  if(magic&&!profile.magicCritical)return false;
+  if(magic&&!profile.magicCritical&&!bonus)return false;
   const rate=magic?profile.magicCritical:(throwing?profile.throwCritical??profile.critical:profile.critical)??0;
   return random()<Math.min(.8,rate+bonus);
 }
@@ -31,12 +39,13 @@ export function attackCritMultiplier(profile,magic){
   return (magic?profile.criticalDamage:profile.physicalCriticalDamage??profile.criticalDamage)??1.55;
 }
 
-export function basicDamage(profile,armor,{crit=0,fracture=0,exposed=0,power=0,random=Math.random,throwing=false}={}){
-  const magic=profile.attackType==='magic';
-  const critical=attackCritical(profile,crit,random,throwing);
-  const penetration=(profile.passives.penetration??0)+(magic?profile.tomes?.magicPenetration??0:0);
+export function basicDamage(profile,armor,{crit=0,fracture=0,exposed=0,power=0,random=Math.random,throwing=false,target}={}){
+  const magic=profile.attackType==='magic',weak=universalWeakness(profile,target);
+  const critical=attackCritical(profile,crit+weak.chance,random,throwing);
+  const penetration=(profile.passives.penetration??0)+(magic?profile.tomes?.magicPenetration??0:0)+
+    (!magic&&target?.localRival?(profile.universalPassives?.pvpPenetration??0):0);
   const reduction=defenseReduction(armor,profile.level,{fracture,penetration,armorBreak:magic?0:profile.armorBreak});
-  const loss=Math.max(1,Math.round(profile.power*(1-reduction)*(1+exposed)*(1+power)*(critical?attackCritMultiplier(profile,magic&&!throwing):1)));
+  const loss=Math.max(1,Math.round(profile.power*(1-reduction)*(1+exposed)*(1+power)*(critical?attackCritMultiplier(profile,magic&&!throwing)+weak.damage:1)));
   return {loss,critical,magic};
 }
 

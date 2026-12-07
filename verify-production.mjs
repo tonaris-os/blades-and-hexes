@@ -245,7 +245,7 @@ try{
   await page.locator('#arrival-guide').waitFor({state:'visible',timeout:40000});
   await page.locator('[data-arrival-bind="no"]').tap();
   await page.waitForFunction(()=>document.getElementById('region-name').textContent.startsWith('002 青苔淺灘'),undefined,{timeout:65000});
-  await page.waitForFunction(()=>document.querySelector('#hero-skill-bar [data-skill-slot="1"]')?.getAttribute('aria-label')==='迴旋盾擊');
+  await page.waitForFunction(()=>document.querySelector('#hero-skill-bar [data-skill-slot="1"]')?.getAttribute('aria-label')==='聖盾飛擲');
   assert.equal(await page.locator('#hero-skill-bar [data-skill-slot]:disabled').count(),5);
   await portraitDimensions(page);
   await page.reload();
@@ -345,7 +345,7 @@ try{
   },region);
   await portrait.goto(origin+'/#play-1');
   await portrait.reload();
-  await portrait.waitForFunction(()=>document.querySelector('[data-skill-slot="1"]')?.getAttribute('aria-label')==='迴旋盾擊');
+  await portrait.waitForFunction(()=>document.querySelector('[data-skill-slot="1"]')?.getAttribute('aria-label')==='聖盾飛擲');
   await portraitDimensions(portrait);
   assert.equal(await portrait.locator('.game').getAttribute('data-relic-civilization'),'east');
   assert.match(await portrait.locator('#hero-open').evaluate(node=>getComputedStyle(node,'::before').clipPath),/^polygon/);
@@ -395,7 +395,7 @@ try{
   await impactMode.selectOption('sparks');
   await portrait.goto(origin+'/#play-1');
   await portrait.reload();
-  await portrait.waitForFunction(()=>document.querySelector('[data-skill-slot="1"]')?.getAttribute('aria-label')==='迴旋盾擊');
+  await portrait.waitForFunction(()=>document.querySelector('[data-skill-slot="1"]')?.getAttribute('aria-label')==='聖盾飛擲');
   await portrait.locator('#hud-drawer-toggle').tap();
   await portrait.locator('#hud-settings-open').tap();
   assert.equal(await impactMode.inputValue(),'sparks');
@@ -458,7 +458,7 @@ try{
   await gesture(start,{x:start.x-36,y:start.y});
   await portrait.locator('#combat-deck[data-page=supplies]').waitFor();
   assert.equal(await portrait.locator('[data-combat-supply]:visible').count(),8);
-  await portrait.locator('[data-combat-supply=buff]').getByText('銅牆鐵壁',{exact:true}).waitFor();
+  await portrait.locator('[data-combat-supply=buff]').getByText('鐵壁盾陣・龜甲防禦',{exact:true}).waitFor();
   const pot=await center('[data-combat-supply=hp]');
   await gesture({x:pot.x-12,y:pot.y},{x:pot.x+26,y:pot.y});
   await portrait.locator('#combat-deck[data-page=skills]').waitFor();
@@ -1178,7 +1178,7 @@ try{
       };
     });
     await liveFire.goto(origin+'/play/vfx#balance-sandbox/ninja/35/epic');
-    const fireSkill=liveFire.getByRole('button',{name:'火遁・裂菱手裏劍',exact:true});
+    const fireSkill=liveFire.getByRole('button',{name:'火遁・爆炎風魔手裏劍',exact:true});
     await fireSkill.waitFor();
     await liveFire.keyboard.press('Backquote');
     await liveFire.locator('[data-spawn="dummy"]').tap();

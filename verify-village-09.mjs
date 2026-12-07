@@ -39,7 +39,7 @@ assert.ok(unpaid.resources.wood<=normal.resources.wood*.40);
 
 for(let map=1;map<=200;map++){
   const id=worldMapId(map);
-  const loot=academyDrop(id,'elite',()=>0,1);
+  const loot=academyDrop(id,'normal',()=>0,1);
   assert.equal(loot.id,Object.keys(academyMaterials)[Math.floor((map-1)/50)]);
   assert.equal(militaryBlueprintDrop(id,'normal',()=>0).id,Object.values(militaryTechnology)[Math.floor((map-1)/50)].blueprint);
   const guard=map<=10?createLayout(getRegion(id)).npcs.find(npc=>npc.id==='territory-guard'):null;
@@ -47,7 +47,11 @@ for(let map=1;map<=200;map++){
 }
 assert.equal(academyDrop('core-harbor','world',()=>0,1),null);
 assert.equal(Object.values(booksByTier).flat().filter(book=>book.mark==='被').length,0);
-assert.equal(heroRoles.flatMap(passivesFor).length,44);
+assert.equal(heroRoles.flatMap(passivesFor).length,88);
+for(const [tier,id] of [['elite','academy_elite'],['small','academy_boss'],['grand','academy_region']])
+  assert.equal(academyDrop(worldMapId(1),tier,()=>0,1).id,id);
+assert.ok(academyCost(5,true).academy_region);
+assert.equal(academyCost(6,true),null);
 assert.ok(villageBuildings.house.cost.wood>0&&villageBuildings.house.cost.stone>0);
 assert.ok(Object.values(villageUnits).every(unit=>!unit.cost.gold));
 assert.ok(Object.values(villageUnits).filter(unit=>unit.coins).every(({cost,coins})=>
@@ -87,11 +91,13 @@ const troops=villageSquads(me.data.villageRTS);
 assert.equal(troops.flatMap(s=>s.members).length,50);
 assert.ok(troops.every(s=>s.members.length>=5&&s.members.length<=10));
 const materials=Object.keys(academyMaterials).map(id=>({id,level:1,rarity:'common',quantity:60}));
-me.storage.setItem(lootKey,JSON.stringify({wallet:450,bag:materials}));
+me.storage.setItem(lootKey,JSON.stringify({wallet:5000,bag:materials}));
 foe.storage.setItem(lootKey,JSON.stringify({wallet:900,bag:[]}));
 let bag=createLootStore(me.storage,{accountVault:me,now:()=>now});
 const school=passivesFor('knight')[0];
 assert.equal(bag.upgradeSkill('knight',school.id),'academy');
+const advancedSchool=passivesFor('knight')[4];
+assert.equal(bag.researchVillagePassive('knight',advancedSchool.id).status,'academyLevel');
 for(let i=1;i<=5;i++){
   assert.ok(academyCost(i));
   assert.equal(bag.researchVillagePassive('knight',school.id).rank,i);
@@ -101,7 +107,7 @@ assert.equal(bag.researchVillagePassive('mage',passivesFor('mage')[0].id).status
 assert.equal(me.commitVillageFinance({...me.data.villageRTS,wageDebt:20},1).paid,20);
 assert.ok(me.data.villageRTS.log.some(row=>row.kind==='mint'));
 assert.ok(me.data.villageRTS.log.some(row=>row.kind==='wages'));
-assert.equal(me.data.gold,530);
+assert.equal(me.data.gold,3580);
 assert.equal(me.data.villageRTS.resources.gold,30);
 
 const shared=saves.open(2);
@@ -234,4 +240,4 @@ assert.equal(villageOrder(structuredClone(draft),recruit,coins-1),'coins');
 assert.equal(academy.recruitVillage(recruit),'success');
 assert.equal(academy.data.gold,beforeWallet-coins);
 for(const [id,n] of Object.entries(cost))assert.equal(academy.data.villageRTS.resources[id],beforeArmy[id]-n);
-console.log('DEV 0.9 territory entrance, Taipei reset, payroll, mint, 44 academy passives, squads, dual-slot escrow, timed diplomacy siege, atomic winner and loser journals, and signed legacy import verified.');
+console.log('DEV 0.9 territory entrance, Taipei reset, payroll, mint, 88 academy passives, squads, dual-slot escrow, timed diplomacy siege, atomic winner and loser journals, and signed legacy import verified.');

@@ -1,10 +1,11 @@
 import { potionResearch } from './map-research.js';
 import { MonsterTier,monsterTier,immovableMonster } from './map-monster-tiers.js';
 import { clampAim,groundTargetable } from './map-ground-target.js';
+import { skillTravelPoint } from './map-action-timeline-runner.js';
 import { skillsFor } from './map-hero-skills.js';
 import { scaleCast } from './map-skill-mastery.js';
 import { skillStrikeType } from './map-strike-effects.js';
-import { attackCritical, attackCritMultiplier, physicalHitChance } from './map-basic-strike.js';
+import { attackCritical, attackCritMultiplier, physicalHitChance, universalWeakness } from './map-basic-strike.js';
 import { isUnholyMonster,monsterFrostWeakness } from './map-monster-stats.js';
 import { rageRules } from './map-rage-awakening.js';
 import { conditions, skillBacklash, skillConditions, skillLuckyCondition } from './map-skill-conditions.js';
@@ -25,7 +26,7 @@ const aim = (a,b) => {
 };
 const move = (a,d,r) => ({x:a.x+d.x*r,y:a.y+d.y*r});
 const defaultHitInterval = 112;
-const flying=new Set(['seals','pierce','dragons','waves','shuriken','boomerang','hammerReturn','rush','frostBolt','rapidShot','forgeBurst']);
+const flying=new Set(['seals','pierce','dragons','waves','shuriken','boomerang','hammerReturn','rush','frostBolt','rapidShot','forgeBurst','arcLance','acid','net']);
 
 export function createEnemyStatusState(){
   return {effects:new Map(),resistance:new WeakMap()};
@@ -47,7 +48,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
   const passives=()=>player.profile?.passives??{};
   const afflictions=createAfflictions(passives,()=>player.profile?.vitalityReduction??0,{
     resistChance:()=>player.profile?.statusResistance??0,bonusResistance:()=>player.profile?.statusMilestoneResistance??0,
-    spirit:()=>player.profile?.attributes?.spi??0,random,
+    spirit:()=>player.profile?.attributes?.spi??0,controlReduction:()=>player.profile?.universalPassives?.controlReduction??0,random,
   });
   function clearOwnedStatuses(){
     for(const [mob,entries] of statuses){
@@ -274,6 +275,11 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
   function targets(cast,time) {
     const {skill, origin,target,unit,direction,permit}=cast;
     if (skill.kind==='self') return [];
+    if(skill.chain){
+      const units=unitsAt().filter(mob=>(!permit||permit(mob))&&canReach(target,mob,skill.radius,time))
+        .sort((a,b)=>gap(positionAt(a,time),target)-gap(positionAt(b,time),target));
+      return units.length?[units[cast.hitCount%Math.min(3,units.length)]]:[];
+    }
     if (skill.kind==='target') return unit && canReach(origin,unit,skill.range+.75,time)?[unit]:[];
     const center=skill.kind==='pool'?target:origin;
     const reach=skill.radius??skill.range;
@@ -345,8 +351,23 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
   }
 
   function processHit(cast,time,hero) {
-    const {skill, origin, role}=cast;
+    const {skill,origin,role,target}=cast;
     const first=cast.hitCount===0;
+    if(skill.travel&&(first||skill.travel==='orbit')){
+      const around=cast.unit?.hp?positionAt(cast.unit,time):target;
+      const desired=skillTravelPoint(skill.travel,origin,around,cast.hitCount);
+      const end={x:Math.round(desired.x),y:Math.round(desired.y)};
+      if(!safe(end)&&clear(hero,end)&&gap(hero,end)>.2){
+        const mode=skill.travel==='charge'?'run':'blink';
+        const duration=mode==='run'?Math.max(115,gap(hero,end)*50):1;
+        requestedMove={...end,mode};moveWindow=time+180;
+        if(headingCast){
+          headingCast.visualDestination=end;
+          headingCast.echoLeg={from:point(hero),to:end,time};
+          headingCast.travel={mode,began:time,ends:time+duration};
+        }
+      }
+    }
     const appearance={role:role.id,style:skill.style,color:skill.color,skillId:skill.id};
     const recoverNow=(requested)=>{
       const amount=recover(hero,time,requested);
@@ -413,7 +434,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
         const living=summons.filter(pet=>pet.hp&&pet.expires>time).length;
         spawn(origin,time,Math.max(0,summonLimit(skill.summon)-living),skill.id,cast.permit);
       }
-      if(skill.advance||skill.retreat) {
+      if(!skill.travel&&(skill.advance||skill.retreat)) {
         const direction=skill.retreat?{x:-cast.direction.x,y:-cast.direction.y}:cast.direction;
         const destination=shift(origin,direction,skill.advance??skill.retreat,next=>safe(next));
         const distance=gap(destination,origin);
@@ -442,6 +463,14 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     });
     const contacts=found.map(mob=>point(positionAt(mob,time)));
     if(first)cast.effect.points=contacts;
+    if(first&&skill.coverShot){
+      const foe=selectedAt();
+      if(foe&&(!cast.permit||cast.permit(foe))&&canReach(origin,foe,7,time)){
+        const defense=defenseReduction(foe.attrs.armor,player.level,{armorBreak:profile?.armorBreak});
+        const damage=Math.max(1,Math.round((profile?.power??role.power)*.55*(1-defense)));
+        hurt(foe,damage,time,skill.color,{style:'pierce',origin,skillId:skill.id,actor:false,magic:false});
+      }
+    }
     const support=first&&contacts.length===0&&skill.category==='support'&&
       Boolean(skill.heal||skill.renew||skill.mana||skill.summon||skill.buff);
     const marked=skill.markedBonus?found.filter(mob=>status(mob,'poison',time)||status(mob,'exposed',time)||status(mob,'fracture',time)).map(mob=>point(positionAt(mob,time))):[];
@@ -454,16 +483,18 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
         const frost=['blizzard','frostBolt','frostRing'].includes(skill.style)?monsterFrostWeakness(mob):1;
         const bonus=(marked?skill.markedBonus:1)*(holyAmplified?skill.holy:1)*frost;
         const power=(skill.throwable?profile?.thrownPower:profile?.spellPower)??role.power+player.level*1.38;
-        const penetration=(passives().penetration??0)+(passives().skillPenetration??0)+(magic?profile?.tomes?.magicPenetration??0:0);
+        const penetration=(passives().penetration??0)+(passives().skillPenetration??0)+(magic?profile?.tomes?.magicPenetration??0:0)+
+          (!magic&&mob.localRival?(profile?.universalPassives?.pvpPenetration??0):0);
         const defense=(magic?(mob.attrs.magicArmor??mob.attrs.armor):mob.attrs.armor)*
           (1-mythicDefenseBypass(profile?.gear,mob,monsterTier(mob)!==MonsterTier.NORMAL));
         const reduction=defenseReduction(defense*(skill.armor??1),player.level,
           {fracture:status(mob,'fracture',time),armorBreak:magic?0:profile?.armorBreak,penetration});
         const swing=power*(1-reduction);
-        const execute=skill.execute&&mob.rank==='normal'&&mob.hp<=.16*mob.attrs.hp;
-        const critical=Boolean(execute||(profile?.attackType&&attackCritical(profile,buff('crit',time)+(talents?.offense(time).critical??0),random,skill.throwable)));
+        const execute=skill.execute&&mob.rank==='normal'&&mob.hp<=(typeof skill.execute==='number'?skill.execute:.16)*mob.attrs.hp;
+        const weak=universalWeakness(profile,mob);
+        const critical=Boolean(execute||(profile?.attackType&&attackCritical(profile,buff('crit',time)+(talents?.offense(time).critical??0)+weak.chance,random,skill.throwable)));
         const rangedCrit=critical&&talents?.rangedCritical(origin,positionAt(mob,time)) ? .35 : 0;
-        const critFactor=critical?attackCritMultiplier(profile??{},magic&&!skill.throwable)+rangedCrit:1;
+        const critFactor=critical?attackCritMultiplier(profile??{},magic&&!skill.throwable)+rangedCrit+weak.damage:1;
         const ninjutsuPower=skill.ninjutsu?profile?.ninjutsuPower??1:1;
         const focused=skill.focused&&found.length===1?1.20:1;
         const multiplier=ninjutsuPower*focused*
@@ -493,6 +524,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
         if(skill.drain)recoverNow(Math.round((health-mob.hp)*skill.drain*(player.profile?.support??1)));
       }
       if(!mob.hp || !first) continue;
+      if(skill.purge&&mob.skills?.boons)mob.skills.dispelBuffs?.(time);
       const bonus=cast.lucky&&profile?.attackType&&random()<cast.lucky.chance+(profile.statusHitBonus??0)?cast.lucky:null;
       const result=cast.inflict.length||bonus?applyConditions(cast,mob,time,bonus):null;
       const pulled=skill.pull&&(immovableMonster(mob)||!(mob.cast?.bar==='spell'&&!mob.cast.hit))&&push(mob,origin,time,skill.pull,true);
@@ -685,8 +717,8 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
   const canPayMana=cost=>Boolean(sandboxRules?.infiniteMana)||mp+1e-9>=cost;
 
   function castTempo(spec,role,origin,target,time){
-    const flight=flying.has(spec.style)?Math.round(320*clamp(gap(origin,target)/Math.max(1,spec.range),.15,1)):0;
-    const closeCombo=role.distance==='近距離'&&(spec.hits??1)>1&&!flying.has(spec.style);
+    const flight=(flying.has(spec.style)||spec.throwable)&&!spec.travel?Math.round(320*clamp(gap(origin,target)/Math.max(1,spec.range),.15,1)):0;
+    const closeCombo=role.distance==='近距離'&&(spec.hits??1)>1&&!flight;
     const pace=attackRate(player.profile??{},speedStages(time));
     const interval=closeCombo?Math.max(65,Math.round(defaultHitInterval/pace)):defaultHitInterval;
     return {flight,interval};
@@ -790,7 +822,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     pending={skill:spec,origin,target,direction,unit,role,permit,elementCombo:{used:false},stealth:talents?.stealth(time),refill:Boolean(auto?.fighting),nextHit:effect.release+flight,hitCount:0,effect,
       inflict:skillConditions(spec),lucky:skillLuckyCondition(spec),accuracy:new Map(),
       cost:skillBacklash(spec),counter,counterUsed:emergency,strainCost,interrupt:enemyCast};
-    headingCast={origin,target,time,releaseAt:effect.release,impactAt:effect.release+flight,
+    headingCast={origin,target,time,releaseAt:effect.release,impactAt:effect.release+flight,role:role.id,
       lock:effect.release+flight+((spec.hits??1)-1)*hitInterval+recovery,spec,clip,hitInterval};
     const freeCast=player.profile?.tomes?.freeCast??0;
     if(sandboxRules?.infiniteMana)mp=maxMp();
@@ -844,7 +876,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     },
     recoverTomeHealth(hero,time,amount){return recover(hero,time,amount);},
     drinkPotion(kind,hero,time,ratio){
-      ratio*=(1+(player.profile?.tomes?.potion??0))*potionResearch(player.profile?.research)*(player.profile?.alignmentPotion??1);
+      ratio*=(1+(player.profile?.tomes?.potion??0))*potionResearch(player.profile?.research)*(1+(player.profile?.universalPassives?.potion??0))*(player.profile?.alignmentPotion??1);
       const color=kind==='hp'?'#a5f3a2':'#82cdff', appearance={role:roleAt().id,color,duration:850};
       if(kind==='hp'){
         const amount=recover(hero,time,Math.ceil(player.maxHp*ratio));
@@ -908,6 +940,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       const dodge=boons(time).find(entry=>entry.type==='dodge');
       if(dodge)present('dodgeHit',time,hero,{source:point(source),role:dodge.role,duration:440});
     },
+    dispelBuffs(time){for(const [id,entry] of buffs)if(entry.until>time)buffs.delete(id);},
     supportState(time){
       const entries=boons(time);
       if(renewal&&time<renewal.from+renewal.duration)entries.push({type:'renew',role:renewal.role,color:renewal.color,
@@ -935,7 +968,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     get motion(){return headingCast;},
     get casting(){return Boolean(pending);},
     takeMove(time){
-      const dest=time<moveWindow&&requestedMove?{...requestedMove,mode:requestedMove.blink?'blink':requestedMove.forced?null:headingCast?.clip}:null;
+      const dest=time<moveWindow&&requestedMove?{...requestedMove,mode:requestedMove.mode??(requestedMove.blink?'blink':requestedMove.forced?null:headingCast?.clip)}:null;
       requestedMove=null;
       return dest;
     },

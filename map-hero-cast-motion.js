@@ -1,15 +1,15 @@
 const tables={
-  greatsword:['sweep','run','sweep','leap','chop','sweep','brace','sweep','charge','brace'],
-  samurai:['thrust','draw','run','sweep','draw','thrust','charge','backstep','sweep','draw'],
-  knight:['throw','guard','pull','rally','chop','run','guard','sweep','rally','brace'],
+  greatsword:['leap','run','sweep','leap','chop','sweep','brace','sweep','charge','brace'],
+  samurai:['blink','draw','chop','sweep','draw','thrust','charge','guard','sweep','chant'],
+  knight:['throw','guard','pull','rally','leap','run','guard','sweep','rally','brace'],
   taoist:['invoke','seal','invoke','throw','seal','sweep','invoke','seal','brace','chant'],
   hexer:['curse','offer','curse','invoke','curse','offer','brace','curse','offer','chant'],
   mage:['invoke','sky','thrust','seal','thrust','invoke','chant','sky','brace','charge'],
   priest:['prayer','invoke','brace','sky','thrust','seal','prayer','rally','prayer','invoke'],
   alchemist:['throw','seal','brace','throw','throw','seal','drink','throw','charge','drink'],
   archer:['aim','aim','sky','aim','flurry','aim','backstep','aim','charge','flurry'],
-  berserker:['leap','sky','flurry','throw','flurry','leap','rally','sweep','brace','chop'],
-  ninja:['blink','throw','seal','flurry','blink','throw','backstep','thrust','charge','flurry'],
+  berserker:['leap','flurry','leap','sky','run','leap','rally','sweep','brace','chop'],
+  ninja:['blink','throw','seal','blink','blink','leap','backstep','thrust','charge','flurry'],
 };
 export const castChoreography=Object.freeze(Object.fromEntries(Object.entries(tables).map(([role,clips])=>[role,Object.freeze(clips)])));
 

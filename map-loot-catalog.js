@@ -4,6 +4,7 @@ import { manualItems } from './map-skill-manuals.js';
 import { economyItems } from './map-equipment-rules.js';
 import { classBooks } from './map-skill-mastery.js';
 import { tomeLootItems } from './map-universal-tomes.js';
+import { universalPassiveItems } from './map-universal-passives.js';
 import { riftScrolls } from './map-rift-rewards.js';
 import { forgeCores } from './map-equipment-system.js';
 import { academyMaterials,militaryTechnology } from './map-village-economy.js';
@@ -26,6 +27,7 @@ export const lootItems = {
   ...manualItems,
   ...classBooks,
   ...tomeLootItems,
+  ...universalPassiveItems,
   ...riftScrolls,
   insight_page:{id:'insight_page',name:'素質研習殘頁',kind:'material',level:1,rarity:'rare',icon:22,
     description:'舊版收藏素材。單一素質技能書現由三階以上首領掉落。'},

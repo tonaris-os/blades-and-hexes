@@ -13,8 +13,8 @@ const layout={getCell:(x,y)=>({terrain:'grass',height:0,blocked:x<1||y<1||x>=89|
 const registry={resolve:()=>null,rovingAt:()=>({id:'leviathan',tier:'world',seed:1127,mapId:region.id})};
 const start={x:40,y:40};
 const hold=Infinity;
-for(const [id,slot,name] of [['taoist',4,'斬誅斬辟滅符'],['hexer',9,'幽碗困魂'],
-  ['mage',3,'引雷連鎖'],['priest',4,'晨星審決']]){
+for(const [id,slot,name] of [['taoist',4,'天師鎮魔・三清斬邪符'],['hexer',9,'鬼缽鎮魂・幽冥禁錮'],
+  ['mage',3,'風暴奧術・連鎖閃電'],['priest',4,'天罰・晨星聖光柱']]){
   const spec=skillsFor(getHeroRole(id)).find(item=>item.id===id+'-cast-'+slot);
   assert.equal(spec.name,name);
   assert.ok(skillConditions(spec).some(effect=>effect.type==='silence'));
@@ -276,7 +276,7 @@ if(process.argv.includes('--mobile')){
     await page.locator('#hero-roster-enter').click();
     await page.waitForFunction(()=>document.querySelector('#region-name').textContent==='深淵海溝・祭壇');
     const taunt=page.locator('#hero-skill-bar [data-skill-slot="4"]');
-    assert.match(await taunt.getAttribute('aria-label'),/嘲諷/);
+    assert.match(await taunt.getAttribute('aria-label'),/榮耀決鬥・騎士戰吼/);
     await taunt.click();
     try{
       await page.waitForFunction(()=>Object.values(window.monsterAIFrames).every(Boolean),null,{timeout:12000});

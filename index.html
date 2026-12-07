@@ -407,6 +407,15 @@
       <button type="button" data-arrival-bind="no">繼續旅程</button>
     </div>
   </dialog>
+  <dialog id="quest-boss-confirm" class="trade-dialog" aria-labelledby="quest-boss-title">
+    <h2 id="quest-boss-title">已抵達首領區域</h2>
+    <p id="quest-boss-message"></p>
+    <form method="dialog" class="quest-controls">
+      <button value="cancel" autofocus>取消</button>
+      <button value="engage">開啟全自動打王</button>
+    </form>
+  </dialog>
+  <p id="quest-auto-toast" role="status" popover="manual" hidden></p>
   <dialog id="quest-journal" aria-labelledby="quest-title">
     <header class="loot-heading"><h2 id="quest-title">任務日誌</h2><form method="dialog"><button aria-label="關閉任務日誌">×</button></form></header>
     <nav class="quest-tabs" aria-label="任務分類"></nav>

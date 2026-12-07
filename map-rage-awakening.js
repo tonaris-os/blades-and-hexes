@@ -21,6 +21,7 @@ export class RageGauge {
   updatedAt=null;
   startedAt=0;
   endsAt=0;
+  effects=()=>({});
 
   advance(time) {
     const elapsed=Math.max(0,time-Math.max(this.updatedAt??time,this.lastContact+rageRules.idle));
@@ -31,7 +32,7 @@ export class RageGauge {
   add(time,kind) {
     this.advance(time);
     this.lastContact=time;
-    this.value=Math.min(rageRules.max,this.value+rageRules[kind]);
+    this.value=Math.min(rageRules.max,this.value+rageRules[kind]*(1+(this.effects().rageGain??0)));
   }
 
   active(time) {return this.endsAt>time;}
@@ -41,7 +42,7 @@ export class RageGauge {
     if(this.active(time)||this.value<rageRules.max)return false;
     this.value=0;
     this.startedAt=time;
-    this.endsAt=time+rageRules.duration;
+    this.endsAt=time+rageRules.duration+(this.effects().rageDuration??0);
     return true;
   }
 

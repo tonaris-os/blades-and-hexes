@@ -581,7 +581,8 @@ function contact(state,source,target,kind,enemy=false,fort=false){
 function attackUnit(state,source,target,age=0,enemy=false,fort=false,fed=false){
   const type=villageUnits[source.kind];
   const morale=villageMorale(fed);
-  const prevent=enemy?morale.incoming:morale.attack;
+  const bonus=(state.raid||fort)?state.universalPassives?.troopStats??0:0;
+  const prevent=enemy?morale.incoming/(1+bonus):morale.attack*(1+bonus);
   const stats=villageUnitStats(source);
   const critical=stats.critical>0&&random(state)<stats.critical?1.5:1;
   target.hp-=Math.max(1,Math.round(stats.attack*(1+age*.10)*critical*
@@ -690,17 +691,18 @@ function dispatchAncient(state,defense,board,paths){
     if(dist(soldier,target)>villageUnits[soldier.kind].range)
       move(soldier,target,villageUnitStats(soldier).speed,board,paths);
   }
-  move(anchor,target,2.7,board,paths);
+  move(anchor,target,2.7*(1+(defense.universalPassives?.ancientStats??0)),board,paths);
   if(dist(anchor,target)>profile.range+2||state.time<(defense.nextHeroAttack??0))return commanded;
   defense.nextHeroAttack=state.time+3;
-  const power=ancientVillageAttack(hero,profile);
+  const bonus=defense.universalPassives?.ancientStats??0;
+  const power=Math.round(ancientVillageAttack(hero,profile)*(1+bonus));
   target.hp-=power;contact(state,anchor,target,'ancient');
   for(const soldier of squad.filter(u=>dist(u,target)<8))target.hp-=Math.max(1,Math.round(villageUnitStats(soldier).attack*profile.aura));
   if(profile.guard){
     const hurt=squad.find(u=>u.hp<villageUnitStats(u,state.age).hp);
     if(hurt)hurt.hp=Math.min(villageUnitStats(hurt,state.age).hp,hurt.hp+Math.ceil(power*.24));
   }
-  if(target.hp>0)hero.hp=Math.max(0,hero.hp-Math.max(2,Math.round(villageUnitStats(target).attack*.55)));
+  if(target.hp>0)hero.hp=Math.max(0,hero.hp-Math.max(2,Math.round(villageUnitStats(target).attack*.55/(1+bonus))));
   else{
     hero.xp+=target.monsterLevel??4;hero.merit++;hero.loyalty=Math.min(100,hero.loyalty+1);
   }
@@ -782,7 +784,7 @@ function fightSiege(state,fed){
     const point=siegeStructures[focus];
     if(hp(focus)>0&&siege&&dist(unit,point)<=def.range){
       unit.combatAt=state.time;
-      reduce(focus,Math.round(villageUnitStats(unit).attack*def.buildingPower*(1+state.age*.12)*morale.attack));
+      reduce(focus,Math.round(villageUnitStats(unit).attack*def.buildingPower*(1+state.age*.12)*morale.attack*(1+(state.universalPassives?.troopStats??0))));
       contact(state,unit,point,unit.kind,false,true);
       if(def.splash)for(const guard of live(battle.guards))if(dist(guard,point)<=def.splash)
         guard.hp-=Math.round(villageUnitStats(unit).attack*(1-villageUnitStats(guard).armor)*morale.attack);
@@ -790,7 +792,7 @@ function fightSiege(state,fed){
     else if(foe&&def.family!=='siege'&&(battle.focus==='guards'||dist(unit,foe)<4)){move(unit,foe,def.speed,fortBoard,paths);}
     else if(!siege&&focus==='center'&&dist(unit,point)<=def.range+1){
       unit.combatAt=state.time;
-      reduce(focus,Math.round(villageUnitStats(unit).attack*.75*morale.attack));
+      reduce(focus,Math.round(villageUnitStats(unit).attack*.75*morale.attack*(1+(state.universalPassives?.troopStats??0))));
       contact(state,unit,point,def.family,false,true);
     }else{
       const goal=battle.gate>0?{x:62,y:point.y}:point;
@@ -812,7 +814,7 @@ function fightSiege(state,fed){
     const point=siegeStructures['tower'+i],target=nearest(army(),point);
     if(target&&dist(point,target)<=14){
       target.combatAt=state.time;
-      target.hp-=Math.max(1,Math.round((10+site.age*3)*(1-villageUnitStats(target).armor)*morale.incoming));
+      target.hp-=Math.max(1,Math.round((10+site.age*3)*(1-villageUnitStats(target).armor)*morale.incoming/(1+(state.universalPassives?.troopStats??0))));
       contact(state,point,target,'tower',true,true);
     }
   }
@@ -855,6 +857,7 @@ export function advanceVillage(state,now=Date.now(),maxSteps=Infinity,payWages=n
     if(state.nextRaid&&state.raidUnlockedAt<=state.time)state.nextRaid+=floor-state.time;
     state.time=floor;daily();
   }
+  Object.defineProperty(state,'universalPassives',{value:defense?.universalPassives??{},configurable:true,writable:true,enumerable:false});
   let paths=new Map(),attackPaths=new Map(),board,raidBoard,buildingSignature='';
   for(let steps=0;state.time<target&&steps<maxSteps;steps++){
     state.impacts.length=0;

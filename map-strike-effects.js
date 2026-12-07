@@ -48,9 +48,9 @@ export function strikeContact(type,hit) {
   const finisher=total>1&&last;
   const cadence=finisher?1.34:total>=8?.69:total>2?.82:1;
   const intensity=look.weight*cadence*(hit.critical?1.28:1);
-  const stop=hit.actor===false || (total>=5&&!last)
+  const stop=hit.role==='samurai'&&hit.basicCombo===2?25:hit.actor===false || (total>=5&&!last)
     ?0 : Math.min(65,Math.round(look.stop*cadence*(hit.critical?1.16:1)));
-  return {type,index,finisher,intensity,stop};
+  return {type,index,finisher:finisher||hit.role==='samurai'&&hit.basicCombo===2,intensity,stop};
 }
 
 // Compress only the drawn pose around contact. World time still runs normally.

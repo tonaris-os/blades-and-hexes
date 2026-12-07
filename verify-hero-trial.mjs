@@ -78,7 +78,7 @@ try {
   await select('hexer');
   await button.click();
   await page.waitForFunction(()=>document.querySelector('#combat-role').textContent.includes('降頭師'));
-  assert.match(await combatBar.textContent(),/腐霧毒殺/);
+  assert.match(await combatBar.textContent(),/五毒瘴氣・腐屍毒霧/);
   await combatBar.locator('button').nth(0).click();
   if((await log.textContent()).includes('沒有')) {
     await hunt.selectOption('encounter-0');

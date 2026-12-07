@@ -349,7 +349,7 @@ export function heroCombatPower(role,profile,{loadout,rankAt=()=>0,library,resea
 }
 
 export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>0,
-  {receiptFor=()=>0,payReset=()=>({status:'funds'}),tomesFor=()=>null,gearFor=()=>undefined,npcXpFor=()=>0,minimumTomeLevel=0,researchFor=()=>({}),researchLevelsFor=()=>undefined,alignmentFor=()=>0,hasteFor=()=>0,weaknessFor=()=>false}={}) {
+  {receiptFor=()=>0,payReset=()=>({status:'funds'}),tomesFor=()=>null,gearFor=()=>undefined,npcXpFor=()=>0,minimumTomeLevel=0,researchFor=()=>({}),researchLevelsFor=()=>undefined,alignmentFor=()=>0,hasteFor=()=>0,weaknessFor=()=>false,universalPassivesFor=()=>({})}={}) {
   const cache=new Map();
   function load(id) {
     if(!cache.has(id)) {
@@ -400,6 +400,8 @@ export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>
         profile.alignmentPotion=1.05;
       }
       profile.combatPower=heroCombatPower(role,stable,{loadout:equipment,rankAt,library,researchLevels:researchLevelsFor()});
+      profile.universalPassives=universalPassivesFor(role.id);
+      profile.weaponLoadLimit+=(profile.universalPassives.carry??0);
       profile.hasteStages=hasteFor();
       const boost=hasteBonus(profile.hasteStages), passive=profile.passives.haste??0;
       profile.attackSpeed+=(1+profile.attackSpeed+passive)*boost;

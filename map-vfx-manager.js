@@ -4,7 +4,7 @@ import { animationFamily } from './map-procedural-action-animator.js';
 import { castMotionOf } from './map-hero-cast-motion.js';
 import { ClassVFXRegistry, energyTone, skillVFX } from './map-class-vfx-registry.js';
 export { skillVFX };
-import { ActionTimelineRunner } from './map-action-timeline-runner.js';
+import { ActionTimelineRunner, weaponStep } from './map-action-timeline-runner.js';
 import { paintClassBody,paintClassGround,paintClassSustain,skyStrikePoint,visitFlyingBodies } from './map-class-vfx-art.js';
 import { boltStroke,energyStroke,fireBlastRadius,paintCastSigil,paintContactAir,paintContactGround } from './map-skill-impact-art.js';
 import { additive,circle,diamond,ease,energyTail,fillOval,glow,ground,path,TAU,unit } from './map-vfx-drawing.js';
@@ -93,6 +93,7 @@ export class VFXManager {
   timeline=new ActionTimelineRunner();
   #seen=new WeakSet();
   #poseEchoes=new WeakSet();
+  #echoLegs=new WeakMap();
   #lastTrail=new WeakMap();
   #skyBeat=new WeakMap();
   #lights=Array.from({length:lightDrawCap[2]},()=>({}));
@@ -286,6 +287,16 @@ export class VFXManager {
   }
 
   emitAfterimages(action,now,hero){
+    const leg=action?.echoLeg;
+    if(leg&&this.#echoLegs.get(action)!==leg.time){
+      this.#echoLegs.set(action,leg.time);
+      for(let i=0;i<4;i++){
+        const f=(i+1)/5;
+        this.afterimages.acquire({x:leg.from.x+(leg.to.x-leg.from.x)*f,y:leg.from.y+(leg.to.y-leg.from.y)*f,
+          start:leg.time+i*12,end:leg.time+220+i*12,pose:{offsetY:-1},facing:hero.facing,role:hero.role,
+          color:'#ffd9df',opacity:.38-i*.055});
+      }
+    }
     const profile=ClassVFXRegistry.skill(action?.spec?.id)??ClassVFXRegistry.basic(hero.role.id);
     const clip=action?.clip??profile?.clip;
     const family=animationFamily(clip);
@@ -599,12 +610,14 @@ export class VFXManager {
     if(profile)paintClassGround(c,strike,profile,project,now);
   }
 
-  paintBasic(c,strike,project,now,quality=2){
+  paintBasic(c,strike,project,now,quality=2,actor=null){
     const profile=ClassVFXRegistry.basic(strike?.role);
     if(!profile||now<strike.time||now>strike.hitAt+270)return;
     const line=this.timeline.sample(strike,now);
-    paintClassBody(c,strike,profile,line,project,strike.origin,now,false,quality);
-    additive(c,ctx=>paintClassBody(ctx,strike,profile,line,project,strike.origin,now,true,quality));
+    const [ox,oy]=project(strike.origin.x,strike.origin.y),[tx,ty]=project(strike.target.x,strike.target.y);
+    const offset=weaponStep(strike,now,Math.hypot(tx-ox,ty-oy))??0;
+    paintClassBody(c,strike,profile,line,project,actor??strike.origin,now,false,quality,offset);
+    additive(c,ctx=>paintClassBody(ctx,strike,profile,line,project,actor??strike.origin,now,true,quality,offset));
   }
 
   paintSustained(c,auras,x,y,facing,now){

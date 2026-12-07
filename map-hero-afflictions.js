@@ -14,6 +14,8 @@ const counters = {
   'taoist-cast-10':{cleanse:'wounds'},
   'taoist-cast-9':{ward:'control',duration:2500},
   'knight-cast-2':{ward:'control',duration:3000},
+  'knight-cast-7':{ward:'control',duration:2200},
+  'samurai-cast-10':{cleanse:'all'},
   'mage-cast-9':{ward:'ward',duration:3000},
   'ninja-cast-3':{cleanse:'mobility',ward:'mobility',duration:1300},
   'alchemist-cast-10':{cleanse:'wounds'},
@@ -46,7 +48,7 @@ const attacks={
 
 export const attackAfflictions=kind=>attacks[kind]??[];
 
-export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,bonusResistance=()=>0,spirit=()=>0,random=Math.random}={}){
+export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,bonusResistance=()=>0,spirit=()=>0,controlReduction=()=>0,random=Math.random}={}){
   const effects=new Map(), wards=new Map(), history=new Map();
 
   function value(type,time){
@@ -74,7 +76,7 @@ export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,
     if(!forced&&(factor===0||chance>0&&random()<chance))return 'immune';
     const reduction=def.control?(passives().controlResist??0):def.dot?(passives().dotResist??0):0;
     const combined=1-(1-reduction)*(1-resistance());
-    const duration=Math.round(item.duration*(forced?1:factor)*(1-Math.min(.65,combined))*(def.control?1-controlDuration:1));
+    const duration=Math.round(item.duration*(forced?1:factor)*(1-Math.min(.65,combined))*(def.control?(1-controlDuration)*(1-controlReduction()):1));
     const until=time+duration, previous=effects.get(type), running=previous?.until>time;
     const amount=def.dot?Math.max(1,Math.round(damage*item.factor*dotMultiplier)):0;
     const power=item.value??1;

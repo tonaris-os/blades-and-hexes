@@ -127,6 +127,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     if(!ancientDirty)defense.ancient=structuredClone(session.ancient);
     const ancientBefore=JSON.stringify(defense.ancient);
     defense.offline=offlineReplay||document.hidden;
+    defense.universalPassives=loot.universalPassiveEffects();
     const changed=advanceVillage(village,now,60,debt=>{
       if(loot.wallet-wageCharges<debt)return false;
       wageCharges+=debt;return true;

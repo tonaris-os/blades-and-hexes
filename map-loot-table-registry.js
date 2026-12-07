@@ -88,11 +88,11 @@ const sharedPools=Object.fromEntries(['small','grand','world'].map(tier=>{
   if(tier==='grand')manuscripts.push(...['grand_heal_scroll','sanctuary_scroll'].map(id=>({...stack(id),rarity:'rare'})));
   return [tier,[volumes,manuscripts,manuals]];
 }));
-export function rollTomeDrop(tier,level,random){
+export function rollTomeDrop(tier,level,random,multiplier=1){
   tier=MonsterTierConfig[tier]?.loot??tier;
   if(!Object.hasOwn(sharedPools,tier))return null;
   const pool=sharedPools[tier],rate=LootTableRegistry.chance(tier,level).tome;
-  if(random()>=rate)return null;
+  if(random()>=Math.min(1,rate*multiplier))return null;
   const category=random();
   return {...pick(pool[category<.55?0:category<.90?1:2],random())};
 }

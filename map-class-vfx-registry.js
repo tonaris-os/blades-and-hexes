@@ -3,7 +3,7 @@ import { skillBookTier } from './map-hero-skills.js';
 
 const impactLooks={
   'greatsword-cast-1':'steel','greatsword-cast-2':'steel','greatsword-cast-4':'ember',
-  'samurai-cast-1':'dragonCuts','samurai-cast-2':'steel','samurai-cast-3':'bloodCuts',
+  'samurai-cast-1':'steel','samurai-cast-2':'steel','samurai-cast-3':'steel',
   'knight-cast-3':'holyChains','knight-cast-5':'holySeal','knight-cast-8':'holySeal',
   'berserker-cast-2':'thunder','berserker-cast-3':'ember','berserker-cast-5':'thunder','berserker-cast-6':'thunder',
   'ninja-cast-2':'fireStar','ninja-cast-3':'shadow','ninja-cast-4':'shadow','ninja-cast-5':'shadow','ninja-cast-7':'shadow','ninja-cast-10':'shadow',
@@ -43,16 +43,16 @@ const groups={
   greatsword:[
     ['blade','fault','#ff734d','redArc','赤紅厚刃與暈眩火星'],['dash','fault','#ff634f','redRush','赤紅直線劍氣與疾衝殘影'],
     ['ring','ring','#ff8c57','wideGuard','環形反身劍氣'],['slam','fault','#ff7046','fallingBlade','放射熔岩裂縫與落地氣浪'],
-    ['fracture','fault','#ff6f54','vertical','垂直劈斬與破甲十字裂痕'],['ring','ring','#ffc480','wave','橘紅迴刃與外擴衝擊波'],
+    ['fracture','fault','#ff6f54','vertical','垂直劈斬與破甲十字裂痕'],['fireArc','wind','#ffc480','wave','金色新月劍氣與外擴衝擊波'],
     ['ward','stone','#ffc170','rockGuard','赤金岩盾架勢'],['fracture','fault','#ff5960','diagonal','斜斬與紅色易傷裂痕'],
     ['rage','fault','#ff6e42','edgeCharge','劍身蓄力與上升戰意'],['ward','stone','#ff9b52','lastStand','赤金岩盾與回生光點'],
   ],
   samurai:[
-    ['dragon','rune','#95e9ff','nine','九道交錯的青藍龍首穿刺'],['lion','ring','#ffe08a','iai','青白瞬斬與金色獅首咬合'],
-    ['ghost','ring','#df70a5','oni','黑紫鬼影與七道血紅斜斬'],['fireArc','ring','#ff924b','waves','三道青心赤焰半月刀氣'],
-    ['blade','ring','#d3f4ff','returnBlade','雙段青白返刀'],['fireLine','fault','#ff8145','fang','一線突刺火刃'],
-    ['rage','ring','#ff7241','fireSword','赤焰覆刀與餘火','fireSword'],['blink','water','#9edfff','water','留水波殘影並向後閃避'],
-    ['phoenix','ring','#ff9b4f','threeBirds','三道朱雀火鳥光軌'],['ward','water','#98ebff','calm','青藍護身氣環','wind'],
+    ['blade','ring','#ffd9df','nine','九道銀紅交錯新月'],['dash','ring','#fff0ba','iai','白金居合一閃'],
+    ['fracture','fault','#fff2df','vertical','八相縱向重劈'],['fireArc','wind','#eafaff','waves','三道銀白真空刀氣'],
+    ['blade','ring','#f4fbff','returnBlade','燕返交叉新月'],['fireLine','fault','#fff1de','fang','貫心直刺軌跡'],
+    ['rage','ring','#ff91af','sakura','血櫻繞刃','sakura'],['ward','water','#bcefff','parry','心眼彈反'],
+    ['fireArc','fault','#ff7130','fireCrescent','赤金業火新月'],['ward','water','#a9eaff','calm','回復法力與淨化光波'],
   ],
   knight:[
     ['shieldThrow','ring','#ffe07c','boomerang','金盾橢圓往返與金帶拖尾'],['dome','hex','#ffe183','bastion','蜂巢半罩與三面公轉金盾','dome'],
@@ -63,15 +63,15 @@ const groups={
   ],
   berserker:[
     ['hammer','fault','#ff632d','dualSlam','躍起雙槌砸地及熔岩十字'],['lightning','fault','#bad5ff','doubleThunder','雙道垂直雷槌'],
-    ['hammer','fault','#ff7338','eighteen','十八段交替爆破與碎石'],['hammerReturn','ring','#bfc7ff','returnHammer','五次往返雷槌光軌'],
-    ['hammer','fault','#ff8642','bones','左右槌輪交替碎骨重砸'],['slam','fault','#ff8149','titan','落地擴散多重熔岩氣浪'],
+    ['hammer','fault','#ff7338','eighteen','十八段交替爆破與碎石'],['lightning','fault','#ffe398','fiveThunder','五道前方落雷'],
+    ['dash','fault','#ffe395','titan','雷光雙錘衝撞'],['slam','fault','#ff8149','titan','落地擴散多重熔岩氣浪'],
     ['rage','fault','#f05b48','blood','暗赤血焰與脈動血環','blood'],['whirl','fault','#ff5337','vortex','赤紅旋槌錘影龍捲'],
     ['ward','hex','#a8d2ff','thunderWard','電弧護脈與雷紋盾片','electric'],['drain','ring','#f5656c','life','重槌引出回血的紅色靈脈'],
   ],
   ninja:[
     ['blink','smoke','#b49fff','shadowRush','低姿化影閃進與暗紫十字'],['kunai','ring','#ff8853','fire','火光手裏劍扇面及爆火'],
     ['decoy','smoke','#d5ccf8','wood','白煙、木替身與暗紫輪廓'],['ghost','ring','#b684f4','assassin','急速刺影與暗紫十字斬'],
-    ['blink','smoke','#c18cf3','backstab','閃身交錯與背側紫色刃痕'],['kunai','ring','#a4dcff','shock','雷光忍具扇面及封路閃光'],
+    ['blink','smoke','#c18cf3','backstab','閃身交錯與背側紫色刃痕'],['kunai','ring','#a9ef98','shock','密集毒針扇面'],
     ['smoke','smoke','#b9a6d6','retreat','後撤煙幕與半透明遁形','stealth'],['kunai','ring','#9add88','venom','毒鏢飛行與暗綠毒光'],
     ['rage','smoke','#b4d8ff','wind','風遁氣流繞身','wind'],['ghost','ring','#d195ff','moon','三段月色影刃及落點十字'],
   ],
@@ -84,7 +84,7 @@ const groups={
   ],
   alchemist:[
     ['flask','pool','#a8f36b','acid','拋弧綠酸瓶、玻璃與冒泡酸池'],['spires','stone','#d2d5b2','petrify','三段岩脊與石化碎礦'],
-    ['bubbles','hex','#9bf8cd','membrane','綠色護膜及細泡','membrane'],['crystal','fault','#ff8063','redCrystal','赤色灼晶升起並爆裂'],
+    ['bubbles','hex','#9bf8cd','membrane','綠色護膜及細泡','membrane'],['flask','fault','#ff8063','redCrystal','赤紅晶瓶及連環爆裂'],
     ['flask','pool','#ff9953','fireBottle','赤紅火瓶拋物線與液火池'],['crystal','hex','#ce9cfa','purpleCrystal','紫晶連鎖頂起並爆碎'],
     ['bubbles','ring','#83d8ff','speed','仰飲藍劑及加速氣泡','bubbles'],['flask','pool','#be8be9','sticky','紫瓶液絲與冒泡黏滯池'],
     ['rage','hex','#ffd08e','catalysis','琥珀鍊成回路與催化火星'],['bubbles','ring','#a7f6a0','mend','回生氣泡與上升治療微光'],
@@ -92,7 +92,7 @@ const groups={
   mage:[
     ['blizzard','ice','#99e7ff','snow','幾何冰陣、暴雪飛降及冰晶破碎'],['meteor','fault','#ff885b','fallingStar','紅色預警陣與三顆拖焰隕石'],
     ['lightning','hex','#b0caff','chain','最多五個實際命中點的折線跳雷'],['ring','ice','#a7eeff','freeze','藍色冰陣與向外擴展冰環'],
-    ['ice','ice','#a0f4ff','icicle','直線穿刺冰錐與霜星拖尾'],['lightning','hex','#a2ddff','lance','巨型從天墜下的蒼雷槍'],
+    ['ice','ice','#a0f4ff','icicle','直線穿刺冰錐與霜星拖尾'],['lightning','hex','#a2ddff','lance','直線蒼雷槍'],
     ['orbit','hex','#91daff','returnMana','向法杖及身體匯聚的藍色星屑'],['dual','ice','#d8b4ff','duplex','冰藍與熔紅法陣及兩段元素星爆'],
     ['ward','hex','#84cfff','honeyArcane','亮藍六邊蜂巢魔力屏障','arcane'],['orbit','hex','#aaccff','elementAttune','元素專注的星芒環及雙色光點','arcane'],
   ],

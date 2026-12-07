@@ -55,7 +55,7 @@ function arrange(role='archer'){
 {
   const {combat,target}=arrange('hexer');
   const result=combat.castSkill(0,origin,10);
-  assert.equal(result.spec.name,'骨印詛咒');
+  assert.equal(result.spec.name,'南洋降頭・白骨死印');
   const movement=combat.skills.motion;
   assert.equal(movement.releaseAt-10,result.spec.windup);
   assert.strictEqual(combat.skills.status(target,'exposed',movement.releaseAt-2),0);
@@ -191,9 +191,10 @@ function arrangeCondition(role,random=()=>.5,{loadout,progression}={}){
 }
 {
   const {combat,target}=arrangeCondition('samurai');
-  const spell=combat.castSkill(2,origin,10);
+  // 燕返 is the cross-cut that applies bleed. 八相重劈 now applies fracture.
+  const spell=combat.castSkill(4,origin,10);
   const first=10+spell.spec.windup;
-  for(let i=0;i<7;i++)combat.update(first+i*112,origin);
+  for(let i=0;i<2;i++)combat.update(first+i*112,origin);
   const hp=target.hp;
   combat.update(first+4010,origin);
   const ticks=combat.impacts.filter(impact=>impact.condition==='bleed');
@@ -205,9 +206,10 @@ function arrangeCondition(role,random=()=>.5,{loadout,progression}={}){
   const {combat,target}=arrangeCondition('berserker');
   const spell=combat.castSkill(2,origin,10);
   const first=10+spell.spec.windup;
-  for(let i=0;i<17;i++)combat.update(first+i*112,origin);
-  assert.equal(combat.skills.selfCondition(first+16*112),null);
-  const last=first+17*112;
+  const cadence=combat.skills.visuals.at(-1).hitInterval;
+  for(let i=0;i<spell.spec.hits-1;i++)combat.update(first+i*cadence,origin);
+  assert.equal(combat.skills.selfCondition(first+(spell.spec.hits-2)*cadence),null);
+  const last=first+(spell.spec.hits-1)*cadence;
   combat.update(last,origin);
   assert.equal(combat.skills.selfCondition(last)?.value,.20);
   const hp=combat.player.hp;
@@ -267,7 +269,7 @@ function landMonsterMove(combat,target,kind,time){
   assert.equal(combat.skills.afflictions.value('silence',100),1);
   assert.equal(combat.skills.afflictions.value('antiheal',100),.30);
   assert.match(combat.castSkill(0,origin,120).error,/受到控制/);
-  assert.equal(combat.castSkill(8,origin,130).spec.name,'恩典回光');
+  assert.equal(combat.castSkill(8,origin,130).spec.name,'神蹟・大淨化與復甦');
   assert.equal(combat.skills.afflictions.value('silence',130),0);
   assert.equal(combat.skills.afflictions.value('antiheal',130),0);
   landMonsterMove(combat,target,'quake',1400);

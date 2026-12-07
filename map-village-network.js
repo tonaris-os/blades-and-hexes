@@ -117,7 +117,7 @@ function makeHero(actor){
   const level=actor.level??1;
   const hp=Math.max(240,260+level*18);
   return {hp,max:hp,power:10+level*1.9,gear:actor.gear,appearance:actor.appearance,
-    mp:80+level*3,ready:0,role:actor.role,skillRanks:actor.learned??{},x:60,y:61};
+    mp:80+level*3,ready:0,role:actor.role,skillRanks:actor.learned??{},universalPassives:actor.universalPassives??{},x:60,y:61};
 }
 function makeSide(actor){
   const village=actor.village;
@@ -125,7 +125,7 @@ function makeSide(actor){
   const gate=defenses('gate')+Math.floor(defenses('wall')*.28),tower=defenses('tower');
   return {army:military(village).map(unit=>({...cleanSoldierHonor(unit),id:unit.id,hp:unit.hp,
     kind:unit.kind,level:unit.level,combatAt:unit.combatAt})),age:village.age,
-    hero:makeHero(actor),resources:{food:village.resources.food},rationTicks:village.rationTicks??0,
+    hero:makeHero(actor),troopStats:actor.universalPassives?.troopStats??0,resources:{food:village.resources.food},rationTicks:village.rationTicks??0,
     gate,tower,gateMax:gate,towerMax:tower,
     center:village.buildings.find(b=>b.kind==='center').hp,last:0,target:'army'};
 }
@@ -136,7 +136,7 @@ function damageArmy(source,target,power,second){
     return priority(a)-priority(b)||a.id-b.id;
   });
   while(line.length&&remainder>0){
-    const u=line[0],incoming=(1-villageUnitStats(u).armor)*villageMorale(target.resources?.food>0).incoming;
+    const u=line[0],incoming=(1-villageUnitStats(u).armor)*villageMorale(target.resources?.food>0).incoming/(1+(target.troopStats??0));
     const hit=Math.min(u.hp,remainder*incoming);
     u.combatAt=second;
     u.hp-=hit;remainder-=hit/incoming;
@@ -151,10 +151,10 @@ const armyDps=(side,other)=>{
   const family=villageUnits[other.army.find(u=>u.hp>0)?.kind]?.family;
   return side.army.reduce((p,u)=>u.hp>0?p+villageUnitStats(u).attack*(family&&villageUnits[u.kind].counter===family?1.65:1)*
     (1+villageUnitStats(u).critical*.5):p,0)*
-    villageMorale(side.resources?.food>0).attack;
+    villageMorale(side.resources?.food>0).attack*(1+(side.troopStats??0));
 };
 const siegeDps=side=>side.army.reduce((p,u)=>u.hp>0?p+(villageUnits[u.kind].buildingPower??0)*villageUnitStats(u).attack:p,0)*
-  villageMorale(side.resources?.food>0).attack;
+  villageMorale(side.resources?.food>0).attack*(1+(side.troopStats??0));
 const sideOf=(war,id)=>war.attacker===id?'attack':'defend';
 function walkSiegeHero(hero,side,gate){
   hero.moving=false;
@@ -163,7 +163,7 @@ function walkSiegeHero(hero,side,gate){
   const dx=x-hero.x,dy=hero.to.y-hero.y;
   const travel=Math.hypot(dx,dy);
   if(!travel)return;
-  const speed=2.7*(1+(hero.appearance?.polymorph?.moveSpeed??0));
+  const speed=2.7*(1+(hero.appearance?.polymorph?.moveSpeed??0))*(1+(hero.universalPassives?.pvpSpeed??0));
   hero.moving=true;hero.heading=[dx,dy];
   if(travel<=speed){hero.x=x;hero.y=hero.to.y;}
   else{hero.x+=dx/travel*speed;hero.y+=dy/travel*speed;}
@@ -173,7 +173,7 @@ function strikeSiegeHero(source,target,damage,second,control=false){
   const time=second*1000,gear=source.gear;
   const pressure=damage*(1+pvpRetaliation(gear,source,time));
   const armor=target.gear?.siegeArmor??0;
-  const adjusted=pressure/(1+armor*(1-(gear?.pvpPierce??0))*.005);
+  const adjusted=pressure/(1+armor*(1-Math.min(1,(gear?.pvpPierce??0)+(source.universalPassives?.pvpPenetration??0)))*.005);
   target.hp=Math.max(0,target.hp-mitigateMythicPvp(target,target.gear,time,adjusted,pressure*(gear?.pvpTrueDamage??0)));
   if(control&&((second*37)%100)/100>=(target.gear?.pvpControl??0))
     target.staggerUntil=second+2*(1-(target.gear?.pvpDuration??0));

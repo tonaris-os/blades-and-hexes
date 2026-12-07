@@ -1,3 +1,4 @@
+import { weaponStep } from './map-action-timeline-runner.js';
 import { ClassVFXRegistry } from './map-class-vfx-registry.js';
 import { ease, unit } from './map-vfx-drawing.js';
 
@@ -44,6 +45,8 @@ export class ProceduralActionAnimator {
     }
     const [ox,oy]=project(origin.x,origin.y),[tx,ty]=project(target.x,target.y);
     const length=Math.hypot(tx-ox,ty-oy)||1;
+    shift=weaponStep(action,now,length)??shift;
+    if(clip==='leap'&&now<releaseAt)rise=Math.max(rise,16*Math.sin(prep*Math.PI));
     return {offsetX:(tx-ox)/length*shift,offsetY:(ty-oy)/length*shift-rise};
   }
 }

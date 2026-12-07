@@ -38,7 +38,7 @@ import { paintValleyDetail } from './map-valley-props.js';
 import { canStep,createPathSearch,traceWalkable } from './map-path.js';
 import { CarriageSystem,carriageLanding } from './map-carriage-system.js';
 import { boardingRule,localServices,serviceNpcId,transportModes,vehicleRoutes } from './map-transport-routes.js';
-import { atCarriageCamp,stationId } from './map-carriage-stations.js';
+import { atCarriageCamp,linkedCarriageStations,stationFare,stationId } from './map-carriage-stations.js';
 import { paintTransportCraft,paintTransportInfrastructure,paintTransportScenery } from './map-transport-art.js';
 import { researchEffects,discountedFare,potionResearch } from './map-research.js';
 import { mountResearchLab } from './map-research-ui.js';
@@ -52,7 +52,7 @@ import { advanceWalkStep,baseWalkTiles,movementFactor,movementLoad } from './map
 import { canonicalRespawnPoint,deathSource,resolveSanctuaryRespawn,resurrectionSicknessMs,resurrectionVitals,sanctuaryPrayerFee,sanctuarySite } from './map-sanctuary.js';
 import { BalanceSandboxManager,parseSandboxHash } from './map-balance-sandbox.js';
 import { mountBalanceConsole } from './map-balance-console.js';
-import { autoBossRetreatHpRatio,AutoPotionManager,combatAutoSlots } from './map-auto-combat.js';
+import { autoBossRetreatHpRatio,AutoPotionManager,combatAutoSlots,questApproaches,questArrivalRadius } from './map-auto-combat.js';
 import { mountPowerIdle,powerIdleFrameMs } from './map-power-idle.js';
 import { bossAssistTarget,bossBurstScore,bossConfirmRange,bossDangerWindows,bossDodgeRoute,bossInterruptSlots,
   bossNoticeRange,nextBossHitDamage,threatenedOnRoute } from './map-boss-assist.js';
@@ -85,7 +85,7 @@ import { alignmentStatus,pantheonPrayer,penitence,vitalityCap } from './map-dev0
 import { mountHeroStats } from './map-hero-stat-ui.js';
 import { passivesFor } from './map-hero-skills.js';
 import { guideScoutSpecies,mountQuestJournal,mountSmartGuide } from './map-quest-ui.js';
-import { questEventMatches } from './map-quest-system.js';
+import { questArrivalAction,questEventMatches,questGroups } from './map-quest-system.js';
 import { villageRelation } from './map-village-network.js';
 import { createBossRegistry } from './map-bosses.js';
 import { monsterSpriteKeys } from './map-monster-sheets.js';
@@ -205,7 +205,7 @@ let cachedResearch=null,activeResearch=researchEffects();
 if(slotSession){
   try{cachedResearch=slotSession.research;activeResearch=researchEffects(cachedResearch.accountResearchLevels);}catch{ /* Report the unavailable save in the lab. */ }
 }
-let fieldGuide,smartGuide;
+let fieldGuide,smartGuide,autoQuest=null;
 let respawnPoint=canonicalRespawnPoint(slotSession?.data.respawnPoint,getRegion);
 let outlawRespawnPoint=slotSession?.data.outlawRespawnPoint??null;
 let soulWeaknessUntil=slotSession?.data.soulWeaknessUntil??0,lastWeakness=Date.now()<soulWeaknessUntil;
@@ -217,8 +217,10 @@ const zoneManager=new ZoneManager(localSave),returnChannel=new ReturnChannel();
 const mapFade=byId('map-fade'),returnReadout=byId('return-channel'),returnProgress=byId('return-progress');
 const regionRadar=byId('region-map'),regionRadarCanvas=byId('region-map-canvas');
 const skillLoadouts=createSkillLoadouts(localSave,(role,id)=>loot.knowsSkill(role.id,id));
+let universalPassivesFor=()=>({});
 let npcXpFor=()=>0,gearFor=()=>undefined,tomesFor=()=>null, manualsFor=()=>({}), skillRank=()=>0, resetReceiptFor=()=>0, payForReset=()=>({status:'funds'}),hardStats=()=>({alignment:0}),haste=()=>0;
 const progression=createHeroProgression(localSave,id=>manualsFor(id),(role,id)=>skillRank(role,id),{
+  universalPassivesFor:()=>universalPassivesFor(),
   alignmentFor:()=>hardStats().alignment,hasteFor:()=>haste(),weaknessFor:()=>Date.now()<soulWeaknessUntil,
   researchLevelsFor:()=>cachedResearch?.accountResearchLevels,
   minimumTomeLevel:sandbox?35:0,researchFor:()=>activeResearch,npcXpFor:id=>npcXpFor(id),gearFor:id=>gearFor(id),tomesFor:id=>tomesFor(id),receiptFor:id=>resetReceiptFor(id),payReset:(id,method,receipt)=>payForReset(id,method,receipt),
@@ -311,11 +313,16 @@ const loot = createLootStore(localSave,{questContextAt:()=>slotSession&&!sandbox
   role:heroRole.id,level:progression.level(heroRole),zone:region?.id,
   board:villageQuestBoard||Boolean(layout?.npcs.some(npc=>npc.id==='quest_board'&&canTalkTo(npc,2))),
   village:slotSession.data.villageRTS,ancient:slotSession.ancient,passiveIds:passivesFor(heroRole).map(skill=>skill.id),
-}:null,onGuideEvent:event=>smartGuide?.progress(event),onRareDrop({source,items}){
+}:null,onGuideEvent(event){
+  smartGuide?.progress(event);
+  if(autoQuest)queueMicrotask(syncAutoQuest);
+},questPickup:(item,zone)=>Boolean(autoQuest?.phase==='fight'&&autoQuest.goal.route.zone===zone&&
+  (autoQuest.goal.event==='pickup'||autoQuest.goal.event==='material'&&autoQuest.goal.match.item===item.id)),
+onRareDrop({source,items}){
   const announced=items.map(item=>({...rareDropStyle(item),name:lootItems[item.id].name,quantity:item.quantity}));
   powerIdle.rare(announced);
   if(!powerIdle.active)announceRareLoot(source,announced);
-},capacityAt:()=>progression.profile(heroRole).weaponLoadLimit,
+},universalPresetAt:()=>skillLoadouts.preset(heroRole),capacityAt:()=>progression.profile(heroRole).weaponLoadLimit,
   gearLevelAt:id=>progression.level(getHeroRole(id)),canApplyEquipmentPreset:()=>{
     if(!region||regionTransit||carriage.active||returnChannel.channel||pendingDeath||deathDialog?.open)return false;
     if(!combat)return Boolean(townVitals?.hp);
@@ -334,8 +341,9 @@ npcXpFor=id=>id===heroRole.id?loot.npcXp:0;
 resetReceiptFor=id=>loot.resetReceipt(id);
 payForReset=(id,method,receipt)=>loot.payStatReset(id,method,receipt);
 skillRank=(role,id)=>loot.skillProgress(role,id)?.rank??0;
+universalPassivesFor=()=>loot.universalPassiveEffects(skillLoadouts.preset(heroRole));
 const skillBook=mountSkillBook({current:()=>heroRole,profileFor:role=>progression.profile(role),loadouts:skillLoadouts,learned:manualsFor,loot,
-  upgrade:upgradeSkill,refresh:requestFrame,impactMode:()=>impactSettings.value,
+  upgrade:upgradeSkill,refresh:refreshHeroLoadout,impactMode:()=>impactSettings.value,
   beforeOpen(){held.clear();points=[];destination=null;}});
 skillBook.dialog.addEventListener('close',requestFrame);
 const shopPane = mountShop({ loot, refreshScene: requestFrame,roleAt:()=>heroRole });
@@ -494,6 +502,7 @@ let portraitWorker = null;
 const held = new Set();
 const joystick=mountHeroJoystick(byId('hero-joystick'),{surface:scene,changed:requestFrame,start(){
   if(!region||carriage.onBoard||combat?.player.hp===0||document.querySelector('dialog[open]')||atlas.dataset.open==='true')return false;
+  if(autoQuest||worldNavigation?.automatic)cancelAutoNavigation();
   if(huntAnchor||huntPaused)stopHunt();
   stopManualAttack();
   held.clear();pathJob=null;points=[];destination=null;autoPath=false;
@@ -517,6 +526,7 @@ const lootPane = mountLootPane({
 mountEquipmentSheet({loot,roleAt:()=>heroRole,profileAt:()=>progression.profile(heroRole),
   movement:displayMovement,
   beforeOpen(){held.clear();points=[];destination=null;stopManualAttack();},
+  onPresetApplied:id=>skillLoadouts.setPreset(heroRole,id==='pve'?'hunt':'boss'),
   onChanged:refreshHeroLoadout,openBag:()=>byId('loot-open').click(),
 });
 const propCache = new Map();
@@ -650,7 +660,8 @@ const village=mountVillageRTS({session:slotSession,loot,announce:announceCarriag
 const questJournal=mountQuestJournal({enabled:Boolean(slotSession&&!sandbox),loot,catalog:lootItems,
   worldName:id=>getRegion(id)?.name,locate:questLandmarkReach,
   beforeOpen(){
-    held.clear();points=[];destination=pathJob=worldNavigation=null;stopHunt();stopManualAttack();joystick.cancel();
+    held.clear();joystick.cancel();
+    if(!autoQuest){points=[];destination=pathJob=worldNavigation=null;stopHunt();stopManualAttack();}
   },
   board:()=>navigateQuest({route:{zone:mainTown.id,npcId:'quest_board'}},{group:'daily'}),
   navigate:navigateQuest,
@@ -663,7 +674,8 @@ byId('quest-journal')?.addEventListener('close',()=>{villageQuestBoard=false;req
 if(slotSession&&!sandbox)visibleInterval(()=>{
   if(region)questJournal.refresh();
   smartGuide?.refresh();
-  if(!worldNavigation)smartGuide?.status('');
+  syncAutoQuest();
+  if(!worldNavigation&&!autoQuest)smartGuide?.status('');
   const guideDone=huntObjective?.guide==='scouts'&&smartGuide?.scoutsDone;
   const funded=huntObjective?.guide==='funds'&&loot.wallet>=firstGuideBookPrice();
   if(smartGuide?.finished&&slotSession.data.villageRTS&&slotSession.data.tutorialStep<5){
@@ -672,12 +684,7 @@ if(slotSession&&!sandbox)visibleInterval(()=>{
   if(guideDone||funded){
     stopHunt();persistAdventure();requestFrame();
   }
-  if(huntObjective?.key){
-    const current=questJournal.objective(huntObjective.key);
-    if(!current||current.event!==huntObjective.event||current.label!==huntObjective.goal.label){
-      stopHunt();persistAdventure();setStatus('任務目標已更新。');requestFrame();
-    }
-  }
+
 },750);
 byId('ancient-heroes-open').hidden=!slotSession;
 byId('ancient-heroes-open').addEventListener('click',()=>village.openHeroes());
@@ -940,10 +947,11 @@ function advanceCarriage(now){
     if(result.region.id===ride.goal.id){
       loot.recordQuest({type:'arrival',zone:result.region.id,vehicle:ride.kind});
       if(ride.escorted&&ride.kind==='ship')loot.recordQuest({type:'escort'});
+      finishQuestRide(ride,result.region);
       if(worldNavigation?.voyage&&result.region.id===worldNavigation.id&&ride.kind===worldNavigation.voyage)worldNavigation=null;
       if(['ship','airship'].includes(ride.kind)&&result.region!==mainTown){
         const church=sanctuarySite(result.region)?.respawnPoint;
-        if(church&&hardStats().alignment>=0&&smartGuide?.offer(church)&&worldNavigation?.automatic)
+        if(!autoQuest&&church&&hardStats().alignment>=0&&smartGuide?.offer(church)&&worldNavigation?.automatic)
           worldNavigation.paused=true;
       }
     }
@@ -959,6 +967,7 @@ function advanceCarriage(now){
     setCarriagePlayer(result.at);restoreCarriagePets(ride,now);
     if(ride.escorted){loot.recordQuest({type:'escort'});claimTravelReward(ride.id,ride.kind);}
     else announceCarriage('商隊已抵達 '+ride.goal.name+' 驛站。');
+    finishQuestRide(ride,ride.goal);
     flushCharacter();followWorldNavigation();
   }else if(result.type==='ambush'){
     const blocked=[...result.specs,...(combat?.units.filter(mob=>mob.hp)??[])];
@@ -1753,7 +1762,7 @@ function drawScene(now) {
     paintRageEvents(ctx,combat.talentEvents,battleProject,now,reducedMotion.matches);
     combat.feedback.paintImpactAir(ctx,battleProject,now,battleViewport);
     vfx.paintAir(ctx,combat.skills.visuals,subjects,battleProject,explorer,now,battleViewport);
-    vfx.paintBasic(ctx,combat.heroStrike,battleProject,now,battleViewport.quality);
+    vfx.paintBasic(ctx,combat.heroStrike,battleProject,now,battleViewport.quality,explorer);
     paintEnchantedBasic(ctx,combat.heroStrike,battleProject,now);
     combat.feedback.paintLightningFlash(ctx,w,h,now,reducedMotion.matches);
     for(const subject of subjects)paintSupportMarks(ctx,...battleProject(subject.x,subject.y),subject.height,subject.entries,now,true);
@@ -1952,6 +1961,7 @@ function bossApproach(tier){
 
 function chooseCoreRoute(next,tier,point=null,walk=false,automatic=Boolean(tier)){
   if(!next||carriage.active||regionTransit)return;
+  if(autoQuest)cancelAutoQuest();
   toggleAtlas(false);stopHunt();stopManualAttack();held.clear();joystick.cancel();
   if(region===next&&!tier&&!point){worldNavigation=null;openRegionRadar();return;}
   worldNavigation={id:next.id,tier,point,walk,automatic};
@@ -1962,7 +1972,9 @@ function followWorldNavigation(){
   if(!worldNavigation||worldNavigation.paused||!region||regionTransit||carriage.active||combat?.player.hp===0)return;
   const {id,tier,point,npcId,walk,quest,voyage,automatic}=worldNavigation;
   if(automatic){
-    const target=getRegion(id),goTo=voyage?mainTown:target;
+    const target=getRegion(id),trip=quest?.goal.route.trip;
+    const goTo=trip?getRegion(trip.from):voyage?mainTown:target;
+    if(trip&&region===goTo)return startAutoBoarding(trip);
     if(voyage&&region===mainTown){
       const ride=vehicleRoutes(mainTown.id,voyage).find(route=>route.to===id);
       if(ride&&!quoteRestriction(ride)&&loot.wallet>=discountTransport(ride.fare))return startAutoBoarding(ride);
@@ -1975,7 +1987,7 @@ function followWorldNavigation(){
       if(leg?.ride)return startAutoBoarding(leg.ride);
       if(leg?.gate){
         worldNavigation.leg='gate/'+region.id+'/'+leg.gate.to;
-        smartGuide?.status('步行前往 '+getRegion(leg.gate.to).name+' → '+target.name);
+        navigationStatus('步行前往 '+getRegion(leg.gate.to).name+' → '+target.name);
         if(!step&&player.x===leg.gate.x&&player.y===leg.gate.y)followPortal(leg.gate);
         else if(!moveTo({...leg.gate,waypoint:true,navigation:true}))retryAutoRoute('road');
         return;
@@ -1984,7 +1996,7 @@ function followWorldNavigation(){
       return;
     }
     worldNavigation.leg=null;
-    smartGuide?.status('前往 '+(quest?.goal.label??target.name));
+    navigationStatus('前往 '+(quest?.goal.label??target.name));
     if(!quest&&tier){
       beginQuestHunt({event:'kill',match:{tier},route:{tier,zone:id},label:target.name},{},'kill',true,worldNavigation);
       return;
@@ -2028,11 +2040,17 @@ function followWorldNavigation(){
 }
 
 function finishAutoNavigation(message){
-  worldNavigation=null;smartGuide?.status('');
-  if(message)setStatus(message);
+  const questRoute=Boolean(autoQuest&&worldNavigation?.quest?.entry.key===autoQuest.activeAutoQuestId);
+  worldNavigation=null;
+  if(message){
+    if(questRoute)cancelAutoQuest();
+    setStatus(message);
+  }
+  if(!autoQuest)smartGuide?.status('');
 }
 function cancelAutoNavigation(){
-  if(!worldNavigation?.automatic)return;
+  if(!worldNavigation?.automatic&&!autoQuest)return;
+  if(autoQuest)cancelAutoQuest();
   finishAutoNavigation('已取消自動導航。');
   pathJob=destination=null;points=[];stopHunt();
   const ride=carriage.current;
@@ -2045,7 +2063,7 @@ function cancelAutoNavigation(){
 function retryAutoRoute(reason){
   const route=worldNavigation;
   if(!route?.automatic)return;
-  if(route.voyage&&route.boarding){finishAutoNavigation('目前無法登船，請至交通站確認。');return;}
+  if((route.voyage||route.quest?.goal.route.trip)&&route.boarding){finishAutoNavigation('目前無法登船，請至交通站確認。');return;}
   if(!route.leg){finishAutoNavigation(reason==='funds'?'潮紋幣不足。':'目前無法繼續導航。');return;}
   (route.failed??=new Set()).add(route.leg);
   delete route.boarding;
@@ -2055,7 +2073,7 @@ function startAutoBoarding(ride){
   const route=worldNavigation;
   route.leg=ride.kind+'/'+ride.from+'/'+ride.to;
   route.boarding=ride;
-  smartGuide?.status('搭乘 '+transportModes[ride.kind].name+' → '+getRegion(ride.to).name);
+  navigationStatus('搭乘 '+transportModes[ride.kind].name+' → '+getRegion(ride.to).name);
   const board=()=>{
     if(worldNavigation!==route)return;
     const result=boardTransport(ride,'scheduled');
@@ -2156,18 +2174,107 @@ function questMobMatches(goal,mob){
   return questEventMatches(goal,{type:'kill',zone:region.id,tier,
     species:mob.ecologyElite??String(mob.id).replace(/-ecology-\d+-\d+$/u,'')});
 }
+function navigationStatus(detail){
+  const quest=autoQuest;
+  smartGuide?.status(quest?'任務'+(quest.phase==='fight'?'戰鬥中':'導航中')+' · 【'+questGroups[quest.group]+'】'+
+    quest.goal.label+'（'+quest.goal.done+'/'+quest.goal.count+'） · '+detail:detail);
+}
+
+function cancelAutoQuest(){
+  if(!autoQuest)return;
+  autoQuest=null;
+  if(worldNavigation?.quest)worldNavigation=null;
+  pathJob=destination=null;points=[];
+  stopHunt();questJournal.clearSpotlight();
+  const confirmation=byId('quest-boss-confirm');
+  if(confirmation?.open)confirmation.close('cancel');
+  smartGuide?.status('');requestFrame();
+}
+
+function waitForQuestTarget(message){
+  finishAutoNavigation();
+  if(!autoQuest){setStatus(message);return;}
+  autoQuest.phase='waiting';autoQuest.retryAt=performance.now()+2200;
+  navigationStatus(message);
+}
+
+function syncAutoQuest(){
+  const quest=autoQuest;
+  if(!quest||!region)return;
+  const current=questJournal.entry(quest.activeAutoQuestId);
+  if(!current||current.period!==quest.period){
+    cancelAutoQuest();setStatus('任務已更新，請從日誌重新選擇。');return;
+  }
+  if(carriage.active||regionTransit||worldNavigation?.paused)return;
+  if(!current.step){
+    cancelAutoQuest();questJournal.notice('任務完成 · '+current.quest.title+' · 點追蹤條領獎');
+    persistAdventure();return;
+  }
+  if(current.step.index!==quest.goal.index){
+    if(quest.phase!=='next'){
+      worldNavigation=null;pathJob=destination=null;points=[];stopHunt();questJournal.clearSpotlight();
+      quest.phase='next';
+      questJournal.notice('目標達成 · 下一步：'+current.step.label);
+      navigationStatus('等待進入下一步');
+    }
+    if(!document.querySelector('dialog[open]')&&!step)launchQuestStep(current.step,current.quest);
+    return;
+  }
+  const progressed=current.step.done!==quest.goal.done;
+  quest.goal=current.step;
+  if(quest.phase==='fight'&&!huntAnchor){
+    if(progressed||quest.boss?.hp===0){launchQuestStep(current.step,current.quest);return;}
+    cancelAutoQuest();return;
+  }
+  if(quest.phase==='fight'&&progressed)navigationStatus(quest.boss?.name??'優先討伐任務目標');
+  if(quest.phase==='waiting'&&performance.now()>=quest.retryAt&&!document.querySelector('dialog[open]'))
+    launchQuestStep(current.step,current.quest);
+  if(quest.phase==='walk'&&!worldNavigation)cancelAutoQuest();
+}
+
+function selectQuestEscort(){
+  const from=region.id,legal=trip=>!quoteRestriction(trip)&&loot.wallet>=discountTransport(trip.fare);
+  const wagon=linkedCarriageStations(from).map(to=>({kind:'carriage',from,to,fare:stationFare(from,to)})).find(legal);
+  return wagon??vehicleRoutes(mainTown.id,'ship').find(legal);
+}
+function finishQuestRide(ride,arrival){
+  const trip=worldNavigation?.quest?.goal.route.trip;
+  if(!autoQuest||!trip||arrival.id!==trip.to||ride.kind!==trip.kind)return;
+  finishAutoNavigation();
+  autoQuest.phase='interact';
+  navigationStatus(ride.escorted?'護送完成': '本趟未遇伏擊，可從任務追蹤重新啟程');
+}
+
 function navigateQuest(goal,entry){
   if(!region||carriage.active||regionTransit||returnChannel.channel||(combat?.player.hp??townVitals?.hp)===0)return;
-  const route={...goal.route};
-  if(route.scout){
-    const scout=fieldNpcs.find(npc=>npc.kind==='scout'&&!loot.hasRescued(npc.id));
-    if(!scout){
-      const text='目前地圖沒有受傷的遠征軍。請在野外留意求救標記。';
-      if(byId('quest-journal').open)byId('quest-message').textContent=text;
-      else setStatus(text);
-      return;
+  if(autoQuest)cancelAutoQuest();
+  if(entry.accepted&&entry.key){
+    const current=questJournal.entry(entry.key);
+    if(!current?.step){questJournal.open(entry.group,entry.key);return;}
+    if(loot.quests(entry.group)?.current.tracked!==entry.key){
+      const result=loot.questAction('track',entry.key,current.period);
+      if(result.status!=='success'){setStatus('無法追蹤這項任務。');return;}
     }
-    route.zone=region.id;route.scoutId=scout.id;
+    autoQuest={activeAutoQuestId:entry.key,group:entry.group,period:current.period,goal:current.step,phase:'walk',boss:null};
+    goal=current.step;entry=current.quest;
+  }
+  launchQuestStep(goal,entry);
+}
+
+function launchQuestStep(goal,entry){
+  if(!region||carriage.active||regionTransit||returnChannel.channel||(combat?.player.hp??townVitals?.hp)===0)return;
+  const route={...goal.route};
+  if(autoQuest){autoQuest.goal=goal;autoQuest.phase='walk';autoQuest.boss=null;}
+  if(route.scout){
+    const local=fieldNpcs.find(npc=>npc.kind==='scout'&&npc.expires>loot.now()&&!loot.hasRescued(npc.id));
+    const number=worldNumber(region.id)??1, now=loot.now();
+    const nearby=local?null:regions.filter(candidate=>worldNumber(candidate.id)!==null&&candidate!==region)
+      .sort((a,b)=>Math.abs(worldNumber(a.id)-number)-Math.abs(worldNumber(b.id)-number))
+      .find(candidate=>fieldEventSchedule(candidate,now).some(npc=>npc.kind==='scout'&&!loot.hasRescued(npc.id)));
+    if(!local&&!nearby){
+      byId('quest-journal').close();waitForQuestTarget('等待受傷的遠征軍出現。');return;
+    }
+    route.zone=local?region.id:nearby.id;route.scoutId=local?.id;
   }
   if(route.siege&&slotSession){
     const {actors,network}=slotSession.villageDirectory(), owner=slotSession.villageOwner;
@@ -2176,75 +2283,131 @@ function navigateQuest(goal,entry){
     route.zone=target?.zone??route.zone;
   }
   if(route.transport){
-    const station=layout.station?.carter;
-    route.zone=station?region.id:mainTown.id;
-    route.npcId=station?'carter':serviceNpcId('ship');
+    const trip=selectQuestEscort();
+    if(!trip){cancelAutoQuest();setStatus('目前沒有可搭乘的護送路線。請備妥船資並確認搭乘資格。');return;}
+    route.trip=trip;route.zone=trip.to;
   }
   if(!route.zone&&route.tier===MonsterTier.REGION_BOSS){
     const candidates=[50,100,150,195].map(worldMapId), now=bossRegistry.time();
     const currentNumber=worldNumber(region.id)??1;
-    const open=candidates.map(id=>bossRegistry.coreSlots(id).find(slot=>slot.tier===route.tier))
+    const open=candidates.map(id=>bossRegistry.coreSlots(id).find(slot=>slot.tier===route.tier)).filter(Boolean)
       .sort((a,b)=>Number(a.readyAt>now)-Number(b.readyAt>now)||
         Math.abs(worldNumber(a.mapId)-currentNumber)-Math.abs(worldNumber(b.mapId)-currentNumber));
     route.zone=open[0]?.mapId;
   }
-  if(!route.zone)return;
+  if(!route.zone){cancelAutoQuest();return;}
   byId('quest-journal').close();
-  if(route.village&&byId('village-rts').open){village.openQuestTab(route.village);return;}
+  if(route.village&&byId('village-rts').open){openQuestVillage(goal);return;}
   if(byId('village-rts').open)byId('village-rts').close();
   toggleAtlas(false);stopHunt();stopManualAttack();held.clear();joystick.cancel();points=[];destination=pathJob=null;
   worldNavigation={id:route.zone,quest:{goal:{...goal,route},entry},voyage:route.vehicle,automatic:true};
   followWorldNavigation();requestFrame();
 }
 function completeQuestRoute({goal,entry},navigation=null){
-  const route=goal.route, done=()=>{if(navigation===worldNavigation&&navigation)finishAutoNavigation();};
-  const open=()=>{done();questJournal.open(entry.group);};
-  if(route.village){done();village.openQuestTab(route.village);return;}
-  if(route.openBag){done();byId('loot-open').click();smartGuide?.focus('bag',byId('loot-dialog'));return;}
-  const npc=route.scoutId?fieldNpcs.find(person=>person.id===route.scoutId):route.npcId&&layout.npcs.find(person=>person.id===route.npcId);
-  if(npc){
-    if(navigation)meetTownNpc(npc,done);
-    else meetTownNpc(npc);
+  const route=goal.route, action=questArrivalAction(goal);
+  const done=()=>{if(navigation===worldNavigation&&navigation)finishAutoNavigation();};
+  const opened=()=>{done();if(autoQuest){autoQuest.phase='interact';navigationStatus('可執行目標');}};
+  const open=()=>{opened();questJournal.open(entry.group,entry.key);};
+  if(action==='village'){opened();openQuestVillage(goal);return;}
+  if(action==='bag'){
+    opened();byId('loot-open').click();
+    questJournal.spotlight(byId('loot-dialog'),'#bag-expansion summary');return;
+  }
+  if(action==='npc'){
+    const npc=route.scout?fieldNpcs.find(person=>person.kind==='scout'&&person.expires>loot.now()&&!loot.hasRescued(person.id)):
+      layout.npcs.find(person=>person.id===route.npcId);
+    if(!npc){waitForQuestTarget('等待任務 NPC 出現。');return;}
+    meetTownNpc(npc,success=>{
+      if(!success){finishAutoNavigation('目前無法接近任務 NPC。');return;}
+      opened();
+      questJournal.spotlight(route.npcId==='territory-guard'?byId('village-rts'):npcDialog,questControl(goal));
+    });
     return;
   }
-  if(route.landmark){
+  if(action==='landmark'){
     if(questLandmarkReach(goal)){open();return;}
     const mark=region.landmarks[0];
+    if(!mark){finishAutoNavigation('目前找不到這處任務地標。');return;}
     const candidates=[[1,0],[-1,0],[0,1],[0,-1],[2,0],[-2,0],[0,2],[0,-2]]
       .map(([x,y])=>({x:mark.x+x,y:mark.y+y,label:mark.label,waypoint:true,boarding:open,navigation:Boolean(navigation)}))
       .filter(point=>!layout.getCell(point.x,point.y).blocked);
     if(!moveToAny(candidates))done();return;
   }
-  if(!route.tier){
-    if(goal.event==='material'){
-      const fieldGoal={...goal,event:'pickup',route:{...route,tier:MonsterTier.NORMAL}};
-      beginQuestHunt(fieldGoal,entry,goal.event,true,navigation);
-    }else done();
-    return;
+  if(action==='hunt'||action==='boss'){
+    const fieldGoal=goal.event==='material'?{...goal,event:'pickup',route:{...route,tier:MonsterTier.NORMAL}}:goal;
+    beginQuestHunt(fieldGoal,entry,goal.event,true,navigation);return;
   }
-  beginQuestHunt(goal,entry,goal.event,true,navigation);
+  opened();
 }
+function questControl(goal){
+  const {event,match={}}=goal;
+  switch(event){
+    case 'book':return '#npc-shop:has([data-guide-book][aria-pressed="true"]) #npc-shop-buy, #npc-shop:not(:has([data-guide-book][aria-pressed="true"])) [data-guide-book]';
+    case 'sanctuary':return '#sanctuary-bind';
+    case 'rescue':return '#npc-rescue';
+    case 'enchant':return '#npc-economy select';
+    case 'village':return '#village-found, [data-village-tab="estate"]';
+    case 'siege':return '#village-declare, [data-village-tab="diplomacy"]';
+    case 'job':return '#village-worker-panel select';
+    case 'building':return '#village-build-'+match.building;
+    case 'age':return '#village-age-up';
+    case 'passive':return '[id^="village-academy-"]';
+    case 'ancient':return '#village-ancient-summon';
+    case 'medal':return '#village-medal';
+    case 'defend':return '#village-battle';
+    case 'patrol':return '[id^="village-train-"]';
+    case 'furnace':return '#village-forge-upgrade, #village-build-blacksmith';
+    case 'silver':case 'mythic':return '#village-forge-set, #village-forge-submit';
+    default:return null;
+  }
+}
+
+function openQuestVillage(goal){
+  if(autoQuest){autoQuest.phase='interact';navigationStatus('可執行領地目標');}
+  village.openQuestTab(goal.route.village);
+  questJournal.spotlight(byId('village-rts'),questControl(goal));
+}
+
 function beginQuestHunt(goal,entry,event=goal.event,approachFirst=false,navigation=null){
   const done=()=>{if(navigation&&navigation===worldNavigation)finishAutoNavigation();};
   if(!combat?.player.hp){done();return;}
   const now=performance.now(), at=displayedPlayer(now);
   const target=combat.huntTarget(at,now,mob=>questMobMatches(goal,mob),at,Math.hypot(region.width,region.height));
-  if(!target){done();setStatus('任務目標尚未出現，可在區域地圖查看首領重生。');return;}
-  function start(){
-    done();
-    const time=performance.now(), point=displayedPlayer(time);
-    if(bossAssistTarget(target)){
-      if(!beginBossAssist(target,time,point))return;
-    }else startPatrol(point);
-    huntObjective={goal,key:entry.key,event,guide:goal.guide};
+  if(!target){waitForQuestTarget('任務目標尚未出現，等待刷新。');return;}
+  const confirmed=autoQuest;
+  function fight(){
+    if(confirmed&&autoQuest!==confirmed)return;
+    const point=displayedPlayer(performance.now());
+    if(!target.hp){waitForQuestTarget('等待可討伐的任務目標。');return;}
+    const boss=bossAssistTarget(target);
+    if(boss){
+      if(!beginBossAssist(target,performance.now(),point)){cancelAutoQuest();return;}
+    }else startPatrol(point,{goal,event,guide:goal.guide});
     combat.select(target);
+    if(confirmed){confirmed.phase='fight';confirmed.boss=boss?target:null;navigationStatus(target.name);}
   }
-  if(!layout.isSafeArea(at.x,at.y)&&(!approachFirst||Math.hypot(at.x-target.x,at.y-target.y)<=3.5)){start();return;}
-  const approach=Array.from({length:12},(_,i)=>({x:Math.round(target.x+Math.cos(i*Math.PI/6)*3),
-    y:Math.round(target.y+Math.sin(i*Math.PI/6)*3)}))
-    .filter(point=>!layout.isSafeArea(point.x,point.y)&&!layout.getCell(point.x,point.y).blocked)
+  function start(){
+    const moment=performance.now(),point=displayedPlayer(moment),currentTarget=positionAt(target,moment);
+    if(navigation&&worldNavigation!==navigation)return;
+    if(approachFirst&&target.hp&&Math.hypot(point.x-currentTarget.x,point.y-currentTarget.y)>questArrivalRadius){
+      beginQuestHunt(goal,entry,event,true,navigation);return;
+    }
+    done();
+    if(!confirmed||!bossAssistTarget(target)||huntPreferences.autoEngageBosses){fight();return;}
+    combat.select(target);confirmed.phase='confirm';navigationStatus('等待確認討伐 '+target.name);
+    if(!questJournal.confirmBoss(target.name,accepted=>{
+      if(autoQuest!==confirmed)return;
+      if(accepted)fight();else cancelAutoNavigation();
+    }))cancelAutoQuest();
+  }
+  if(!layout.isSafeArea(at.x,at.y)&&(!approachFirst||Math.hypot(at.x-target.x,at.y-target.y)<=questArrivalRadius)){start();return;}
+  const approach=questApproaches(layout,target,at,(x,y)=>!layout.isSafeArea(x,y)&&!gates.has(sortedKey(x,y))&&
+    Math.hypot(x-target.x,y-target.y)>=1)
     .map(point=>({...point,label:target.name,waypoint:true,boarding:start,navigation:Boolean(navigation)}));
-  if(!moveToAny(approach)){done();setStatus('附近沒有可抵達的交戰位置。');}
+  if(!moveToAny(approach)){
+    if(navigation===worldNavigation&&navigation)finishAutoNavigation('附近沒有可抵達的交戰位置。');
+    else setStatus('附近沒有可抵達的交戰位置。');
+  }
 }
 function walkToBookmark(entry){
   const next=getRegion(entry.region);
@@ -2830,7 +2993,7 @@ function useQuickPotion(kind,now=performance.now(),key){
     const profile=progression.profile(heroRole),limit=kind==='hp'?townVitals.maxHp:townVitals.maxMp;
     const ratio=item.effectData?.ratio??(kind==='hp'?.45:.35);
     townVitals[kind]=Math.min(limit,townVitals[kind]+Math.ceil(limit*ratio*(1+(profile.tomes.potion??0))*
-      potionResearch(profile.research)*(profile.alignmentPotion??1)));
+      potionResearch(profile.research)*(1+(profile.universalPassives?.potion??0))*(profile.alignmentPotion??1)));
     townSupplyReady=now+1800;
     syncPlayerHud(heroRole,profile,Math.floor(townVitals.hp),Math.floor(townVitals.mp),'聖光庇護 ×6');
     setStatus('喝下 '+item.name+'。');flushCharacter();requestFrame();return true;
@@ -2907,6 +3070,7 @@ function checkHuntSafety(now,forecast=false){
 }
 
 function retreatFromHunt(reason){
+  if(autoQuest)cancelAutoQuest();
   stopHunt();stopManualAttack();clearGroundAim();points=[];
   const scroll=loot.bag.find(stack=>lootItems[stack.id].travel==='return');
   if(!scroll){setStatus(reason+'，缺少回城卷軸，已停止掛機。');return;}
@@ -3008,6 +3172,7 @@ function toggleHunt() {
   if(!combat?.player.hp||returnChannel.channel||regionTransit)return;
   if(huntAnchor){
     const boss=forceAutoBossTarget;
+    if(autoQuest)cancelAutoQuest();
     stopHunt();persistAdventure();setStatus(boss?'已取消自動討伐。':'自動攻擊已停止。');return;
   }
   const now=performance.now(),at=displayedPlayer(now);
@@ -3288,7 +3453,7 @@ function showTownNpc(npc) {
     }
   }
   npcDialog.showModal();
-  requestFrame();
+  requestFrame();return true;
 }
 
 function bindSanctuary(site){
@@ -3481,13 +3646,13 @@ function transportFacilityProfiles(){
 }
 
 function meetTownNpc(npc,arrived){
-  const talk=()=>{arrived?.();showTownNpc(npc);};
+  const talk=()=>{const shown=showTownNpc(npc);arrived?.(shown);};
   if(canTalkTo(npc,2)){
     destination=null;talk();return true;
   }
   if(moveToAny(npcApproaches(npc,layout,player).map(approach=>({...approach,label:npc.name,waypoint:true,
     boarding:talk,navigation:Boolean(arrived)}))))return true;
-  arrived?.();
+  arrived?.(false);
   setStatus('目前無法走到 '+npc.name+' 身邊。');
   return false;
 }
@@ -3789,6 +3954,7 @@ capitalOverview.addEventListener('click', () => {
 scene.addEventListener('pointerdown', event => {
   if(event.button!==0||carriage.onBoard||combat?.player.hp===0||regionTransit||returnChannel.channel)return;
   if(groundAim){joystick.begin(event);return;}
+  if(autoQuest)cancelAutoQuest();
   worldNavigation=null;
   const rect = scene.getBoundingClientRect();
   const sx = (event.clientX - rect.left) / scale, sy = (event.clientY - rect.top) / scale;
@@ -3845,6 +4011,7 @@ addEventListener('keydown', event => {
   if(event.key==='Escape'){
     toggleAtlas(false);clearGroundAim();stopManualAttack();
     if(forceAutoBossTarget||huntPaused){stopHunt();setStatus('已取消自動討伐。');}
+    if(autoQuest||worldNavigation?.automatic)cancelAutoNavigation();
     if(worldNavigation){worldNavigation=null;pathJob=null;points=[];destination=null;}
     if(returnChannel.channel)clearReturnChannel('已取消卷軸讀條。');
   }
@@ -3868,6 +4035,7 @@ addEventListener('keydown', event => {
   }
   if (!Object.hasOwn(movement, key) || combat?.player.hp === 0) return;
   event.preventDefault();
+  if(autoQuest)cancelAutoQuest();
   worldNavigation=null;
   if(huntAnchor||huntPaused)stopHunt();
   stopManualAttack();
@@ -3996,6 +4164,7 @@ function settlePendingDeath(){
 function recordDeath(at,source=deathSource()){
   powerIdle.close();
   if(sandbox||pendingDeath||deathReport)return;
+  if(autoQuest)cancelAutoQuest();
   const port=carriage.current?.lastPort, zone=port?getRegion(port.region):region;
   pendingDeath={zone,board:port?createLayout(zone):layout,point:port?.at??at,source,alignment:hardStats().alignment};
   worldNavigation=null;stopHunt();stopManualAttack();clearGroundAim();clearReturnChannel();joystick.cancel();

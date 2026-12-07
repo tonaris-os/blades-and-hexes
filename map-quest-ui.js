@@ -52,7 +52,7 @@ export function mountSmartGuide({storage,complete,objective,navigate,cancel,arri
     action.title=target?.text??'';
     toggle.textContent=state.collapsed?'+':'−';
     toggle.setAttribute('aria-expanded',String(!state.collapsed));
-    status.hidden=!route;status.querySelector('span').textContent=route?'自動導航 · '+route:'';
+    status.hidden=!route;status.querySelector('span').textContent=route?(route.startsWith('任務')?route:'自動導航 · '+route):'';
     spotlight();
   }
   function spotlight(){
@@ -112,18 +112,21 @@ export function mountSmartGuide({storage,complete,objective,navigate,cancel,arri
 
 export function mountQuestJournal({enabled,loot,catalog,beforeOpen,navigate,locate,worldName,board,afterClaim}){
   const dialog=get('quest-journal'), tracker=get('quest-tracker'), button=get('quest-open');
-  if(!enabled||!dialog||!tracker||!button)return {open(){},refresh(){},objective(){return null;}};
+  if(!enabled||!dialog||!tracker||!button)return {open(){},refresh(){},entry(){return null;},notice(){},confirmBoss(){return false;},clearSpotlight(){}};
   const sections=dialog.querySelector('nav'), pane=get('quest-rows'), clock=get('quest-cycle'), message=get('quest-message');
   const titles=get('quest-titles'), action=get('quest-tracker-action'), shrink=get('quest-tracker-toggle');
+  const boss=get('quest-boss-confirm'), toast=get('quest-auto-toast');
+  let spotlightObserver,spotlightPanel,toastTimer;
   let tab='main', collapsed=false, trackerKey='', puzzle=[], active=null, previousModel='';
   const buttons={};
 
-  function open(group=tab){
+  function open(group=tab,key=null){
     if(!Object.hasOwn(questGroups,group))return;
     tab=group;puzzle=[];message.textContent='';previousModel='';
     beforeOpen();
     if(!dialog.open)dialog.showModal();
     refresh(true);
+    if(key)pane.querySelector('[data-quest="'+key+'"]')?.scrollIntoView({block:'nearest'});
   }
   for(const [id,label] of Object.entries(questGroups)){
     const control=element('button',label);control.type='button';
@@ -132,10 +135,43 @@ export function mountQuestJournal({enabled,loot,catalog,beforeOpen,navigate,loca
   }
   button.hidden=false;button.addEventListener('click',()=>open('main'));
 
-  function objective(key){
-    const group=key.split('/')[0];
-    const quest=loot.quests(group)?.rows.find(row=>row.key===key&&row.accepted);
-    return quest?.steps.find(step=>step.done<step.count)??null;
+  function entry(key){
+    const group=key.split('/')[0], model=loot.quests(group);
+    const quest=model?.rows.find(row=>row.key===key&&row.accepted);
+    return quest?{quest,period:model.current[group]?.at,step:quest.steps.find(row=>row.done<row.count)}:null;
+  }
+  function notice(text){
+    if(!toast)return;
+    clearTimeout(toastTimer);toast.textContent=text;toast.hidden=false;
+    toast.showPopover();
+    toastTimer=setTimeout(()=>{toast.hidePopover();toast.hidden=true;},4200);
+  }
+  function clearSpotlight(){
+    spotlightObserver?.disconnect();
+    spotlightPanel?.querySelectorAll('[data-quest-spotlight]').forEach(node=>node.removeAttribute('data-quest-spotlight'));
+    spotlightPanel=null;
+  }
+  function spotlight(panel,selector){
+    clearSpotlight();
+    if(!panel?.open||!selector)return;
+    spotlightPanel=panel;
+    const mark=()=>{
+      const target=[...panel.querySelectorAll(selector)].find(node=>node.getClientRects().length);
+      panel.querySelectorAll('[data-quest-spotlight]').forEach(node=>{if(node!==target)node.removeAttribute('data-quest-spotlight');});
+      target?.setAttribute('data-quest-spotlight','');
+    };
+    spotlightObserver=new MutationObserver(mark);
+    spotlightObserver.observe(panel,{childList:true,subtree:true});
+    panel.addEventListener('close',()=>{if(spotlightPanel===panel&&!panel.open)clearSpotlight();},{once:true});
+    mark();
+  }
+  function confirmBoss(name,choose){
+    if(!boss||boss.open)return false;
+    get('quest-boss-message').textContent='已鎖定 '+name+'。是否開啟全自動打王模式？';
+    boss.returnValue='cancel';
+    boss.addEventListener('close',()=>choose(boss.returnValue==='engage'),{once:true});
+    boss.showModal();
+    return true;
   }
   function describe(step){
     return step.event==='material'?'繳交 '+(catalog[step.match.item]?.name??step.match.item):step.label;
@@ -196,7 +232,7 @@ export function mountQuestJournal({enabled,loot,catalog,beforeOpen,navigate,loca
         }else if(quest.ready)command('領取獎勵',()=>submit('claim'));
         else if(step){
           command(current.tracked===quest.key?'追蹤中':'追蹤',()=>submit('track'),current.tracked===quest.key);
-          command('前往執行',()=>navigate(step,quest));
+          command('自動前往',()=>navigate(step,quest));
           if(step.route.landmark&&locate(step)){
             if(step.event==='puzzle'){
               for(const [id,label] of [['dawn','晨星'],['sun','正午'],['dusk','日落']]){
@@ -249,7 +285,7 @@ export function mountQuestJournal({enabled,loot,catalog,beforeOpen,navigate,loca
   });
   action.addEventListener('click',()=>{
     if(active?.step)navigate(active.step,active.quest);
-    else open(active?.quest.group??'main');
+    else open(active?.quest.group??'main',active?.quest.key);
   });
-  return {open,refresh,objective};
+  return {open,refresh,entry,notice,confirmBoss,spotlight,clearSpotlight,objective:key=>entry(key)?.step??null};
 }

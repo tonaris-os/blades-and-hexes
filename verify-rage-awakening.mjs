@@ -22,7 +22,7 @@ assert.equal(gauge.view(13_201,'knight').form.name,'幽靈戰馬騎乘');
 assert.ok(gauge.active(28_199));
 assert.ok(!gauge.active(28_200));
 assert.equal(Object.keys(rageForms).length,11);
-assert.ok(heroRoles.every(role=>rageForms[role.id]&&passivesFor(role).length===4));
+assert.ok(heroRoles.every(role=>rageForms[role.id]&&passivesFor(role).length===8));
 assert.equal(hasReadiedShield({offhand:{id:'gear_tide_buckler'}}),true);
 assert.equal(hasReadiedShield({offhand:{id:'gear_tide_buckler',durability:0}}),false);
 assert.equal(hasReadiedShield({offhand:{id:'gear_offhand_taoist'}}),false);
@@ -33,7 +33,7 @@ assert.equal(prefs().autoRage,true);
 prefs().setAutoRage(false);
 assert.equal(prefs().autoRage,false);
 
-function fixture(id,{level=1,awake=false,die=false,shield=true,roll=.01}={}){
+function fixture(id,{level=1,awake=false,die=false,shield=true,roll=.01,advanced=false}={}){
   const role=getHeroRole(id),hero={x:0,y:0};
   const target={x:6,y:0,hp:350,attrs:{hp:1000},rank:'normal',name:'白毛殭屍',element:'亡靈',facing:0};
   const north={...target,x:6,y:-2},south={...target,x:6,y:2};
@@ -48,7 +48,7 @@ function fixture(id,{level=1,awake=false,die=false,shield=true,roll=.01}={}){
     easeStrain:amount=>strain.push(amount),applyTalentStatus:(...args)=>statuses.push(args),
     priestWard:(...args)=>purifies.push(args),spreadTalentStatus:(...args)=>spreads.push(args),knockbackTalent:()=>{}};
   let landed;
-  const talents=createBattleTalents({player,roleAt:()=>role,rankAt:()=>level,gauge:state,skills:()=>skills,
+  const talents=createBattleTalents({player,roleAt:()=>role,rankAt:id=>Number(id.split('-').at(-1))<=4||advanced?level:0,gauge:state,skills:()=>skills,
     units:()=>[target,north,south,near],pointAt:mob=>mob,canHit:mob=>mob.hp>0,
     blinkBehind:at=>(landed={x:at.x+1,y:at.y}),hasShield:()=>shield,
     hit:(mob,amount,_time,_color,effect)=>hits.push({mob,amount,effect}),show:(...args)=>notices.push(args),random:()=>roll});
@@ -187,3 +187,14 @@ assert.equal(automatic.combat.rageView(100).remaining,15_000);
 assert.equal(automatic.combat.rageView(100).value,0);
 assert.ok(automatic.combat.skills.specAt(0).cooldown<ordinary.combat.skills.specAt(0).cooldown);
 console.log('Combat gauge, 11 role triggers, guard, crit, teleport, protection, cooldown, preference and damage scaling verified.');
+
+// Every class has working advanced triggers; scheduled hits are marked as procs.
+for(const role of heroRoles){
+  const f=fixture(role.id,{advanced:true});
+  f.contact({basic:true,critical:true});
+  f.advance();
+  assert.ok(f.hits.some(hit=>hit.effect.proc),role.id+' advanced proc');
+  f.player.hp=300;
+  f.talents.incoming(f.near,1,3100,f.hero,false,false);
+  assert.ok(f.talents.wardAt(3100)>0,role.id+' emergency ward');
+}

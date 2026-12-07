@@ -32,25 +32,25 @@ const loadouts=createSkillLoadouts(storage), base=loadouts.get(mage).map(item=>i
 assert.equal(base.length,7);
 assert.equal(base.filter(id=>id===null).length,5);
 loadouts.setPreset(mage,'boss');
-loadouts.set(mage,0,byName(mage,'魔力屏障').id);
-assert.equal(loadouts.get(mage)[0].name,'魔力屏障');
+loadouts.set(mage,0,byName(mage,'星象結界・奧術護盾').id);
+assert.equal(loadouts.get(mage)[0].name,'星象結界・奧術護盾');
 loadouts.setPreset(mage,'hunt');
 assert.deepEqual(loadouts.get(mage).map(item=>item?.id??null),base);
 const restored=createSkillLoadouts(storage);
 restored.setPreset(mage,'boss');
-assert.equal(restored.get(mage)[0].name,'魔力屏障');
+assert.equal(restored.get(mage)[0].name,'星象結界・奧術護盾');
 assert.equal(restored.preset(knight),'hunt');
 
 const auto={enabled:()=>true,hp:.2,mp:.1,fighting:true,castingLocked:false,restrained:false,
   canCleanse:()=>false,activeBuff:()=>false,liveSummons:1,marked:false,role:'mage'};
-const mageBar=['霜潮暴雪','魔力屏障','秘術回環'].map(name=>byName(mage,name));
+const mageBar=['極地奧義・暴風雪結界','星象結界・奧術護盾','奧術冥想・法力湧泉'].map(name=>byName(mage,name));
 assert.deepEqual(autoRotation(mageBar,auto),[2,1,0]);
 assert.deepEqual(autoRotation([null,...mageBar,null],auto),[3,2,1]);
 assert.deepEqual(autoRotation(mageBar,{...auto,enabled:id=>id!==mageBar[2].id}),[1,0]);
-const taoBar=['操屍術','五雷轟頂'].map(name=>byName(taoist,name));
+const taoBar=['茅山趕屍・陰兵召喚','上清・五雷正法天雷咒'].map(name=>byName(taoist,name));
 assert.deepEqual(autoRotation(taoBar,{...auto,role:'taoist'}),[0,1]);
 assert.deepEqual(autoRotation(taoBar,{...auto,role:'taoist',liveSummons:2}),[1]);
-const hexBar=['滅咒回祭','骨印詛咒'].map(name=>byName(hexer,name));
+const hexBar=['血祭引爆・萬咒噬魂','南洋降頭・白骨死印'].map(name=>byName(hexer,name));
 assert.deepEqual(autoRotation(hexBar,{...auto,role:'hexer'}),[1]);
 assert.deepEqual(autoRotation(hexBar,{...auto,role:'hexer',marked:true}),[0,1]);
 
