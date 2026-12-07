@@ -116,10 +116,10 @@ for(const file of htmlLinks){
 html=replaceOnce(html,'<script type="module" src="'+assetRoot+'map-preview.js"></script>',
   '<script type="module" src="'+assetRoot+'register-pwa.js"></script>\n  <script type="module" src="'+assetRoot+'map-preview.js"></script>');
 
-const lobbyArt=assetFiles.filter(([key])=>['title','hero','pixel-battle','summon'].includes(key))
+const offlineArt=assetFiles.filter(([key])=>key.startsWith('village-')||['title','hero','pixel-battle','summon'].includes(key))
   .map(([,reference])=>assetRoot+resolveReference('index.html',reference));
 const shell=['/','/manifest.webmanifest',...iconFiles.map(file=>'/'+file),
-  ...[...modules,...stylesheets].map(file=>assetRoot+file),...lobbyArt];
+  ...[...modules,...stylesheets].map(file=>assetRoot+file),...offlineArt];
 const worker=replaceOnce(replaceOnce(workerTemplate,"/* BUILD_VERSION */ ''",JSON.stringify(version)),
   '/* SHELL_FILES */ []',JSON.stringify(shell));
 const outputFiles=new Map([

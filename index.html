@@ -575,6 +575,8 @@
         <div class="village-metrics village-status"><span id="village-protection"></span><span id="village-morale"></span></div>
         <p id="village-siege-clock" class="territory-siege-clock" role="status" hidden></p>
         <p id="village-rebuild-cooldown" role="timer" hidden></p>
+        <button type="button" id="village-workers-toggle" aria-controls="village-worker-panel" aria-expanded="false" hidden>村民工作</button>
+        <section id="village-worker-panel" aria-label="村民工作指派" hidden></section>
       </header>
       <aside class="village-navigation" aria-label="戰場鏡頭">
         <canvas id="village-radar" width="120" height="120" aria-label="領地小地圖"></canvas>
@@ -592,6 +594,14 @@
           <button type="button" id="village-clear">取消指令</button>
           <button type="button" id="village-collapse" aria-controls="village-contents" aria-expanded="true">指揮選單</button>
         </div>
+        <nav class="village-hotkeys" aria-label="領地快捷操作">
+          <button type="button" data-village-shortcut="house"><span aria-hidden="true">⌂</span>建造房屋</button>
+          <button type="button" data-village-shortcut="train"><span aria-hidden="true">⚔</span>訓練士兵</button>
+          <button type="button" data-village-shortcut="academy"><span aria-hidden="true">✥</span>研究院</button>
+          <button type="button" data-village-shortcut="forge"><span aria-hidden="true">⚒</span>鐵匠舖</button>
+          <button type="button" data-village-shortcut="market"><span aria-hidden="true">⚖</span>市場</button>
+          <button type="button" data-village-shortcut="diplomacy"><span aria-hidden="true">⚑</span>外交攻城</button>
+        </nav>
         <nav class="village-tabs" aria-label="建設與指揮分類">
           <button type="button" data-village-tab="workers">村民</button>
           <button type="button" data-village-tab="build">建造</button>

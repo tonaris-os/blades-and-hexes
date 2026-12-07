@@ -296,3 +296,70 @@ body .hero-xp-footer, body:has(.game[data-portrait]) .hero-xp-footer {
 @media (prefers-reduced-motion: reduce) {
   .relic-xp-track::before { animation: none; }
 }
+
+#village-workers-toggle {
+  margin-top: 5px;
+  min-height: 34px;
+  color: var(--relic-gold);
+}
+#village-rts #village-worker-panel {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 5px);
+  inset-inline-start: -1px;
+  width: min(100%, 340px);
+  max-height: min(38dvh, 318px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 5px 7px;
+  border: 1px solid var(--relic-bronze);
+  border-radius: 4px;
+  background: var(--relic-stone);
+  box-shadow: var(--relic-frame);
+}
+.village-worker-card {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) minmax(126px, auto);
+  column-gap: 6px;
+  align-items: center;
+  padding-block: 3px;
+  color: var(--relic-ink);
+}
+.village-worker-card + .village-worker-card { border-top: 1px solid var(--relic-seam); }
+.village-worker-card canvas {
+  width: 36px;
+  height: 38px;
+  background: var(--relic-button);
+  border: 1px solid var(--relic-bronze);
+}
+.village-worker-card strong, .village-worker-card small { display: block; }
+.village-worker-card strong { color: var(--relic-gold); font: 700 12px/1.2 var(--relic-serif); }
+.village-worker-card small { color: #c2d3a5; font-size: 10px; line-height: 1.2; }
+.village-worker-card[data-unpaid="true"] small { color: #ffb28a; }
+.village-worker-card select { width: 100%; min-width: 0; min-height: 44px; padding: 3px; font-size: 12px; }
+.village-worker-empty { padding: 7px 3px; font-size: 12px; }
+.village-hotkeys {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 3px;
+  margin-top: 5px;
+}
+.village-hotkeys:not(:has(button:not([hidden]))) { display: none; }
+#village-rts .village-hotkeys button {
+  min-height: 44px;
+  padding: 3px 1px;
+  font-size: clamp(9px, 2.5vw, 12px);
+  line-height: 1.12;
+  border-radius: 2px;
+  color: var(--relic-gold);
+}
+.village-hotkeys button span { display: block; margin-bottom: 2px; font-size: 16px; line-height: 1; }
+@media (max-width: 710px) {
+  .village-navigation { top: calc(max(10px, env(safe-area-inset-top)) + 176px); }
+  #village-rts #village-worker-panel { max-width: calc(100vw - 103px); }
+  .village-worker-card { grid-template-columns: 34px minmax(0, 1fr) minmax(112px, auto); }
+}
+@media (max-height: 480px) {
+  #village-rts #village-worker-panel { max-height: 47dvh; }
+}

@@ -1,0 +1,69 @@
+const sheetFiles={
+  structures:'./village-structures-art.webp',
+  field:'./village-field-art.webp',
+  units:'./village-units-art.webp',
+  ground:'./village-ground-art.webp',
+};
+const sheetNames={
+  structures:['center0','center1','center2','center3','house','lumber','mill','mine',
+    'barracks','range','stable','workshop','mint','academy','blacksmith','market'],
+  field:['tower','wall','gate','farm','scaffold','oak','cedar','gold','stone','berries','deer','boar',
+    'cart','armillary','hammerDown','walkStep','hammerUp','brazier','flowers','pennant'],
+  units:['villager','axeUp','axeDown','pickUp','pickDown','forage','carry','hammer',
+    'soldier','spear','bow','crossbow','horse','ram','onager','trebuchet'],
+};
+const cell=160;
+const sprites=new Map(),surfaces=[],variants=new Map();
+let loading;
+export function villageArtCanvas(w,h){
+  if(typeof OffscreenCanvas==='function')return new OffscreenCanvas(w,h);
+  const canvas=document.createElement('canvas');
+  canvas.width=w;canvas.height=h;return canvas;
+}
+export function loadVillageArt(){
+  loading??=Promise.all(Object.entries(sheetFiles).map(async ([kind,file])=>{
+    const image=new Image();
+    image.src=new URL(file,import.meta.url);
+    await image.decode();
+    if(kind==='ground'){
+      const size=image.naturalWidth/2;
+      for(let i=0;i<4;i++){
+        const tex=villageArtCanvas(size,size);
+        tex.getContext('2d').drawImage(image,(i%2)*size,Math.floor(i/2)*size,size,size,0,0,size,size);
+        surfaces.push(tex);
+      }
+    }else for(const [i,name] of sheetNames[kind].entries())sprites.set(name,{
+      image,x:(i%4)*cell,y:Math.floor(i/4)*cell,
+    });
+  }));
+  return loading;
+}
+export const villageSurfaces=()=>surfaces;
+export function paintVillageSprite(ctx,name,x,y,size,{flip=false,shade=''}={}){
+  const art=sprites.get(name);
+  if(!art)return false;
+  let {image,x:sx,y:sy}=art;
+  if(shade){
+    const key=name+':'+shade;
+    let filtered=variants.get(key);
+    if(!filtered){
+      filtered=villageArtCanvas(cell,cell);
+      const pixel=filtered.getContext('2d');
+      pixel.filter=shade;
+      pixel.drawImage(image,sx,sy,cell,cell,0,0,cell,cell);
+      variants.set(key,filtered);
+    }
+    image=filtered;sx=sy=0;
+  }
+  const top=y-size*155/cell;
+  if(flip){ctx.save();ctx.translate(x,0);ctx.scale(-1,1);}
+  ctx.drawImage(image,sx,sy,cell,cell,(flip?0:x)-size/2,top,size,size);
+  if(flip)ctx.restore();
+  return true;
+}
+export function villageWorkerPortrait(canvas){
+  loadVillageArt().then(()=>{
+    const art=sprites.get('villager'),ctx=canvas.getContext('2d');
+    if(art)ctx.drawImage(art.image,art.x+48,art.y+23,64,64,0,0,canvas.width,canvas.height);
+  },()=>{});
+}

@@ -3,141 +3,187 @@ import { resourceNodes,villageBuildings,villageCampaigns,villageCenter,villageFl
 import { getHeroRole } from './map-hero-roles.js';
 import { heroHeadingOf,heroMotionFrame,paintHero } from './map-hero-art.js';
 
-const variants=[
-  ['#90745a','#a98e6b','#3d3b2f','#84644b','#ae8860'],
-  ['#837365','#aa947b','#554735','#784338','#ba7457'],
-  ['#7f8584','#a3a7a2','#52565b','#4d6c79','#7893a4'],
-  ['#928675','#baa68b','#504745','#594a77','#9280a2'],
-];
-const regionTints={shogun:['#88715e','#ad957e','#4e3833','#713d38','#b7735f'],
-  roman:['#8e8069','#beb09b','#5e554a','#774c42','#b37c59'],
-  obsidian:['#646b67','#8c8a79','#323b3d','#457775','#77afa1']};
+import { loadVillageArt,paintVillageSprite,villageArtCanvas } from './map-village-art-assets.js';
+import { VillageGround,villageIsoX as isoX,villageIsoY as isoY } from './map-village-ground-art.js';
+
 const nodeTone={food:'#b26b72',wood:'#79a17d',gold:'#d6ab5d',stone:'#aab7bc'};
-const isoX=25,isoY=12.5;
 const hash=(x,y,seed=0)=>(Math.imul(x+seed,204231)^(Math.imul(y-seed,1013917)))>>>0;
+const campaignShades={
+  shogun:'sepia(0.28) saturate(1.2)',
+  roman:'brightness(1.09) saturate(.84)',
+  obsidian:'hue-rotate(25deg) saturate(.6) brightness(.88)',
+};
+const armorShades={militia:'saturate(.72)',scout:'sepia(.24) brightness(.95)',
+  paladin:'saturate(1.4) brightness(1.18)',raider:'sepia(.58) saturate(1.65) hue-rotate(322deg)',
+  demon:'sepia(.6) saturate(1.45) hue-rotate(289deg) brightness(.85)'};
+const unitArt={militia:'soldier',sword:'soldier',spear:'spear',bow:'bow',crossbow:'crossbow',
+  skirmisher:'spear',scout:'horse',knight:'horse',paladin:'horse',ram:'ram',onager:'onager',trebuchet:'trebuchet',
+  raider:'soldier',demon:'soldier'};
 function poly(c,points,fill,stroke){
   c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));
-  c.closePath();c.fillStyle=fill;c.fill();if(stroke){c.strokeStyle=stroke;c.stroke();}
+  c.closePath();
+  if(fill){c.fillStyle=fill;c.fill();}
+  if(stroke){c.strokeStyle=stroke;c.stroke();}
 }
 const oval=(c,x,y,rx,ry,fill)=>{
   c.beginPath();c.ellipse(x,y,rx,ry,0,0,2*Math.PI);c.fillStyle=fill;c.fill();
 };
-function flag(c,x,y,camp,time){
-  const flutter=Math.sin(time/170)*4;
-  c.fillStyle='#392a22';c.fillRect(x-1,y-46,3,46);
-  poly(c,[[x+1,y-44],[x+23,y-42+flutter],[x+17,y-31],[x+1,y-34]],camp?'#a94f47':'#e0bd75');
-  oval(c,x,y-47,3,3,'#e8cb92');
+function softStamp(size,stops){
+  const canvas=villageArtCanvas(size,size),c=canvas.getContext('2d');
+  const radius=size/2,gradient=c.createRadialGradient(radius,radius,0,radius,radius,radius);
+  for(const [point,color] of stops)gradient.addColorStop(point,color);
+  c.fillStyle=gradient;c.fillRect(0,0,size,size);return canvas;
 }
-function tree(c,x,y,s,seed){
-  c.save();c.translate(x,y);c.scale(s,s);oval(c,4,0,14,5,'#131b1b69');
-  c.strokeStyle='#5c4c39';c.lineWidth=4;c.beginPath();c.moveTo(0,0);c.lineTo(-1,-31);c.moveTo(-1,-15);c.lineTo(9,-27);c.stroke();
-  for(let i=0;i<10;i++){
-    const angle=i*2.4+seed,x=Math.cos(angle)*(8+i%3*3),y=-29+Math.sin(angle)*9;
-    oval(c,x,y,8+i%3,6+i%2,['#304938','#3a5a43','#577356','#6e865e'][(i+seed)%4]);
+let shadeStamp,lightStamp,dustStamp;
+function shadow(c,x,y,w,h){
+  shadeStamp??=softStamp(64,[[0,'#080d08df'],[.59,'#101509a1'],[1,'#11150c00']]);
+  c.drawImage(shadeStamp,x-w/2,y-h/2,w,h);
+}
+function firelight(c,x,y,scale,time,smoke=false){
+  lightStamp??=softStamp(48,[[0,'#ffeebe'],[.16,'#fbc96ddf'],[.44,'#e5853444'],[1,'#b05b1700']]);
+  const pulse=.78+Math.sin(time/177+x)*.15+Math.sin(time/66)*.06;
+  c.save();c.globalCompositeOperation='lighter';c.globalAlpha=.75*pulse;
+  c.drawImage(lightStamp,x-14*scale,y-9*scale,28*scale,18*scale);
+  c.drawImage(lightStamp,x-4*scale,y-11*scale,8*scale,11*scale);
+  c.restore();
+  if(smoke)dust(c,x,y-11*scale,scale,time,3,true);
+}
+function dust(c,x,y,scale,time,count,smoke=false){
+  dustStamp??=softStamp(32,[[0,'#b7a08c9c'],[.45,'#a4997d55'],[1,'#8c806b00']]);
+  c.save();const alpha=c.globalAlpha;
+  for(let i=0;i<count;i++){
+    const progress=(time/(smoke?2200:1050)+i/count)%1;
+    const size=(7+progress*(smoke?19:12))*scale;
+    c.globalAlpha=alpha*(1-progress)*.52;
+    c.drawImage(dustStamp,x+Math.sin(progress*3.7+i)*13*scale-size/2,y-progress*27*scale-size/2,size,size);
   }
   c.restore();
 }
-function resourceProp(c,node,x,y,time){
-  const type=node.kind;
-  if(type==='wood'){for(let i=0;i<7;i++)tree(c,x+(i%3-1)*14,y+Math.floor(i/3)*6-9,.77+(i%3)*.12,i);return;}
-  oval(c,x,y,29,12,'#272d2bad');
-  for(let i=0;i<8;i++){
-    const a=i*2.4,x1=x+Math.cos(a)*(6+i*3),y1=y+Math.sin(a)*(4+i*.8),r=6+i%3*3;
-    if(type==='food'){
-      oval(c,x1,y1-4,r,5,'#4f7854');
-      for(let n=0;n<4;n++)oval(c,x1+Math.sin(n*4)*r*.7,y1-4+Math.cos(n*4)*4,1.6,1.25,nodeTone.food);
-    }else{
-      poly(c,[[x1-r,y1],[x1-r*.62,y1-r],[x1+r*.18,y1-r*1.3],[x1+r,y1-r*.53],[x1+r*.7,y1+3]],
-        i%2?'#6d7473':'#858584','#495352');
-      if(type==='gold')for(let n=0;n<3;n++)oval(c,x1-r*.32+n*3,y1-r*.55-n%2*3,1.6,1.3,
-        n===1&&Math.sin(time/260+i)>0?'#ffe0a3':'#bd9053');
-    }
-  }
+function pennant(c,x,y,time,hostile=false){
+  shadow(c,x+3,y,24,7);
+  c.save();c.translate(x,y);
+  c.rotate(Math.sin(time/252+x)*.035);
+  paintVillageSprite(c,'pennant',0,0,47,{shade:hostile?'saturate(1.4)':'sepia(.22) brightness(1.11)'});
+  c.restore();
 }
-function house(c,x,y,kind,palette,scale,time,active=true){
-  const [stone,light,base,roof,highlight]=palette,def=villageBuildings[kind];
-  c.save();c.translate(x,y);c.scale(scale,scale);
-  const w=kind==='center'?46:kind==='workshop'?37:kind==='tower'?19:kind==='gate'?26:kind==='wall'?13:def.w*9+7;
-  const h=kind==='center'?36:kind==='tower'?53:kind==='wall'||kind==='gate'?19:26;
-  oval(c,5,9,w*1.24,w*.32,'#141c1bc0');
-  if(kind==='farm'){
-    poly(c,[[-34,-2],[0,-18],[34,-2],[0,15]],'#79664c','#ad975e');
-    for(let i=0;i<6;i++){
-      c.strokeStyle=i%2?'#9e9c57':'#c0a866';c.beginPath();c.moveTo(-23+i*6,-1-i*2);c.lineTo(-3+i*6,9-i*2);c.stroke();
+function tree(c,x,y,size,type='oak',flip=false){
+  shadow(c,x+size*.09,y-2,size*.78,size*.25);
+  paintVillageSprite(c,type,x,y+size*.08,size,{flip});
+}
+function resourceProp(c,node,x,y,time,reduced,remaining){
+  c.save();if(!remaining)c.globalAlpha=.58;
+  if(node.kind==='wood'){
+    const alternate=node.id==='cedar';
+    tree(c,x-36,y-25,106,alternate?'cedar':'oak',true);
+    tree(c,x+41,y-19,115,'cedar');
+    tree(c,x+5,y-4,143,alternate?'cedar':'oak');
+  }else if(node.kind==='food'){
+    shadow(c,x,y,89,33);
+    for(const [dx,dy,size] of [[35,-18,32],[-27,1,30],[10,13,23]])paintVillageSprite(c,'berries',x+dx,y+dy,size,{flip:dx<0});
+    if(remaining){
+      const timeAt=reduced?0:time/2350;
+      for(let index=0;index<3;index++){
+        const phase=timeAt+index*1.8+(node.id==='orchard'?1:0),dx=Math.sin(phase)*20+10*index-15;
+        const dy=Math.cos(phase)*9-12+index*6;
+        shadow(c,x+dx,y+dy,24,8);
+        paintVillageSprite(c,index===1?'boar':'deer',x+dx,y+dy,36+index*2,{flip:Math.cos(phase)<0});
+      }
     }
-    c.restore();return;
-  }
-  poly(c,[[-w,0],[0,15],[w,-1],[0,-17]],base,'#2c2822');
-  if(!active){
-    for(let a=-w+4;a<w;a+=9)poly(c,[[a,2],[a+8,5],[a+10,-11],[a+1,-13]],'#92785f','#473d31');
-    c.restore();return;
-  }
-  poly(c,[[-w,0],[0,14],[0,14-h],[-w,-h]],stone,'#292820');
-  poly(c,[[0,14],[w,-1],[w,-h-1],[0,14-h]],light,'#332d24');
-  for(let i=9;i<h;i+=7){
-    c.strokeStyle='#372e2835';c.beginPath();c.moveTo(-w,-i);c.lineTo(0,14-i);c.lineTo(w,-1-i);c.stroke();
-  }
-  if(kind==='wall'||kind==='tower'||kind==='gate'){
-    poly(c,[[-w,-h],[0,-h-15],[w,-h-1],[0,14-h]],base,'#272a28');
-    for(let i=-w;i<w;i+=9){
-      c.fillStyle=i<0?stone:light;
-      c.fillRect(i,-h+Math.round((w-Math.abs(i))*.28)-5,6,9);
-    }
-    if(kind==='gate')poly(c,[[-13,4],[-13,-8],[-8,-15],[5,-11],[8,-3],[8,9]],'#2a2524','#aa8463');
   }else{
-    const r=kind==='center'?22:kind==='mill'?20:15;
-    poly(c,[[-w-5,-h],[0,16-h],[0,15-h-r],[-w-5,-h-r]],roof,'#352a25');
-    poly(c,[[0,16-h],[w+6,-h],[0,-h-r-14],[0,15-h-r]],highlight,'#392e27');
-    c.strokeStyle='#262b294d';
-    for(let i=4;i<w;i+=6){c.beginPath();c.moveTo(i,-h+15-i*.31);c.lineTo(i*.7,-h-r+i*.27);c.stroke();}
-    poly(c,[[4,12],[4,-5],[16,-10],[16,8]],base,'#4b3a2e');
-  }
-  if(kind!=='wall'){
-    const glint=.6+Math.sin(time/240)*.18;
-    c.globalAlpha=glint;oval(c,w*.52,2-h*.56,3,4,'#edca86');c.globalAlpha=1;
-  }
-  if(kind==='center'||kind==='barracks')flag(c,1,-h-4,false,time);
-  if(kind==='blacksmith'){
-    poly(c,[[6,3],[8,-11],[20,-15],[25,-7],[23,4]],'#39353a','#17151b');
-    oval(c,17,-4,5.5,4.3,'#f28843');oval(c,17,-4,2.8,2.7,'#ffd383');
-    for(let i=0;i<4;i++){const age=(time/900+i*.29)%1;oval(c,17+Math.sin(i+age*3)*6,-7-age*18,1,1,'#efaf62');}
+    shadow(c,x+8,y-1,96,39);
+    paintVillageSprite(c,node.kind,x,y+14,node.kind==='gold'?117:124);
+    if(remaining&&node.kind==='gold'){
+      const phase=(time/2150)%1;
+      if(!reduced&&phase<.38){
+        c.globalAlpha=(1-phase/.38)*.81;
+        firelight(c,x+5,y-19,.55,time);
+      }
+    }
   }
   c.restore();
 }
-function person(c,x,y,unit,enemy,selected,time,moving){
-  const cls=villageUnits[unit.kind],heavy=cls.family==='siege',horse=cls.family==='cavalry';
-  const yBob=moving?Math.sin(time/77+unit.id)*1.4:0,ink=enemy?'#cb7668':unit.kind==='villager'?'#d0aa72':'#77b0ae';
-  oval(c,x,y+2,heavy?11:7,4,selected?'#edcc83':'#121b1a9e');
-  c.save();c.translate(x,y+yBob);
-  if(heavy){
-    poly(c,[[-11,-6],[6,-12],[12,-7],[7,1],[-9,1]],enemy?'#764339':'#886747','#292721');
-    c.strokeStyle='#bea47c';c.lineWidth=2.4;c.beginPath();c.moveTo(-8,-11);c.lineTo(7,-26);c.stroke();
-    if(unit.kind==='ram'){poly(c,[[-10,-9],[0,-18],[12,-11],[2,-7]],'#8c6a4e','#312925');c.fillStyle=ink;c.fillRect(3,-8,10,3);}
-    else oval(c,8,-26,5,3,ink);
-    for(const wheel of [-6,7]){oval(c,wheel,0,4,4,'#41362f');oval(c,wheel,0,1,1,'#d4ad7d');}
-  }else{
-    if(horse){
-      oval(c,0,-5,10,5,enemy?'#5a3d34':'#755b4a');
-      poly(c,[[3,-5],[7,-15],[11,-13],[10,-4]],'#8a6953');
-    }
-    c.fillStyle='#282c2b';c.fillRect(-3,-7,2,7);c.fillRect(1,-6,2,6);
-    poly(c,[[-5,-7],[-4,-16],[2,-18],[5,-7]],ink,'#272c2b');
-    oval(c,0,-19,3.1,3.3,'#c6a58a');
-    if(unit.kind!=='villager'){
-      c.strokeStyle='#d7c9ad';c.lineWidth=1.5;c.beginPath();c.moveTo(4,-9);c.lineTo(cls.family==='ranged'?9:7,-22);c.stroke();
-      if(cls.family==='infantry')oval(c,-4,-11,3,4,'#665a49');
-    }else if(unit.cargo)oval(c,-5,-10,4,4,nodeTone[unit.carryKind??unit.job]??'#b69b6c');
+function structureStyle(b,age,campaign){
+  const level=b.level??1,kind=b.kind;
+  const name=kind==='center'?'center'+Math.min(3,Math.max(age,Math.floor((level-1)/3))):kind;
+  const scale=kind==='center'?180:kind==='tower'?118:kind==='wall'?55:kind==='gate'?114:kind==='farm'?91:
+      (villageBuildings[kind].w+villageBuildings[kind].h)*14+31;
+  const size=scale*(1+Math.min(level-1,9)*.014+(kind==='center'?age*.025:0));
+  const shade=campaignShades[campaign]??(level>=8?'sepia(.17) saturate(1.17) brightness(1.09)':level>=5?'saturate(.92) brightness(1.08)':'');
+  return {name,size,shade};
+}
+function house(c,x,y,building,age,time,{campaign=null,reduced=false,preview=false,destroyed=false}={}){
+  const kind=building.kind,{name,size,shade}=structureStyle(building,age,campaign);
+  const underway=Boolean(building.work)||destroyed;
+  const foot=y+size*(kind==='center'?.18:kind==='wall'?.12:.14);
+  if(!preview)shadow(c,x+4,foot-5,size*.91,size*.27);
+  if(underway){
+    paintVillageSprite(c,'scaffold',x,foot,size*.78,{shade:destroyed?'brightness(.54) saturate(.55)':''});
+    if(!reduced&&!destroyed)dust(c,x+8,foot-12,1,time,4);
+    return;
   }
-  c.restore();
+  paintVillageSprite(c,name,x,foot,size,{shade});
+  if(preview)return;
+  if(['center','blacksmith','mint'].includes(kind)){
+    const height=kind==='center'?.18:.24;
+    firelight(c,x+size*(kind==='center'?-.13:-.25),foot-size*height,size/125,time,!reduced&&kind!=='center');
+    if(kind==='center'){
+      const bx=x+size*.25,by=foot-2;
+      shadow(c,bx,by,21,8);
+      paintVillageSprite(c,'brazier',bx,by,30);
+      firelight(c,bx,by-19,.74,time);
+      paintVillageSprite(c,'cart',x-size*.41,foot-2,34);
+    }
+  }
+  if((building.level>=4||age>=1)&&['center','barracks','tower','gate'].includes(kind))
+    pennant(c,x+size*.33,foot-size*.46,time,Boolean(campaign));
+  if(kind==='academy'){
+    const ax=x+size*.35,ay=foot-8;
+    shadow(c,ax,ay+2,23,9);
+    c.save();c.translate(ax,ay-13);
+    c.rotate(time/3600);
+    paintVillageSprite(c,'armillary',0,13,26);
+    c.restore();
+  }
+}
+function workerSprite(unit,time,motion){
+  if(unit.cargo)return 'carry';
+  if(motion.moving)return time%410<205?'villager':'walkStep';
+  if(!motion.working)return 'villager';
+  const high=time%610<255;
+  if(unit.job==='wood')return high?'axeUp':'axeDown';
+  if(unit.job==='stone'||unit.job==='gold')return high?'pickUp':'pickDown';
+  if(unit.job==='food')return 'forage';
+  return high?'hammerUp':'hammerDown';
+}
+function person(c,x,y,unit,enemy,selected,time,motion,reduced){
+  const family=villageUnits[unit.kind].family,civil=unit.kind==='villager';
+  const mount=family==='cavalry',siege=family==='siege';
+  const size=siege?70:mount?57:civil?56:47;
+  const stamp=unit.id*93,phase=(time+stamp)/(mount?54:79);
+  const bob=!reduced&&motion.moving?Math.abs(Math.sin(phase))*(mount?2.2:1.6):0;
+  const attack=motion.attacking&&!reduced?Math.sin(motion.attackAge/420*Math.PI)*(siege?2.5:3.3)*motion.facing:0;
+  const toolBob=civil&&motion.working&&!reduced?Math.sin(time/91)*1.1:0;
+  const dx=attack+toolBob;
+  shadow(c,x,y+2,siege?40:mount?32:22,siege?14:8);
+  if(selected)oval(c,x,y+2,siege?18:12,siege?6:4,'#e6c98577');
+  const name=civil?workerSprite(unit,reduced?0:time+stamp,motion):unitArt[unit.kind];
+  paintVillageSprite(c,name,x+dx,y-bob,size,{flip:motion.facing<0,
+    shade:armorShades[unit.kind]??(enemy?'sepia(.52) saturate(1.44) hue-rotate(330deg)':unit.medal>=3?'brightness(1.13) saturate(1.18)':'')});
+  if(!reduced&&((civil&&motion.working&&['build','repair'].includes(unit.job))||(siege&&motion.moving)))
+    dust(c,x-6*motion.facing,y,0.58,time,3);
+  return size;
 }
 function life(c,x,y,hp,max,width){
   c.fillStyle='#25171c';c.fillRect(x-width/2,y,width,4);
   c.fillStyle='#c96f5d';c.fillRect(x-width/2+1,y+1,(width-2)*Math.max(0,Math.min(1,hp/max)),2);
 }
-function fieldBluePrint(c,x,y,kind,allowed){
-  const {w,h}=villageBuildings[kind];
-  const dx=(w+h)*isoX/2,dy=(w+h)*isoY/2;
-  poly(c,[[x-dx,y],[x,y-dy],[x+dx,y],[x,y+dy]],allowed?'#b0d88b40':'#bc5a594f',allowed?'#c6ed9e':'#e79b90');
+function fieldBluePrint(c,project,{kind,point,allowed}){
+  const {left,right,top,bottom}=footprint(kind,point.x,point.y);
+  const fill=allowed?'#a4d69345':'#c45b4b64',line=allowed?'#deefb67e':'#efa090a4';
+  for(let x=left;x<=right;x++)for(let y=top;y<=bottom;y++)
+    poly(c,[project(x-.5,y-.5),project(x+.5,y-.5),project(x+.5,y+.5),project(x-.5,y+.5)],fill,line);
+  const [x,y]=project(point.x,point.y);
+  return {x,y};
 }
 function animateDefeat(c,x,y,age){
   const gravity=Math.max(0,age/1000);
@@ -175,6 +221,7 @@ export class VillageScene{
     this.canvas=canvas;this.ctx=canvas.getContext('2d');this.mini=minimap.getContext('2d');this.miniCanvas=minimap;
     this.camera={...villageCenter};this.zoom=1;this.motion=new Map();this.hits=[];
     this.effectSecond=null;this.effectAt=0;
+    this.ground=new VillageGround();
   }
   reset(enemy){
     this.camera=enemy?{x:64,y:61}:{...villageCenter};this.motion.clear();
@@ -192,80 +239,96 @@ export class VillageScene{
     this.camera.y=Math.min(119,Math.max(0,this.camera.y-(y-x)/2));
   }
   draw(state,{enemy,selected,preview,defeatAt,time,reduced}){
+    if(!this.canvas.dataset.art){
+      this.canvas.dataset.art='loading';
+      loadVillageArt().then(()=>{this.canvas.dataset.art='ready';},()=>{this.canvas.dataset.art='unavailable';});
+    }
     const c=this.ctx,rect=this.canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio,1.75);
     this.width=rect.width;this.height=rect.height;
     const w=Math.max(1,Math.round(rect.width*dpr)),h=Math.max(1,Math.round(rect.height*dpr));
     if(this.canvas.width!==w||this.canvas.height!==h){this.canvas.width=w;this.canvas.height=h;}
     c.setTransform(dpr,0,0,dpr,0,0);
-    c.fillStyle='#163237';c.fillRect(0,0,this.width,this.height);
+    c.fillStyle='#202a21';c.fillRect(0,0,this.width,this.height);
     c.save();c.translate(this.width/2,this.height*.48);c.scale(this.zoom,this.zoom);
-    const bw=this.width/(2*this.zoom)+90,bh=this.height/(2*this.zoom)+130;
-    const radius=Math.ceil(this.width/(2*this.zoom*isoX)+this.height/(2*this.zoom*isoY))+4;
-    for(let x=Math.max(0,Math.floor(this.camera.x-radius));x<Math.min(villageSize,this.camera.x+radius);x++)
-      for(let y=Math.max(0,Math.floor(this.camera.y-radius));y<Math.min(villageSize,this.camera.y+radius);y++){
-        const [sx,sy]=this.project(x,y);
-        if(Math.abs(sx)>bw||Math.abs(sy)>bh)continue;
-        const type=villageTerrain(x,y,enemy),n=hash(x,y,16)%8;
-        const road=(Math.abs(y-61)<2||Math.abs(x-60)<2)&&(Math.abs(y-61)+Math.abs(x-60)<38);
-        const tone=type==='water'?['#25474c','#294e52','#2d5054'][n%3]:type==='rock'?'#77796c':
-          road?(n%2?'#746f54':'#777455'):enemy?['#534f45','#585548','#5a584b'][n%3]:['#4a604a','#4d624b','#4b6048'][n%3];
-        poly(c,[[sx-isoX-1,sy],[sx,sy-isoY-1],[sx+isoX+1,sy],[sx,sy+isoY+1]],tone);
-        if(type==='land'&&n<6){
-          c.fillStyle=n%2?'#adb18a2b':'#253a342b';c.fillRect(sx+n*2-7,sy-3,3,1);c.fillRect(sx-n,sy+3,2,2);
-        }
-        if(type==='water'&&n===1){c.fillStyle='#58909245';c.fillRect(sx-9,sy,14,1);}
-      }
+    const bw=this.width/(2*this.zoom)+105,bh=this.height/(2*this.zoom)+210;
+    this.ground.draw(c,this,enemy);
     const rows=[],plot=(object,draw,hit)=>{const [x,y]=this.project(object.x,object.y);
-      if(Math.abs(x)<=bw&&Math.abs(y)<=bh)rows.push({x,y,draw,hit});};
+      if(Math.abs(x)<=bw&&Math.abs(y)<=bh)rows.push({x,y,draw,hit,depth:object.x+object.y});};
     const campaign=state.campaign;
-    const palette=enemy&&campaign?regionTints[campaign.site]:variants[state.age];
+    const age=enemy&&campaign?villageCampaigns[campaign.site].age:state.age;
+    const artTime=reduced?0:time;
+    const project=(x,y)=>this.project(x,y);
+    const stamp=preview?.point?fieldBluePrint(c,project,preview):null;
+    const radius=Math.ceil(bw/isoX+bh/isoY)/2, seed=state.seed??0;
+    for(let x=Math.max(2,Math.floor((this.camera.x-radius)/3)*3);x<Math.min(villageSize-1,this.camera.x+radius);x+=3)
+      for(let y=Math.max(2,Math.floor((this.camera.y-radius)/3)*3);y<Math.min(villageSize-1,this.camera.y+radius);y+=3){
+        const n=hash(x,y,seed), offsetX=(n%3)*.6,offsetY=(n%5)*.26;
+        const outskirts=Math.hypot(x-villageCenter.x,y-villageCenter.y)>12;
+        if(n%5>=2||(n%5===0&&!outskirts)||villageTerrain(x,y,enemy)!=='land'||Math.abs(x-60)<2||Math.abs(y-60)<2
+          ||state.buildings.some(b=>Math.abs(b.x-x)<3&&Math.abs(b.y-y)<3)
+          ||resourceNodes.some(node=>Math.hypot(node.x-x,node.y-y)<3))continue;
+        plot({x:x+offsetX,y:y+offsetY},(sx,sy)=>{
+          if(n%5===0)tree(c,sx,sy,73+n%37,n%7<3?'oak':'cedar',n%2>0);
+          else paintVillageSprite(c,n%3?'flowers':'berries',sx,sy,13+n%18,{flip:n%2>0});
+        });
+      }
     if(!enemy){
       for(const resource of resourceNodes)plot(resource,(x,y)=>{
-        c.save();if(!villageReserve(state,resource))c.globalAlpha=.40;
-        resourceProp(c,resource,x,y,time);c.restore();
-      },{type:'resource',object:resource,radius:27});
-      plot(villageFlag,(x,y)=>flag(c,x,y,false,time),{type:'flag',object:villageFlag,radius:19});
+        resourceProp(c,resource,x,y,artTime,reduced,villageReserve(state,resource));
+      },{type:'resource',object:resource,radius:resource.kind==='wood'?52:42,height:resource.kind==='wood'?107:60});
+      plot(villageFlag,(x,y)=>pennant(c,x,y,artTime),{type:'flag',object:villageFlag,radius:17,height:43});
       for(const b of state.buildings)plot(b,(x,y)=>{
-        if(selected.building===b.id)oval(c,x,y,25,9,'#d8bc7e99');
-        house(c,x,y,b.kind,palette,1,time,!b.work);
+        const {size}=structureStyle(b,age);
+        if(selected.building===b.id)oval(c,x,y,Math.min(size*.38,49),Math.min(size*.14,15),'#d8bc7e87');
+        house(c,x,y,b,age,artTime,{reduced});
         const max=villageBuildingMax(b,state.age);
-        if(b.work||b.hp<max)life(c,x,y-(b.kind==='tower'?64:48),
+        if(b.work||b.hp<max)life(c,x,y-size*(b.work?.61:.78),
           b.work?villageBuildings[b.kind].seconds-b.work:b.hp,b.work?villageBuildings[b.kind].seconds:max,38);
-      },{type:'building',object:b,radius:21});
+      },{type:'building',object:b,radius:structureStyle(b,age).size*.40,height:structureStyle(b,age).size*.70});
     }else if(campaign){
       const site=villageCampaigns[campaign.site];
-      for(let y=39;y<=82;y++)if(y<59||y>63)plot({x:64,y},(x,sy)=>house(c,x,sy,'wall',palette,1,time));
+      for(let y=39;y<=82;y++)if(y<59||y>63)plot({x:64,y},(x,sy)=>house(c,x,sy,{kind:'wall'},age,artTime,{campaign:campaign.site,reduced}));
       for(const [id,point] of Object.entries(siegeStructures)){
         const tower=id.startsWith('tower'),hp=tower?campaign.towers[Number(id.at(-1))]:campaign[id];
+        const built={kind:tower?'tower':id};
+        const {size}=structureStyle(built,age,campaign.site);
         plot(point,(x,y)=>{
-          house(c,x,y,tower?'tower':id,palette,1,time,hp>0);
-          if(hp)life(c,x,y-(tower?66:53),hp,tower?site.tower:site[id],45);
-        },{type:'siege',object:{id,...point},radius:25});
+          house(c,x,y,built,age,artTime,{campaign:campaign.site,reduced,destroyed:!hp});
+          if(hp)life(c,x,y-size*.76,hp,tower?site.tower:site[id],45);
+        },{type:'siege',object:{id,...point},radius:size*.40,height:size*.72});
       }
     }
+    if(this.effectSecond!==state.time){this.effectSecond=state.time;this.effectAt=time;}
+    const contacts=(state.impacts??[]).filter(entry=>entry.fort===enemy);
     const allies=state.units.filter(u=>enemy?u.order==='expedition':u.order!=='expedition');
     const opponents=enemy?campaign?.guards??[]:[...(state.raid?.units??[]),...(state.wilds??[])];
     const visible=new Set([...allies,...opponents].map(unit=>unit.id));
     for(const id of this.motion.keys())if(!visible.has(id))this.motion.delete(id);
     for(const [units,hostile] of [[allies,false],[opponents,true]])for(const unit of units){
-      const old=this.motion.get(unit.id)??{x:unit.x,y:unit.y},moving=Math.hypot(unit.x-old.x,unit.y-old.y)>.17;
-      const lerp=reduced?1:.16,draw={x:old.x+(unit.x-old.x)*lerp,y:old.y+(unit.y-old.y)*lerp};
+      const old=this.motion.get(unit.id)??{x:unit.x,y:unit.y,facing:1};
+      const dx=unit.x-old.x,dy=unit.y-old.y,moving=Math.hypot(dx,dy)>.17;
+      const lerp=reduced?1:.16,draw={x:old.x+dx*lerp,y:old.y+dy*lerp,
+        facing:Math.abs(dx-dy)>.12?Math.sign(dx-dy):old.facing};
       this.motion.set(unit.id,draw);
+      const craft=['build','repair'].includes(unit.job)&&state.buildings.find(b=>b.id===unit.target);
+      const working=unit.mode==='work'||Boolean(craft&&Math.hypot(unit.x-craft.x,unit.y-craft.y)<=3.5&&!moving);
+      const attackAge=time-this.effectAt,attacking=attackAge<420&&contacts.some(({from})=>Math.hypot(unit.x-from.x,unit.y-from.y)<.25);
       plot(draw,(x,y)=>{
-        person(c,x,y,unit,hostile,selected.units.has(unit.id),time,moving);
+        const size=person(c,x,y,unit,hostile,selected.units.has(unit.id),artTime,{...draw,moving,working,attacking,attackAge},reduced);
         const trained=unit.kind!=='villager'&&villageUnits[unit.kind].building!=='enemy';
         const max=villageUnitStats(unit,unit.age??(hostile?campaign?villageCampaigns[campaign.site].age:0:state.age)).hp;
-        if(trained||hostile||selected.units.has(unit.id)||unit.hp<max)life(c,x,y-30,unit.hp,max,21);
+        const labelY=y-size*.94-4;
+        if(trained||hostile||selected.units.has(unit.id)||unit.hp<max)life(c,x,labelY,unit.hp,max,21);
         if(trained||unit.monsterLevel){
           c.save();c.font='bold 9px sans-serif';c.textAlign='center';c.lineWidth=2.5;
           c.strokeStyle='#171622';c.fillStyle=(unit.level??1)>1?'#ffe0a0':'#d8e1f0';
           const label='Lv.'+(unit.monsterLevel??unit.level??1)+(unit.monsterLevel>=45?' 精英':trained&&unit.medal?' ★'.repeat(unit.medal):'');
-          c.strokeText(label,x,y-34);c.fillText(label,x,y-34);c.restore();
+          c.strokeText(label,x,labelY-3);c.fillText(label,x,labelY-3);c.restore();
         }
-      },{type:hostile?'enemy':'unit',object:unit,radius:12});
+      },{type:hostile?'enemy':'unit',object:unit,radius:15,height:43});
     }
     for(const avatar of state.avatars??[])plot(avatar,(x,y)=>{
-      oval(c,x,y+2,17,6,avatar.enemy?'#cf6260aa':'#e3c77ebb');
+      shadow(c,x,y+3,41,14);
       const casting=avatar.cast>=state.time-1;
       const action=casting?'skill':avatar.moving?'walk':'idle',morph=avatar.appearance?.polymorph;
       const facing=avatar.heading?heroHeadingOf(...avatar.heading):8;
@@ -279,13 +342,15 @@ export class VillageScene{
         c.fillText(avatar.name,x,y-72);c.restore();
       }
     });
-    rows.sort((a,b)=>a.y-b.y);
+    rows.sort((a,b)=>a.depth-b.depth);
     for(const row of rows)row.draw(row.x,row.y);
-    if(this.effectSecond!==state.time){this.effectSecond=state.time;this.effectAt=time;}
-    const contacts=(state.impacts??[]).filter(entry=>entry.fort===enemy);
-    if(contacts.length)impacts(c,contacts,(x,y)=>this.project(x,y),time-this.effectAt,reduced);
+    if(contacts.length)impacts(c,contacts,project,time-this.effectAt,reduced);
     this.hits=rows.filter(r=>r.hit);
-    if(preview?.point){const [x,y]=this.project(preview.point.x,preview.point.y);fieldBluePrint(c,x,y,preview.kind,preview.allowed);}
+    if(stamp){
+      c.save();c.globalAlpha=.53;
+      house(c,stamp.x,stamp.y,{kind:preview.kind},age,artTime,{preview:true,reduced});
+      c.restore();
+    }
     if(defeatAt&&time-defeatAt<4300&&!enemy)animateDefeat(c,...this.project(villageCenter.x,villageCenter.y),time-defeatAt);
     c.restore();
     this.map(state,enemy,allies,opponents);
@@ -305,6 +370,6 @@ export class VillageScene{
   }
   hit(x,y){
     const X=(x-this.width/2)/this.zoom,Y=(y-this.height*.48)/this.zoom;
-    return this.hits.findLast(r=>Math.abs(r.x-X)<r.hit.radius&&Y-r.y<8&&Y-r.y>-(r.hit.type==='building'?58:r.hit.type==='resource'?39:25))?.hit;
+    return this.hits.findLast(r=>Math.abs(r.x-X)<r.hit.radius&&Y-r.y<12&&Y-r.y>-(r.hit.height??25))?.hit;
   }
 }

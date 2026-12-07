@@ -5,6 +5,7 @@ import { ancientHeroes,ancientHero,ancientLevel,ancientMaxHp,ancientMedals,ancie
 import { soldierMedals } from './map-village-honor.js';
 import { estimateEstate,estateTax } from './map-village-estate.js';
 import { VillageScene } from './map-village-rts-art.js';
+import { villageWorkerPortrait } from './map-village-art-assets.js';
 import { mountVillageCommunity } from './map-village-community-ui.js';
 import { worldBlockId } from './map-world-regions.js';
 import { armorClasses,armorLabels,eligibleVillageForge,equipmentBlueprint,equipmentPartName,
@@ -32,6 +33,7 @@ const journalTime=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:
 const logLabels={resources:'資源刷新',wages:'薪水',mint:'鑄幣',market:'市場',visit:'訪客',siege:'戰報',honor:'授勳'};
 const element=(tag,text)=>{const node=document.createElement(tag);if(text)node.textContent=text;return node;};
 const military=u=>u.kind!=='villager'&&u.order!=='expedition';
+const workerJobs={wood:'採集木頭',stone:'開採石頭',gold:'採集黃金',food:'狩獵／採集肉類',build:'建造／維修房屋',idle:'休息待命'};
 const emptySelection=()=>({building:1,units:new Set(),worker:null});
 
 export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,zoneAt,stats,statsChanged,openQuests}){
@@ -41,6 +43,9 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
   const builds=byId('contents'),summary=byId('selection'),notice=byId('notice'),drawer=byId('drawer');
   const cooldownLabel=byId('rebuild-cooldown');
   const collapseAlert=byId('defeat'),tabs=[...dialog.querySelectorAll('[data-village-tab]')];
+  const workerPanel=byId('worker-panel'),workersToggle=byId('workers-toggle');
+  const shortcuts=[...dialog.querySelectorAll('[data-village-shortcut]')];
+  const workerControls=new Map();
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   let village=structuredClone(session.data.villageRTS),selected=emptySelection(),tab='workers',enemy=false,site='shogun',placement=null,goal=false;
   let frame=0,lastTick=0,lastDraw=0,lastPersist=0,lossSeen=0,defeatAt=0,gesture=null,tradeMessage='',reported='';
@@ -213,6 +218,53 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
   function selectOnly(u){
     selected.building=null;selected.units=new Set([u.id]);selected.worker=u.kind==='villager'?u.id:null;
   }
+  function showWorkers(open){
+    workerPanel.hidden=!open;
+    workersToggle.setAttribute('aria-expanded',String(open));
+  }
+  function updateWorkerPanel(enabled){
+    workersToggle.hidden=!enabled;
+    for(const button of shortcuts)button.hidden=!enabled;
+    if(!enabled){showWorkers(false);return;}
+    const workers=village.units.filter(unit=>unit.kind==='villager');
+    workersToggle.textContent='村民工作 '+workers.length+'/6';
+    shortcuts[0].disabled=!workers.length||!canAffordVillage(village,villageBuildings.house.cost);
+    for(const [id,control] of workerControls)if(!workers.some(unit=>unit.id===id)){
+      control.row.remove();workerControls.delete(id);
+    }
+    for(const [index,unit] of workers.entries()){
+      let control=workerControls.get(unit.id);
+      if(!control){
+        const row=element('label'),portrait=element('canvas'),copy=element('span'),name=element('strong'),status=element('small');
+        row.className='village-worker-card';
+        portrait.width=56;portrait.height=56;portrait.setAttribute('aria-hidden','true');villageWorkerPortrait(portrait);
+        copy.append(name,status);
+        const select=element('select');
+        select.id='village-worker-'+unit.id;
+        select.append(...Object.entries(workerJobs).map(([key,label])=>new Option(label,key)));
+        select.addEventListener('change',()=>issue({type:'job',kind:select.value,id:unit.id}));
+        row.append(portrait,copy,select);workerPanel.append(row);
+        control={row,name,status,select};workerControls.set(unit.id,control);
+      }
+      const name='村民 '+(index+1),label=name+' 工作';
+      if(control.name.textContent!==name)control.name.textContent=name;
+      if(control.select.getAttribute('aria-label')!==label)control.select.setAttribute('aria-label',label);
+      const craft=unit.job==='build'||unit.job==='repair';
+      const worksite=craft&&village.buildings.find(b=>b.id===unit.target);
+      const working=unit.mode==='work'||Boolean(worksite&&Math.hypot(unit.x-worksite.x,unit.y-worksite.y)<=3.5);
+      const status=(unit.job==='idle'?'待命':unit.mode==='back'?'搬運中':working?'工作中':craft&&!worksite?'待施工':'前往工作點')+
+        (village.wageDebt?' · 欠薪怠工':' · 領薪正常');
+      if(control.status.textContent!==status)control.status.textContent=status;
+      control.row.dataset.unpaid=String(Boolean(village.wageDebt));
+      const job=unit.job==='repair'?'build':unit.job;
+      if(control.select.value!==job)control.select.value=job;
+    }
+    const empty=workerPanel.querySelector('.village-worker-empty');
+    if(!workers.length&&!empty){
+      const hint=element('p','到城鎮中心訓練村民後，即可在這裡指派工作。');
+      hint.className='village-worker-empty';workerPanel.append(hint);
+    }else if(workers.length)empty?.remove();
+  }
   function resourcesPane(){
     const workers=village.units.filter(u=>u.kind==='villager');
     const strip=element('div');strip.className='village-quick';
@@ -221,14 +273,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
       strip.append(command('村民 '+(index+1)+' · '+task,()=>{selectOnly(u);render();},{pressed:selected.worker===u.id}));
     }
     builds.append(strip);
-    const tasks={wood:'採集木頭',stone:'開採石頭',gold:'開採黃金',food:'狩獵／採集肉類',build:'建造／維修房屋',idle:'休息待命'};
-    workers.forEach((u,index)=>{
-      const wrapper=element('label','村民 '+(index+1));wrapper.className='village-worker-menu';
-      const select=document.createElement('select');select.id='village-worker-'+u.id;select.setAttribute('aria-label','村民 '+(index+1)+' 工作');
-      select.append(...Object.entries(tasks).map(([key,name])=>new Option(name,key)));
-      select.value=u.job==='repair'?'build':u.job;
-      select.addEventListener('change',()=>issue({type:'job',kind:select.value,id:u.id}));wrapper.append(select);builds.append(wrapper);
-    });
+    if(workers.length)builds.append(command('展開村民工作指派',()=>showWorkers(true)));
     if(workers.some(u=>u.job==='build'||u.job==='repair'))
       builds.append(element('p','建造優先。沒有工程時，每消耗 1 木材與 1 石頭可修復 6 點耐久。'));
     if(village.rebuild){
@@ -277,16 +322,24 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     for(const [kind,def] of Object.entries(villageBuildings))if(kind!=='center'){
       const locked=village.age<def.age;
       row(def.name,names(def.cost)+' · '+elapsed(def.seconds)+(def.housing?' · 住屋 +'+def.housing:locked?' · '+villageAges[def.age].name:''),
-        command(placement?.kind===kind?'放置中':'選擇地點',()=>{
-          enemy=false;goal=false;placement={kind,point:null};tradeMessage='點選綠色空地放置'+def.name+'。';
-          drawer.dataset.collapsed='true';byId('collapse').setAttribute('aria-expanded','false');render();
-        },{id:'village-build-'+kind,pressed:placement?.kind===kind,disabled:locked||!canAffordVillage(village,def.cost)||
+        command(placement?.kind===kind?'放置中':'選擇地點',()=>beginPlacement(kind),
+          {id:'village-build-'+kind,pressed:placement?.kind===kind,disabled:locked||!canAffordVillage(village,def.cost)||
           kind==='blacksmith'&&village.buildings.some(b=>b.kind===kind)}));
     }
     const unfinished=village.buildings.find(b=>b.id===selected.building&&b.work);
     if(unfinished)row('未完工 · '+villageBuildings[unfinished.kind].name,'剩餘 '+elapsed(unfinished.work),
       command('派村民續建',()=>issue({type:'resume',id:unfinished.id,
         worker:selected.worker??village.units.find(u=>u.kind==='villager'&&u.job!=='build')?.id})));
+  }
+  function beginPlacement(kind){
+    if(!village||community.view!=='own'||community.war()||enemy)return;
+    goal=false;showWorkers(false);
+    const center={x:Math.round(scene.camera.x),y:Math.round(scene.camera.y)};
+    const point=[[3,3],[4,4],[1,5],[5,1],[-3,-3],[-3,0],[0,3],[3,0],[0,-3],[0,0]]
+      .map(([x,y])=>({x:center.x+x,y:center.y+y}))
+      .find(point=>canPlaceVillageBuilding(village,kind,point.x,point.y))??center;
+    placement={kind,point};tradeMessage='點選可建造的空地放置'+villageBuildings[kind].name+'。';
+    drawer.dataset.collapsed='true';byId('collapse').setAttribute('aria-expanded','false');render();
   }
   function trainingPane(){
     const trainAt=village.buildings.filter(b=>!b.work&&['barracks','range','stable','workshop'].includes(b.kind));
@@ -622,6 +675,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     dialog.dataset.relicCivilization=worldBlockId(community.displayedZone??zoneAt?.());
     renderRebuildCooldown(Date.now());
     const model=community.presentation(village);
+    updateWorkerPanel(Boolean(village&&community.view==='own'&&!community.war()&&!enemy));
     if(!model){
       const border=community.view==='roster'||tab==='diplomacy';
       byId('map-title').textContent=border?'領地邊境入口':tab==='heroes'?'古代英雄':'領地產權交易';
@@ -661,7 +715,8 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     byId('arrival').dataset.danger=String(Boolean(village.raid));
     byId('battle').hidden=!village.campaign;byId('battle').textContent=enemy?'返回領地視角':'觀看攻城前線';
     notice.textContent=catchingUp?'正在結算領地離線進度…':
-      tradeMessage||village.lastEvent?.text||'先選取村民採集木材，再興建第一棟居住房屋。';
+      tradeMessage||village.lastEvent?.text||(village.buildings.length===1?
+        '展開村民工作指派採木，再興建第一棟居住房屋。':'點選地圖選取單位或建築。拖曳可移動鏡頭。');
     const b=village.buildings.find(b=>b.id===selected.building),u=worker();
     summary.textContent=placement?'放置 '+villageBuildings[placement.kind].name:
       u?'村民 '+u.id+' · '+(resourceNames[u.job]??(u.job==='build'?'施工':'待命')):
@@ -758,6 +813,18 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     const open=drawer.dataset.collapsed==='true';
     drawer.dataset.collapsed=String(!open);byId('collapse').setAttribute('aria-expanded',String(open));render();
   });
+  workersToggle.addEventListener('click',()=>showWorkers(workerPanel.hidden));
+  for(const button of shortcuts)button.addEventListener('click',()=>{
+    const action=button.dataset.villageShortcut;
+    if(action==='house'){beginPlacement('house');return;}
+    const kind={train:'barracks',academy:'academy',forge:'blacksmith',market:'market'}[action];
+    if(kind&&village&&!village.buildings.some(b=>b.kind===kind||action==='train'&&
+      ['range','stable','workshop'].includes(b.kind))&&village.age>=villageBuildings[kind].age&&
+      canAffordVillage(village,villageBuildings[kind].cost)&&village.units.some(u=>u.kind==='villager')){
+      beginPlacement(kind);return;
+    }
+    showWorkers(false);setTab(action);
+  });
   byId('clear').addEventListener('click',()=>{placement=null;goal=false;tradeMessage='';render();});
   byId('defeat-ok').addEventListener('click',()=>{collapseAlert.hidden=true;scene.camera={...villageCenter};});
   for(const button of tabs)button.addEventListener('click',()=>{
@@ -767,6 +834,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
   byId('leave').addEventListener('click',()=>dialog.close());
   dialog.addEventListener('close',()=>{
     cancelAnimationFrame(frame);frame=0;gesture=null;
+    showWorkers(false);
     community.clear();update(Date.now());persist();exit?.();
   });
   function loop(time){
