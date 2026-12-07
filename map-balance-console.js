@@ -96,13 +96,13 @@ function download(type,contents){
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
-export function mountBalanceConsole({sandbox,currentRole,spawn,changed,openLab,daylightChanged}){
+export function mountBalanceConsole({sandbox,currentRole,spawn,changed,openLab,daylightChanged,impactMode}){
   const dialog=get('balance-console'),report=get('balance-report'),version=get('balance-version');
   const lighting=get('balance-daylight');
   lighting.addEventListener('change',()=>daylightChanged?.(lighting.value));
   const buildRole=get('balance-role'),level=get('balance-level'),fit=get('balance-fit'),flags=get('balance-flags');
   const status=get('balance-console-status'), testStatus=get('balance-test-status');
-  const display=get('balance-observe'),canvas=get('balance-canvas'),draw=balanceObserver(canvas);
+  const display=get('balance-observe'),canvas=get('balance-canvas'),draw=balanceObserver(canvas,impactMode);
   const start=get('balance-benchmark'),cancel=get('balance-cancel'),show=get('balance-show-report'), progress=get('balance-progress');
   const setup=get('balance-loadout-description');
   let last=null,run=null,handle=0,timerHandle=0,taps=0,lastTap=0;

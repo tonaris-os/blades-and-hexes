@@ -11,6 +11,7 @@ import { getHeroRole } from './map-hero-roles.js';
 import { lootItems } from './map-loot-catalog.js';
 import { heroActionFrame } from './map-hero-art.js';
 import { comboSwingFrame, skillStrikeType, strikeContact, strikePoseTime } from './map-strike-effects.js';
+import { isMeleeWeaponImpact } from './map-hit-feedback.js';
 
 const origin={x:25,y:40};
 const region=getRegion('zone-01-field-5'),layout=createLayout(region);
@@ -38,6 +39,7 @@ function arrange(role='archer'){
   const hit=combat.impacts.find(event=>event.confirmed);
   assert.equal(hit.role,'archer');
   assert.equal(hit.time,strike.hitAt+1);
+  assert.ok(!isMeleeWeaponImpact(hit));
 }
 {
   const {combat,target}=arrange();
@@ -76,6 +78,7 @@ function arrange(role='archer'){
   combat.update(strike.hitAt+1,attacker);
   const hit=combat.impacts.find(entry=>entry.confirmed);
   assert.equal(hit.presentation.type,'blade');
+  assert.ok(isMeleeWeaponImpact(hit));
   assert.equal(combat.heroContact.time,hit.time);
   assert.equal(strikePoseTime(hit.time+10,combat.heroContact,strike.time),hit.time);
   assert.equal(strikePoseTime(hit.time+10,combat.heroContact,strike.time+1),hit.time+10);

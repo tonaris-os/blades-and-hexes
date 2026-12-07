@@ -1,8 +1,8 @@
 import { MonsterTier } from './map-monster-tiers.js';
 
 const {MAP_BOSS,REGION_BOSS,WORLD_BOSS}=MonsterTier;
-function species(id,family,name,element,color,aggro=true){
-  return {id,family,name,element,color,aggro};
+function species(id,family,name,element,color,aggro=true,impactMaterial){
+  return {id,family,name,element,color,aggro,impactMaterial};
 }
 function leader(id,name,familyKey,level,element,moveOne,moveTwo,extra={}){
   return {id,name,familyKey,level,element,moves:[
@@ -31,16 +31,17 @@ export const ZoneSpawnRegistry=Object.freeze({
     ],
     elite:{...species('crypt-ghoul','sentinel','怨靈船長','亡靈','#a6dfff'),level:25,move:'quake',attack:'沉船重斬'},
     [MAP_BOSS]:leader('sea-general','百年屍煞・鎮海將軍','general',29,'亡靈',['hammerfall','鎮海屍斬'],['dirge','陰兵封海']),
-    [REGION_BOSS]:leader('ghost-admiral','幽靈船主・詛咒魔導士','priest',30,'闇',['crownThorns','幽錨橫掃'],['dirge','咒海招魂']),
+    [REGION_BOSS]:leader('ghost-admiral','幽靈船主・詛咒魔導士','priest',30,'闇',['crownThorns','幽錨橫掃'],['dirge','咒海招魂'],{impactMaterial:'undead'}),
   },
   'core-lava':{
     normal:[
-      species('lava-lizard','drake','熔岩火蜥','火','#f5a45b'),
-      species('obsidian-gargoyle','sentinel','黑曜石像鬼','火','#ec9561'),
-      species('ash-mage','wisp','灰燼法師','火','#ef7c54'),
+      species('lava-lizard','drake','熔岩火蜥','火','#f5a45b',true,'mineral'),
+      species('obsidian-gargoyle','sentinel','黑曜石像鬼','火','#ec9561',true,'mineral'),
+      species('ash-mage','wisp','灰燼法師','火','#ef7c54',true,'mineral'),
     ],
-    elite:{...species('lava-guard','sentinel','炎魔衛士','火','#ff9b61'),level:40,move:'hammerfall',attack:'炎獄砸擊'},
-    [MAP_BOSS]:leader('magma-core','晶核熔岩巨像','general',44,'火',['hammerfall','晶核震地'],['breath','熔晶噴流'],{armorScale:2.1,magicArmorScale:.75}),
+    elite:{...species('lava-guard','sentinel','炎魔衛士','火','#ff9b61',true,'mineral'),level:40,move:'hammerfall',attack:'炎獄砸擊'},
+    [MAP_BOSS]:leader('magma-core','晶核熔岩巨像','general',44,'火',['hammerfall','晶核震地'],['breath','熔晶噴流'],
+      {armorScale:2.1,magicArmorScale:.75,impactMaterial:'mineral'}),
     [REGION_BOSS]:leader('ash-drake','灰燼翼龍・薩爾','drake',45,'火',['dragonClaw','燼炎裂爪'],['breath','焚天龍息'],
       {color:'#ff9467'}),
     [WORLD_BOSS]:{id:'ignis',name:'焚天炎龍・伊格尼斯',level:55,element:'火',behavior:'flameDragon'},

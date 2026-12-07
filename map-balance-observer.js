@@ -8,7 +8,7 @@ import { paintSupportEffects,paintSupportGround,paintSupportPet } from './map-su
 import { paintPhysicalHits } from './map-strike-effects.js';
 import { equipmentAppearance } from './map-equipment-appearance.js';
 
-export function balanceObserver(canvas){
+export function balanceObserver(canvas,impactMode=()=> 'full'){
   const ctx=canvas.getContext('2d'), animator=new ProceduralActionAnimator();
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   let current, effects, facing=8;
@@ -16,6 +16,7 @@ export function balanceObserver(canvas){
     if(current!==trial){current=trial;effects=new VFXManager();facing=8;}
     const {time,combat,role,position:hero}=trial;
     const {skills,player,heroStrike:strike,feedback}=combat;
+    feedback.setImpactMode(impactMode());
     const motion=skills.motion;
     const action=motion&&time<motion.lock?'skill':strike&&time<strike.ends?'attack':trial.moving?'walk':'idle';
     const origin=trial.boss.home;
@@ -43,6 +44,7 @@ export function balanceObserver(canvas){
     }
     effects.sync(skills.visuals,combat.impacts,skills.supportEffects,time,strike);
     if(!reduced.matches)effects.emitAfterimages(motion??strike,time,{role,facing});
+    feedback.paintImpactGround(ctx,project,time,canvas);
     paintMonsterWarnings(ctx,combat.casts,project,time,combat.hazards);
     effects.paintGround(ctx,skills.visuals,skills.supportEffects,subjects,project,time,reduced.matches);
     effects.paintBasicGround(ctx,strike,project,time);
@@ -67,7 +69,8 @@ export function balanceObserver(canvas){
       }
     }
     paintSkillEffects(ctx,skills.visuals,project,time,hero,true);
-    paintPhysicalHits(ctx,combat.impacts,project,time);
+    paintPhysicalHits(ctx,combat.impacts,project,time,feedback.impactMode);
+    feedback.paintImpactAir(ctx,project,time,canvas);
     paintSupportEffects(ctx,skills.supportEffects,auras,project,hero,time,positionAt);
     effects.paintAir(ctx,skills.visuals,subjects,project,hero,time,canvas);
     effects.paintBasic(ctx,strike,project,time);

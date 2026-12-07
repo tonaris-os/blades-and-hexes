@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { ObjectPool } from './map-vfx-pool.js';
-import { HitFeedback,hitFlashMs,hitstopMs } from './map-hit-feedback.js';
+import { HitFeedback,hitFlashMs,hitstopMs,impactLimits,impactMaterial,isMeleeWeaponImpact } from './map-hit-feedback.js';
+import { MonsterTier } from './map-monster-tiers.js';
+import { ZoneSpawnRegistry } from './map-zone-spawn-registry.js';
+import { isoTilemap } from './map-isometric-tilemap.js';
 import { VFXManager,skillVFX,vfxCapacity } from './map-vfx-manager.js';
 import { ClassVFXRegistry } from './map-class-vfx-registry.js';
 import { ActionTimelineRunner } from './map-action-timeline-runner.js';
@@ -66,6 +69,98 @@ assert.ok(Math.abs(Math.hypot(shake.x,shake.y)*1.3-10)<1e-6);
 signature.hit(target,{...impact,skillId:dragon.id,actionStart:50,time:220});
 assert.equal(signature.actorTime(251,50),251);
 
+const contact={confirmed:true,role:'greatsword',strikeType:'blade',amount:50,time:100,x:2,y:2,origin:{x:1,y:1}};
+const mob={name:'潮間野豬',rank:'normal'};
+const boss={name:'深海骸骨巨龍・奧西里斯',tier:MonsterTier.WORLD_BOSS};
+const undead={name:'白毛殭屍',element:'亡靈'};
+const rock=ZoneSpawnRegistry['core-lava'].normal[1];
+assert.equal(impactMaterial(ZoneSpawnRegistry['core-abyss'].elite),'flesh');
+assert.equal(impactMaterial(ZoneSpawnRegistry['core-bamboo'][MonsterTier.REGION_BOSS]),'flesh');
+assert.equal(impactMaterial(boss),'undead');
+assert.equal(impactMaterial(undead),'undead');
+for(const material of [...ZoneSpawnRegistry['core-lava'].normal,ZoneSpawnRegistry['core-lava'][MonsterTier.MAP_BOSS]])
+  assert.equal(impactMaterial(material),'mineral');
+for(const strikeType of ['blade','iai','shield','hammer','twin'])assert.ok(isMeleeWeaponImpact({...contact,strikeType}));
+for(const invalid of [{confirmed:false},{actualAmount:0},{amount:'未命中'},{condition:'bleed'},{magic:true},
+  {style:'hammerReturn',strikeType:'hammer'},{style:'boomerang',strikeType:'shield'},{strikeType:'point'},
+  {style:'thunder',strikeType:'earth'},{style:'shuriken',strikeType:'twin'},{tomeReflection:true}])
+  assert.ok(!isMeleeWeaponImpact({...contact,...invalid}));
+
+function ink(){
+  const drawn=[],positions=[];
+  const ctx={globalAlpha:1,save(){},restore(){},scale(){},rotate(){},beginPath(){},moveTo(){},lineTo(){},
+    quadraticCurveTo(){},closePath(){},ellipse(){},translate(){},
+    fillRect(){},fill(){drawn.push({color:this.fillStyle,alpha:this.globalAlpha,blend:this.globalCompositeOperation});}};
+  const projection=(x,y)=>{const point=isoTilemap.worldToScreen(x,y);positions.push(point);return point;};
+  return {ctx,projection,drawn,positions};
+}
+function air(feedback,time){
+  const trace=ink();
+  feedback.paintImpactAir(trace.ctx,trace.projection,time);
+  return trace;
+}
+function stains(feedback,time){
+  const trace=ink();
+  feedback.paintImpactGround(trace.ctx,trace.projection,time);
+  return trace.drawn;
+}
+const lightHit=new HitFeedback({visualRandom:()=>0}), strongHit=new HitFeedback({visualRandom:()=>.9999});
+lightHit.hit(mob,contact);
+assert.equal(lightHit.pose(mob,100).x,2.6);
+assert.notEqual(lightHit.pose(mob,112).x,2.6*(1-12/146)**2);
+assert.equal(lightHit.pose(mob,112,true).x,0);
+assert.equal(lightHit.pose(mob,149).flash,true);
+assert.equal(lightHit.pose(mob,150).flash,false);
+strongHit.hit(mob,{...contact,skillId:'samurai-cast-1',strikeType:'iai',style:'dragons',actor:false});
+assert.equal(strongHit.pose(mob,100).x,4);
+const lightTrace=air(lightHit,160), strongTrace=air(strongHit,160);
+assert.equal(lightTrace.drawn.length,8);
+assert.equal(strongTrace.drawn.length,35);
+assert.deepEqual(new Set(lightTrace.drawn.map(entry=>entry.color)),new Set(['#a6202b','#6a1420','#d03536']));
+const [hitX,hitY]=isoTilemap.worldToScreen(contact.x,contact.y);
+const angle=([x,y])=>Math.atan2(y-hitY,x-hitX)*180/Math.PI;
+assert.ok(Math.abs(angle(lightTrace.positions[0])+35)<.01);
+assert.ok(Math.abs(angle(strongTrace.positions[0])-35)<.01);
+assert.equal(stains(lightHit,550).length,8);
+assert.ok(stains(lightHit,5050)[0].alpha<stains(lightHit,600)[0].alpha);
+assert.equal(stains(lightHit,11_000).length,0);
+assert.equal(air(lightHit,11_000).drawn.length,0);
+
+const materialHit=new HitFeedback({visualRandom:()=>.5});
+materialHit.hit(boss,contact);
+assert.equal(materialHit.pose(boss,100).x,0);
+assert.ok(materialHit.pose(boss,124).flash);
+assert.ok(air(materialHit,150).drawn.some(entry=>entry.color==='#a6a59c'));
+assert.ok(air(materialHit,150).drawn.some(entry=>entry.color==='#302039'));
+assert.ok(stains(materialHit,650).every(entry=>entry.color==='#24202a'));
+materialHit.setImpactMode('off');
+assert.equal(stains(materialHit,660).length,0);
+materialHit.hit(mob,{...contact,time:660});
+assert.equal(air(materialHit,670).drawn.length,0);
+assert.ok(materialHit.pose(mob,670).flash);
+materialHit.setImpactMode('sparks');
+materialHit.hit(mob,{...contact,time:700});
+assert.ok(air(materialHit,720).drawn.length>0);
+assert.ok(air(materialHit,720).drawn.every(entry=>entry.blend==='lighter'));
+assert.equal(stains(materialHit,1300).length,0);
+materialHit.setImpactMode('full');
+materialHit.hit(rock,{...contact,time:1400});
+assert.ok(air(materialHit,1450).drawn.some(entry=>entry.color==='#382d29'));
+assert.ok(air(materialHit,1450).drawn.some(entry=>entry.blend==='lighter'));
+assert.equal(stains(materialHit,2000).length,0);
+
+const water=new HitFeedback({canStain:()=>false});
+water.hit(mob,contact);
+assert.equal(stains(water,800).length,0);
+const crowded=new HitFeedback({visualRandom:()=>0});
+for(let time=100;time<=2100;time+=500){
+  for(let i=0;i<20;i++)crowded.hit(mob,{...contact,critical:true,time});
+  assert.equal(air(crowded,time+10).drawn.length,impactLimits.airborne);
+  stains(crowded,time+480);
+}
+assert.equal(stains(crowded,2800).length,impactLimits.decals);
+assert.equal(stains(crowded,13_000).length,0);
+
 const vfx=new VFXManager(), role='taoist', skill=skillsFor(role)[0];
 const effect={...skill,role,starts:50,release:150,ends:920,pulses:[],origin:{x:0,y:0},aimTarget:{x:1,y:1}};
 vfx.sync([effect],[],[],49);
@@ -118,4 +213,5 @@ const quick={...test,clip:'draw'};
 assert.deepEqual(animator.sample(100,quick,project),{offsetX:5,offsetY:0});
 assert.equal(animator.sample(280,quick,project),null);
 console.log('110 skill and 11 basic profiles, directional 4–10px shake, 30/52ms pose holds, delayed sparks, six echoes, 350 pooled VFX slots and reclamation verified.');
+console.log('35° melee spray, 8–18/25–35 drops per burst, material palettes, boss bracing, display modes and 96/120 resident caps verified.');
 

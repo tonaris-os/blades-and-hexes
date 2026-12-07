@@ -80,11 +80,9 @@ export function paintPixelHits(c,impacts,project,now){
     const p=(now-hit.time)/560;
     if(p<0||p>=1)continue;
     const [x,y]=project(hit.x,hit.y);
-    const style=bySkill[hit.style]??byAttack[hit.role]??'steel';
-    const organic=['beast','drake'].includes(hit.family);
-    const cut=['edge','steel','arrow','iron','blood'].includes(style);
+    const mapped=bySkill[hit.style]??byAttack[hit.role]??'steel';
+    const style=mapped==='blood'?'edge':mapped;
     cel(c,style,x,y-21,p,hit.critical?71:55,0,.94);
-    if(organic&&cut)cel(c,'blood',x+5,y-17,p,44,2.6,.75);
   }
 }
 

@@ -75,6 +75,7 @@ import { loadMonsterArt, monsterDrawSize, paintMonster, paintMonsterWarnings, pa
 import { lootItems,rareDropStyle } from './map-loot-catalog.js';
 import { duplicateBookPractice } from './map-skill-mastery.js';
 import { mountRareLootFeedback } from './map-hit-feedback.js';
+import { mountImpactSettings } from './map-impact-settings.js';
 import { createLootStore,lootStackKey } from './map-loot.js';
 import { mountEconomyPane } from './map-economy-ui.js';
 import { visibleInterval } from './map-runtime-clock.js';
@@ -272,6 +273,10 @@ const initialBag = scrollTrial || bookmarkTrial ? scrollTrialItems.map(id => ({ 
   ['red_potion','blue_potion'].map((id,i)=>({id,rarity:'common',level:1,quantity:i?3:5}));
 gameAudio.bind();
 mountAudioSettings(gameAudio,localSave);
+const impactSettings=mountImpactSettings(byId('combat-impact-mode'),localSave,mode=>{
+  combat?.feedback.setImpactMode(mode);
+  requestFrame();
+});
 const announceRareLoot=mountRareLootFeedback({log:byId('rare-loot-log'),flash:byId('rare-loot-flash'),sound:economySound});
 const loot = createLootStore(localSave,{onRareDrop({source,items}){
   announceRareLoot(source,items.map(item=>({...rareDropStyle(item),name:lootItems[item.id].name})));
@@ -289,7 +294,8 @@ resetReceiptFor=id=>loot.resetReceipt(id);
 payForReset=(id,method,receipt)=>loot.payStatReset(id,method,receipt);
 skillRank=(role,id)=>loot.skillProgress(role,id)?.rank??0;
 const skillBook=mountSkillBook({current:()=>heroRole,profileFor:role=>progression.profile(role),loadouts:skillLoadouts,learned:manualsFor,loot,
-  upgrade:upgradeSkill,refresh:requestFrame,beforeOpen(){held.clear();points=[];destination=null;}});
+  upgrade:upgradeSkill,refresh:requestFrame,impactMode:()=>impactSettings.value,
+  beforeOpen(){held.clear();points=[];destination=null;}});
 skillBook.dialog.addEventListener('close',requestFrame);
 const shopPane = mountShop({ loot, refreshScene: requestFrame,roleAt:()=>heroRole });
 const economyPane=mountEconomyPane({loot,refreshShop:()=>shopPane.refresh(),refreshScene:refreshHeroLoadout});
@@ -735,7 +741,7 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   visibleLoot = [];
   const entering=performance.now(), profile=progression.profile(heroRole);
   combat=next.kind==='settlement'?null:createCombat(region,layout,entering,sandbox?null:bossRegistry,loot,heroRole,progression,skillLoadouts.get,
-    {strainByRole,zoneManager,participantId:loot.tradeOwner??'local-player',onBossRespawn:mob=>{
+    {strainByRole,zoneManager,impactMode:impactSettings.value,participantId:loot.tradeOwner??'local-player',onBossRespawn:mob=>{
       if(mob.coreSlot)announceBoss(mob.coreSlot);
       else showBossAnnouncement(mob.name+' 已在 '+next.name+' 重生',mob.tier===MonsterTier.WORLD_BOSS);
     },
@@ -1230,6 +1236,7 @@ function drawScene(now) {
     }
   }
   const battleProject=projectBattle;
+  const battleViewport={width:w,height:h,quality:renderBudget.quality};
   if(core&&visualTime){
     atmosphere.track(riding?'carriage':'hero',explorer,layout,now,envView,riding?.66:.46);
     if(riding)atmosphere.trackCarriageDust(explorer,layout,now,envView);
@@ -1285,6 +1292,7 @@ function drawScene(now) {
     const entries=combat.skills.afflictions.active(now);
     if(selfCondition)entries.push([selfCondition.type,selfCondition]);
     if(entries.length)subjects.push({...explorer,unit:combat.player,height:56,entries});
+    combat.feedback.paintImpactGround(ctx,battleProject,now,battleViewport);
     paintSupportGround(ctx,combat.skills.supportEffects,supportState,battleProject,explorer,now);
     paintPhysicalGround(ctx,combat.impacts,battleProject,now,(x,y)=>{
       const tile=sceneLayout.getCell(Math.round(x),Math.round(y));
@@ -1444,7 +1452,7 @@ function drawScene(now) {
     if(!managedBasic(combat.heroStrike?.role)&&(!combat.heroStrike||!paintPhysicalSwing(ctx,combat.heroStrike,battleProject,now,explorer)))
       paintPixelBasic(ctx,combat.heroStrike,battleProject,now);
     paintPixelHits(ctx,combat.impacts,battleProject,now);
-    paintPhysicalHits(ctx,combat.impacts,battleProject,now);
+    paintPhysicalHits(ctx,combat.impacts,battleProject,now,combat.feedback.impactMode);
     paintMonsterBursts(ctx,combat,battleProject,now,false);
     paintSupportEffects(ctx,combat.skills.supportEffects,supportState,battleProject,explorer,now,positionAt);
   }
@@ -1474,7 +1482,8 @@ function drawScene(now) {
   if(returnChannel.channel)paintReturnLight(ctx,sx,sy,returnChannel.progress(now),now);
   if(regionTransit?.ritual&&!regionTransit.switched)paintReturnLight(ctx,sx,sy,Math.min(1,(now-regionTransit.start)/650),now);
   if(combat){
-    vfx.paintAir(ctx,combat.skills.visuals,subjects,battleProject,explorer,now,{width:w,height:h,quality:renderBudget.quality});
+    combat.feedback.paintImpactAir(ctx,battleProject,now,battleViewport);
+    vfx.paintAir(ctx,combat.skills.visuals,subjects,battleProject,explorer,now,battleViewport);
     vfx.paintBasic(ctx,combat.heroStrike,battleProject,now);
     paintEnchantedBasic(ctx,combat.heroStrike,battleProject,now);
     for(const subject of subjects)paintSupportMarks(ctx,...battleProject(subject.x,subject.y),subject.height,subject.entries,now,true);
@@ -3188,7 +3197,7 @@ function persistAdventure(){
   flushCharacter();
 }
 
-const devConsole=mountBalanceConsole({sandbox,currentRole:()=>heroRole,daylightChanged(mode){
+const devConsole=mountBalanceConsole({sandbox,currentRole:()=>heroRole,impactMode:()=>impactSettings.value,daylightChanged(mode){
   setDaylightMode(mode);requestFrame();
 },openLab(url){
   location.hash=new URL(url).hash;location.reload();

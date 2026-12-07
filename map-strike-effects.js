@@ -1,4 +1,5 @@
 import { groundScale } from './map-vfx-drawing.js';
+import { isMeleeWeaponImpact } from './map-hit-feedback.js';
 
 const PI=Math.PI, TAU=PI*2;
 const unit=n=>Math.max(0,Math.min(1,n));
@@ -243,9 +244,8 @@ function streaks(c,x,y,a,age,hit,look){
   }
 }
 function debris(c,x,y,a,age,hit){
-  const organic=hit.family==='beast'||hit.family==='drake';
   const hard=hit.family==='sentinel'||hit.family==='crawler';
-  const material=organic?['#741e28','#cb4546']:hard?['#756157','#dfbc83']:['#678d9e','#bbe1da'];
+  const material=hard?['#756157','#dfbc83']:['#678d9e','#bbe1da'];
   const seed=Math.floor(hit.x*131+hit.y*19+hit.presentation.index*931);
   const n=hit.presentation.finisher?12:7;
   for(let i=0;i<n;i++){
@@ -255,9 +255,8 @@ function debris(c,x,y,a,age,hit){
     const t=age/end, dir=a+(u-.5)*2.9;
     const d=(14+v*37)*fast(t)*hit.presentation.intensity;
     const px=x+Math.cos(dir)*d, py=y+Math.sin(dir)*d*.65-12*Math.sin(PI*t)+t*t*(12+m*16);
-    const r=(organic?2.2:hard?4:2)+m*3;
+    const r=(hard?4:2)+m*3;
     c.globalAlpha=(1-t)*.89;
-    if(organic&&age<155)stroke(c,[[px-r*Math.cos(dir)*2,py-r*Math.sin(dir)],[px,py]],material[i%2],1+m*1.3);
     polygon(c,[[px-r,py-1],[px+m*r,py-r*.8],[px+r,py+1.7],[px-.6,py+r*.61]],material[i%2]);
   }
 }
@@ -266,7 +265,7 @@ function inkScar(c,x,y,height,side,color,width){
   stroke(c,[[x-height,y-height*.58*side],[x+height*.19,y+height*.10*side],[x+height,y+height*.61*side]],color,width);
 }
 
-export function paintPhysicalHits(c,impacts,project,now){
+export function paintPhysicalHits(c,impacts,project,now,impactMode='full'){
   for(const hit of impacts.slice(-34)){
     if(!hit.presentation)continue;
     const age=now-hit.time;
@@ -287,7 +286,7 @@ export function paintPhysicalHits(c,impacts,project,now){
     if(hit.style==='bloodX'&&age<234){
       const q=age/234,h=23+intensity*10;
       c.globalAlpha=.96*(1-q);
-      const outer=hit.family==='beast'||hit.family==='drake'?'#9c292f':'#9e5023';
+      const outer=impactMode==='full'?'#9e5023':'#bc9b67';
       for(const side of [-1,1]){
         inkScar(c,x,yy,h,side,outer,7-4*q);
         inkScar(c,x,yy,h,side,look.light,1.25);
@@ -314,7 +313,7 @@ export function paintPhysicalHits(c,impacts,project,now){
       }
     }
     streaks(c,x,yy,a,age,hit,look);
-    debris(c,x,yy,a,age,hit);
+    if(!isMeleeWeaponImpact(hit))debris(c,x,yy,a,age,hit);
     c.restore();
   }
 }

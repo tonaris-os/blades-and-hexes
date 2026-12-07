@@ -69,7 +69,7 @@ export function strikeCovers(cast, point, radius=0) {
 const lineClear=traceWalkable;
 
 export function createCombat(region, layout, now = 0, registry = null, loot = null, heroRole = defaultCombatRole,
-  progression=createHeroProgression(),loadoutFor=null,{random=()=>Math.random(),strainByRole=new Map(),alliesAt=()=>[],zoneManager=null,initialHp,initialMp,onLevel=()=>{},onDeath=()=>{},onBossRespawn=()=>{},onWorldSettlement=()=>{},participantId='local-player',sandbox=null}={}) {
+  progression=createHeroProgression(),loadoutFor=null,{random=()=>Math.random(),strainByRole=new Map(),alliesAt=()=>[],zoneManager=null,initialHp,initialMp,onLevel=()=>{},onDeath=()=>{},onBossRespawn=()=>{},onWorldSettlement=()=>{},participantId='local-player',sandbox=null,impactMode}={}) {
   const population=sandbox?{entry:sandbox.targets??[],targets:[],chunk:()=>[]}:createMonsterPopulation(region,layout);
   const telemetry=sandbox?.telemetry;
   let role = heroRole;
@@ -80,7 +80,11 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   const player = { resting:false, poiseLoad:0, poiseShields:profile.poiseShieldMax, staggerUntil:0, hp:initialHp===undefined?profile.maxHp:Math.max(0,Math.min(profile.maxHp,initialHp)),maxHp:profile.maxHp,damageSerial:0, level:profile.level, profile, potions: 5,
     immuneUntil: 0, wardUntil: 0, wardReduction: .25,
     rollReady: 0, attackReady: 0, prayerReady: 0, supplyReady:0 };
-  const chunks = new Map(), casts = [], impacts = [], hazards=[], reinforcements=new Set(), escortEnemies=new Set(), feedback=new HitFeedback();
+  const chunks = new Map(), casts = [], impacts = [], hazards=[], reinforcements=new Set(), escortEnemies=new Set();
+  const feedback=new HitFeedback({impactMode,canStain(x,y){
+    const tx=Math.round(x),ty=Math.round(y), cell=layout.getCell(tx,ty);
+    return !cell.blocked&&!cell.shallow&&!['water','lava'].includes(cell.terrain)&&!layout.isSafeArea(tx,ty);
+  }});
   const gates = new Set(region.portals.map(point => pointKey(point.x, point.y)));
   let selected=null, message=region.id==='core-bamboo'?'潮間野豬與毒霧蛙受擊後反擊，留意巡邏的海賊斥候。':
     '一般怪物會主動攻擊進入警戒範圍的旅人。',active=[],previousChunk='';

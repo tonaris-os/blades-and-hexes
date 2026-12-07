@@ -1,4 +1,9 @@
 import { ClassVFXRegistry } from './map-class-vfx-registry.js';
+import { immovableMonster } from './map-monster-tiers.js';
+import { isoTilemap } from './map-isometric-tilemap.js';
+import { groundScale, TAU } from './map-vfx-drawing.js';
+import { ObjectPool } from './map-vfx-pool.js';
+import { cleanImpactMode } from './map-impact-settings.js';
 
 export const hitFlashMs=50, hitstopMs=30;
 const recoilMs=146, shakeMs=165;
@@ -10,6 +15,154 @@ const direction=(origin,target)=>{
   return n?{x:x/n,y:y/n}:{x:1,y:0};
 };
 const magnitudeAt=(event,now)=>event.strength*(1-unit((now-event.time)/shakeMs))**2;
+
+export const impactLimits=Object.freeze({airborne:96,decals:120});
+const drawCaps=[28,54,impactLimits.airborne];
+const meleeStrikes=new Set(['blade','iai','shield','hammer','twin','earth']);
+const rangedStyles=new Set(['boomerang','chains','holyNova','waves','hammerReturn','thunder','shuriken']);
+const powerStrikes=new Set(['greatsword-cast-1','greatsword-cast-4','samurai-cast-1','berserker-cast-1','berserker-cast-3']);
+const undeadElements=new Set(['亡靈','幽靈','冥']);
+const palettes={
+  blood:['#a6202b','#6a1420','#d03536'],
+  ichor:['#464e2c','#302039','#718050'],
+  bone:['#a6a59c','#d1cfc2','#7e827c'],
+  rock:['#382d29','#504547','#69514a'],
+  spark:['#ffbc56','#ff7333','#ffedab'],
+};
+const stainColors={blood:'#59151b',ichor:'#24202a'};
+const {halfWidth,halfHeight}=isoTilemap;
+const gravity=.00118;
+const spread=35*Math.PI/180;
+const inView=(x,y,view,padding)=>!view||(x>=-padding&&x<=view.width+padding&&y>=-padding&&y<=view.height+padding);
+
+export function isMeleeWeaponImpact(hit){
+  return hit.confirmed&&Number.isFinite(hit.actualAmount??hit.amount)&&(hit.actualAmount??hit.amount)>0&&
+    Boolean(hit.origin)&&!hit.condition&&!hit.magic&&!hit.sourceUnit&&!hit.tomeReflection&&
+    meleeStrikes.has(hit.strikeType)&&!rangedStyles.has(hit.style)&&(hit.actor!==false||hit.style==='rush'||hit.style==='dragons');
+}
+
+export function impactMaterial(target){
+  if(target.trainingDummy)return 'sparks';
+  const configured=target.impactMaterial??target.type?.impactMaterial;
+  if(configured)return configured;
+  if(undeadElements.has(target.element)||/殭屍|骸骨|碎骨|遊魂|怨靈|幽靈|屍煞|遺骸|葬犬/.test(target.name??''))return 'undead';
+  if(/熔岩|石像|守像|岩靈|砂旋靈|炎魔/.test(target.name??'')||target.family==='sentinel'&&target.element==='岩')return 'mineral';
+  return 'flesh';
+}
+
+function paintDroplet(c,x,y,r,angle,stretch){
+  const ux=Math.cos(angle),uy=Math.sin(angle),ex=ux*r,ey=uy*r;
+  c.beginPath();
+  c.moveTo(x-ex*stretch,y-ey*stretch);
+  c.quadraticCurveTo(x-ey*.85,y+ex*.85,x+ex,y+ey);
+  c.quadraticCurveTo(x+ey*.85,y-ex*.85,x-ex*stretch,y-ey*stretch);
+  c.fill();
+}
+
+class MeleeSplatter {
+  #particles=new ObjectPool(impactLimits.airborne);
+  #decals=Array.from({length:impactLimits.decals},()=>({end:-Infinity}));
+  #nextDecal=0;
+  #stainsUntil=-Infinity;
+
+  constructor(random,canStain){
+    this.random=random;
+    this.canStain=canStain;
+  }
+
+  clear(){
+    this.#particles.each(Infinity);
+    for(const stain of this.#decals)stain.end=-Infinity;
+    this.#nextDecal=0;
+    this.#stainsUntil=-Infinity;
+  }
+
+  #advance(now){
+    if(!this.#particles.size)return;
+    this.#particles.each(now,null,drop=>{
+      if(!stainColors[drop.kind]||now>=drop.end+drop.stainLife)return;
+      const duration=drop.end-drop.start;
+      const x=drop.x+drop.gridX*duration,y=drop.y+drop.gridY*duration;
+      if(!this.canStain(x,y))return;
+      const stain=this.#decals[this.#nextDecal];
+      this.#nextDecal=(this.#nextDecal+1)%impactLimits.decals;
+      Object.assign(stain,{x,y,start:drop.end,end:drop.end+drop.stainLife,
+        size:.9+drop.size*1.05,angle:drop.angle,color:stainColors[drop.kind]});
+      this.#stainsUntil=Math.max(this.#stainsUntil,stain.end);
+    });
+  }
+
+  emit(hit,vector,material,heavy){
+    const {time,x,y}=hit,random=this.random;
+    const count=(heavy?25:8)+Math.floor(random()*11);
+    if(this.#particles.free<count)this.#advance(time);
+    const direction=Math.atan2(vector.y,vector.x);
+    const height=Math.min(105,Math.max(18,hit.height??29));
+    for(let i=0,limit=Math.min(count,this.#particles.free);i<limit;i++){
+      const angle=direction+(random()*2-1)*spread;
+      const speed=(.068+random()*.15)*(heavy?1.22:1);
+      const vx=Math.cos(angle)*speed,vy=Math.sin(angle)*speed;
+      const gridX=(vx/halfWidth-vy/halfHeight)*.5,gridY=(vx/halfWidth+vy/halfHeight)*.5;
+      const z=height*(.86+random()*.23),lift=.045+random()*.13;
+      const duration=(lift+Math.sqrt(lift*lift+2*gravity*z))/gravity;
+      const kind=material==='sparks'?'spark':material==='mineral'?(i%3?'spark':'rock'):
+        material==='undead'?(i%3?'ichor':'bone'):'blood';
+      const pool=palettes[kind];
+      this.#particles.acquire({x,y,start:time,end:time+duration,angle,gridX,gridY,vx,vy,z,lift,kind,
+        size:(.85+random()*2.3)*(heavy?1.23:1),color:pool[i%pool.length],sample:random(),stainLife:6000+random()*4000});
+    }
+  }
+
+  paintGround(c,project,now,viewport){
+    this.#advance(now);
+    if(now>=this.#stainsUntil)return;
+    const alpha=c.globalAlpha;
+    c.save();
+    c.scale(1,groundScale);
+    for(const stain of this.#decals){
+      if(stain.end<=now)continue;
+      const [x,y]=project(stain.x,stain.y);
+      if(!inView(x,y,viewport,8))continue;
+      c.globalAlpha=alpha*.61*unit((stain.end-now)/(stain.end-stain.start));
+      c.fillStyle=stain.color;
+      c.beginPath();c.ellipse(x,y/groundScale,stain.size,stain.size*.66,stain.angle,0,TAU);c.fill();
+    }
+    c.restore();
+  }
+
+  paintAir(c,project,now,viewport){
+    if(!this.#particles.size)return;
+    const cap=drawCaps[viewport?.quality??2],density=Math.min(1,cap/this.#particles.size);
+    const alpha=c.globalAlpha;
+    let room=cap;
+    c.save();
+    this.#particles.each(now,drop=>{
+      if(!room||drop.sample>density)return;
+      const t=now-drop.start;
+      const [x,baseY]=project(drop.x+drop.gridX*t,drop.y+drop.gridY*t);
+      const y=baseY-drop.z-drop.lift*t+gravity*t*t*.5;
+      if(!inView(x,y,viewport,16))return;
+      room--;
+      const dx=drop.vx,dy=drop.vy-drop.lift+gravity*t;
+      const angle=Math.atan2(dy,dx),r=drop.size;
+      const speed=Math.hypot(dx,dy);
+      c.globalAlpha=alpha*(.34+.66*unit((drop.end-now)/155));
+      c.globalCompositeOperation=drop.kind==='spark'?'lighter':'source-over';
+      c.fillStyle=drop.color;
+      if(drop.kind==='blood'||drop.kind==='ichor'){
+        paintDroplet(c,x,y,r,angle,1.15+speed*9);
+      }else if(drop.kind==='spark'){
+        paintDroplet(c,x,y,r*.48,angle,2.2+speed*15);
+        c.fillStyle='#fff4cb';c.fillRect(x-.6,y-.6,1.2,1.2);
+      }else{
+        c.save();c.translate(x,y);c.rotate(angle+t*.018);
+        c.beginPath();c.moveTo(-r,-r*.22);c.lineTo(-r*.4,-r*.81);c.lineTo(r,-r*.38);
+        c.lineTo(r*.54,r*.73);c.lineTo(-r*.57,r*.52);c.closePath();c.fill();c.restore();
+      }
+    });
+    c.restore();
+  }
+}
 
 export function mountRareLootFeedback({log,flash,sound}){
   let activeFlash,clearTimer;
@@ -43,6 +196,29 @@ export class HitFeedback {
   #actor=null;
   #shake=null;
   #signatures=new Map();
+  #mode;
+  #splatter;
+
+  constructor({impactMode='full',visualRandom=Math.random,canStain=()=>true}={}){
+    this.#mode=cleanImpactMode(impactMode);
+    this.#splatter=new MeleeSplatter(visualRandom,canStain);
+  }
+
+  get impactMode(){return this.#mode;}
+
+  setImpactMode(mode){
+    const selected=cleanImpactMode(mode);
+    if(selected!==this.#mode)this.#splatter.clear();
+    this.#mode=selected;
+  }
+
+  paintImpactGround(c,project,now,viewport){
+    if(this.#mode==='full')this.#splatter.paintGround(c,project,now,viewport);
+  }
+
+  paintImpactAir(c,project,now,viewport){
+    if(this.#mode!=='off')this.#splatter.paintAir(c,project,now,viewport);
+  }
 
   cast(action,time){
     const level=ClassVFXRegistry.skill(action.id)?.power??0;
@@ -63,8 +239,15 @@ export class HitFeedback {
       if(this.#signatures.size>=64)this.#signatures.delete(this.#signatures.keys().next().value);
       this.#signatures.set(actionStart,time);
     }
-    const look={time,x:origin?vector.x:0,y:origin?vector.y:0,stop};
+    const melee=isMeleeWeaponImpact(impact)&&!target.localRival;
+    const force=melee&&(impact.critical||impact.heavy||powerStrikes.has(impact.skillId)||impact.presentation?.finisher);
+    const look={time,x:origin?vector.x:0,y:origin?vector.y:0,stop,melee,force,
+      braced:melee&&immovableMonster(target)};
     this.#targets.set(target,look);
+    if(melee&&this.#mode!=='off'){
+      const material=this.#mode==='sparks'?'sparks':impactMaterial(target);
+      this.#splatter.emit(impact,vector,material,force);
+    }
     if(first||heavy){
       const strength=first?Math.min(10,8.5+(impact.critical?1.5:0)):
         impact.critical?(impact.role==='berserker'?9:6.8):impact.role==='berserker'?6:4.2;
@@ -91,9 +274,13 @@ export class HitFeedback {
     if(!contact)return null;
     const dt=now-contact.time;
     if(dt<0||dt>=recoilMs)return null;
-    const recoil=reduced?0:(contact.stop?contact.stop>hitstopMs?6.5:4.8:2.8)*(1-dt/recoilMs)**2;
+    const recoil=contact.melee
+      ? contact.braced?0:(contact.force?4:2.6)*(1-dt/recoilMs)**2
+      : (contact.stop?contact.stop>hitstopMs?6.5:4.8:2.8)*(1-dt/recoilMs)**2;
+    const jitter=!reduced&&contact.melee&&!contact.braced&&dt<72
+      ? Math.sin(dt*.28)*(1-dt/72)*(contact.force?1.45:.95):0;
     return {
-      x:contact.x*recoil,y:contact.y*recoil,
+      x:reduced?0:contact.x*recoil+jitter,y:reduced?0:contact.y*recoil,
       flash:dt<hitFlashMs,
       time:!reduced&&dt<contact.stop?contact.time:now,
     };

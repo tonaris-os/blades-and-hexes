@@ -13,10 +13,11 @@ export class ObjectPool {
     this.#active.push(slot);
     return slot;
   }
-  each(now,visit){
+  each(now,visit,expire){
     for(let i=this.#active.length-1;i>=0;i--){
       const slot=this.#active[i];
       if(slot.end<=now){
+        expire?.(slot);
         for(const key in slot)delete slot[key];
         this.#free.push(slot);
         this.#active[i]=this.#active.at(-1);

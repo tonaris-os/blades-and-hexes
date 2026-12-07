@@ -178,6 +178,21 @@ try{
   await portrait.reload();
   await portrait.waitForFunction(()=>document.querySelector('[data-skill-slot="1"]')?.getAttribute('aria-label')==='迴旋盾擊');
   await portraitDimensions(portrait);
+  await portrait.locator('#hud-drawer-toggle').tap();
+  await portrait.locator('#hud-settings-open').tap();
+  const impactMode=portrait.getByLabel('戰鬥噴血與戰場血漬特效');
+  const settingsDialog=portrait.locator('#hud-settings');
+  assert.equal(await impactMode.inputValue(),'full');
+  await impactMode.selectOption('off');
+  await impactMode.selectOption('sparks');
+  await portrait.goto(origin+'/#play-1');
+  await portrait.reload();
+  await portrait.waitForFunction(()=>document.querySelector('[data-skill-slot="1"]')?.getAttribute('aria-label')==='迴旋盾擊');
+  await portrait.locator('#hud-drawer-toggle').tap();
+  await portrait.locator('#hud-settings-open').tap();
+  assert.equal(await impactMode.inputValue(),'sparks');
+  await impactMode.selectOption('full');
+  await settingsDialog.getByRole('button',{name:'關閉戰鬥設定'}).tap();
   const projection=await portrait.locator('#scene').evaluate(canvas=>canvas.getContext('2d').getTransform().a/(canvas.width/canvas.clientWidth));
   assert.ok(Math.abs(projection-1.3)<.02,projection);
   const touch=await portrait.context().newCDPSession(portrait);
@@ -305,6 +320,7 @@ try{
       const {skillsFor}=await import(assets+'map-hero-skills.js');
       const {mountSkillPreview}=await import(assets+'map-skill-preview.js');
       const {RenderBudget}=await import(assets+'map-render-viewport.js');
+      const {HitFeedback}=await import(assets+'map-hit-feedback.js');
       await Promise.all([loadHeroArt(assets+'world-heroes.webp',heroRoles.length),loadSummonArt(assets+'world-summoned-jiangshi.webp')]);
       const canvas=document.createElement('canvas');
       const w=390,h=844;
@@ -328,8 +344,10 @@ try{
       });
       const dark=ctx.createLinearGradient(0,0,0,h);
       dark.addColorStop(0,'#151829');dark.addColorStop(1,'#34251f');
+      const meleeTargets=[{name:'潮間野豬'},{name:'白毛殭屍',element:'亡靈'},{name:'熔岩火蜥'}];
       async function measure({castCount,spacing,extraParticles}){
         const budget=new RenderBudget(),vfx=new VFXManager(),effects=[];
+        const feedback=new HitFeedback();
         let started,last,burstAt=-spacing,round=0,peak=0;
         const frames=[],render=[];
         await new Promise(resolve=>{
@@ -357,15 +375,20 @@ try{
                 vfx.emitAfterimages({spec:skill,origin,target:aim,visualDestination:aim,releaseAt:now},now,
                   {role:getHeroRole(skill.role),facing:8});
                 if(extraParticles)vfx.burst(aim,now,'#ffbd78',extraParticles);
+                feedback.hit(meleeTargets[i%meleeTargets.length],
+                  {...aim,time:now,amount:40,origin,strikeType:'blade',confirmed:true,critical:i%2===0});
               }
               round++;
             }
             while(effects[0]?.ends<=now)effects.shift();
             vfx.sync(effects,[],[],now);
             ctx.fillStyle=dark;ctx.fillRect(0,0,w,h);
+            const view={width:w,height:h,quality:budget.quality};
+            feedback.paintImpactGround(ctx,project,now,view);
             vfx.paintGround(ctx,effects,[],[],project,now,false,budget.quality);
             vfx.paintAfterimages(ctx,project,now,paintHero,budget.quality);
-            vfx.paintAir(ctx,effects,[],project,null,now,{width:w,height:h,quality:budget.quality});
+            feedback.paintImpactAir(ctx,project,now,view);
+            vfx.paintAir(ctx,effects,[],project,null,now,view);
             peak=Math.max(peak,vfx.particles.size+vfx.afterimages.size+vfx.contacts.size);
             const drawMs=performance.now()-begun;
             budget.observe(drawMs,interval);
@@ -408,7 +431,7 @@ try{
     console.log('DPR 2 portrait Canvas VFX benchmark',JSON.stringify(stats));
     await effectsPage.close();
   }
-  console.log('Production HTTP/PWA, 320/390/430px portrait HUD and 1.3× zoom, target hold, skill grid swipe/hold/aim/collapse, landscape restoration, save reload and book/auction flows verified.');
+  console.log('Production HTTP/PWA, 320/390/430px portrait HUD and 1.3× zoom, target hold, skill grid swipe/hold/aim/collapse, saved impact modes, landscape restoration, save reload and book/auction flows verified.');
 }finally{
   await phone?.close();
   await browser?.close();

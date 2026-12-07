@@ -24,14 +24,14 @@ function iconFor(item){
   return canvas;
 }
 
-export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loot,upgrade,refresh,beforeOpen}){
+export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loot,upgrade,refresh,beforeOpen,impactMode}){
   const dialog=byId('hero-skill-book'),title=byId('skill-book-title');
   const slots=byId('skill-book-slots'),list=byId('skill-book-list'),tabs=byId('skill-book-tabs');
   const feedback=byId('skill-book-feedback'), presets=byId('skill-presets');
   for(const [id,name] of Object.entries(loadoutPresets)){
     const control=make('button',name);control.type='button';control.dataset.preset=id;presets.append(control);
   }
-  const previewPanel=byId('skill-preview'), preview=mountSkillPreview(previewPanel);
+  const previewPanel=byId('skill-preview'), preview=mountSkillPreview(previewPanel,{impactMode});
   dialog.addEventListener('close',preview.stop);
   let slot=0,category='attack';
 

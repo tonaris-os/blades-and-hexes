@@ -12,7 +12,7 @@ import { ProceduralActionAnimator } from './map-procedural-action-animator.js';
 import { basicDamage,buildBasicStrike } from './map-basic-strike.js';
 import { createHeroProgression } from './map-hero-progression.js';
 
-export function mountSkillPreview(panel,{manual=false,drawFloor}={}) {
+export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 'full'}={}) {
   const canvas=panel.querySelector('canvas'), ctx=canvas.getContext('2d');
   const label=panel.querySelector('h3'), progress=panel.querySelector('[role="status"]');
   const replay=panel.querySelector('[data-replay-skill]'), close=panel.querySelector('[data-close-skill-preview]');
@@ -49,10 +49,10 @@ export function mountSkillPreview(panel,{manual=false,drawFloor}={}) {
     label.textContent=skill.name;progress.textContent='';
     const hero={x:0,y:0};
     const distance=Math.min(3.6,Math.max(.65,(skill.range||2.1)*.8));
-    const monster={x:distance*.64,y:distance*.77,name:'木樁',hp:100000,rank:'normal',attrs:{armor:16},family:'wisp'};
+    const monster={x:distance*.64,y:distance*.77,name:'木樁',hp:100000,rank:'normal',attrs:{armor:16},family:'wisp',trainingDummy:true};
     const player={hp:150,maxHp:280,level:24,profile:{maxMp:320,power:75,spellPower:80,manaRegen:8,support:1}};
     const impacts=[], healing=[], visibleHits=[], seenConditions=new Set();
-    const feedback=new HitFeedback(), vfx=new VFXManager(), animator=new ProceduralActionAnimator();
+    const feedback=new HitFeedback({impactMode:impactMode()}), vfx=new VFXManager(), animator=new ProceduralActionAnimator();
     const skills=skillsFor(role);
     const isBasic=Boolean(skill.basic), markDemo=skill.id==='hexer-cast-4';
     const prerequisite=markDemo?skills.find(item=>item.id==='hexer-cast-1'):skills.find(item=>item.summon);
@@ -171,7 +171,8 @@ export function mountSkillPreview(panel,{manual=false,drawFloor}={}) {
       paintHero(ctx,role,...project(hero.x,hero.y),{facing:direction,scale:.94,marker:false,action,pose,frame:spriteFrame,opacity});
       vfx.paintSustained(ctx,auras,...project(hero.x,hero.y),direction,time);
       paintSkillEffects(ctx,engine.visuals,project,time,hero,true);
-      paintPhysicalHits(ctx,impacts,project,time);
+      paintPhysicalHits(ctx,impacts,project,time,feedback.impactMode);
+      feedback.paintImpactAir(ctx,project,time,canvas);
       paintSupportEffects(ctx,engine.supportEffects,auras,project,hero,time,mob=>mob);
       if(engine.afflictions.protectedBy(time).length)paintProtection(ctx,...project(hero.x,hero.y),time);
       vfx.paintAir(ctx,engine.visuals,subjects,project,hero,time,canvas);

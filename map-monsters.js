@@ -73,8 +73,9 @@ export function monsterAttributes(family, level, rank) {
 function buildMob(region, point, family, id, group = null, rank = 'normal', adjustment = 0) {
   const zone = biomes[region.theme] ?? biomes.coast;
   const level = clampLevel(regionMonsterLevel(region) + adjustment + (rank === 'boss' ? 4 : rank === 'elite' ? 2 : 0));
+  const impactMaterial=family==='wisp'?(region.theme==='ruins'?'undead':'mineral'):undefined;
   return { ...point, id, family, rank, tier:rank==='elite'?MonsterTier.ELITE:MonsterTier.NORMAL, group, level, element: zone[6], color: zone[5],
-    name: family === 'drake' && rank !== 'boss' ? zone[4].replace(/龍$/, '幼龍') : zone[kinds.indexOf(family)], hue: biomeHue[region.theme] ?? 0, attrs: monsterAttributes(family, level, rank) };
+    impactMaterial,name: family === 'drake' && rank !== 'boss' ? zone[4].replace(/龍$/, '幼龍') : zone[kinds.indexOf(family)], hue: biomeHue[region.theme] ?? 0, attrs: monsterAttributes(family, level, rank) };
 }
 
 function buildable(layout, x, y) {
@@ -125,14 +126,14 @@ function corePopulation(region,layout){
         if(!canSpawn(x,y))continue;
         occupied.add(coord(x,y));
         const species=elite?ecology.elite:ecology.normal[(index+member)%ecology.normal.length];
-        const {family,name,element,color,aggro}=species;
+        const {family,name,element,color,aggro,impactMaterial}=species;
         const spread=Math.min(maximum,60)-minimum;
         const level=elite?species.level:Math.min(maximum,minimum+Math.floor(x/(width-1)*spread*.91)+Number(member===2));
         const rank=elite?'elite':'normal',attrs=monsterAttributes(family,level,rank);
         if(core.dress==='lava')attrs.armor=Math.ceil(attrs.armor*1.65+6);
         if(core.dress==='bamboo')attrs.alert=Math.min(attrs.alert,3.4);
         const id=elite?(index===0?species.id:species.id+'-'+index):species.id+'-'+group+'-'+member;
-        mobs.push({x,y,id,name,level,rank,tier:elite?MonsterTier.ELITE:MonsterTier.NORMAL,family,element,aggro,attrs,
+        mobs.push({x,y,id,name,level,rank,tier:elite?MonsterTier.ELITE:MonsterTier.NORMAL,family,element,aggro,attrs,impactMaterial,
           group,color,frostWeakness:core.dress==='lava'?1.27:1,hue:core.dress==='lava'?-23:core.dress==='crypt'?42:core.dress==='bamboo'?24:53,
           ecologyElite:elite?id:null,
           type:elite?{moves:[{base:species.move,name:species.attack,bar:'physical'}]}:null});

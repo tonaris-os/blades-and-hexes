@@ -1,5 +1,6 @@
 import { cleanTutorialStep,tutorialLength } from './map-first-steps.js';
 import { audioSettingsKey,cleanAudioSettings } from './map-audio-settings.js';
+import { impactSettingsKey,cleanImpactMode } from './map-impact-settings.js';
 import { getHeroRole, heroRoles, defaultHeroRole } from './map-hero-roles.js';
 import { getRegion, mainTown } from './map-world.js';
 import { heroProfile, heroStatKeys, startingAttributes, legacyStartAttribute, statLayoutVersion, xpCurveVersion,
@@ -47,7 +48,7 @@ export function cleanName(value){
 }
 function requireSlot(slot){if(!slotIds.includes(slot))fail('角色欄位須為 1～4。');}
 function ownsKey(key,id){
-  return [lootKey,huntKey,audioSettingsKey,progressKey(id),hotbarKey(id),heroNameKey(id),activeHeroKey,...auxiliaryKeys].includes(key)||
+  return [lootKey,huntKey,audioSettingsKey,impactSettingsKey,progressKey(id),hotbarKey(id),heroNameKey(id),activeHeroKey,...auxiliaryKeys].includes(key)||
     (key.startsWith(bossKey)&&Boolean(getRegion(key.slice(bossKey.length))));
 }
 function readable(key,modules){return Object.hasOwn(modules,key)?modules[key]:null;}
@@ -132,6 +133,7 @@ function saveRecord(input, slot, now){
 
   const tutorialStep=cleanTutorialStep(source.tutorialStep,source.tutorialSeen);
   const audioSettings=cleanAudioSettings(parse(read(audioSettingsKey))??source.audioSettings);
+  const impactMode=cleanImpactMode(read(impactSettingsKey)??source.impactMode);
   const hunt=parse(read(huntKey))??record(source.autoCombatSettings);
   const settings=loadHuntPreferences({getItem:()=>JSON.stringify(hunt)});
   const autoCombatSettings={range:settings.range,avoidMajorBosses:settings.avoidMajorBosses,potions:settings.potions,skills:skillsFor(role)
@@ -145,7 +147,7 @@ function saveRecord(input, slot, now){
     characterName,classId:id,level:profile.level,exp:profile.xp,gold:savedLoot.wallet,
     availableAP:profile.remaining,baseStats:profile.baseAttributes,statVersion:statLayoutVersion,
     legacyBonusAP:profile.legacyBonusAP,legacyFreeReset:profile.legacyFreeReset,currentHP:vitals(source.currentHP,profile.maxHp),
-    currentMP:vitals(source.currentMP,profile.maxMp),learnedSkills,hotbarSlots,autoCombatSettings,audioSettings,equippedItems,
+    currentMP:vitals(source.currentMP,profile.maxMp),learnedSkills,hotbarSlots,autoCombatSettings,audioSettings,impactMode,equippedItems,
     unlockedTomes:savedLoot.unlockedTomes,equippedTomeSlots:savedLoot.equippedTomeSlots,npcProgress:savedLoot.npcProgress,
     hardRules:savedLoot.hardRules,alignment:savedLoot.hardRules.alignment,vitality:savedLoot.hardRules.vitality,
     trainingPity:savedLoot.hardRules.trainingPity,achievements:savedLoot.hardRules.achievements,
@@ -153,7 +155,8 @@ function saveRecord(input, slot, now){
     gridY:validPosition?gridY:zone.spawn.y,tutorialStep,tutorialSeen:tutorialStep===tutorialLength,updatedAt:uint(source.updatedAt,now),
     revision:uint(source.revision),
     modules:{...modules,[activeHeroKey]:id,[nk]:characterName,[pk]:JSON.stringify(progress),
-      [lootKey]:JSON.stringify(savedLoot),[audioSettingsKey]:JSON.stringify(audioSettings),[hk]:JSON.stringify({active,bars}),[huntKey]:JSON.stringify(autoCombatSettings)},
+      [lootKey]:JSON.stringify(savedLoot),[audioSettingsKey]:JSON.stringify(audioSettings),[impactSettingsKey]:impactMode,
+      [hk]:JSON.stringify({active,bars}),[huntKey]:JSON.stringify(autoCombatSettings)},
   };
 }
 
