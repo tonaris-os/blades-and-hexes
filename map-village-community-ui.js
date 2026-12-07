@@ -20,7 +20,7 @@ const labels={gate:'請在對手所屬地圖的入口守衛處宣戰；雙方須
   truce:'入口守衛已拒絕宣戰：對方的神聖休戰保護仍有效。',novice:'入口守衛已拒絕宣戰：對方仍受黑暗時代新手庇護。'};
 
 export function mountVillageCommunity({session,loot,roleAt,stats,announce,sound,bridge}){
-  const home=()=>session.data.tradeIdentity;
+  const home=()=>session.villageOwner;
   let directory={network:cleanVillageNetwork(),actors:[]},guest=null,view='own',gateZone=null,lastNotice=0;
   try{directory=session.villageDirectory();lastNotice=directory.network.notices.at(-1)?.id??0;}catch{/* Account UI can retry later. */}
   let lastRead=0,lastStep=0,lastGuest=0,warTarget=null,chosen=null,skillId=null,commodity='academy_rune';

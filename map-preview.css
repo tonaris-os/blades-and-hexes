@@ -1739,6 +1739,14 @@ body:has(.game[data-portrait]) #combat-xp-bar {height:4px;}
   color:#fff0d8;background:linear-gradient(90deg,#6f1117f5,#ae2925fa,#6f1117f5);border:1px solid #fb9a79;
   border-radius:5px;box-shadow:0 4px 24px #9e221d99;text-align:center;font-weight:800;font-size:clamp(.78rem,3.4vw,1rem);
 }
+#village-offline-report {
+  width:min(480px,calc(100% - 32px));box-sizing:border-box;padding:18px 20px;
+  border:1px solid #b18b55;border-radius:8px;background:#283027;color:#fae7bd;
+}
+#village-offline-report::backdrop {background:#151a17b3;}
+#village-offline-report h2 {margin:0;font-size:1.15rem;}
+#village-offline-report p {line-height:1.6;white-space:pre-line;max-height:55dvh;overflow:auto;}
+#village-offline-report form {display:flex;justify-content:flex-end;}
 .village-status {color:#efc974;}
 .village-status:has(span:empty + span:empty) {display:none;}
 .village-status [data-danger=true] {color:#ff9b8e;}

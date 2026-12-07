@@ -77,6 +77,8 @@ export const lootItems = {
     description:'開啟後取得一件符合本職業、依角色等級決定階級的隨機史詩裝備。'},
   village_siege_cache:{id:'village_siege_cache',name:'遠征稀有裝備箱',kind:'consumable',icon:22,weight:0,
     effect:'village_cache',personal:true,description:'領地攻城獎賞。開啟後取得一件符合本職業與等級的隨機稀有裝備。'},
+  village_defense_cache:{id:'village_defense_cache',name:'領地防衛寶箱',kind:'consumable',icon:22,weight:0,
+    effect:'village_cache',personal:true,description:'擊退怪物攻城軍團後取得。開啟可取得一件符合職業與等級的稀有裝備。'},
   antidote: { id: 'antidote', name: '守護藥劑', kind: 'consumable', icon: 3, effect: 'ward', description: '解除中毒、出血與灼燒，免疫這三種狀態 2 秒，並減傷 25% 持續 6 秒。使用間隔 10 秒。' },
   forget_potion: { id:'forget_potion',name:'忘卻藥水',kind:'consumable',icon:2,effect:'respec',description:'Lv.30 起可在素質面板消耗一瓶，重置目前職業的自由配點。由煉金術士調製。' },
   herb_bundle: { id: 'herb_bundle', name: '旅人草包', kind: 'consumable', icon: 4, effect: 'heal', description: '恢復 25% 生命。' },

@@ -167,7 +167,7 @@ session.bind(()=>({currentZoneId:getRegion('core-bamboo').id,gridX:45,gridY:44})
 session.commitVillage({...failure,rewards:[{id:'siege-1800000000-5',site:'roman'}],victories:['roman']});
 const before=session.data,loot=createLootStore(session.storage,{accountVault:session,gearLevelAt:()=>1});
 const setItem=rows.setItem;
-rows.setItem=(key,value)=>{if(key.startsWith('xuanchao-save-slot'))throw Error('storage');setItem(key,value);};
+rows.setItem=(key,value)=>{if(key==='xuanchao-account-v1')throw Error('storage');setItem(key,value);};
 assert.equal(loot.claimVillageReward('siege-1800000000-5').status,'storage');
 assert.equal(loot.countItem('village_siege_cache'),0);
 assert.equal(session.data.villageRTS.rewards.length,1);
@@ -178,7 +178,7 @@ assert.equal(loot.openVillageCache('knight').gear.rarity,'rare');
 assert.equal(loot.countItem('enchant_dust'),6);
 assert.deepEqual([session.data.level,session.data.exp,session.data.equippedItems,session.data.currentZoneId],
   [before.level,before.exp,before.equippedItems,before.currentZoneId]);
-assert.equal(saves.open(2).data.villageRTS,null);
+assert.deepEqual(saves.open(2).data.villageRTS,session.data.villageRTS);
 const envelope=await saves.export(1);
 const imported=new SaveManager(storage(),{now:()=>now});
 await imported.import(envelope,1);

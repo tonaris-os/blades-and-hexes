@@ -76,5 +76,5 @@ export const villageCampaigns={
     resources:{food:710,wood:580,gold:450,stone:370},page:'tyr',title:'黑曜破曉者'},
 };
 export const villageFlag={x:66,y:62};
-export const villageRaidInterval=240;
+export const villageRaidInterval=2*3600;
 export const villageOfflineHours=24;

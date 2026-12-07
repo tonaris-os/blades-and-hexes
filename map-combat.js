@@ -21,6 +21,7 @@ import { aggression,playerKillPenalty } from './map-dev08.js';
 import { tomeDamageBonus } from './map-universal-tomes.js';
 import { attackRate,movementLoad } from './map-hero-movement.js';
 import { deathSource,sanctuaryRecovery } from './map-sanctuary.js';
+import { ancientHero,ancientLevel,ancientMaxHp,ancientCanFight } from './map-ancient-heroes.js';
 
 export const monsterMoves = {
   ...dragonMoves,
@@ -71,7 +72,7 @@ export function strikeCovers(cast, point, radius=0) {
 const lineClear=traceWalkable;
 
 export function createCombat(region, layout, now = 0, registry = null, loot = null, heroRole = defaultCombatRole,
-  progression=createHeroProgression(),loadoutFor=null,{random=()=>Math.random(),strainByRole=new Map(),alliesAt=()=>[],zoneManager=null,initialHp,initialMp,onLevel=()=>{},onDeath=()=>{},onBossRespawn=()=>{},onWorldSettlement=()=>{},participantId='local-player',sandbox=null,impactMode}={}) {
+  progression=createHeroProgression(),loadoutFor=null,{random=()=>Math.random(),strainByRole=new Map(),alliesAt=()=>[],ancientField,zoneManager=null,initialHp,initialMp,onLevel=()=>{},onDeath=()=>{},onBossRespawn=()=>{},onWorldSettlement=()=>{},participantId='local-player',sandbox=null,impactMode}={}) {
   const population=sandbox?{entry:sandbox.targets??[],targets:[],chunk:()=>[]}:createMonsterPopulation(region,layout);
   const telemetry=sandbox?.telemetry;
   let role = heroRole;
@@ -140,6 +141,38 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     return chunks.get(key);
   }
   const notify = (point, time, amount, color) => impacts.push({ x:point.x, y:point.y, time, amount, color });
+  let ancientActor=null,ancientCheck=0;
+  function checkAncient(hero,time){
+    if(!ancientField||time<ancientCheck)return null;
+    ancientCheck=time+185;
+    const saved=ancientField.read()?.hero, spec=ancientHero(saved?.id);
+    if(!spec||saved.duty!=='follow'||!saved.hp||!player.hp){ancientActor=null;return null;}
+    if(!ancientActor||ancientActor.heroId!==saved.id)
+      ancientActor={id:'companion-'+saved.id,heroId:saved.id,x:hero.x,y:hero.y,role:spec.role,name:spec.name,ready:time+750};
+    const actor=ancientActor,level=ancientLevel(saved);
+    actor.hp=saved.hp;actor.maxHp=ancientMaxHp(saved);
+    actor.profile={armor:level*1.4+4,magicArmor:level*1.15+4};actor.moving=false;
+    const bossZone=active.some(mob=>mob.hp&&!mob.master&&!mob.localRival&&!mob.trainingDummy&&
+      [MonsterTier.MAP_BOSS,MonsterTier.REGION_BOSS,MonsterTier.WORLD_BOSS].includes(monsterTier(mob))&&
+      (mob.active||distance(hero,positionAt(mob,time))<=Math.max(monsterArenaRadius,mob.attrs.alert)));
+    if(bossZone&&!actor.waiting)notify(hero,time,spec.name+' 在首領戰圈外待命','#dccb92');
+    actor.waiting=bossZone;
+    if(bossZone||safe(hero)){actor.visible=false;return null;}
+    actor.visible=true;
+    if(distance(actor,hero)>9)Object.assign(actor,{x:hero.x,y:hero.y});
+    const enemy=active.filter(mob=>mob.hp&&!mob.ai.returning&&ancientCanFight(mob)&&!safe(mob)&&
+      distance(hero,positionAt(mob,time))<=7&&lineClear(layout,hero,positionAt(mob,time)))
+      .sort((a,b)=>Number(b.active)-Number(a.active)||distance(actor,a)-distance(actor,b))[0];
+    const point=enemy?positionAt(enemy,time):hero, gap=distance(actor,point);
+    if(gap>(enemy?spec.range:1.4)){
+      const ratio=Math.min(1,.52/gap);
+      const next={x:actor.x+(point.x-actor.x)*ratio,y:actor.y+(point.y-actor.y)*ratio};
+      if(!safe(next)&&lineClear(layout,actor,next)){
+        actor.heading=[next.x-actor.x,next.y-actor.y];Object.assign(actor,next);actor.moving=true;
+      }
+    }
+    return enemy&&distance(actor,point)<=spec.range&&lineClear(layout,actor,point)?enemy:null;
+  }
   function rememberActors(hero,time) {
     actors=new Map();
     if(player.hp&&!safe(hero))actors.set(playerId,{id:playerId,point:hero,unit:player});
@@ -150,13 +183,16 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     for(const pet of skills.summons){
       if(pet.hp&&pet.expires>time&&!safe(pet))actors.set(pet.id,{id:pet.id,point:pet,unit:pet,pet:true});
     }
+    if(ancientActor?.visible&&ancientActor.hp&&!safe(ancientActor))
+      actors.set(ancientActor.id,{id:ancientActor.id,point:ancientActor,unit:ancientActor,ancient:true});
   }
 
   function actorId(unit){return !unit||unit===player?playerId:unit.id??unit;}
 
   function allowedActor(mob,id,now) {
     const actor=actors.get(id);
-    return actor?.unit.hp&&(!actor.escort||mob.escortBandit)&&!(actor.pet&&actor.unit.expires<=now)&&distance(mob.home,actor.point)<=monsterArenaRadius?actor:null;
+    return actor?.unit.hp&&(!actor.escort||mob.escortBandit)&&(!actor.ancient||ancientCanFight(mob))&&
+      !(actor.pet&&actor.unit.expires<=now)&&distance(mob.home,actor.point)<=monsterArenaRadius?actor:null;
   }
 
   function rally(mob,id,time) {
@@ -466,6 +502,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     for(const actor of actors.values()){
       const {point,unit,pet}=actor;
       if(actor.escort&&!mob.escortBandit)continue;
+      if(actor.ancient&&!ancientCanFight(mob))continue;
       if(!unit.hp||pet&&unit.expires<=time||!move.arena&&time<(unit.immuneUntil??0))continue;
       const radius=pet ? .23 : unit===player ? heroBodyRadius(role) : .32;
       if(!strikeCovers(cast,point,radius)||!move.arena&&!lineClear(layout,cast.origin,point))continue;
@@ -485,7 +522,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
         const damage=Math.max(2,Math.round(((pet?power*.72:power)-defense*.61)*physical));
         const dealt=Math.min(damage,unit.hp);
         unit.hp-=dealt;
-        if(!pet)recordContribution(mob.master??mob,unit,'damageTaken',dealt);
+        if(actor.ancient)ancientField.write(unit.heroId,{hp:-dealt,loyalty:dealt>unit.maxHp*.22?-2:0});
+        else if(!pet)recordContribution(mob.master??mob,unit,'damageTaken',dealt);
         const hit={x:point.x,y:point.y,time,amount:damage,actualAmount:dealt,color:'#e5a48a',origin:cast.origin,height:55};
         feedback.hit(unit,hit);
         impacts.push(hit);
@@ -735,7 +773,20 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       regeneration.healed = amount;
       if (!livingHero || fraction >= 1) regeneration = null;
     }
+    const ancientTarget=checkAncient(hero,time);
     rememberActors(hero,time);
+    if(ancientTarget&&ancientActor.hp&&time>=ancientActor.ready){
+      const spec=ancientHero(ancientActor.heroId),saved=ancientField.read().hero;
+      const level=ancientLevel(saved),special=time>=(ancientActor.skillReady??0);
+      ancientActor.ready=time+1080;
+      ancientActor.castAt=time;ancientActor.special=special;
+      ancientActor.heading=[ancientTarget.x-ancientActor.x,ancientTarget.y-ancientActor.y];
+      if(special){ancientActor.skillReady=time+4600;notify({...ancientTarget},time,spec.skill,'#ffe2a2');}
+      const power=Math.round((9+level*3.6+(saved?.medal??0)*4)*(special?spec.power:1));
+      hurt(ancientTarget,power,time,'#efc873',{sourceUnit:ancientActor,origin:ancientActor,ancient:true,
+        resolved:true,magic:spec.range>4,strikeType:special?'holy':'blade'});
+      if(!ancientTarget.hp)ancientField.write(ancientActor.heroId,{xp:Math.max(3,ancientTarget.level),merit:1,loyalty:1});
+    }
     const local = active.filter(mob => distance(mob,hero)<30||mob.active||mob.ai.returning||mob.step);
     const occupied=new Set(local.filter(mob=>mob.hp).flatMap(mob=>
       [mob,...(mob.step?[mob.step]:[])].map(tile).map(point=>pointKey(point.x,point.y))));
@@ -897,6 +948,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
 
   function hurt(mob, loss, time, color, effect={}) {
     if(!mob.hp||mob.ai.returning)return;
+    if(effect.ancient&&(!ancientCanFight(mob)||ancientActor?.waiting))return;
     if(mob.localRival&&(sheltered(lastHero)||sheltered(positionAt(mob,time))))return;
     if(distance(positionAt(mob,time),mob.home)>monsterArenaRadius){beginReturn(mob,time);return;}
     if(effect.condition||effect.sourceUnit&&!effect.resolved)loss=Math.max(1,Math.round(loss*(1+skills.status(mob,'exposed',time))));
@@ -1031,6 +1083,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
 
   return {
     player, targets: population.targets, casts, hazards, impacts, feedback, skills, update,
+    get ancientActor(){return ancientActor?.visible&&ancientActor.hp?ancientActor:null;},
+    get ancientWaiting(){return Boolean(ancientActor?.waiting);},
     inviteLocalRival(hero,time){
       if(sandbox||!player.hp||safe(hero)||(!region.core||region.id==='core-harbor')||entry.some(unit=>unit.localRival&&unit.hp))return false;
       const neighbors=[[2,0],[0,2],[-2,0],[0,-2],[2,1],[1,2]];

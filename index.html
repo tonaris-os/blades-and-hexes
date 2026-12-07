@@ -16,7 +16,7 @@
 </head>
 <body>
   <h1 class="sr-only">萬神紀元：刃與咒</h1>
-  <button type="button" id="balance-version" class="balance-version" aria-label="版本 DEV 0.9，連點五次開啟測試面板">DEV 0.9</button>
+  <button type="button" id="balance-version" class="balance-version" aria-label="版本 1.0.0，連點五次開啟測試面板">1.0.0</button>
   <dialog id="balance-console" class="trade-dialog balance-dialog" aria-labelledby="balance-title">
     <header class="trade-heading"><div><p>PANTHEON: BLADES &amp; HEXES · 開發者工具</p><h2 id="balance-title">GM 測試沙盒</h2></div>
       <form method="dialog"><button aria-label="關閉 GM 測試沙盒">×</button></form></header>
@@ -203,6 +203,7 @@
       <button type="button" id="hud-settings-open" class="hud-icon" title="設定" aria-label="設定" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="gear" aria-hidden="true"></canvas></button>
       <button type="button" id="research-open" class="hud-icon" title="潮汐秘術研究所" aria-label="潮汐秘術研究所" aria-haspopup="dialog" hidden><canvas width="32" height="32" data-glyph="tome" aria-hidden="true"></canvas></button>
       <button type="button" id="auction-open" class="hud-icon" title="拍賣行" aria-label="拍賣行" aria-haspopup="dialog" hidden><canvas width="32" height="32" data-glyph="auction" aria-hidden="true"></canvas></button>
+      <button type="button" id="ancient-heroes-open" class="hud-icon" title="古代英雄" aria-label="古代英雄" aria-haspopup="dialog" hidden><canvas width="32" height="32" data-glyph="tome" aria-hidden="true"></canvas></button>
       <button type="button" id="combat-auto" class="hud-icon" title="AUTO 掛機" aria-label="自動攻擊" aria-pressed="false"><canvas width="32" height="32" data-glyph="swords" aria-hidden="true"></canvas><b>AUTO</b></button>
       </nav>
       <section id="combat-panel" class="combat-panel" aria-label="戰鬥" hidden>
@@ -566,6 +567,8 @@
           <button type="button" data-village-tab="rewards">戰利品</button>
           <button type="button" data-village-tab="diplomacy">外交</button>
           <button type="button" data-village-tab="market">市場</button>
+          <button type="button" data-village-tab="estate">領地產權</button>
+          <button type="button" data-village-tab="heroes">古代英雄</button>
           <button type="button" data-village-tab="academy">研究院</button>
           <button type="button" data-village-tab="finance">鑄幣</button>
           <button type="button" data-village-tab="forge">鐵匠舖</button>
@@ -581,6 +584,11 @@
         </div>
       </section>
     </div>
+  </dialog>
+  <dialog id="village-offline-report" aria-labelledby="village-report-title">
+    <h2 id="village-report-title">離線守城戰報</h2>
+    <p id="village-report-text"></p>
+    <form method="dialog"><button>確認</button></form>
   </dialog>
   <dialog id="loot-dialog" aria-labelledby="loot-title">
     <header class="loot-heading">
@@ -697,6 +705,7 @@
       <button type="button" data-auction-tab="browse">市場瀏覽</button>
       <button type="button" data-auction-tab="list">我要上架</button>
       <button type="button" data-auction-tab="history">交易紀錄</button>
+      <button type="button" id="auction-estate">領地產權交易</button>
     </nav>
     <p id="auction-feedback" class="trade-feedback" role="status"></p>
     <div id="auction-body" class="trade-body"></div>

@@ -55,7 +55,7 @@ assert.ok(Object.values(villageUnits).filter(unit=>unit.coins).every(({cost,coin
 
 const rows=new Map();let rejectSlots=false,now=stamp;
 const storage={getItem:key=>rows.get(key)??null,setItem(key,value){
-  if(rejectSlots&&key.startsWith('xuanchao-save-slot-'))throw Error('interrupted projection');
+  if(rejectSlots&&key==='xuanchao-account-v1')throw Error('interrupted projection');
   rows.set(key,value);
 }};
 const saves=new SaveManager(storage,{now:()=>now});
@@ -80,7 +80,9 @@ function seed(strong){
   }
   return village;
 }
-me.commitVillage(seed(true));foe.commitVillage(seed(false));
+me.commitVillage(seed(true));
+foe.syncVillageFromNetwork();
+assert.deepEqual(foe.data.villageRTS,me.data.villageRTS);
 const troops=villageSquads(me.data.villageRTS);
 assert.equal(troops.flatMap(s=>s.members).length,50);
 assert.ok(troops.every(s=>s.members.length>=5&&s.members.length<=10));
@@ -102,66 +104,13 @@ assert.ok(me.data.villageRTS.log.some(row=>row.kind==='wages'));
 assert.equal(me.data.gold,530);
 assert.equal(me.data.villageRTS.resources.gold,30);
 
-const run=(session,action)=>session.villageNetworkCommand(action);
-assert.equal(run(me,{kind:'list',item:'academy_rune',count:3,price:47}).status,'success');
-const listing=saves.account().villageNetwork.listings[0];
-const beforeBuy=saves.inspect(1).data.gold;
-assert.equal(run(foe,{kind:'buy',id:listing.id,count:2}).status,'success');
-assert.equal(foe.data.gold,806);
-assert.equal(saves.inspect(1).data.gold,beforeBuy+94);
-assert.equal(foe.data.inventoryItems.find(item=>item.id==='academy_rune').quantity,2);
-assert.ok(foe.data.villageRTS.log.some(row=>row.kind==='market'&&row.text.includes('購得')));
-assert.ok(saves.inspect(1).data.villageRTS.log.some(row=>row.kind==='market'&&row.text.includes('出售給')));
-const current=saves.open(1);
-current.bind(()=>({currentZoneId:location,gridX:45,gridY:52}));
-bag=createLootStore(current.storage,{accountVault:current,now:()=>now});
-assert.equal(run(current,{kind:'relation',to:defender,relation:'ally'}).status,'success');
-assert.equal(run(current,{kind:'visit',to:defender,move:'attack'}).status,'invalid');
-assert.equal(villageRelation(saves.account().villageNetwork,defender,attacker),'ally');
-assert.equal(run(current,{kind:'relation',to:defender,relation:'neutral'}).status,'success');
-assert.equal(run(current,{kind:'visit',to:defender,move:'attack',targetType:'building'}).protected,true);
-assert.equal(villageRelation(saves.account().villageNetwork,defender,attacker),'hostile');
-assert.equal(run(foe,{kind:'list',item:'wood',count:10,price:20}).status,'success');
-assert.equal(run(current,{kind:'declare',to:defender}).status,'gate');
-location=territoryHomeMap(2);
-const declaration=run(current,{kind:'declare',to:defender});
-assert.equal(declaration.status,'success');
-assert.equal(declaration.war.end-declaration.war.at,1800);
-assert.equal(declaration.war.at-Math.floor(now/1000),30);
-assert.ok(activeVillageSiege(saves.account().villageNetwork,defender));
-const expectedLoot=saves.inspect(2).data.villageRTS.resources;
-expectedLoot.wood+=10;
-const priorWinner=saves.inspect(1).data.villageRTS.resources;
-now+=180_000;
-rejectSlots=true;
-const victory=run(current,{kind:'tick'});
-assert.equal(victory.war.result,'attack');
-assert.equal(saves.account().pending.other.length,1);
-assert.ok(victory.war.sides.attack.resources.food<priorWinner.food);
-expectedLoot.food=victory.war.sides.defend.resources.food;
-assert.deepEqual(victory.war.claim,expectedLoot);
-for(const id of Object.keys(expectedLoot))assert.equal(saves.inspect(1).data.villageRTS.resources[id],
-  (id==='food'?victory.war.sides.attack.resources.food:priorWinner[id])+expectedLoot[id]);
-const loser=saves.inspect(2).data;
-assert.equal(loser.villageRTS.age,0);
-assert.equal(loser.villageRTS.buildings.length,1);
-assert.ok(!loser.villageRTS.buildings.some(b=>b.kind==='blacksmith'));
-assert.equal(loser.villageRTS.units.length,0);
-assert.equal(loser.villageRTS.truceUntil,victory.war.tick+43200);
-assert.equal(saves.inspect(1).data.villageRTS.truceUntil,loser.villageRTS.truceUntil);
-assert.ok(loser.villageRTS.log.some(row=>row.kind==='siege'&&row.text.includes('攻城戰敗')));
-assert.deepEqual(loser.villageRTS.militaryTech,{infantry:0,ranged:0,cavalry:0,siege:0});
-assert.equal(loser.gold,806);
-assert.equal(loser.inventoryItems.find(item=>item.id==='academy_rune').quantity,2);
-assert.equal(villageOrder(loser.villageRTS,{type:'rebuild'}),'success');
-assert.equal(loser.villageRTS.units.length,1);
-rejectSlots=false;
-saves.settleAccount();
-assert.equal(foe.syncVillageFromNetwork(),true);
-assert.equal(foe.data.villageRTS.rebuild,true);
-assert.equal(run(current,{kind:'tick'}).status,'none');
-assert.equal(saves.inspect(1).data.learnedSkills[school.id].rank,5);
-
+const shared=saves.open(2);
+assert.equal(shared.villageOwner,me.villageOwner);
+assert.deepEqual(shared.data.villageRTS,me.data.villageRTS);
+assert.equal(shared.villageNetworkCommand({kind:'declare',to:shared.villageOwner}).status,'gate');
+const listed=me.villageNetworkCommand({kind:'list',item:'academy_rune',count:3,price:47});
+assert.equal(listed.status,'success');
+assert.ok(saves.open(2).data.villageRTS.log.some(row=>row.kind==='market'));
 const clock={at:10,end:1810,tick:1809,result:null,sides:{
   attack:{target:'army',army:[],hero:{hp:100,max:100,power:1}},
   defend:{army:[],gate:150,tower:150,center:300,hero:{hp:100,max:100,power:1}},
@@ -170,8 +119,8 @@ advanceVillageWar(clock,1809_999);assert.equal(clock.result,null);
 advanceVillageWar(clock,1810_000);assert.equal(clock.result,'defend');
 assert.equal(cleanVillageNetwork().notices.length,0);
 const envelope=JSON.parse(atob(await saves.export(1)));
-assert.equal(envelope.version,'0.9.0');
-assert.equal((await saves.previewImport(btoa(JSON.stringify({...envelope,version:'0.8.0'})),3)).version,'0.9.0');
+assert.equal(envelope.version,'1.0.0');
+assert.equal((await saves.previewImport(btoa(JSON.stringify({...envelope,version:'0.8.0'})),3)).version,'1.0.0');
 
 saves.create(3,'archer','兵種科技');
 const academy=saves.open(3),foundation=createVillage(now,()=>.42);

@@ -1,4 +1,4 @@
-export const releaseVersion='0.9.0';
+export const releaseVersion='1.0.0';
 const hour=3_600_000, minute=60_000;
 export const vitalityCap=120;
 export const vitalityBonus=.30;

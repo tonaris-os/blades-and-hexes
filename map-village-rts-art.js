@@ -244,7 +244,7 @@ export class VillageScene{
       }
     }
     const allies=state.units.filter(u=>enemy?u.order==='expedition':u.order!=='expedition');
-    const opponents=enemy?campaign?.guards??[]:state.raid?.units??[];
+    const opponents=enemy?campaign?.guards??[]:[...(state.raid?.units??[]),...(state.wilds??[])];
     const visible=new Set([...allies,...opponents].map(unit=>unit.id));
     for(const id of this.motion.keys())if(!visible.has(id))this.motion.delete(id);
     for(const [units,hostile] of [[allies,false],[opponents,true]])for(const unit of units){
@@ -256,10 +256,10 @@ export class VillageScene{
         const trained=unit.kind!=='villager'&&villageUnits[unit.kind].building!=='enemy';
         const max=villageUnitStats(unit,unit.age??(hostile?campaign?villageCampaigns[campaign.site].age:0:state.age)).hp;
         if(trained||hostile||selected.units.has(unit.id)||unit.hp<max)life(c,x,y-30,unit.hp,max,21);
-        if(trained){
+        if(trained||unit.monsterLevel){
           c.save();c.font='bold 9px sans-serif';c.textAlign='center';c.lineWidth=2.5;
           c.strokeStyle='#171622';c.fillStyle=(unit.level??1)>1?'#ffe0a0':'#d8e1f0';
-          const label='Lv.'+(unit.level??1);
+          const label='Lv.'+(unit.monsterLevel??unit.level??1)+(unit.monsterLevel>=45?' 精英':trained&&unit.medal?' ★'.repeat(unit.medal):'');
           c.strokeText(label,x,y-34);c.fillText(label,x,y-34);c.restore();
         }
       },{type:hostile?'enemy':'unit',object:unit,radius:12});
@@ -274,6 +274,10 @@ export class VillageScene{
       paintHero(c,getHeroRole(avatar.role),x,y,{scale:.78,action,facing,time,reduced,appearance:avatar.appearance,
         frame,marker:false,fallen:avatar.hp<=0});
       life(c,x,y-66,avatar.hp,avatar.max??avatar.hp,43);
+      if(avatar.name){
+        c.save();c.font='bold 10px sans-serif';c.textAlign='center';c.fillStyle='#ffecaa';
+        c.fillText(avatar.name,x,y-72);c.restore();
+      }
     });
     rows.sort((a,b)=>a.y-b.y);
     for(const row of rows)row.draw(row.x,row.y);

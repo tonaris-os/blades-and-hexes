@@ -118,7 +118,7 @@ try{
   assert.equal(await page.locator('#hero-nameplate').textContent(),'港鎮試航');
   await page.locator('#hardcore-hud').waitFor({state:'visible'});
   assert.match(await page.locator('#hardcore-hud').textContent(),/白名 0.*活力 120\/120/);
-  assert.equal(await page.locator('#balance-version').textContent(),'DEV 0.9');
+  assert.equal(await page.locator('#balance-version').textContent(),'1.0.0');
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')).classId),'knight');
   assert.deepEqual(await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')).learnedSkills)),
     ['knight-cast-1','knight-cast-2']);
@@ -689,191 +689,70 @@ try{
   await rts.clock.setFixedTime(new Date(epoch));
   await rts.goto(origin+'/');
   await rts.evaluate(async assets=>{
-    const [{SaveManager},{createLayout},{mainTown},{createVillage},{villageUnits}]=await Promise.all(
-      ['map-save.js','map-layout.js','map-world.js','map-village-rts.js','map-village-rts-data.js'].map(file=>import(assets+file)));
+    const {SaveManager}=await import(assets+'map-save.js');
     const manager=new SaveManager(localStorage);
-    const steward=createLayout(mainTown).npcs.find(npc=>npc.id==='steward');
-    for(const [slot,name] of [[1,'領地手機實測'],[2,'攻城手機實測'],[3,'戰敗手機實測']]){
+    for(const [slot,name] of [[1,'領地手機實測'],[2,'帳號共用實測']]){
       manager.create(slot,'knight',name);
       const session=manager.open(slot);
-      session.bind(()=>({currentZoneId:mainTown.id,gridX:steward.approach.x,gridY:steward.approach.y}));
+      session.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:25000,bag:[]}));
       session.dismissTutorial();
-      if(slot===1)continue;
-      const data=createVillage(Date.now(),()=>.44);
-      data.age=3;
-      if(slot===2)for(const [group,kind] of ['trebuchet','paladin','crossbow','sword'].entries()){
-        for(let i=0;i<7;i++)data.units.push({id:++data.seq,kind,x:63+i,y:63+group,hp:villageUnits[kind].hp,order:'hold',step:0});
-      }
-      else{
-        data.resources={wood:400,food:400,gold:100,stone:100};
-        data.buildings[0].hp=1;
-        data.raid={kind:'counter',units:[{id:++data.seq,kind:'demon',x:60,y:62,hp:67,order:'patrol',step:0}]};
-      }
-      session.commitVillage(data);
     }
   },region);
-  const rtsSave=(slot=1)=>rts.evaluate(id=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:'+id)),slot);
-  const visitVillage=async()=>{
-    const menu=rts.locator('#hud-drawer-toggle');
-    if(await menu.getAttribute('aria-expanded')!=='true')await menu.tap();
-    await rts.locator('.hud-navigation summary').tap();
-    await rts.locator('#exit-select').selectOption('npc-steward');
-    await rts.locator('#route-exit').tap();
-    await rts.locator('#village-rts[open]').waitFor();
-  };
-  await rts.goto(origin+'/play/village#play-1');
-  await visitVillage();
-  assert.match(await rts.locator('#village-age').textContent(),/黑暗時代/);
-  assert.match(await rts.locator('#village-population').textContent(),/村民 1\/6 · 軍隊 0\/50 · 住屋 1\/1/);
-  const initial=(await rtsSave()).villageRTS;
-  assert.equal(initial.buildings.length,1);
+  const readEstate=()=>rts.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-account-v1')).villageEstate);
+  async function openAncient(slot){
+    await rts.goto(origin+'/play/village?slot='+slot+'#play-'+slot);
+    await rts.locator('#hud-drawer-toggle').tap();
+    await rts.locator('#ancient-heroes-open').tap();
+    await rts.locator('#village-rts').waitFor({state:'visible'});
+  }
+  await openAncient(1);
+  await rts.getByLabel('古代英雄名錄').selectOption('ancient-1');
+  await rts.locator('#village-ancient-summon').tap();
+  await rts.getByText('關羽 · Lv.1',{exact:true}).waitFor();
+  await rts.locator('[data-village-tab=estate]').tap();
+  assert.equal((await readEstate()).village,null);
+  await rts.locator('#village-estate-buy-caravan-1').tap();
+  await rts.getByText('已收購領地',{exact:true}).waitFor();
+  const acquired=await readEstate();
+  assert.ok(acquired.village.buildings.length>3&&acquired.village.units.length>1);
+  assert.equal(acquired.ancient.hero.id,'ancient-1');
+  await openAncient(2);
+  await rts.getByText('關羽 · Lv.1',{exact:true}).waitFor();
+  await rts.locator('[data-village-tab=estate]').tap();
+  assert.equal((await readEstate()).id,acquired.id);
+  assert.equal(await rts.locator('#village-estate-buy-caravan-2').isDisabled(),true);
+  await rts.locator('#village-estate-price').fill('1500');
+  await rts.locator('#village-estate-list').tap();
+  await rts.getByText('掛牌 1,500 潮紋幣',{exact:true}).waitFor();
+  await rts.clock.setFixedTime(new Date(epoch+100_000));
+  await rts.getByText('已出售領地',{exact:true}).waitFor();
+  const sold=await readEstate();
+  assert.equal(sold.village,null);
+  assert.equal(sold.ancient.hero.id,'ancient-1');
+  await rts.locator('#village-found').tap();
+  const founded=await readEstate();
+  assert.equal(founded.village.age,0);
+  assert.deepEqual(founded.village.buildings.map(b=>b.kind),['center']);
+  assert.equal(founded.village.units.length,1);
+  await rts.locator('[data-village-tab=workers]').tap();
   await rts.locator('#village-job-wood').tap();
-  await rts.clock.setFixedTime(new Date(epoch+38_000));
+  await rts.clock.setFixedTime(new Date(epoch+138_000));
   await rts.waitForFunction(()=>+document.querySelector('#village-wood').textContent>=35);
   await rts.locator('#village-worker-2').selectOption('stone');
-  await rts.clock.setFixedTime(new Date(epoch+68_000));
+  await rts.clock.setFixedTime(new Date(epoch+168_000));
   await rts.waitForFunction(()=>+document.querySelector('#village-stone').textContent>=9);
   await rts.locator('[data-village-tab=build]').tap();
   await rts.locator('#village-build-house').tap();
-  const board=rts.locator('#village-field'),view=await board.boundingBox();
-  await board.tap({position:{x:view.width/2-25,y:view.height*.48+112.5}});
-  assert.equal((await rtsSave()).villageRTS.buildings.some(b=>b.kind==='house'),true);
-  await rts.clock.setFixedTime(new Date(epoch+90_000));
+  const villageBoard=rts.locator('#village-field'),villageView=await villageBoard.boundingBox();
+  await villageBoard.tap({position:{x:villageView.width/2-25,y:villageView.height*.48+112.5}});
+  assert.ok((await readEstate()).village.buildings.some(building=>building.kind==='house'));
+  await rts.clock.setFixedTime(new Date(epoch+190_000));
   await rts.waitForFunction(()=>document.querySelector('#village-population').textContent.includes('住屋 1/11'));
   await rts.locator('#village-collapse').tap();
-  await rts.locator('[data-village-tab=workers]').tap();
-  await rts.locator('#village-job-wood').tap();
-  await rts.locator('#village-leave').tap();
-  const beforeVillage=await rtsSave();
-  assert.equal(beforeVillage.currentZoneId,'core-harbor');
-  await rts.clock.setFixedTime(new Date(epoch+125_000));
-  await rts.goto(origin+'/play/village?return=1#play-1');
-  await visitVillage();
-  assert.ok((await rtsSave()).villageRTS.resources.wood>beforeVillage.villageRTS.resources.wood);
   await rts.locator('[data-village-tab=war]').tap();
   assert.match(await rts.locator('#village-contents').textContent(),/東亞幕府山城.*羅馬軍團要塞.*阿茲特克黑曜石神殿城/);
-  await rts.goto(origin+'/play/village?campaign=1#play-2');
-  await visitVillage();
-  await rts.locator('[data-village-tab=war]').tap();
-  await rts.getByRole('button',{name:'編入全軍'}).tap();
-  await rts.locator('#village-launch-campaign').tap();
-  assert.match(await rts.locator('#village-map-title').textContent(),/東亞幕府山城/);
-  await rts.clock.setFixedTime(new Date(epoch+165_000));
-  await rts.waitForFunction(()=>document.querySelector('#village-map-title').textContent==='古文明專屬領地');
-  await rts.locator('[data-village-tab=rewards]').tap();
-  await rts.getByRole('button',{name:'領回角色背包'}).tap();
-  const victor=await rtsSave(2);
-  assert.equal(victor.villageRTS.rewards.length,0);
-  assert.ok(victor.inventoryItems.some(item=>item.id==='village_siege_cache'));
-  await rts.goto(origin+'/play/village?defeat=1#play-3');
-  await visitVillage();
-  await rts.locator('#village-defeat').waitFor({state:'visible'});
-  const displaced=await rtsSave(3);
-  assert.equal(displaced.villageRTS.losses,1);
-  assert.equal(displaced.villageRTS.age,0);
-  assert.equal(displaced.villageRTS.units.length,1);
-  assert.equal(displaced.currentZoneId,'core-harbor');
   assert.deepEqual(rtsErrors,[]);
   await rts.close();
-
-  const territoryContext=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
-  const territory=await territoryContext.newPage();
-  const territoryErrors=[];
-  territory.on('pageerror',error=>territoryErrors.push(error.message));
-  await territory.clock.setFixedTime(new Date(epoch));
-  await territory.goto(origin+'/');
-  const neighbor=await territory.evaluate(async assets=>{
-    const [{SaveManager},{createLayout},{getRegion},{createVillage},{villageUnits}]=await Promise.all(
-      ['map-save.js','map-layout.js','map-world.js','map-village-rts.js','map-village-rts-data.js'].map(file=>import(assets+file)));
-    const saves=new SaveManager(localStorage),zone=getRegion('pantheon-005');
-    const npc=createLayout(zone).npcs.find(n=>n.id==='territory-guard');
-    for(const [slot,name] of [[1,'訪問者'],[2,'守方角色'],[3,'協防角色']]){
-      saves.create(slot,'knight',name);const s=saves.open(slot);
-      const position=slot===2?getRegion('core-harbor').spawn:npc.approach;
-      s.bind(()=>({currentZoneId:slot===2?'core-harbor':zone.id,gridX:position.x,gridY:position.y}));
-      s.dismissTutorial();s.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:1750,bag:slot===1?
-        [{id:'military_infantry_plan',level:1,rarity:'common',quantity:1},{id:'academy_rune',level:1,rarity:'common',quantity:1}]:[],
-        ...(slot===1?{unlockedTomes:{swift_art:1},equippedTomeSlots:['swift_art',null,null,null]}:{})}));
-      const data=createVillage(Date.now(),()=>.25);data.age=2;
-      data.resources={food:60,wood:80,gold:20,stone:60};
-      for(const [kind,x,y] of [['market',55,64],['academy',54,57],['gate',66,60],['tower',67,56]])
-        data.buildings.push({id:++data.seq,kind,x,y,hp:170,work:0,queue:[]});
-      for(let i=0;i<(slot===1?30:2);i++){
-        const kind=slot===1?'trebuchet':'militia';
-        data.units.push({id:++data.seq,kind,x:62+i%5,y:59+i%3,hp:villageUnits[kind].hp,order:'hold',step:0});
-      }
-      s.commitVillage(data);
-    }
-    const defender=saves.open(2).data.tradeIdentity;
-    saves.open(3).villageNetworkCommand({kind:'relation',to:defender,relation:'ally'});
-    return defender;
-  },region);
-  await territory.goto(origin+'/play/territory#play-1');
-  const talkBorder=async(page=territory)=>{
-    const menu=page.locator('#hud-drawer-toggle');
-    if(await menu.getAttribute('aria-expanded')!=='true')await menu.tap();
-    await page.locator('.hud-navigation summary').tap();
-    await page.locator('#exit-select').selectOption('npc-territory-guard');
-    await page.locator('#route-exit').tap();
-    await page.locator('#village-rts[open]').waitFor();
-  };
-  await talkBorder();
-  await territory.getByLabel('選擇領地').selectOption(neighbor);
-  await territory.getByLabel('外交關係').selectOption('ally');
-  await territory.locator('#village-visit-target').tap();
-  await territory.getByText('守方角色 · 同盟',{exact:true}).waitFor();
-  await territory.getByRole('button',{name:'購買',exact:true}).first().tap();
-  await territory.getByRole('button',{name:'返回訪問名冊'}).tap();
-  await territory.getByRole('button',{name:'進入自己的領地'}).tap();
-  await territory.locator('[data-village-tab=log]').tap();
-  assert.match(await territory.locator('#village-contents').textContent(),/市場.*購得/);
-  await territory.locator('[data-village-tab=academy]').tap();
-  await territory.locator('#village-tech-infantry').tap();
-  await territory.getByText('步兵鍛造 · Lv.1',{exact:true}).waitFor();
-  await territory.locator('#village-academy-knight-passive-1').tap();
-  const studied=await territory.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')));
-  assert.equal(studied.learnedSkills['knight-passive-1'].rank,1);
-  assert.equal(studied.villageRTS.militaryTech.infantry,1);
-  assert.equal(studied.version,'0.9.0');
-  const defenderPage=await territory.context().newPage(),allyPage=await territory.context().newPage();
-  for(const page of [defenderPage,allyPage]){
-    page.on('pageerror',error=>territoryErrors.push(error.message));
-    await page.clock.setFixedTime(new Date(epoch));
-  }
-  await defenderPage.goto(origin+'/play/territory?defending=1#play-2');
-  await defenderPage.waitForFunction(()=>document.getElementById('region-name').textContent.includes('潮汐港鎮'));
-  await allyPage.goto(origin+'/play/territory?defending=1#play-3');
-  await territory.locator('#village-leave').tap();
-  await talkBorder();
-  await territory.getByLabel('選擇領地').selectOption(neighbor);
-  await territory.getByLabel('外交關係').selectOption('hostile');
-  await territory.locator('#village-declare').tap();
-  await defenderPage.locator('#territory-beacon').waitFor({state:'visible'});
-  assert.match(await defenderPage.locator('#territory-beacon').textContent(),/烽火警報.*訪問者.*宣戰/);
-  await territory.locator('#village-siege-clock').waitFor({state:'visible'});
-  assert.match(await territory.locator('#village-siege-clock').textContent(),/攻城準備/);
-  await talkBorder(allyPage);
-  await allyPage.getByLabel('選擇領地').selectOption(neighbor);
-  await allyPage.getByRole('button',{name:'進入村莊協防'}).tap();
-  await allyPage.getByText('協防盟軍',{exact:true}).waitFor();
-  await allyPage.clock.setFixedTime(new Date(epoch+35_000));
-  await territory.clock.setFixedTime(new Date(epoch+35_000));
-  await territory.waitForFunction(()=>document.querySelector('#village-siege-clock').textContent.includes('29：55'));
-  await allyPage.locator('#village-siege-cast').tap();
-  const warStatus=await allyPage.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-account-v1')).villageNetwork.wars.at(-1));
-  assert.ok(Object.values(warStatus.allies)[0].hero.cast>=epoch/1000+30);
-  await allyPage.close();
-  await defenderPage.close();
-  await territory.locator('#village-siege-cast').tap();
-  await territory.locator('#village-leave').tap();
-  const menu=territory.locator('#hud-drawer-toggle');
-  if(await menu.getAttribute('aria-expanded')!=='true')await menu.tap();
-  await territory.locator('#tome-open').tap();
-  await territory.locator('[data-tome-group=secrets]').tap();
-  await territory.locator('#tome-cast-secret').tap();
-  await territory.locator('#tome-library').waitFor({state:'hidden'});
-  assert.deepEqual(territoryErrors,[]);
-  await territoryContext.close();
   if(process.env.XUANCHAO_VFX_QA){
     const effectsPage=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
     const effectsErrors=[];

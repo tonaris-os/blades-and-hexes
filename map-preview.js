@@ -555,6 +555,12 @@ const village=mountVillageRTS({session:slotSession,loot,announce:announceCarriag
   },
   exit:requestFrame,
 });
+byId('ancient-heroes-open').hidden=!slotSession;
+byId('ancient-heroes-open').addEventListener('click',()=>village.openHeroes());
+byId('auction-estate').hidden=!slotSession;
+byId('auction-estate').addEventListener('click',()=>{
+  byId('auction-dialog').close();village.openEstate();
+});
 const carriageHud=byId('carriage-hud'), carriageHp=byId('carriage-hp'), carriageNotice=byId('carriage-notice');
 const carriageStage=scene.closest('.game');
 const discountTransport=fee=>discountedFare(fee,activeResearch.fare);
@@ -848,6 +854,9 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
         flushCharacter();
       },
       onDeath:recordDeath,
+      ancientField:slotSession&&!sandbox?{read:()=>slotSession.ancient,write:(id,change)=>{
+        try{return slotSession.ancientBattle(id,change);}catch{return false;}
+      }}:null,
       alliesAt:()=>carriage.ally?[carriage.ally]:[],initialHp:vitals?Math.floor(vitals.hp):undefined,initialMp:vitals?.mp,onLevel(){gameAudio.play('level',300);flushCharacter();},
       sandbox:sandbox?.options(entering)});
   byId('bounty-open').hidden=Boolean(sandbox);
@@ -1417,6 +1426,11 @@ function drawScene(now) {
       const [sx,sy]=battleProject(ally.x,ally.y);
       if(!core||intersectsViewport(sx,sy,w,h,{side:40,above:80,below:16}))foreground.push({sx,sy,ally});
     }
+    const companion=riding?null:combat.ancientActor;
+    if(companion){
+      const [sx,sy]=battleProject(companion.x,companion.y);
+      if(intersectsViewport(sx,sy,w,h,{side:44,above:94,below:10}))foreground.push({sx,sy,companion});
+    }
     for (const mob of combat.units) {
       if(!mob.hp&&!combat.feedback.pose(mob,now,reducedMotion.matches)?.flash)continue;
       const position = positionAt(mob, now);
@@ -1492,6 +1506,15 @@ function drawScene(now) {
         time:now,reduced:reducedMotion.matches,fallen:(combat?.player.hp??townVitals?.hp)===0});
       if(combat?.player.hp)vfx?.paintSustained(ctx,supportState,node.sx,node.sy,heroFacing,now);
       if(combat?.skills.afflictions.protectedBy(now).length)paintProtection(ctx,node.sx,node.sy,now);
+      continue;
+    }
+    if(node.companion){
+      const ally=node.companion,age=now-(ally.castAt??-Infinity);
+      const action=age<470?ally.special?'skill':'attack':ally.moving?'walk':'idle';
+      paintHero(ctx,getHeroRole(ally.role),node.sx,node.sy,{action,frame:heroMotionFrame(action,age<470?age:now,action==='walk'?520:470),
+        facing:ally.heading?heroHeadingOf(...ally.heading):8,scale:.91,time:now,marker:false,hit:combat.feedback.pose(ally,now)});
+      ctx.save();ctx.font='11px sans-serif';ctx.textAlign='center';ctx.fillStyle='#ffeca7';
+      ctx.fillText(ally.name,node.sx,node.sy-70);ctx.restore();
       continue;
     }
     if (node.ally) {

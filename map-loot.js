@@ -740,15 +740,25 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       });
     },
     openEpicCache(role){return openEquipmentCache(role,'epic','epic_cache');},
-    openVillageCache(role){return openEquipmentCache(role,'rare','village_siege_cache');},
+    openVillageCache(role,id='village_siege_cache'){
+      return lootItems[id]?.effect==='village_cache'?openEquipmentCache(role,'rare',id):{status:'invalid'};
+    },
     claimVillageReward(id){
       const reward=accountVault?.data.villageRTS?.rewards.find(row=>row.id===id);
       if(!reward||!accountVault.commitVillageReward)return {status:'invalid'};
       return changeMarket(draft=>{
-        grantItem(draft.bag,'village_siege_cache',1);
+        grantItem(draft.bag,reward.site==='defense'?'village_defense_cache':'village_siege_cache',1);
         grantItem(draft.bag,'enchant_dust',6);
         return {status:'success'};
       },next=>accountVault.commitVillageReward(next,id));
+    },
+    claimVillageHunt(){
+      const stash=accountVault?.data.villageRTS?.huntLoot;
+      if(!stash||!Object.keys(stash).length||!accountVault.commitVillageHunt)return {status:'invalid'};
+      return changeMarket(draft=>{
+        for(const [id,quantity] of Object.entries(stash))grantItem(draft.bag,id,quantity);
+        return {status:'success'};
+      },next=>accountVault.commitVillageHunt(next,stash));
     },
     reforgeGear(uid,locked){
       return changeMarket(draft=>{

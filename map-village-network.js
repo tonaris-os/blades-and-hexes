@@ -5,11 +5,12 @@ import { resourceNames,villageBuildings,villageUnits } from './map-village-rts-d
 import { forgeCores,forgeMaterialIds,mitigateMythicPvp,pvpRetaliation } from './map-equipment-system.js';
 import { lootItems } from './map-loot-catalog.js';
 import { spendItems } from './map-economy.js';
+import { cleanSoldierHonor,changeSoldierLoyalty,earnSoldierMerit,tickSoldierLoyalty,soldierDeserts } from './map-village-honor.js';
 
 export const siegeDuration=1800, siegePreparation=30;
 export const relations={ally:'同盟',neutral:'中立',hostile:'敵對'};
 const names=['銀楓商隊','鳴砂戍團','玄羽寨主'];
-const peerIds=names.map((_,i)=>'caravan-'+(i+1));
+const peerIds=[...names.map((_,i)=>'caravan-'+(i+1)),'estate-caravan'];
 const military=village=>village.units.filter(u=>u.kind!=='villager'&&u.order!=='expedition'&&u.hp>0);
 const blank=()=>({food:0,wood:0,gold:0,stone:0});
 const validOwner=id=>typeof id==='string'&&/^[a-z0-9-]{1,80}$/.test(id);
@@ -27,7 +28,11 @@ export function cleanVillageNetwork(raw={}){
   return {seq:Number.isSafeInteger(raw?.seq)?Math.max(0,raw.seq):0,
     relations:Object.fromEntries(Object.entries(raw?.relations??{}).filter(([id,relation])=>
       id.split(':').length===2&&id.split(':').every(validOwner)&&Object.hasOwn(relations,relation)).slice(-100)),
-    peers:Object.fromEntries(peerIds.filter(id=>raw?.peers?.[id]?.village).map(id=>[id,raw.peers[id]])),
+    peers:Object.fromEntries(peerIds.filter(id=>raw?.peers&&Object.hasOwn(raw.peers,id)).map(id=>[id,raw.peers[id]])),
+    estateListings:Object.fromEntries(Object.entries(raw?.estateListings??{}).filter(([id,row])=>
+      validOwner(id)&&row&&validAmount(row.price)&&Number.isSafeInteger(row.at)).slice(-20)),
+    estateSales:list(raw?.estateSales).filter(row=>row&&validOwner(row.seller)&&validOwner(row.buyer)&&
+      validAmount(row.price)&&Number.isSafeInteger(row.at)&&Number.isSafeInteger(row.tax)).slice(-20),
     listings:list(raw?.listings).filter(row=>row&&validOwner(row.seller)&&knownCommodity(row.kind)&&validAmount(row.count)&&
       validAmount(row.price)&&validAmount(row.id)).slice(-75),
     caravanSales:raw?.caravanSales&&Number.isSafeInteger(raw.caravanSales.day)?
@@ -62,8 +67,10 @@ export function localVillageActors(network,local,now){
   const actors=new Map(local.map(row=>[row.id,row]));
   for(const [i,id] of peerIds.entries()){
     const saved=network.peers[id];
-    actors.set(id,{id,name:names[i],zone:territoryHomeMap(i+2),role:['knight','archer','samurai'][i],level:18+i*10,
-      village:structuredClone(saved?.village??peerVillage(id,now)),wallet:saved?.wallet??2000,bag:structuredClone(saved?.bag??[]),peer:true});
+    const defaultVillage=i===3?null:peerVillage(id,now);
+    actors.set(id,{id,name:names[i]??'萬國地產商隊',zone:territoryHomeMap(Math.min(4,i+2)),role:['knight','archer','samurai'][i]??'knight',level:18+i*10,
+      village:structuredClone(saved?saved.village:defaultVillage),wallet:saved?.wallet??2000,
+      estateFunds:saved?.estateFunds??(i===3?10_000_000:0),bag:structuredClone(saved?.bag??[]),peer:true});
   }
   return actors;
 }
@@ -115,7 +122,8 @@ function makeSide(actor){
   const village=actor.village;
   const defenses=kind=>village.buildings.filter(b=>b.kind===kind&&!b.work).reduce((sum,b)=>sum+b.hp,0);
   const gate=defenses('gate')+Math.floor(defenses('wall')*.28),tower=defenses('tower');
-  return {army:military(village).map(({id,hp,kind,level,combatAt})=>({id,hp,kind,level,combatAt})),age:village.age,
+  return {army:military(village).map(unit=>({...cleanSoldierHonor(unit),id:unit.id,hp:unit.hp,
+    kind:unit.kind,level:unit.level,combatAt:unit.combatAt})),age:village.age,
     hero:makeHero(actor),resources:{food:village.resources.food},rationTicks:village.rationTicks??0,
     gate,tower,gateMax:gate,towerMax:tower,
     center:village.buildings.find(b=>b.kind==='center').hp,last:0,target:'army'};
@@ -131,6 +139,7 @@ function damageArmy(source,target,power,second){
     const hit=Math.min(u.hp,remainder*incoming);
     u.combatAt=second;
     u.hp-=hit;remainder-=hit/incoming;
+    if(soldierDeserts(u,villageUnitStats(u,target.age).hp,second))u.hp=0;
     if(u.hp<=.00001){u.hp=0;line.shift();}
   }
   // Heroes can still contest once their formations are depleted.
@@ -139,7 +148,8 @@ function damageArmy(source,target,power,second){
 }
 const armyDps=(side,other)=>{
   const family=villageUnits[other.army.find(u=>u.hp>0)?.kind]?.family;
-  return side.army.reduce((p,u)=>u.hp>0?p+villageUnitStats(u).attack*(family&&villageUnits[u.kind].counter===family?1.65:1):p,0)*
+  return side.army.reduce((p,u)=>u.hp>0?p+villageUnitStats(u).attack*(family&&villageUnits[u.kind].counter===family?1.65:1)*
+    (1+villageUnitStats(u).critical*.5):p,0)*
     villageMorale(side.resources?.food>0).attack;
 };
 const siegeDps=side=>side.army.reduce((p,u)=>u.hp>0?p+(villageUnits[u.kind].buildingPower??0)*villageUnitStats(u).attack:p,0)*
@@ -183,6 +193,7 @@ export function advanceVillageWar(war,now){
     for(const side of [attack,defend]){
       const army=side.army.filter(u=>u.hp>0);
       const fed=side.resources&&consumeVillageRations(side,army.length);
+      for(const soldier of army)tickSoldierLoyalty(soldier,fed,war.tick);
       if(war.tick<=war.at)for(const soldier of army)recoverVillageTroop(soldier,side.age,war.tick,fed);
     }
     if(war.tick<=war.at)continue;
@@ -193,7 +204,10 @@ export function advanceVillageWar(war,now){
     const stage=defend.gate>0?'gate':defend.tower>0?'tower':'center';
     const siege=siegeDps(attack);
     if(attack.target!=='army'||!defend.army.some(u=>u.hp>0)){
+      const prior=defend[stage];
       defend[stage]=Math.max(0,defend[stage]-(siege+(stage==='center'?pressure*.25+heroPower(attack.hero)*.18:0))*.018);
+      if(prior>0&&defend[stage]===0)
+        for(const soldier of defend.army)if(soldier.hp>0)changeSoldierLoyalty(soldier,-5);
     }
     damageArmy(attack,defend,(pressure+heroPower(attack.hero)*.6)*(defend.gate>0?.018:.06)*(attack.target==='army'?1:.48),war.tick);
     damageArmy(defend,attack,(response+heroPower(defend.hero)*.7+Math.min(90,defend.tower*.12))*(defend.gate>0?.056:.062),war.tick);
@@ -244,7 +258,11 @@ function settleWar(network,actors,war,changed){
   const troops=new Map(won.army.map(u=>[u.id,u]));
   winner.village.units=winner.village.units.flatMap(u=>{
     const fought=troops.get(u.id);
-    return !fought?[u]:fought.hp>0?[{...u,hp:Math.ceil(fought.hp),order:'patrol',combatAt:war.tick}]:[];
+    if(!fought)return [u];
+    if(fought.hp<=0)return [];
+    const survivor={...u,...cleanSoldierHonor(fought),hp:Math.ceil(fought.hp),order:'patrol',combatAt:war.tick};
+    changeSoldierLoyalty(survivor,6);earnSoldierMerit(survivor,8);
+    return [survivor];
   });
   if(war.result==='defend'){
     const center=winner.village.buildings.find(b=>b.kind==='center');
@@ -458,4 +476,4 @@ export function applyVillageNetwork(network,actors,self,action,now,zone){
   return fail('invalid');
 }
 
-function actorCaravan(actors,stamp){return actors.get(peerIds[Math.floor(stamp/45)%peerIds.length]);}
+function actorCaravan(actors,stamp){return actors.get(peerIds[Math.floor(stamp/45)%names.length]);}
