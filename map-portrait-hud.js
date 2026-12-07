@@ -14,7 +14,7 @@ export function deckGesture(dx,dy){
 const scoutStatNames={str:'力量',vit:'體質',agi:'敏捷',dex:'靈巧',int:'智力',spi:'精神'};
 const scoutNumber=new Intl.NumberFormat('zh-TW');
 const scoutPercent=new Intl.NumberFormat('zh-TW',{style:'percent',maximumFractionDigits:2});
-export function mountTargetBar(root,{drops=()=>[]}={}){
+export function mountTargetBar(root,{drops=()=>[],navigate}={}){
   const button=root.querySelector('#combat-target-toggle');
   if(!button)return null;
   const hp=root.querySelector('#combat-target-hp'), name=root.querySelector('#combat-target-name');
@@ -90,6 +90,11 @@ export function mountTargetBar(root,{drops=()=>[]}={}){
     if(!suppress)show(details.hidden);
   });
   root.querySelector('#combat-scout-close').addEventListener('click',()=>{show(false);button.focus();});
+  const route=root.querySelector('#combat-scout-route');
+  if(route){
+    route.hidden=!navigate;
+    route.addEventListener('click',()=>{if(current&&navigate){show(false);navigate(current);}});
+  }
   document.addEventListener('pointerdown',event=>{if(!root.contains(event.target)&&!details.hidden)show(false);});
   addEventListener('keydown',event=>{if(event.key==='Escape'&&!details.hidden){show(false);button.focus();}});
   addEventListener('blur',cancel);
@@ -112,7 +117,7 @@ export function mountPortraitHud(game,{useSupply,modeChanged,paintSkill,changed}
   const drawerToggle=byId('hud-drawer-toggle'), collapse=byId('combat-deck-collapse'), page=byId('combat-deck-page');
   const attack=byId('combat-attack'), swapTarget=byId('combat-target-switch');
   const potions=game.querySelector('.combat-potions'), auto=byId('combat-auto');
-  const drawers=['village-open','atlas-toggle','route-exit','quest-open','bounty-open','gear-open','tome-open','bookmark-open',
+  const drawers=['village-open','atlas-toggle','route-exit','adventure-guide-open','quest-open','bounty-open','gear-open','tome-open','bookmark-open',
     'grand-roster','research-open','auction-open','ancient-heroes-open','hud-settings-open','combat-rest','local-rival','capital-overview','worker-roster'];
   if(!game.closest('.workspace').hidden)drawers.push('balance-version');
   const moves=drawers.flatMap(id=>{

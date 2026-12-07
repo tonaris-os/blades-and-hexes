@@ -2,6 +2,7 @@ import { additive,crescentRibbon,drawSprite,energyTail } from './map-vfx-drawing
 import { getHeroPaletteCel,heroWeaponLight,paintHeroRim } from './map-hero-palette.js';
 import { mythicLightStyle } from './map-equipment-appearance.js';
 import { paintMythicAir,paintMythicGround } from './map-mythic-art.js';
+import { knightMountPose,paintRageAdornment } from './map-rage-art.js';
 
 let original, summoned;
 const fullTurn = Math.PI * 2;
@@ -89,6 +90,22 @@ function paintNinjaDoubles(ctx,sprite,size,action,frame,time,opacity,reduced){
   }
 }
 
+// Near-side shield contours in the authored idle, walk and swing cels.
+const knightShields=[
+  [[76,43],[89,39],[91,55],[89,71],[85,86],[79,79],[76,65]],
+  [[77,42],[89,38],[91,55],[88,74],[85,84],[80,78],[77,62]],
+  [[78,42],[91,38],[93,52],[91,68],[87,87],[82,81],[78,67]],
+];
+
+function clipKnightShield(ctx,column,size){
+  ctx.beginPath();
+  for(const [index,[x,y]] of knightShields[column].entries()){
+    const dx=(x-72)*size,dy=(y-100)*size;
+    if(index===0)ctx.moveTo(dx,dy);else ctx.lineTo(dx,dy);
+  }
+  ctx.closePath();ctx.clip();
+}
+
 export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame = 0, scale = 1, fallen = false, marker = true, shadow = true, pose, hit, emerge=1, gait, opacity=1, appearance, rage=null, rageStrength=1, rageFrame=frame, time=0, reduced=false, mythicEffects=true, mythicGround=true, rageEffects=true } = {}) {
   const pet = role.id === 'jiangshi';
   const sheet=pet?summoned:original;
@@ -102,6 +119,9 @@ export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame 
   const route=!pet&&!fallen?appearance?.polymorph?.route:null;
   const mythic=route?(appearance.mythicLight??mythicLightStyle(role,route)):null;
   const size=(pet?1.44:.93)*scale;
+  const intensity=!pet&&!fallen&&rage?Math.max(0,Math.min(1,rageStrength)):0;
+  const mount=intensity&&rageEffects&&role.id==='knight'?knightMountPose(facing,action,time,reduced):null;
+  const mountRender=mount?{facing,reduced,action,frame:rageFrame,scale,mount}:null;
   ctx.save();
   ctx.translate(x, y);
   if(mythic&&mythicEffects&&mythicGround)paintMythicGround(ctx,0,0,mythic,time,scale,reduced);
@@ -128,15 +148,25 @@ export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame 
     ctx.beginPath();ctx.rect(-100,-120,200,122);ctx.clip();
     ctx.translate(0,Math.max(0,1-emerge)*61*scale);
   }
-  const bob=fallen?0:(gait?.bob??0)*scale;
-  ctx.translate((pose?.offsetX??0)+(hit?.x??0),(pose?.offsetY??0)+(hit?.y??0)-bob);
-  const intensity=!pet&&!fallen&&rage?Math.max(0,Math.min(1,rageStrength)):0;
-  if(intensity&&rageEffects&&role.id==='knight')ctx.translate(0,-24*scale*intensity);
+  if(mount){
+    ctx.save();ctx.globalAlpha*=intensity;
+    paintRageAdornment(ctx,rage,0,0,time,{...mountRender,layer:'back'});
+    ctx.restore();
+  }
+  const bob=fallen||mount?0:(gait?.bob??0)*scale;
+  const actorX=(pose?.offsetX??0)+(hit?.x??0)+(mount?.riderX??0)*scale;
+  const actorY=mount?mount.riderY*scale:(pose?.offsetY??0)+(hit?.y??0)-bob;
+  if(mount)ctx.save();
+  ctx.translate(actorX,actorY);
   if(intensity&&rageEffects&&role.id==='mage')ctx.translate(0,-(3+(reduced?0:Math.sin(time/450)*1.5))*scale*intensity);
   ctx.globalAlpha*=opacity;
   if(!reduced&&mythic&&mythicEffects&&action==='walk')
     paintMythicTrail(ctx,role,appearance,route,facing,frame,size,scale,time);
   if(source.mirror)ctx.scale(-1,1);
+  if(mount){
+    // Mask the boots and only the bottom of the greaves; the cel remains undistorted.
+    ctx.beginPath();ctx.rect(-82*size,-110*size,164*size,194*size);ctx.clip();
+  }
   ctx.imageSmoothingEnabled=true;
   const palette=pet?null:getHeroPaletteCel(sheet,role,source.column,appearance,route);
   const awakened=intensity?getHeroPaletteCel(sheet,role,source.column,appearance,route,rage):null;
@@ -152,6 +182,22 @@ export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame 
   const gearTint=awakened?null:palette?.image;
   drawSprite(ctx,gearTint??sheet,hit?.flash,gearTint?0:source.column*width,gearTint?0:row*height,
     width,height,-width*size/2,-anchor*size,width*size,height*size);
+  if(mount){
+    ctx.restore();
+    ctx.save();ctx.globalAlpha*=intensity;
+    paintRageAdornment(ctx,rage,0,0,time,{...mountRender,layer:'front'});
+    ctx.restore();
+    if(source.column<3){
+      // In the forward-facing cels the knight's own shield is nearest the camera.
+      ctx.save();ctx.translate(actorX,actorY);
+      if(source.mirror)ctx.scale(-1,1);
+      ctx.globalAlpha*=opacity;
+      clipKnightShield(ctx,source.column,size);
+      drawSprite(ctx,sheet,hit?.flash,source.column*width,row*height,width,height,
+        -width*size/2,-anchor*size,width*size,height*size);
+      ctx.restore();
+    }
+  }
   ctx.restore();
 }
 

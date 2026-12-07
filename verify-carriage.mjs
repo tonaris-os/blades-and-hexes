@@ -5,7 +5,7 @@ import { boardingRule,branchEntries,departureAt,transportModes,transportStops,ve
 import { getRegion,mainTown } from './map-world.js';
 import { createLayout } from './map-layout.js';
 import { findPath } from './map-path.js';
-import { routeThroughPortals,ReturnChannel,transportNavigation } from './map-zone-manager.js';
+import { routeThroughPortals,ReturnChannel,transportNavigation,planAutoNavigation } from './map-zone-manager.js';
 import { worldMapId } from './map-world-regions.js';
 import { createLootStore,rollLoot } from './map-loot.js';
 import { SaveManager } from './map-save.js';
@@ -29,6 +29,15 @@ assert.equal(transportNavigation(harbor,east,getRegion,red),null);
 assert.ok(routeThroughPortals(harbor,east,getRegion).every(leg=>leg.gate.mode==='landbridge'));
 assert.equal(transportNavigation(east,worldMapId(8),getRegion,qualified,[worldMapId(10)]).kind,'carriage');
 assert.equal(transportNavigation(east,worldMapId(8),getRegion,qualified,[]),null);
+const pilot=(from,to,{traveler=qualified,wallet=500,known=[],failed=new Set()}={})=>
+  planAutoNavigation(from,to,getRegion,{wallet,known,failed,rule:ride=>boardingRule(ride.kind,ride.to,traveler)});
+assert.equal(pilot(harbor,worldMapId(12)).ride?.kind,'ship');
+assert.equal(pilot(east,worldMapId(9),{known:[worldMapId(10)]}).ride?.to,worldMapId(10));
+assert.equal(pilot(east,worldMapId(9)).gate?.to,worldMapId(2));
+assert.equal(pilot(harbor,east,{traveler:red}).gate?.mode,'landbridge');
+assert.equal(pilot(harbor,east,{wallet:49}).gate?.mode,'landbridge');
+assert.equal(pilot(harbor,east,{wallet:89,failed:new Set(['ship/'+harbor+'/'+east])}).gate?.mode,'landbridge');
+assert.equal(pilot(harbor,america).ride?.kind,'airship');
 assert.equal(boardingRule('ship',east,red),'red');
 assert.equal(boardingRule('airship',harbor,red),'red');
 assert.equal(boardingRule('smuggler',america,red),'');

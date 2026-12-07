@@ -129,11 +129,16 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
       passivesFor(role).length+' 職業被動'+(bookPassives.length?' · '+bookPassives.length+' 素質心法':'');
   }
 
-  byId('hero-skill-open').addEventListener('click',()=>{
+  function open(skillId){
     beforeOpen();
-    slot=0;category='attack';feedback.textContent='';
-    show();dialog.showModal();
-  });
+    const role=current(),skill=skillId&&skillsFor(role).find(entry=>entry.id===skillId);
+    const empty=loadouts.get(role).findIndex(entry=>!entry);
+    slot=skill&&empty>=0?empty:0;category=skill?.category??'attack';feedback.textContent='';
+    show();
+    if(!dialog.open)dialog.showModal();
+    if(skill)list.querySelector('[data-skill-id="'+skill.id+'"]')?.scrollIntoView({block:'nearest'});
+  }
+  byId('hero-skill-open').addEventListener('click',()=>open());
   function assign(id){
     const role=current();
     if(loadouts.set(role,slot,id)){
@@ -173,6 +178,6 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
     }else return;
     show();
   });
-  return {dialog};
+  return {dialog,open};
 }
 

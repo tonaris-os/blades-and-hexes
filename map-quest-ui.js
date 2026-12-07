@@ -1,3 +1,4 @@
+import { ZoneSpawnRegistry } from './map-zone-spawn-registry.js';
 import { questGroups } from './map-quest-system.js';
 
 const get=id=>document.getElementById(id);
@@ -13,6 +14,101 @@ const timeUntil=(at,group)=>taipei.format(at+(group==='weekly'?7:1)*86400000);
 const outcomes={board:'請前往港鎮告示板或領地城鎮中心接取。',place:'請到這張地圖接取奇遇。',expired:'委任已換榜，請查看本期目標。',
   village:'先建立自己的領地，才能收取軍糧。',weight:'請整理負重後再領取。',capacity:'背包或潮紋幣已滿，獎勵仍可領取。',
   locked:'任務條件未完成或已領取。',storage:'目前無法儲存，獎勵未結算。',materials:'背包中的素材不足。'};
+
+export const guideScoutSpecies=ZoneSpawnRegistry['core-bamboo'].normal.find(species=>species.id.endsWith('-kappa')).id;
+export const smartGuideKey='xuanchao-smart-guide-v1';
+const handbookCards=[
+  ['怎麼變強？','打怪掉技能書。村莊研究院可學職業被動，村莊鐵匠舖可打造神話裝。','book'],
+  ['怎麼賺錢與擴背包？','戰利品會自動入包。白綠裝可自動分解，存夠潮紋幣後每次最多擴充五格，也可在拍賣行出售別職業的技能書。','bag'],
+  ['怎麼去其他古文明大陸？','同一板塊可搭馬車。跨海與跨空域時，從港口搭帆船或從飛船塔登船。','travel'],
+  ['死亡會怎樣？','先找教堂神官綁定復活點。死亡會扣經驗，紅名還可能噴裝。','church'],
+  ['怎麼蓋村莊與帶古代英雄？','到河童渡口找入口守衛。最多派六名村民工作，善用鑄幣廠發薪，也能召喚一位帳號專屬古代英雄。','village'],
+  ['怎麼自動打王與省電掛機？','點擊首領或用 AUTO 確認開戰，角色會嘗試避開預警並使用允許的保命技能與藥水。開始掛機後可切換省電模式。','boss'],
+];
+
+export function mountSmartGuide({storage,complete,objective,navigate,cancel,arrival}){
+  const bar=get('smart-guide'), action=get('smart-guide-action'), toggle=get('smart-guide-toggle');
+  if(!bar)return null;
+  const status=get('auto-navigation'), handbook=get('adventure-guide'), prompt=get('arrival-guide');
+  let raw;
+  try{raw=JSON.parse(storage?.getItem(smartGuideKey)??'null');}catch{ /* Use defaults. */ }
+  const state={book:raw?.book??(complete?'done':''),seenMerchant:raw?.seenMerchant===true,church:raw?.church??complete,
+    scouts:Math.min(5,Math.max(0,Number(raw?.scouts??(complete?5:0))||0)),
+    offered:Array.isArray(raw?.offered)?raw.offered.filter(id=>typeof id==='string'):[],collapsed:false};
+  let command=null,route='',arrivalPoint=null,signature='',litControl=null,panelFocus=null;
+  function save(){
+    try{storage?.setItem(smartGuideKey,JSON.stringify(state));}catch{ /* Keep this session's guide usable. */ }
+  }
+  function refresh(){
+    const target=objective(state);
+    command=target?.id;
+    const key=JSON.stringify([target,route,state.collapsed]);
+    if(key===signature){spotlight();return;}
+    signature=key;
+    bar.hidden=!target;
+    bar.closest('.game').toggleAttribute('data-smart-guide',Boolean(target));
+    action.hidden=state.collapsed;
+    action.textContent=target?'▶ '+target.text:'';
+    action.title=target?.text??'';
+    toggle.textContent=state.collapsed?'+':'−';
+    toggle.setAttribute('aria-expanded',String(!state.collapsed));
+    status.hidden=!route;status.querySelector('span').textContent=route?'自動導航 · '+route:'';
+    spotlight();
+  }
+  function spotlight(){
+    const selectors={book:'#npc-shop [data-guide-book]',church:'#sanctuary-bind',bag:'#bag-expansion summary',learn:'#hero-skill-book [data-upgrade-skill]',equip:'#hero-skill-book [data-assign-skill]',
+      scouts:'#combat-auto',funds:'#combat-auto'};
+    const active=panelFocus??command;
+    const controls=selectors[active]?[...document.querySelectorAll(selectors[active])]:[];
+    const control=active==='equip'||active==='learn'?
+      controls.find(node=>(node.dataset.assignSkill??node.dataset.upgradeSkill)===state.book&&!node.disabled):
+      controls.find(node=>node.id!=='combat-auto'||node.getAttribute('aria-pressed')!=='true');
+    if(control===litControl)return;
+    litControl?.removeAttribute('data-newbie-spotlight');
+    control?.setAttribute('data-newbie-spotlight','');litControl=control;
+  }
+  action.addEventListener('click',()=>{if(command)navigate(command);});
+  toggle.addEventListener('click',()=>{state.collapsed=!state.collapsed;refresh();});
+  status.querySelector('button').addEventListener('click',cancel);
+  get('adventure-guide-open').hidden=false;
+  get('adventure-guide-open').addEventListener('click',()=>{if(!handbook.open)handbook.showModal();});
+  get('adventure-guide-cards').replaceChildren(...handbookCards.map(([heading,copy,id],index)=>{
+    const card=element('article'), icon=element('span',['✧','◈','⛵','✚','⚑','⚔'][index]);
+    icon.setAttribute('aria-hidden','true');
+    const button=element('button','帶我去體驗');button.type='button';button.dataset.experience=id;
+    button.addEventListener('click',()=>{handbook.close();navigate(id);});
+    card.append(icon,element('h3',heading),element('p',copy),button);
+    return card;
+  }));
+  for(const button of prompt.querySelectorAll('[data-arrival-bind]'))button.addEventListener('click',()=>{
+    const point=arrivalPoint;
+    arrivalPoint=null;prompt.close();
+    if(point)arrival(point,button.dataset.arrivalBind==='yes');
+  });
+  prompt.addEventListener('cancel',()=>{
+    const point=arrivalPoint;arrivalPoint=null;
+    if(point)queueMicrotask(()=>arrival(point,false));
+  });
+  return {refresh,spotlight,focus(id,dialog){
+    if(!dialog.open)return;
+    panelFocus=id;spotlight();
+    dialog.addEventListener('close',()=>{panelFocus=null;spotlight();},{once:true});
+  },get firstBook(){return state.book;},get finished(){return Boolean(state.book&&state.church&&state.scouts>=5);},progress(event){
+    if(event.type==='book'&&!state.book)state.book=event.skillId;
+    else if(event.type==='merchant'&&!state.seenMerchant)state.seenMerchant=true;
+    else if(event.type==='sanctuary'&&!state.church)state.church=true;
+    else if(event.type==='kill'&&event.zone==='core-bamboo'&&event.tier==='NORMAL'&&event.species===guideScoutSpecies&&state.scouts<5)state.scouts++;
+    else return;
+    save();refresh();
+  }, get scoutsDone(){return state.scouts>=5;},status(text){
+    if(route!==text){route=text;refresh();}
+  },offer(site){
+    if(!site||state.offered.includes(site.zoneId)||document.querySelector('dialog[open]'))return false;
+    state.offered.push(site.zoneId);save();arrivalPoint=site;
+    get('arrival-guide-message').textContent='已抵達新前哨。要現在走到【'+site.churchName+'】綁定復活點嗎？';
+    prompt.showModal();return true;
+  }};
+}
 
 export function mountQuestJournal({enabled,loot,catalog,beforeOpen,navigate,locate,worldName,board,afterClaim}){
   const dialog=get('quest-journal'), tracker=get('quest-tracker'), button=get('quest-open');

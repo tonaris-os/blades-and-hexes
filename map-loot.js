@@ -311,7 +311,7 @@ export function normalizeLootSave(saved, now=Date.now(),levelAt=()=>Infinity) {
       .map(([key,count])=>[key,Math.min(pityRules[key.split(':')[1]].guaranteed-1,count)])) };
 }
 
-export function createLootStore(storage, { now = Date.now, random = Math.random, storageKey = bagKey, initialWallet = 0, initialBag = [], capacityAt=()=>Infinity, gearLevelAt=()=>1, canApplyEquipmentPreset=()=>true, accountVault=null, onRareDrop=()=>{},researchAt=()=>({}),huntingAt=()=>false,tomeContextAt=()=>({level:1,safe:false}),forgeContextAt=()=>false,questContextAt=()=>null } = {}) {
+export function createLootStore(storage, { now = Date.now, random = Math.random, storageKey = bagKey, initialWallet = 0, initialBag = [], capacityAt=()=>Infinity, gearLevelAt=()=>1, canApplyEquipmentPreset=()=>true, accountVault=null, onRareDrop=()=>{},onGuideEvent=()=>{},researchAt=()=>({}),huntingAt=()=>false,tomeContextAt=()=>({level:1,safe:false}),forgeContextAt=()=>false,questContextAt=()=>null } = {}) {
   function fetch() {
     try {
       const raw = storage?.getItem(storageKey);
@@ -759,9 +759,11 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
     recordBountyKill(mob,zone){
       const tier=monsterTier(mob),quota=MonsterTierConfig[tier].quota;
       if(!zone&&(!Object.hasOwn(state.bounties,tier)||state.bounties[tier]>=quota))return;
+      const event={type:'kill',zone,tier,species:mob.ecologyElite??String(mob.id).replace(/-ecology-\d+-\d+$/u,'')};
+      if(zone)onGuideEvent(event);
       changeMarket(draft=>{
         const count=draft.bounties[tier];
-        const progressed=zone&&questEvent(draft,{type:'kill',zone,tier,species:mob.ecologyElite??String(mob.id).replace(/-ecology-\d+-\d+$/u,'')});
+        const progressed=zone&&questEvent(draft,event);
         if(count===undefined||count>=quota)return {status:progressed?'success':'stale'};
         draft.bounties={...draft.bounties,[tier]:count+1};return {status:'success'};
       });
@@ -1250,7 +1252,9 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       if(!fitsBag({bag}))return 'capacity';
       const next={...state,bag,wallet:state.wallet-cost};
       if(item.kind==='manual')questEvent(next,{type:'book'});
-      return commit(next)?'success':'storage';
+      if(!commit(next))return 'storage';
+      if(item.kind==='manual')onGuideEvent({type:'book',skillId:item.skillId});
+      return 'success';
     },
     sell(npc, region, key, quantity) {
       if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > shopMaxQuantity) return { status: 'invalid' };

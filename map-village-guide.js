@@ -2,7 +2,7 @@ import { villageAges,villageBuildings,villageUnits } from './map-village-rts-dat
 
 const resourceJobs={food:'狩獵肉類',wood:'採集木頭',gold:'採集黃金',stone:'開採石頭'};
 const ready=b=>b.hp>0&&!b.work;
-const hint=(stage,tab,text,kind)=>({stage,tab,text,kind});
+const hint=(stage,tab,text,kind,workerJob)=>({stage,tab,text,kind,workerJob});
 
 export function villageGuide(state,wallet){
   if(!state||state.onboardingComplete)return null;
@@ -16,21 +16,21 @@ export function villageGuide(state,wallet){
     const [kind,count]=missing;
     return workers.some(worker=>worker.job===kind)?
       hint(stage,null,'等待村民搬回物資（'+state.resources[kind]+'/'+count+'）'):
-      hint(stage,'workers','村民 → '+resourceJobs[kind]+'（需 '+count+'）');
+      hint(stage,'workers','村民 → '+resourceJobs[kind]+'（需 '+count+'）',null,kind);
   };
   const build=kind=>{
     const def=villageBuildings[kind],site=building(kind);
     if(site&&!ready(site)){
       const assigned=workers.some(worker=>['build','repair'].includes(worker.job)&&worker.target===site.id);
       return assigned?hint(kind,null,'等待'+def.name+'完工'):
-        hint(kind,'workers','村民 → 建造／維修'+def.name);
+        hint(kind,'workers','村民 → 建造／維修'+def.name,null,'build');
     }
     return resource(kind,def.cost)??hint(kind,'build','建造 → 選擇'+def.name,kind);
   };
   if(!first)return hint('workers','workers',state.rebuild?'村民 → 安置首位村民':'村民 → 訓練新村民');
   if(!completed('house')){
     if(!building('house')&&!state.resources.wood&&!workers.some(worker=>worker.job==='wood'))
-      return hint('wood','workers','村民 → 指派「村民 1」採集木頭');
+      return hint('wood','workers','村民 → 指派「村民 1」採集木頭',null,'wood');
     return build('house');
   }
   if(!completed('mint')){

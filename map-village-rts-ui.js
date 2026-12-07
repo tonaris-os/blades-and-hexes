@@ -275,7 +275,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
         (village.wageDebt?' · 欠薪怠工':' · 領薪正常');
       if(control.status.textContent!==status)control.status.textContent=status;
       control.row.dataset.unpaid=String(Boolean(village.wageDebt));
-      control.row.toggleAttribute('data-guide',guide?.tab==='workers'&&index===0&&!village.rebuild);
+      control.select.toggleAttribute('data-newbie-spotlight',Boolean(guide?.workerJob)&&index===0&&!village.rebuild);
       const job=unit.job==='repair'?'build':unit.job;
       if(control.select.value!==job)control.select.value=job;
     }

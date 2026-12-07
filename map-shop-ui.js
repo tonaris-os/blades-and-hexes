@@ -80,6 +80,7 @@ export function mountShop({ loot, refreshScene,roleAt }) {
       card.type = 'button';
       card.className = 'shop-card';
       card.dataset.offer = key;
+      if(!isSale&&item.kind==='manual')card.dataset.guideBook='';
       card.style.setProperty('--shop-rarity', rarity.color);
       name.textContent = item.name;
       cost.textContent = rarity.name + ' · ' + fmt(unitPrice) + ' 枚／件' +

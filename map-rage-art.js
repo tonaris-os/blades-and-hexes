@@ -107,15 +107,40 @@ function paintAlchemyOrbit(ctx,x,y,time,reduced){
   }));
 }
 
-export function paintRageAdornment(ctx,form,x,y,time,{facing=8,reduced=false,layer='back',action='idle',frame=0}={}){
+export function knightMountPose(facing,action,time,reduced=false){
+  const side=facing>16&&facing<48?-1:1;
+  const walking=action==='walk';
+  const bobY=reduced?0:walking?Math.sin(time/88)*2.9:Math.sin(time/550)*1.15;
+  return {side,bobY,horseX:-5*side,horseY:-32+bobY,riderX:-16*side,riderY:-17+bobY};
+}
+
+function paintWarhorse(ctx,mount,foreground){
+  ctx.save();
+  ctx.translate(mount.horseX,mount.horseY);
+  if(mount.side<0)ctx.scale(-1,1);
+  if(foreground){
+    // Near pommel, saddle skirt and chamfron use the original horse pixels.
+    path(ctx,[[-30,-12],[-25,-16],[-18,-15],[-15,-10],[-8,-9],[1,-13],[9,-19],
+      [16,-24],[29,-17],[46,-10],[52,7],[42,21],[25,24],[9,25],[-5,24],[-19,19],[-30,8]]);
+    ctx.closePath();ctx.clip();
+  }
+  sprite(ctx,'warhorse',0,0,158,106,{alpha:foreground?.97:.94});
+  ctx.restore();
+}
+
+export function paintRageAdornment(ctx,form,x,y,time,{facing=8,reduced=false,layer='back',action='idle',frame=0,
+  scale=1,mount}={}){
   if(!form)return;
   const intensity=Math.max(0,Math.min(1,form.strength??1));
   const flip=facing>16&&facing<48;
   const pulse=reduced?0:Math.sin(time/350);
   const armed=action==='attack'||action==='skill',side=flip?-1:1;
   const release=armed&&frame>=1&&frame<=4,sweep=release?Math.min(1,frame/4):0;
-  const horseBob=!reduced&&action==='walk'?Math.sin(time/88)*2.9:0;
   ctx.save();ctx.globalAlpha*=intensity;
+  if(form.sprite==='dullahan'){
+    mount??=knightMountPose(facing,action,time,reduced);
+    ctx.translate(x,y);ctx.scale(scale,scale);x=0;y=0;
+  }
   if(layer==='back'){
     if(form.sprite==='shura'){
       sprite(ctx,release?'shura-strike':'shura',x+(release?side*sweep*13:0),y-72+pulse*2,160,150,{flip,alpha:release?.75:.65+pulse*.04});
@@ -123,7 +148,7 @@ export function paintRageAdornment(ctx,form,x,y,time,{facing=8,reduced=false,lay
     if(form.sprite==='hannya')sprite(ctx,release?'hannya-flare':'hannya',x,y-84+pulse*3,88,92,{flip,alpha:.63+pulse*.09});
     if(form.sprite==='dullahan'){
       sprite(ctx,'dullahan',x+side*7,y-88+pulse*3,152,135,{flip,alpha:.67});
-      sprite(ctx,'warhorse',x-side*5,y-32+horseBob,158,106,{flip,alpha:.94});
+      paintWarhorse(ctx,mount,false);
     }
     if(form.sprite==='arsenal'){
       sprite(ctx,'war-god',x,y-70+pulse*2,151,139,{flip,alpha:.61});
@@ -155,12 +180,11 @@ export function paintRageAdornment(ctx,form,x,y,time,{facing=8,reduced=false,lay
       });
     }
     if(form.sprite==='dullahan'){
-      ctx.save();ctx.beginPath();ctx.rect(x-22,y-43+horseBob,44,29);ctx.clip();
-      sprite(ctx,'warhorse',x-side*5,y-32+horseBob,158,106,{flip,alpha:.91});ctx.restore();
+      paintWarhorse(ctx,mount,true);
       additive(ctx,c=>{
         for(const offset of [-43,-24,25,45]){
           const phase=reduced?.5:(time/300+Math.abs(offset)*.046)%1;
-          const py=y+4-13*phase, px=x+offset;
+          const py=y+mount.bobY+4-13*phase, px=x+offset;
           glow(c,px,py,7+phase*8,'#30b9ff',(1-phase)*.67);
           glow(c,px,py+2,4,'#cefbff',(1-phase)*.61);
         }

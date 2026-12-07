@@ -165,6 +165,17 @@ try{
   await page.locator('#creation-name').fill('港鎮試航');
   await page.locator('#create-character-form button[type=submit]').tap();
   await page.waitForFunction(()=>document.getElementById('region-name').textContent==='潮汐港鎮・萬國樞紐');
+  const smartBar=page.locator('#smart-guide');
+  await smartBar.waitFor();
+  assert.equal((await smartBar.boundingBox()).height,32);
+  assert.match(await page.locator('#smart-guide-action').textContent(),/步驟 1.*技能書/);
+  await page.locator('#smart-guide-toggle').tap();
+  assert.ok(await page.locator('#smart-guide-action').isHidden());
+  await page.locator('#smart-guide-toggle').tap();
+  await page.locator('#hud-drawer-toggle').tap();
+  await page.locator('#adventure-guide-open').tap();
+  assert.equal(await page.locator('#adventure-guide [data-experience]').count(),6);
+  await page.getByRole('button',{name:'關閉冒險手冊'}).tap();
   assert.equal(await page.locator('#hero-nameplate').textContent(),'港鎮試航');
   await page.locator('#hardcore-hud').waitFor({state:'visible'});
   assert.match(await page.locator('#hardcore-hud').textContent(),/白名 0.*活力 120\/120/);
@@ -231,6 +242,8 @@ try{
   await page.waitForFunction(()=>document.getElementById('region-name').textContent==='遠洋三桅帆船',undefined,{timeout:10000});
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')).gold),225);
   await page.waitForFunction(()=>document.querySelector('#travel-progress').value>.15,undefined,{timeout:8000});
+  await page.locator('#arrival-guide').waitFor({state:'visible',timeout:40000});
+  await page.locator('[data-arrival-bind="no"]').tap();
   await page.waitForFunction(()=>document.getElementById('region-name').textContent.startsWith('002 青苔淺灘'),undefined,{timeout:65000});
   await page.waitForFunction(()=>document.querySelector('#hero-skill-bar [data-skill-slot="1"]')?.getAttribute('aria-label')==='迴旋盾擊');
   assert.equal(await page.locator('#hero-skill-bar [data-skill-slot]:disabled').count(),5);
@@ -248,6 +261,64 @@ try{
 
   await phone.close();phone=undefined;
   browser=await chromium.launch({executablePath:process.env.XUANCHAO_CHROME});
+  {
+    const rookie=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+    const rookieErrors=[];rookie.on('pageerror',error=>rookieErrors.push(error.message));
+    await rookie.addInitScript(()=>{
+      Math.random=()=>.81;
+      const epoch=Math.floor(Date.now()/120000)*120000+119400;
+      Date.now=()=>epoch;
+    });
+    await rookie.goto(origin+'/');
+    await rookie.evaluate(async assets=>{
+      const [{SaveManager},{getRegion},{createLayout}]=await Promise.all(['map-save.js','map-world.js','map-layout.js']
+        .map(file=>import(assets+file)));
+      const manager=new SaveManager(localStorage);
+      manager.create(1,'knight','指南遠征者');
+      const session=manager.open(1),merchant=createLayout(getRegion('core-harbor')).npcs.find(npc=>npc.id==='merchant');
+      session.bind(()=>({currentZoneId:'core-harbor',gridX:merchant.approach.x,gridY:merchant.approach.y}));
+      session.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:1100,bag:[]}));
+      session.flush();
+    },region);
+    await rookie.goto(origin+'/play/guide#play-1');
+    await rookie.locator('#smart-guide-action').tap();
+    await rookie.locator('#npc-dialog[open]').waitFor();
+    const offer=rookie.locator('#npc-shop [data-guide-book]').first();
+    const skill=(await offer.getAttribute('data-offer')).replace('skillbook_','');
+    await offer.tap();
+    await rookie.locator('#npc-shop-buy').tap();
+    await rookie.locator('#npc-close').tap();
+    await rookie.locator('#smart-guide-action').tap();
+    const skillRow=rookie.locator('[data-skill-id="'+skill+'"]');
+    await skillRow.locator('[data-upgrade-skill][data-newbie-spotlight]').tap();
+    await rookie.waitForFunction(id=>{
+      const saved=JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1'));
+      return saved.learnedSkills[id]&&saved.hotbarSlots.includes(id);
+    },skill);
+    await rookie.getByRole('button',{name:'關閉技能冊'}).tap();
+    await rookie.locator('#smart-guide-action').filter({hasText:/步驟 2.*教堂/}).waitFor();
+    await rookie.locator('#smart-guide-action').tap();
+    await rookie.locator('#auto-navigation').waitFor();
+    await rookie.locator('#auto-navigation button').tap();
+    await rookie.locator('#auto-navigation').waitFor({state:'hidden'});
+    await rookie.locator('#smart-guide-action').tap();
+    await rookie.locator('#sanctuary-bind').waitFor({timeout:25000});
+    await rookie.locator('#sanctuary-bind').tap();
+    await rookie.locator('#npc-close').tap();
+    await rookie.locator('#smart-guide-action').filter({hasText:/步驟 3.*水虎河童/}).waitFor();
+    await rookie.locator('#hud-drawer-toggle').tap();
+    await rookie.locator('#adventure-guide-open').tap();
+    await rookie.locator('[data-experience="travel"]').tap();
+    await rookie.locator('#auto-navigation').waitFor();
+    await rookie.waitForFunction(()=>document.getElementById('region-name').textContent==='遠洋三桅帆船',undefined,{timeout:50000});
+    assert.ok(await rookie.locator('#carriage-dialog').isHidden());
+    await rookie.locator('[data-arrival-bind="yes"]').tap({timeout:45000});
+    await rookie.waitForFunction(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')).respawnPoint.zoneId==='core-crypt',
+      undefined,{timeout:30000});
+    assert.deepEqual(rookieErrors,[]);
+    await rookie.close();
+  }
+
   await verifySpriteArt(browser,region);
   const portrait=await browser.newPage({viewport:{width:320,height:568},isMobile:true,hasTouch:true});
   const portraitErrors=[];
@@ -840,6 +911,31 @@ try{
       if(role.id==='priest'&&idle.draws.filter(([width,sx,sy])=>width===576&&sx===384&&sy===0).length!==3)
         throw Error('The priest must have three pairs of wings');
     }
+    const mountRole=heroRoles.find(role=>role.id==='knight');
+    const spriteWidths=[];
+    spiritCtx.drawImage=(image,...args)=>{
+      if(args.length===8&&image.naturalWidth){
+        const position=spiritCtx.getTransform();
+        spriteWidths.push({width:image.naturalWidth,y:position.f,x:position.e});
+      }
+      return drawSpirit(image,...args);
+    };
+    for(const [action,first,second] of [['idle',100,750],['walk',100,210]]){
+      for(const facing of [8,24,40,56]){
+        const render=time=>{
+          spriteWidths.length=0;spiritCtx.clearRect(0,0,220,205);
+          paintHero(spiritCtx,mountRole,110,171,{rage:rageForms.knight,facing,time,action,gait:{bob:9}});
+          const [,horse,rider,saddle,shield]=spriteWidths;
+          if(JSON.stringify(spriteWidths.map(frame=>frame.width))!==JSON.stringify(facing>32?
+            [768,768,864,768]:[768,768,864,768,864]))throw Error('Mounted layer order changed at '+facing);
+          if(saddle.y!==horse.y||shield&&shield.y!==rider.y)throw Error('Mounted foreground is misaligned');
+          return {seat:rider.y-horse.y,y:rider.y,x:rider.x};
+        };
+        const a=render(first),b=render(second);
+        if(Math.abs(a.seat-b.seat)>.01||Math.abs(a.y-b.y)<.1||Math.abs(a.x-b.x)>.01)
+          throw Error('Rider and warhorse do not share the same '+action+' bob');
+      }
+    }
     if(!proof)return {count};
     const board=document.createElement('canvas');board.width=1200;board.height=2212;
     const context=board.getContext('2d');
@@ -864,10 +960,10 @@ try{
         const render={action,frame,facing:8,appearance,rage,scale:1.06,marker:false,time};
         if(rage){
           rageArt.paintRageGround(context,rage,x,foot,time);
-          rageArt.paintRageAdornment(context,rage,x,foot,time,{...render,layer:'back'});
+          if(role.id!=='knight')rageArt.paintRageAdornment(context,rage,x,foot,time,{...render,layer:'back'});
         }
         paintHero(context,role,x,foot,render);
-        if(rage)rageArt.paintRageAdornment(context,rage,x,foot,time,{...render,layer:'front'});
+        if(rage&&role.id!=='knight')rageArt.paintRageAdornment(context,rage,x,foot,time,{...render,layer:'front'});
       }
     }
     return {count,sheet:board.toDataURL('image/png').split(',')[1]};

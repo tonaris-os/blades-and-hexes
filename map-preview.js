@@ -1,4 +1,4 @@
-import { ZoneManager,ReturnChannel,routeThroughPortals,transportNavigation,zoneCombatPower } from './map-zone-manager.js';
+import { ZoneManager,ReturnChannel,routeThroughPortals,transportNavigation,planAutoNavigation,zoneCombatPower } from './map-zone-manager.js';
 import { worldBlocks,worldBlockId,worldBossMapId,worldMapId,worldNumber } from './map-world-regions.js';
 import { ZoneSpawnRegistry,bossMapIds,pantheonWorldBosses } from './map-zone-spawn-registry.js';
 import { civilizations } from './map-civilizations.js';
@@ -26,7 +26,7 @@ import { loadValleyHouseArt, loadWorldHouseArt, loadTownCenterArt, paintValleyHo
 import { loadCapitalArt } from './map-capital-art.js';
 import { townNpcDialogue } from './map-town-npcs.js';
 import { paintTownNpc,paintNpcMarker } from './map-town-npc-art.js';
-import { harborServices,blackMarketProfile,harborQuest,roamingMarket,fieldEventSchedule,createFieldNPC,npcQuestStatus,withinNpcReach,npcApproaches } from './map-npc-system.js';
+import { harborServices,harborSkillBooks,blackMarketProfile,harborQuest,roamingMarket,fieldEventSchedule,createFieldNPC,npcQuestStatus,withinNpcReach,npcApproaches } from './map-npc-system.js';
 import { mountPlayerTrade } from './map-player-trade-ui.js';
 import { mountNpcEvents } from './map-npc-event-ui.js';
 import { loadTownWorkerArt, paintTownWorker } from './map-town-worker-art.js';
@@ -37,7 +37,7 @@ import { VALLEY_BRIDGE, loadValleyBridgeArt, paintValleyBridge, valleyBridgeFron
 import { paintValleyDetail } from './map-valley-props.js';
 import { canStep,createPathSearch,traceWalkable } from './map-path.js';
 import { CarriageSystem,carriageLanding } from './map-carriage-system.js';
-import { boardingRule,localServices,serviceNpcId,transportModes } from './map-transport-routes.js';
+import { boardingRule,localServices,serviceNpcId,transportModes,vehicleRoutes } from './map-transport-routes.js';
 import { atCarriageCamp,stationId } from './map-carriage-stations.js';
 import { paintTransportCraft,paintTransportInfrastructure,paintTransportScenery } from './map-transport-art.js';
 import { researchEffects,discountedFare,potionResearch } from './map-research.js';
@@ -84,7 +84,7 @@ import { createHeroProgression, heroExpReward } from './map-hero-progression.js'
 import { alignmentStatus,pantheonPrayer,penitence,vitalityCap } from './map-dev08.js';
 import { mountHeroStats } from './map-hero-stat-ui.js';
 import { passivesFor } from './map-hero-skills.js';
-import { mountQuestJournal } from './map-quest-ui.js';
+import { guideScoutSpecies,mountQuestJournal,mountSmartGuide } from './map-quest-ui.js';
 import { questEventMatches } from './map-quest-system.js';
 import { villageRelation } from './map-village-network.js';
 import { createBossRegistry } from './map-bosses.js';
@@ -168,7 +168,9 @@ const rageGauge=new RageGauge();
 const allies = {id:'jiangshi',color:'#e8bf6d'};
 const combatPanel = byId('combat-panel');
 const combatTarget = byId('combat-target');
-const updateTargetBar=mountTargetBar(combatTarget,{drops:target=>monsterLootPreview(target,region.id,heroRole.id)});
+const updateTargetBar=mountTargetBar(combatTarget,{drops:target=>monsterLootPreview(target,region.id,heroRole.id),
+  navigate:target=>navigateQuest({event:'kill',label:target.name,route:{zone:region.id,tier:monsterTier(target)},
+    match:{tier:monsterTier(target),species:target.ecologyElite??String(target.id).replace(/-ecology-\d+-\d+$/u,'')}},{group:'main'})});
 const combatLog = byId('combat-log');
 const bossStatus = byId('boss-status');
 const grandStatus = byId('grand-status');
@@ -203,7 +205,7 @@ let cachedResearch=null,activeResearch=researchEffects();
 if(slotSession){
   try{cachedResearch=slotSession.research;activeResearch=researchEffects(cachedResearch.accountResearchLevels);}catch{ /* Report the unavailable save in the lab. */ }
 }
-let fieldGuide;
+let fieldGuide,smartGuide;
 let respawnPoint=canonicalRespawnPoint(slotSession?.data.respawnPoint,getRegion);
 let outlawRespawnPoint=slotSession?.data.outlawRespawnPoint??null;
 let soulWeaknessUntil=slotSession?.data.soulWeaknessUntil??0,lastWeakness=Date.now()<soulWeaknessUntil;
@@ -309,7 +311,7 @@ const loot = createLootStore(localSave,{questContextAt:()=>slotSession&&!sandbox
   role:heroRole.id,level:progression.level(heroRole),zone:region?.id,
   board:villageQuestBoard||Boolean(layout?.npcs.some(npc=>npc.id==='quest_board'&&canTalkTo(npc,2))),
   village:slotSession.data.villageRTS,ancient:slotSession.ancient,passiveIds:passivesFor(heroRole).map(skill=>skill.id),
-}:null,onRareDrop({source,items}){
+}:null,onGuideEvent:event=>smartGuide?.progress(event),onRareDrop({source,items}){
   const announced=items.map(item=>({...rareDropStyle(item),name:lootItems[item.id].name,quantity:item.quantity}));
   powerIdle.rare(announced);
   if(!powerIdle.active)announceRareLoot(source,announced);
@@ -660,6 +662,16 @@ const questJournal=mountQuestJournal({enabled:Boolean(slotSession&&!sandbox),loo
 byId('quest-journal')?.addEventListener('close',()=>{villageQuestBoard=false;requestFrame();});
 if(slotSession&&!sandbox)visibleInterval(()=>{
   if(region)questJournal.refresh();
+  smartGuide?.refresh();
+  if(!worldNavigation)smartGuide?.status('');
+  const guideDone=huntObjective?.guide==='scouts'&&smartGuide?.scoutsDone;
+  const funded=huntObjective?.guide==='funds'&&loot.wallet>=firstGuideBookPrice();
+  if(smartGuide?.finished&&slotSession.data.villageRTS&&slotSession.data.tutorialStep<5){
+    try{slotSession.dismissTutorial();}catch{ /* Leave guide completion available for the next save. */ }
+  }
+  if(guideDone||funded){
+    stopHunt();persistAdventure();requestFrame();
+  }
   if(huntObjective?.key){
     const current=questJournal.objective(huntObjective.key);
     if(!current||current.event!==huntObjective.event||current.label!==huntObjective.goal.label){
@@ -775,8 +787,11 @@ function boardTransport(route,booking){
   return moveTo({...facility.pad,label:'登船口',waypoint:true,
     boarding:()=>{
       const result=departure(route,booking,cost);
-      if(result!=='success')announceCarriage(result==='funds'?'潮紋幣不足，未能登船。':'無法登船，請向領航員重新確認。');
-    }})?'success':'road';
+      if(result!=='success'){
+        if(worldNavigation?.automatic)retryAutoRoute(result);
+        else announceCarriage(result==='funds'?'潮紋幣不足，未能登船。':'無法登船，請向領航員重新確認。');
+      }
+    },navigation:worldNavigation?.automatic})?'success':'road';
 }
 
 function departure(route,booking,cost){
@@ -926,6 +941,11 @@ function advanceCarriage(now){
       loot.recordQuest({type:'arrival',zone:result.region.id,vehicle:ride.kind});
       if(ride.escorted&&ride.kind==='ship')loot.recordQuest({type:'escort'});
       if(worldNavigation?.voyage&&result.region.id===worldNavigation.id&&ride.kind===worldNavigation.voyage)worldNavigation=null;
+      if(['ship','airship'].includes(ride.kind)&&result.region!==mainTown){
+        const church=sanctuarySite(result.region)?.respawnPoint;
+        if(church&&hardStats().alignment>=0&&smartGuide?.offer(church)&&worldNavigation?.automatic)
+          worldNavigation.paused=true;
+      }
     }
     dockVehicle(ride,result.region,'已抵達');
   }else if(result.type==='depart'){
@@ -946,6 +966,7 @@ function advanceCarriage(now){
     setCarriagePlayer(at);restoreCarriagePets(ride,now);
     if(combat?.startCarriageAmbush(result.specs,carriage.ally,player,now)){
       announceCarriage(transportModes[ride.kind].encounter+'！擊退敵人並保護載具。');
+      if(worldNavigation?.automatic)startPatrol(player,{goal:{event:'escort-combat'}});
     }else{
       carriage.cancel();worldNavigation=null;
       if(ride.deck)dockVehicle(ride,ride.origin,'遇襲未能開始，已返回');
@@ -1598,14 +1619,14 @@ function drawScene(now) {
         ctx.setLineDash([7,4]);ctx.beginPath();ctx.arc(0,0,19,0,Math.PI*2);ctx.stroke();
         ctx.restore();
       }
-      if(rage&&!quiet){
+      if(rage&&!quiet&&heroRole.id!=='knight'){
         ctx.save();ctx.globalAlpha*=rageStrength;
         paintRageAdornment(ctx,rage,node.sx,node.sy,now,{facing:heroFacing,reduced:reducedMotion.matches,layer:'back',action,frame:rageFrame});
         ctx.restore();
       }
       paintHero(ctx,heroRole,node.sx,node.sy,{facing:heroFacing,action,frame,pose,hit,gait,opacity,appearance:heroOutfit,mythicGround:false,mythicEffects:!quiet,
         rage:quiet?null:rage,rageStrength,rageFrame,time:now,reduced:reducedMotion.matches,fallen:(combat?.player.hp??townVitals?.hp)===0});
-      if(rage&&!quiet){
+      if(rage&&!quiet&&heroRole.id!=='knight'){
         ctx.save();ctx.globalAlpha*=rageStrength;
         paintRageAdornment(ctx,rage,node.sx,node.sy,now,{facing:heroFacing,reduced:reducedMotion.matches,layer:'front',action,frame:rageFrame});
         ctx.restore();
@@ -1929,17 +1950,52 @@ function bossApproach(tier){
   return tier===MonsterTier.WORLD_BOSS?combat?.worldTarget:tier===MonsterTier.REGION_BOSS?combat?.grandTarget:combat?.bossTarget;
 }
 
-function chooseCoreRoute(next,tier,point=null,walk=false){
+function chooseCoreRoute(next,tier,point=null,walk=false,automatic=Boolean(tier)){
   if(!next||carriage.active||regionTransit)return;
   toggleAtlas(false);stopHunt();stopManualAttack();held.clear();joystick.cancel();
   if(region===next&&!tier&&!point){worldNavigation=null;openRegionRadar();return;}
-  worldNavigation={id:next.id,tier,point,walk};
+  worldNavigation={id:next.id,tier,point,walk,automatic};
   followWorldNavigation();
 }
 
 function followWorldNavigation(){
-  if(!worldNavigation||!region||regionTransit||carriage.active||combat?.player.hp===0)return;
-  const {id,tier,point,npcId,walk,quest,voyage}=worldNavigation;
+  if(!worldNavigation||worldNavigation.paused||!region||regionTransit||carriage.active||combat?.player.hp===0)return;
+  const {id,tier,point,npcId,walk,quest,voyage,automatic}=worldNavigation;
+  if(automatic){
+    const target=getRegion(id),goTo=voyage?mainTown:target;
+    if(voyage&&region===mainTown){
+      const ride=vehicleRoutes(mainTown.id,voyage).find(route=>route.to===id);
+      if(ride&&!quoteRestriction(ride)&&loot.wallet>=discountTransport(ride.fare))return startAutoBoarding(ride);
+      finishAutoNavigation('搭乘所需的潮紋幣、等級或通行證尚未備齊。');
+      return;
+    }
+    if(region!==goTo){
+      const leg=planAutoNavigation(region.id,goTo.id,getRegion,{known:loot.unlockedStations,rule:quoteRestriction,
+        fare:route=>discountTransport(route.fare),wallet:loot.wallet,failed:worldNavigation.failed});
+      if(leg?.ride)return startAutoBoarding(leg.ride);
+      if(leg?.gate){
+        worldNavigation.leg='gate/'+region.id+'/'+leg.gate.to;
+        smartGuide?.status('步行前往 '+getRegion(leg.gate.to).name+' → '+target.name);
+        if(!step&&player.x===leg.gate.x&&player.y===leg.gate.y)followPortal(leg.gate);
+        else if(!moveTo({...leg.gate,waypoint:true,navigation:true}))retryAutoRoute('road');
+        return;
+      }
+      finishAutoNavigation('目前找不到符合條件的路線。');
+      return;
+    }
+    worldNavigation.leg=null;
+    smartGuide?.status('前往 '+(quest?.goal.label??target.name));
+    if(!quest&&tier){
+      beginQuestHunt({event:'kill',match:{tier},route:{tier,zone:id},label:target.name},{},'kill',true,worldNavigation);
+      return;
+    }
+    if(quest){completeQuestRoute(quest,worldNavigation);return;}
+    finishAutoNavigation();
+    const npc=npcId&&layout.npcs.find(person=>person.id===npcId);
+    if(npc){meetTownNpc(npc);return;}
+    if(point)moveTo({...point,waypoint:true});
+    return;
+  }
   if(voyage&&region===mainTown){
     const npc=layout.npcs.find(person=>person.id===serviceNpcId(voyage));
     if(!npc){worldNavigation=null;return;}
@@ -1971,12 +2027,129 @@ function followWorldNavigation(){
   }
 }
 
+function finishAutoNavigation(message){
+  worldNavigation=null;smartGuide?.status('');
+  if(message)setStatus(message);
+}
+function cancelAutoNavigation(){
+  if(!worldNavigation?.automatic)return;
+  finishAutoNavigation('已取消自動導航。');
+  pathJob=destination=null;points=[];stopHunt();
+  const ride=carriage.current;
+  if(carriage.onBoard){
+    if(ride.kind==='carriage'||ride.mode==='waiting')dismountCarriage();
+    else if(!ride.leaveAtStop){carriage.requestLanding();setStatus('已取消自動導航，將於下一站離船。');}
+  }
+  requestFrame();
+}
+function retryAutoRoute(reason){
+  const route=worldNavigation;
+  if(!route?.automatic)return;
+  if(route.voyage&&route.boarding){finishAutoNavigation('目前無法登船，請至交通站確認。');return;}
+  if(!route.leg){finishAutoNavigation(reason==='funds'?'潮紋幣不足。':'目前無法繼續導航。');return;}
+  (route.failed??=new Set()).add(route.leg);
+  delete route.boarding;
+  queueMicrotask(()=>{if(worldNavigation===route)followWorldNavigation();});
+}
+function startAutoBoarding(ride){
+  const route=worldNavigation;
+  route.leg=ride.kind+'/'+ride.from+'/'+ride.to;
+  route.boarding=ride;
+  smartGuide?.status('搭乘 '+transportModes[ride.kind].name+' → '+getRegion(ride.to).name);
+  const board=()=>{
+    if(worldNavigation!==route)return;
+    const result=boardTransport(ride,'scheduled');
+    if(result!=='success')retryAutoRoute(result);
+  };
+  if(ride.kind!=='carriage'){board();return;}
+  const npc=layout.station?.carter;
+  if(!npc){retryAutoRoute('road');return;}
+  if(canTalkTo(npc,2)){board();return;}
+  const approaches=npcApproaches(npc,layout,player).map(point=>({...point,label:npc.name,waypoint:true,boarding:board,navigation:true}));
+  if(!moveToAny(approaches))retryAutoRoute('road');
+}
+
+const firstGuideBookPrice=()=>harborSkillBooks(heroRole)[0]?.unitPrice??0;
+function guideObjective(state){
+  if(!region||pendingDeath)return null;
+  const {used,limit}=loot.bagSlots,load=loot.load;
+  if(Math.ceil(limit*.88)<=used||load.used>load.limit*.75)
+    return {id:region===mainTown?'bag':'supplies',text:'背包即將滿載，點此整理或擴充'};
+  if(state.book&&state.book!=='done'&&!skillLoadouts.get(heroRole).some(skill=>skill?.id===state.book)){
+    if(loot.knowsSkill(heroRole.id,state.book))return {id:'equip',text:'把學會的新招裝到快捷格'};
+    if(loot.bookCount(state.book))return {id:'learn',text:'打開技能冊，學習剛買到的新招'};
+  }
+  if(!state.book){
+    if(loot.wallet<firstGuideBookPrice()&&(state.seenMerchant||region!==mainTown))
+      return {id:'funds',text:'步驟 1：打怪存技能書費（'+loot.wallet+'/'+firstGuideBookPrice()+'）'};
+    return {id:'book',text:'步驟 1：前往購買第一本職業技能書'};
+  }
+  if(!state.church)return {id:'church',text:'步驟 2：前往教堂綁定復活點'};
+  if(!smartGuide?.scoutsDone)return {id:'scouts',text:'步驟 3：前往擊敗 5 隻水虎河童（'+state.scouts+'/5）'};
+  if(!slotSession.data.villageRTS&&slotSession.data.tutorialStep<5)
+    return {id:'village',text:'步驟 4：前往河童渡口建立專屬村莊'};
+  return null;
+}
+function openVillageGuide(){
+  navigateQuest({route:{zone:worldMapId(1),npcId:'territory-guard'}},{group:'main'});
+}
+function guideExperience(id){
+  const routes={
+    book:{zone:mainTown.id,npcId:'merchant'},church:{zone:mainTown.id,npcId:'sanctuary-priest'},
+    funds:{zone:worldMapId(1),tier:MonsterTier.NORMAL},
+    travel:{zone:worldMapId(51),vehicle:'ship'},scouts:{zone:worldMapId(1),tier:MonsterTier.NORMAL},
+    boss:{zone:worldMapId(12),tier:MonsterTier.MAP_BOSS},
+  };
+  if(id==='bag'){
+    byId('loot-open').click();smartGuide?.focus('bag',byId('loot-dialog'));return;
+  }
+  if(id==='supplies'){
+    const scroll=loot.bag.find(stack=>stack.id==='return_scroll');
+    if(scroll){
+      const reason=useTravelScroll(lootStackKey(scroll),lootItems.return_scroll);
+      if(reason)setStatus(reason);
+    }else{byId('loot-open').click();setStatus('背包沒有回城卷軸，可先整理背包或擴充格數。');}
+    return;
+  }
+  if(id==='equip'||id==='learn'){
+    skillBook.open(smartGuide.firstBook);smartGuide.spotlight();return;
+  }
+  if(id==='village'){openVillageGuide();return;}
+  const route=routes[id];
+  if(!route)return;
+  const combatGuide=id==='scouts'||id==='funds'?id:null;
+  navigateQuest({event:route.tier?'kill':null,route,guide:combatGuide,
+    match:route.tier?{tier:route.tier,...(id==='scouts'?{species:guideScoutSpecies}:{})}:{},
+    label:id==='scouts'?'水虎河童':id==='funds'?'河童渡口練功區':id==='boss'?'東海蟹坊主':undefined},{group:'main'});
+}
+function finishArrivalGuide(point,bind){
+  const resume=()=>{if(worldNavigation?.paused){worldNavigation.paused=false;followWorldNavigation();}};
+  if(!bind){resume();return;}
+  const priest=layout?.npcs.find(npc=>npc.id==='sanctuary-priest');
+  if(!priest||point.zoneId!==region.id){resume();return;}
+  const paused=worldNavigation?.paused;
+  if(!paused)worldNavigation={id:point.zoneId,automatic:true,paused:true};
+  const navigation=worldNavigation;
+  const finish=()=>{
+    if(worldNavigation!==navigation)return;
+    bindSanctuary(layout.sanctuary);
+    if(paused)resume();else finishAutoNavigation();
+  };
+  if(canTalkTo(priest,2)&&layout.sanctuaryAt(player.x,player.y)===layout.sanctuary){finish();return;}
+  smartGuide?.status('前往 '+point.churchName+' 綁定復活點');
+  if(!moveToAny(npcApproaches(priest,layout,player).filter(at=>layout.sanctuaryAt(at.x,at.y)===layout.sanctuary)
+    .map(at=>({...at,label:point.churchName,waypoint:true,boarding:finish,navigation:true,onFailure:()=>{
+      if(paused)resume();else finishAutoNavigation('目前無法走到教堂。');
+    }})))){if(paused)resume();else finishAutoNavigation('目前無法走到教堂。');}
+}
+
 const questHuntRadius=()=>huntObjective?Math.hypot(region.width,region.height):huntRadius(region,huntPreferences.range);
 function questLandmarkReach(goal){
   const mark=region?.landmarks?.[0];
   return Boolean(mark&&goal.route.zone===region.id&&!step&&Math.hypot(player.x-mark.x,player.y-mark.y)<=3.5);
 }
 function questMobMatches(goal,mob){
+  if(goal.event==='escort-combat')return Boolean(mob?.hp&&mob.escortBandit);
   if(!mob?.hp||mob.escortBandit||mob.localRival||mob.master||mob.trainingDummy)return false;
   const tier=monsterTier(mob);
   if(goal.event==='pickup')return tier===MonsterTier.NORMAL;
@@ -2020,51 +2193,58 @@ function navigateQuest(goal,entry){
   if(route.village&&byId('village-rts').open){village.openQuestTab(route.village);return;}
   if(byId('village-rts').open)byId('village-rts').close();
   toggleAtlas(false);stopHunt();stopManualAttack();held.clear();joystick.cancel();points=[];destination=pathJob=null;
-  worldNavigation={id:route.zone,quest:{goal:{...goal,route},entry},voyage:route.vehicle};
+  worldNavigation={id:route.zone,quest:{goal:{...goal,route},entry},voyage:route.vehicle,automatic:true};
   followWorldNavigation();requestFrame();
 }
-function completeQuestRoute({goal,entry}){
-  const route=goal.route, open=()=>questJournal.open(entry.group);
-  if(route.village){village.openQuestTab(route.village);return;}
-  if(route.openBag){byId('loot-open').click();return;}
+function completeQuestRoute({goal,entry},navigation=null){
+  const route=goal.route, done=()=>{if(navigation===worldNavigation&&navigation)finishAutoNavigation();};
+  const open=()=>{done();questJournal.open(entry.group);};
+  if(route.village){done();village.openQuestTab(route.village);return;}
+  if(route.openBag){done();byId('loot-open').click();smartGuide?.focus('bag',byId('loot-dialog'));return;}
   const npc=route.scoutId?fieldNpcs.find(person=>person.id===route.scoutId):route.npcId&&layout.npcs.find(person=>person.id===route.npcId);
-  if(npc){meetTownNpc(npc);return;}
+  if(npc){
+    if(navigation)meetTownNpc(npc,done);
+    else meetTownNpc(npc);
+    return;
+  }
   if(route.landmark){
     if(questLandmarkReach(goal)){open();return;}
     const mark=region.landmarks[0];
     const candidates=[[1,0],[-1,0],[0,1],[0,-1],[2,0],[-2,0],[0,2],[0,-2]]
-      .map(([x,y])=>({x:mark.x+x,y:mark.y+y,label:mark.label,waypoint:true,boarding:open}))
+      .map(([x,y])=>({x:mark.x+x,y:mark.y+y,label:mark.label,waypoint:true,boarding:open,navigation:Boolean(navigation)}))
       .filter(point=>!layout.getCell(point.x,point.y).blocked);
-    moveToAny(candidates);return;
+    if(!moveToAny(candidates))done();return;
   }
   if(!route.tier){
     if(goal.event==='material'){
       const fieldGoal={...goal,event:'pickup',route:{...route,tier:MonsterTier.NORMAL}};
-      beginQuestHunt(fieldGoal,entry,goal.event);
-    }
+      beginQuestHunt(fieldGoal,entry,goal.event,true,navigation);
+    }else done();
     return;
   }
-  beginQuestHunt(goal,entry);
+  beginQuestHunt(goal,entry,goal.event,true,navigation);
 }
-function beginQuestHunt(goal,entry,event=goal.event){
-  if(!combat?.player.hp)return;
+function beginQuestHunt(goal,entry,event=goal.event,approachFirst=false,navigation=null){
+  const done=()=>{if(navigation&&navigation===worldNavigation)finishAutoNavigation();};
+  if(!combat?.player.hp){done();return;}
   const now=performance.now(), at=displayedPlayer(now);
   const target=combat.huntTarget(at,now,mob=>questMobMatches(goal,mob),at,Math.hypot(region.width,region.height));
-  if(!target){setStatus('任務目標尚未出現，可在區域地圖查看首領重生。');return;}
+  if(!target){done();setStatus('任務目標尚未出現，可在區域地圖查看首領重生。');return;}
   function start(){
+    done();
     const time=performance.now(), point=displayedPlayer(time);
     if(bossAssistTarget(target)){
       if(!beginBossAssist(target,time,point))return;
     }else startPatrol(point);
-    huntObjective={goal,key:entry.key,event};
+    huntObjective={goal,key:entry.key,event,guide:goal.guide};
     combat.select(target);
   }
-  if(!layout.isSafeArea(at.x,at.y)){start();return;}
+  if(!layout.isSafeArea(at.x,at.y)&&(!approachFirst||Math.hypot(at.x-target.x,at.y-target.y)<=3.5)){start();return;}
   const approach=Array.from({length:12},(_,i)=>({x:Math.round(target.x+Math.cos(i*Math.PI/6)*3),
     y:Math.round(target.y+Math.sin(i*Math.PI/6)*3)}))
     .filter(point=>!layout.isSafeArea(point.x,point.y)&&!layout.getCell(point.x,point.y).blocked)
-    .map(point=>({...point,label:target.name,waypoint:true,boarding:start}));
-  moveToAny(approach);
+    .map(point=>({...point,label:target.name,waypoint:true,boarding:start,navigation:Boolean(navigation)}));
+  if(!moveToAny(approach)){done();setStatus('附近沒有可抵達的交戰位置。');}
 }
 function walkToBookmark(entry){
   const next=getRegion(entry.region);
@@ -2296,7 +2476,8 @@ function moveToAny(targets,attackTarget=null,automatic=false){
   targets=targets.filter(permitsSanctuary);
   if(!targets.length){setStatus('紅名角色無法進入正規聖殿。');return false;}
   const origin=step??player;
-  pathJob={targets:[...targets],attackTarget,automatic,origin,region,kind:automatic?(huntAnchor?'hunt':'attack'):null};
+  pathJob={targets:[...targets],attackTarget,automatic,origin,region,navigation:targets.some(target=>target.navigation)?worldNavigation:null,
+    kind:automatic?(huntAnchor?'hunt':'attack'):null};
   const accepted=advancePath(72,performance.now()+1.1);
   if(pathJob){
     points=[];destination=null;
@@ -2351,7 +2532,11 @@ function advancePath(nodes,deadline){
   if(!automatic){
     const reason={water:'水面過不去，請走橋面',lava:'熔岩無法通行',rockmass:'岩壁擋住去路'}[job.cell?.terrain];
     setStatus(job.capped?'搜尋範圍已達上限，請選較近的落點。':reason??'這裡目前沒有可走的路');
-    worldNavigation=null;
+    if(job.navigation&&job.navigation===worldNavigation){
+      if(job.target?.onFailure)job.target.onFailure();
+      else retryAutoRoute('road');
+    }
+    else worldNavigation=null;
   }else if(job.kind==='hunt'&&job.attackTarget===forceAutoBossTarget&&forceAutoBossTarget){
     huntNext=performance.now()+650;
   }else if(job.kind==='hunt'&&huntFoe){
@@ -2469,6 +2654,7 @@ function refreshHeroLoadout(){
   syncPlayerHud(heroRole,profile,combat?.player.hp??Math.floor(townVitals?.hp??profile.maxHp),
     combat?.skills.mp??Math.floor(townVitals?.mp??profile.maxMp));
   flushCharacter();
+  smartGuide?.refresh();
   requestFrame();
 }
 
@@ -3061,6 +3247,11 @@ function showTownNpc(npc) {
   const actions = byId('npc-actions');
   actions.replaceChildren();
   shopPane.show(npc, region, layout.npcs);
+  if(npc.id==='merchant'&&region===mainTown&&loot.wallet<firstGuideBookPrice()){
+    byId('npc-reply').textContent='初階技能書 '+firstGuideBookPrice()+' 枚起。結束對話後，點左上指引可前往練功存錢。';
+    smartGuide?.progress({type:'merchant'});
+  }
+  smartGuide?.spotlight();
   economyPane.show(npc,region);
   npcEvents.show(npc,region);
   if(npc.id==='warehouse')warehousePane.show(region);else warehousePane.hide();
@@ -3100,6 +3291,19 @@ function showTownNpc(npc) {
   requestFrame();
 }
 
+function bindSanctuary(site){
+  const next=site?.respawnPoint,priest=layout?.npcs.find(npc=>npc.id==='sanctuary-priest');
+  if(!next||site.arrivalOnly||!priest||!canTalkTo(priest,2)||layout.sanctuaryAt(player.x,player.y)!==site||
+    !permitsSanctuary(player)){setStatus('請走入庇護範圍，靠近祭司後再試。');return;}
+  const reply=byId('npc-reply');
+  try{slotSession?.bindSanctuary(next);}catch(error){reply.textContent=error.message;setStatus(error.message);return;}
+  respawnPoint=next;
+  if(site.outlaw)outlawRespawnPoint=next;
+  smartGuide?.progress({type:'sanctuary'});
+  const text='你的靈魂印記已綁定至【'+next.churchName+'】。';
+  reply.textContent=text;announceCarriage(text);currentMini='';renderAtlas();requestFrame();
+}
+
 function mountSanctuaryActions(npc,actions){
   const site=layout.sanctuary,reply=byId('npc-reply');
   const available=()=>canTalkTo(npc,2)&&layout.sanctuaryAt(player.x,player.y)===site&&permitsSanctuary(player);
@@ -3112,14 +3316,7 @@ function mountSanctuaryActions(npc,actions){
     actions.append(button);return button;
   };
   if(!site.arrivalOnly){
-    const bind=add('儲存此教堂為復活點 · 免費',()=>{
-      const next=site.respawnPoint;
-      try{slotSession?.bindSanctuary(next);}catch(error){reply.textContent=error.message;return;}
-      respawnPoint=next;
-      if(site.outlaw)outlawRespawnPoint=next;
-      const text='你的靈魂印記已綁定至【'+next.churchName+'】。';
-      reply.textContent=text;announceCarriage(text);currentMini='';renderAtlas();requestFrame();
-    });
+    const bind=add('儲存此教堂為復活點 · 免費',()=>bindSanctuary(site));
     bind.id='sanctuary-bind';
   }
   const cure=add('聖光祈禱 · '+sanctuaryPrayerFee+' 潮紋幣',()=>{
@@ -3283,13 +3480,14 @@ function transportFacilityProfiles(){
   return {'transport-ship':{name:'南側港口碼頭',title:'遠洋三桅帆船'},'transport-airship':{name:'中央高塔停機坪',title:'煉金秘術飛船'}};
 }
 
-function meetTownNpc(npc){
+function meetTownNpc(npc,arrived){
+  const talk=()=>{arrived?.();showTownNpc(npc);};
   if(canTalkTo(npc,2)){
-    destination=null;
-    showTownNpc(npc);
-    return true;
+    destination=null;talk();return true;
   }
-  if(moveToAny(npcApproaches(npc,layout,player).map(approach=>({...approach,label:npc.name,waypoint:true,npc}))))return true;
+  if(moveToAny(npcApproaches(npc,layout,player).map(approach=>({...approach,label:npc.name,waypoint:true,
+    boarding:talk,navigation:Boolean(arrived)}))))return true;
+  arrived?.();
   setStatus('目前無法走到 '+npc.name+' 身邊。');
   return false;
 }
@@ -3902,14 +4100,21 @@ if(sandbox){
   if(dead)showDeathDialog();
   if(offline.kills)setStatus('離線結算 · '+offline.minutes+' 分鐘 · '+offline.xp+' XP · '+offline.gold+' 潮紋幣 · '+offline.material+' 強化粉末');
   mountSaveSettings(saveManager,slotSession);
-  fieldGuide=mountFirstSteps(slotSession,{currentRegion:()=>region?.id,openBag:()=>byId('loot-open').click(),
-    travel:()=>chooseCoreRoute(getRegion('core-bamboo'),null,null,true),
-    findEnemy(){
-      if(region?.id!=='core-bamboo'){chooseCoreRoute(getRegion('core-bamboo'),null,null,true);return;}
-      const target=combat?.huntTarget(player,performance.now(),mob=>mob.tier===MonsterTier.NORMAL,player,Infinity);
-      if(target)moveTo({...target,waypoint:true});
-    },onComplete(){setStatus('初次遠征完成。往前探索青苔淺灘，收集材料和裝備。');gameAudio.play('quest',180);},
-  });
+  smartGuide=mountSmartGuide({storage:localSave,complete:slotSession.data.tutorialStep>=5,
+    objective:guideObjective,navigate:guideExperience,cancel:cancelAutoNavigation,arrival:finishArrivalGuide});
+  if(smartGuide){
+    smartGuide.refresh();
+    new MutationObserver(()=>smartGuide.spotlight()).observe(byId('skill-book-list'),{childList:true});
+  }else{
+    fieldGuide=mountFirstSteps(slotSession,{currentRegion:()=>region?.id,openBag:()=>byId('loot-open').click(),
+      travel:()=>chooseCoreRoute(getRegion('core-bamboo'),null,null,true),
+      findEnemy(){
+        if(region?.id!=='core-bamboo'){chooseCoreRoute(getRegion('core-bamboo'),null,null,true);return;}
+        const target=combat?.huntTarget(player,performance.now(),mob=>mob.tier===MonsterTier.NORMAL,player,Infinity);
+        if(target)moveTo({...target,waypoint:true});
+      },onComplete(){setStatus('初次遠征完成。往前探索青苔淺灘，收集材料和裝備。');gameAudio.play('quest',180);},
+    });
+  }
   visibleInterval(persistAdventure,autosaveMs);
   village.background();
   visibleInterval(()=>village.background(),autosaveMs);

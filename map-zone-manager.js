@@ -6,8 +6,8 @@ import { monsterAttributes } from './map-monsters.js';
 import { monsterBossAttributes } from './map-monster-stats.js';
 import { ZoneFlag } from './map-isometric-tilemap.js';
 import { worldNumber } from './map-world-regions.js';
-import { linkedCarriageStations,stationId } from './map-carriage-stations.js';
-import { boardingRule,serviceNpcId,transportDirection } from './map-transport-routes.js';
+import { linkedCarriageStations,stationFare,stationId } from './map-carriage-stations.js';
+import { boardingRule,localServices,serviceNpcId,transportDirection,vehicleRoutes } from './map-transport-routes.js';
 import { sanctuaryRecovery } from './map-sanctuary.js';
 
 export const scrollChannelMs=1500;
@@ -84,6 +84,38 @@ export function transportNavigation(from,to,world,traveler,known=[],walk=false){
     }
   }
   return best;
+}
+
+// Estimate walking, riding and fares across the whole portal graph. The budget is
+// part of each route label so a faster but expensive leg cannot strand the player.
+export function planAutoNavigation(from,to,world,{known=[],rule=()=>'',fare=route=>route.fare,wallet=0,failed=new Set()}={}){
+  if(from===to||!world(from)||!world(to))return null;
+  const knownStations=new Set(known),pending=[{id:from,cost:0,spent:0,first:null}], labels=new Map();
+  while(pending.length){
+    pending.sort((a,b)=>b.cost-a.cost||b.spent-a.spent);
+    const current=pending.pop();
+    const {id,cost,spent,first}=current;
+    const previous=labels.get(id)??[];
+    if(previous.some(label=>label.cost<=cost&&label.spent<=spent))continue;
+    labels.set(id,[...previous.filter(label=>label.spent<spent),{cost,spent}]);
+    if(id===to)return first;
+    for(const gate of world(id).portals){
+      if(!world(gate.to)||failed.has('gate/'+id+'/'+gate.to))continue;
+      pending.push({id:gate.to,cost:cost+(gate.mode==='landbridge'?18:1),spent,first:first??{gate}});
+    }
+    const rides=localServices(id).flatMap(kind=>vehicleRoutes(id,kind));
+    for(const arrival of linkedCarriageStations(id)){
+      if(knownStations.has(arrival))rides.push({kind:'carriage',from:id,to:arrival,fare:stationFare(id,arrival)});
+    }
+    for(const ride of rides){
+      const price=fare(ride),key=ride.kind+'/'+id+'/'+ride.to;
+      if(failed.has(key)||rule(ride)||spent+price>wallet||!world(ride.to))continue;
+      const distance=Math.abs((worldNumber(ride.to)??1)-(worldNumber(id)??1));
+      const costEstimate=ride.kind==='carriage'?1.35+distance*.27:ride.kind==='smuggler'?6:3.25;
+      pending.push({id:ride.to,cost:cost+costEstimate,spent:spent+price,first:first??{ride}});
+    }
+  }
+  return null;
 }
 
 export class ZoneManager {

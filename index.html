@@ -191,6 +191,13 @@
           <small id="hardcore-hud" hidden></small>
         </div>
       </section>
+      <aside id="smart-guide" aria-label="新手目標" hidden>
+        <button id="smart-guide-action" type="button"></button>
+        <button id="smart-guide-toggle" type="button" aria-label="展開或收合新手目標" aria-controls="smart-guide-action" aria-expanded="true">−</button>
+      </aside>
+      <aside id="auto-navigation" aria-label="自動導航" hidden>
+        <span role="status"></span><button type="button">取消</button>
+      </aside>
       <aside id="quest-tracker" aria-label="任務追蹤" hidden>
         <button type="button" id="quest-tracker-action"></button>
         <button type="button" id="quest-tracker-toggle" aria-label="收合任務追蹤" aria-expanded="true">−</button>
@@ -233,6 +240,7 @@
             <header><h3 id="combat-scout-title">怪物偵察</h3><button type="button" id="combat-scout-close" aria-label="關閉怪物偵察">×</button></header>
             <p id="combat-target-stats"></p>
             <div id="combat-scout-attributes" aria-label="六項基礎素質"></div>
+            <button id="combat-scout-route" type="button">前往目標</button>
             <h4>弱點與打法</h4><p id="combat-scout-weakness"></p>
             <h4>預期掉落 <small>基礎機率</small></h4><ul id="combat-scout-drops"></ul>
           </aside>
@@ -311,6 +319,7 @@
           <button type="button" id="hud-drawer-toggle" class="hud-icon portrait-only" title="選單" aria-label="選單" aria-controls="hud-drawer" aria-expanded="false">≡</button>
           <button type="button" id="bookmark-open" class="hud-icon" title="記點" aria-label="記點" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="pin" aria-hidden="true"></canvas></button>
           <button type="button" id="bounty-open" class="hud-icon" title="懸賞告示板" aria-label="懸賞告示板" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="book" aria-hidden="true"></canvas></button>
+          <button id="adventure-guide-open" class="hud-icon" type="button" title="冒險手冊" aria-label="冒險手冊" aria-haspopup="dialog" hidden>指南 ?</button>
           <button type="button" id="quest-open" class="hud-icon" title="任務日誌" aria-label="任務日誌" aria-haspopup="dialog" hidden><canvas width="32" height="32" data-glyph="book" aria-hidden="true"></canvas></button>
           <button type="button" id="grand-roster" class="hud-icon" title="首領行蹤" aria-label="首領行蹤" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="boss" aria-hidden="true"></canvas></button>
         </div>
@@ -384,6 +393,19 @@
   <dialog id="bounty-board" aria-labelledby="bounty-title">
     <header class="loot-heading"><h2 id="bounty-title">懸賞告示板</h2><form method="dialog"><button aria-label="關閉懸賞告示板">×</button></form></header>
     <div id="bounty-rows"></div><p id="bounty-feedback" role="status"></p>
+  </dialog>
+  <dialog id="adventure-guide" class="trade-dialog" aria-labelledby="adventure-guide-title">
+    <header><h2 id="adventure-guide-title">古文明冒險手冊</h2>
+      <form method="dialog"><button aria-label="關閉冒險手冊">×</button></form></header>
+    <div id="adventure-guide-cards"></div>
+  </dialog>
+  <dialog id="arrival-guide" class="trade-dialog" aria-labelledby="arrival-guide-title">
+    <h2 id="arrival-guide-title">抵達古文明前哨</h2>
+    <p id="arrival-guide-message"></p>
+    <div class="quest-controls">
+      <button type="button" data-arrival-bind="yes">前往教堂綁定</button>
+      <button type="button" data-arrival-bind="no">繼續旅程</button>
+    </div>
   </dialog>
   <dialog id="quest-journal" aria-labelledby="quest-title">
     <header class="loot-heading"><h2 id="quest-title">任務日誌</h2><form method="dialog"><button aria-label="關閉任務日誌">×</button></form></header>

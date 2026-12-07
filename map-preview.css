@@ -1872,3 +1872,47 @@ body:has(.game[data-portrait]) #combat-xp-bar {height:4px;}
   .village-heading h2 {font-size:15px;}
   .village-hud {max-width:55vw;}
 }
+
+.game :is(#smart-guide,#auto-navigation):not([hidden]) {
+  position:absolute;left:var(--hud-left);z-index:6;box-sizing:border-box;
+  top:calc(var(--hud-top) + 74px);height:32px;display:flex;align-items:center;min-width:0;
+  max-width:min(420px,calc(100% - 2 * var(--hud-left)));color:#fae2ac;
+  background:linear-gradient(155deg,#262019ee,#12110fed);
+  border:1px solid #9b7845;box-shadow:inset 0 0 8px #000c,0 0 9px #bd8d4b28;
+  border-radius:3px;font-size:12px;
+}
+.game[data-smart-guide] #new-player-guide:not([hidden]),
+.game:has(#auto-navigation:not([hidden])) :is(#smart-guide,#quest-tracker),
+.game[data-smart-guide] #quest-tracker {visibility:hidden;}
+.game[data-portrait] :is(#smart-guide,#auto-navigation):not([hidden]) {top:calc(var(--hud-top) + var(--portrait-header) + 4px);}
+.game[data-portrait]:has(#combat-target:not([hidden])) :is(#smart-guide,#auto-navigation):not([hidden]) {
+  top:calc(var(--hud-top) + var(--portrait-header) + 34px);
+}
+.game[data-portrait]:has(#encounter-hud:not([hidden])) :is(#smart-guide,#auto-navigation):not([hidden]) {
+  top:calc(var(--hud-top) + var(--portrait-header) + 86px);
+}
+.game:has(#combat-target-details:not([hidden])) :is(#smart-guide,#auto-navigation) {visibility:hidden;}
+#smart-guide button,#auto-navigation button {
+  border:0;border-radius:0;background:none;color:inherit;font:inherit;padding:0 8px;min-height:0;height:30px;
+}
+#smart-guide-action,#auto-navigation span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;text-align:left;}
+#auto-navigation span {padding:0 8px;}
+#smart-guide #smart-guide-toggle,#auto-navigation button {border-inline-start:1px solid #8c6d3f88;flex:none;}
+#adventure-guide-open {width:auto;min-width:38px;padding-inline:5px;color:#fae2ac;font-size:11px;white-space:nowrap;}
+#adventure-guide,#arrival-guide {width:min(580px,calc(100vw - 18px));max-height:calc(100dvh - 20px);overflow:auto;overscroll-behavior:contain;}
+#adventure-guide header {display:flex;justify-content:space-between;align-items:center;}
+#adventure-guide-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px;}
+#adventure-guide-cards article {padding:10px 12px;border:1px solid #755c3e;background:#181510;}
+#adventure-guide-cards span {float:right;color:#e1b669;}
+#adventure-guide-cards h3 {font-size:15px;margin:0;}
+#adventure-guide-cards p {font-size:12px;line-height:1.48;}
+[data-newbie-spotlight] {
+  outline:1px solid #f4cf80;outline-offset:2px;
+  box-shadow:0 0 12px #f3bf5890!important;
+  animation:guide-breath 1.7s ease-in-out infinite alternate;
+}
+button[data-newbie-spotlight]::after,summary[data-newbie-spotlight]::after {
+  content:' ◂';color:#ffda84;font-size:10px;
+}
+@keyframes guide-breath {to {outline-color:#a38145;box-shadow:0 0 4px #dbb46e38;}}
+@media(prefers-reduced-motion:reduce){[data-newbie-spotlight] {animation:none;}}
