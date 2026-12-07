@@ -6,12 +6,18 @@ export const huntRanges={hold:'4格原地',small:'8格小範圍',full:'全圖巡
 export const huntRadius=(_map,mode)=>mode==='full'?Infinity:mode==='small'||mode==='half'?8:4;
 
 export function autoRotation(loadout,{enabled,hp,mp,fighting,castingLocked,restrained,canCleanse,
-  activeBuff,liveSummons,marked,role}){
+  activeBuff,liveSummons,marked,role,bossFight=false,burstScore=()=>0}){
   return loadout.flatMap((skill,slot)=>{
     if(!skill||!enabled(skill.id))return [];
     const counter=counterFor(skill);
-    if(canCleanse(counter?.cleanse)&&counter?.emergency)return [{slot,priority:120}];
+    if(canCleanse(counter?.cleanse)&&counter?.emergency)return [{slot,priority:150}];
     if(restrained||castingLocked)return [];
+    if(bossFight&&hp<.25&&(skill.heal||skill.renew||skill.buff?.type==='guard')&&(!skill.buff||!activeBuff(skill.id)))
+      return [{slot,priority:140}];
+    if(fighting&&skill.power&&(!skill.markedBonus||marked)){
+      const score=burstScore(slot);
+      if(score>0)return [{slot,priority:120+Math.min(15,score)}];
+    }
     if(mp<.30&&skill.mana&&skill.mp===0)return [{slot,priority:111}];
     if(hp<.45&&(skill.heal||skill.renew||skill.buff?.type==='guard')&&(!skill.buff||!activeBuff(skill.id)))
       return [{slot,priority:103}];
@@ -22,25 +28,26 @@ export function autoRotation(loadout,{enabled,hp,mp,fighting,castingLocked,restr
     }
     if(skill.buff&&skill.kind==='self'){
       const defensive=['guard','dodge'].includes(skill.buff.type);
-      return !defensive&&!activeBuff(skill.id)?[{slot,priority:81}]:[];
+      return (!defensive||bossFight)&&!activeBuff(skill.id)?[{slot,priority:81}]:[];
     }
-    if(skill.retreat||skill.heal||skill.renew||skill.mana)return [];
+    if(skill.retreat&&!bossFight||skill.heal||skill.renew||skill.mana)return [];
     if(skill.markedBonus)return marked?[{slot,priority:76}]:[];
     if(!marked&&['hexer','alchemist'].includes(role)&&skillConditions(skill).some(item=>setupStatuses.has(item.type)))
       return [{slot,priority:69}];
-    if(skill.power||skill.kind==='selfRing'||canCleanse(counter?.cleanse))return [{slot,priority:45}];
+    if(skill.power||skill.kind==='selfRing'||canCleanse(counter?.cleanse)||bossFight&&skillConditions(skill).length)
+      return [{slot,priority:45}];
     return [];
   }).sort((a,b)=>b.priority-a.priority||a.slot-b.slot).map(entry=>entry.slot);
 }
 
-export function combatAutoSlots(combat,loadout,role,now,target,fighting,enabled=()=>true){
+export function combatAutoSlots(combat,loadout,role,now,target,fighting,enabled=()=>true,options={}){
   const {player,skills}=combat, {afflictions}=skills;
   return autoRotation(loadout,{enabled,hp:player.hp/player.maxHp,mp:skills.mp/skills.maxMp,fighting,
     castingLocked:now<(skills.motion?.lock??0)||now<(player.attackLockedUntil??0),
     restrained:!afflictions.can('skill',now),canCleanse:kind=>afflictions.wouldCleanse(kind,now),
     activeBuff:id=>skills.boons(now).some(entry=>entry.id===id),
     liveSummons:skills.summons.filter(pet=>pet.hp&&pet.expires>now).length,
-    marked:target&&['poison','fracture','exposed'].some(status=>skills.status(target,status,now)),role:role.id,
+    marked:target&&['poison','fracture','exposed'].some(status=>skills.status(target,status,now)),role:role.id,...options,
   });
 }
 
@@ -57,14 +64,17 @@ export function loadHuntPreferences(storage){
   try{saved=JSON.parse(storage?.getItem(preferenceKey)??'null');}catch{ /* Use defaults. */ }
   let range=Object.hasOwn(huntRanges,saved?.range)?saved.range:saved?.range==='half'?'small':'hold';
   let avoidMajorBosses=saved?.avoidMajorBosses!==false;
+  let autoEngageBosses=saved?.autoEngageBosses===true;
   const skills=new Set(Array.isArray(saved?.skills)?saved.skills.filter(id=>typeof id==='string'):[]);
   let potions={hp:threshold(saved?.potions?.hp,60),mp:threshold(saved?.potions?.mp,25),
     empty:saved?.potions?.empty===true,weight:saved?.potions?.weight===true};
-  function save(){try{storage?.setItem(preferenceKey,JSON.stringify({range,avoidMajorBosses,skills:[...skills],potions}));}catch{ /* Keep settings for this session. */ }}
+  function save(){try{storage?.setItem(preferenceKey,JSON.stringify({range,avoidMajorBosses,autoEngageBosses,skills:[...skills],potions}));}catch{ /* Keep settings for this session. */ }}
   return {
     get range(){return range;},
     get avoidMajorBosses(){return avoidMajorBosses;},
     setAvoidMajorBosses(value){avoidMajorBosses=Boolean(value);save();},
+    get autoEngageBosses(){return autoEngageBosses;},
+    setAutoEngageBosses(value){autoEngageBosses=Boolean(value);save();},
     setRange(next){if(Object.hasOwn(huntRanges,next)){range=next;save();}},
     enabled(id){return skills.has(id);},
     toggleSkill(id){if(skills.has(id))skills.delete(id);else skills.add(id);save();return skills.has(id);},

@@ -73,6 +73,11 @@ export function strikeCovers(cast, point, radius=0) {
   return Math.hypot(lengthGap,widthGap)<=radius;
 }
 
+export function monsterPulseStrike(cast,index){
+  const angle=Math.atan2(cast.dy,cast.dx)+(index/Math.max(1,cast.move.pulses-1)-.5)*1.6;
+  return {...cast,dx:Math.cos(angle),dy:Math.sin(angle)};
+}
+
 const lineClear=traceWalkable;
 
 export function createCombat(region, layout, now = 0, registry = null, loot = null, heroRole = defaultCombatRole,
@@ -609,8 +614,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     if(cast.hit&&cast.move.pulses){
       const {pulses,pulseInterval}=cast.move;
       while(cast.pulsesDone<pulses&&time>=cast.hitAt+cast.pulsesDone*pulseInterval){
-        const heading=Math.atan2(cast.dy,cast.dx)+(cast.pulsesDone/(pulses-1)-.5)*1.6;
-        resolveMonsterHit({...cast,dx:Math.cos(heading),dy:Math.sin(heading)},time);
+        resolveMonsterHit(monsterPulseStrike(cast,cast.pulsesDone),time);
         cast.pulsesDone++;
       }
     }
@@ -993,6 +997,12 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       role.attack+'擊倒 '+mob.name;
   }
 
+  function yieldBasicAttack(time){
+    if(pendingStrike&&time<pendingStrike.strike.releaseAt)pendingStrike=null;
+    if(recentHeroStrike?.ends>time&&(!pendingStrike||!recentHeroStrike.flight))recentHeroStrike.ends=time;
+    player.attackLockedUntil=Math.min(player.attackLockedUntil??0,time);
+  }
+
   function hurt(mob, loss, time, color, effect={}) {
     if(!mob.hp||mob.ai.returning)return;
     if(effect.ancient&&(!ancientCanFight(mob)||ancientActor?.waiting))return;
@@ -1194,10 +1204,17 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     }, nearest, attack, canAttackFrom, huntTarget, nearestBoss,
     castSkill(slot,hero,time,auto,aimPoint) {
       const result=skills.cast(slot,hero,time,auto,aimPoint);
-      if(!result.error)stand();
+      if(!result.error){
+        if(auto?.interrupt)yieldBasicAttack(time);
+        stand();
+      }
       if(result.unit) selected=result.unit;
       if(!auto || !result.error) message=result.error ?? '施放 ' + result.spec.name;
       return result;
+    },
+    yieldToDodge(time){
+      skills.yieldAction(time);
+      yieldBasicAttack(time);
     },
     toggleRest(time) {
       if(player.resting){stand();message='已起身。';return true;}

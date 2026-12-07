@@ -619,6 +619,7 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
   box-shadow:0 0 0 3px #8bec8466, 0 0 16px #9cf7879e, inset 0 0 0 2px #c5f1a733;
 }
 #combat-auto[data-paused="true"] { border-color:#f3c379; box-shadow:0 0 0 2px #f2a94396; }
+#combat-auto[data-boss-assist="true"] { border-color:#ffb36c; box-shadow:0 0 0 2px #d477408a; }
 #combat-respawn { width:52px;height:52px; border-color:#c28579; }
 #hero-skill-bar {
   --skill-size:52px; display:grid; grid-template-columns:repeat(2,var(--skill-size)); gap:5px;

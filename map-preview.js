@@ -45,11 +45,15 @@ import { createCombat, positionAt } from './map-combat.js';
 import { defaultHeroRole, getHeroRole, heroRoles } from './map-hero-roles.js';
 import { facingOf,facingVector } from './map-monster-facing.js';
 import { HeroGait } from './map-class-gait.js';
-import { advanceWalkStep,movementFactor,movementLoad } from './map-hero-movement.js';
+import { advanceWalkStep,baseWalkTiles,movementFactor,movementLoad } from './map-hero-movement.js';
 import { canonicalRespawnPoint,deathSource,resolveSanctuaryRespawn,resurrectionSicknessMs,resurrectionVitals,sanctuaryPrayerFee,sanctuarySite } from './map-sanctuary.js';
 import { BalanceSandboxManager,parseSandboxHash } from './map-balance-sandbox.js';
 import { mountBalanceConsole } from './map-balance-console.js';
 import { AutoPotionManager,combatAutoSlots } from './map-auto-combat.js';
+import { bossAssistTarget,bossBurstScore,bossConfirmRange,bossDangerWindows,bossDodgeRoute,bossInterruptSlots,
+  bossNoticeRange,threatenedOnRoute } from './map-boss-assist.js';
+import { heroBodyRadius } from './map-combat-mechanics.js';
+import { monsterArenaRadius } from './map-monster-ai.js';
 import { clampAim,groundTargetable,paintGroundTarget,paintTargetLock } from './map-ground-target.js';
 import { mountHeroJoystick } from './map-hero-joystick.js';
 import { heroHeadingOf, heroMotionFrame, loadHeroArt, loadSummonArt, paintHero, paintHeroPortrait } from './map-hero-art.js';
@@ -371,10 +375,17 @@ function syncPlayerHud(role,profile,...vitals){
 }
 const huntPreferences=loadHuntPreferences(localSave);
 const avoidMajor=byId('auto-avoid-major');
+const autoEngageBosses=byId('auto-engage-bosses');
 avoidMajor.checked=huntPreferences.avoidMajorBosses;
+autoEngageBosses.checked=huntPreferences.autoEngageBosses;
 avoidMajor.addEventListener('change',()=>{
   huntPreferences.setAvoidMajorBosses(avoidMajor.checked);
-  if(huntAnchor||huntPaused)stopHunt();
+  if(huntAnchor&&!forceAutoBossTarget)stopHunt();
+  flushCharacter();
+});
+autoEngageBosses.addEventListener('change',()=>{
+  huntPreferences.setAutoEngageBosses(autoEngageBosses.checked);
+  if(autoEngageBosses.checked&&bossAssistTarget(huntPaused))beginBossAssist(huntPaused);
   flushCharacter();
 });
 const updateEncounterHud=mountEncounterHud();
@@ -404,14 +415,17 @@ byId('hud-settings-open').addEventListener('click',()=>{
 });
 huntRange.addEventListener('change',()=>{
   huntPreferences.setRange(huntRange.value);
-  huntFoe=null;
-  if(autoPath){points=[];destination=null;autoPath=false;}
+  if(!forceAutoBossTarget){
+    huntFoe=null;
+    if(autoPath){points=[];destination=null;autoPath=false;}
+  }
   syncHuntButton();
 });
 installHudGlyphs();
 startTaipeiClock(byId('taipei-clock'));
 const strainByRole=new Map();
-let huntAnchor, huntFoe, huntBoss, huntPaused, huntNext=0, autoPath=false, huntObjective=null;
+let huntAnchor,huntFoe,huntPaused,huntNext=0,autoPath=false,huntObjective=null;
+let forceAutoBossTarget=null,bossWasEngaged=false,bossDodgeUntil=0,bossDodgeRetry=0;
 const missedHuntTargets=new Map();
 const rollButton = byId('combat-roll');
 const potionButton=byId('combat-potion'),mpPotionButton=byId('combat-mp-potion');
@@ -1992,10 +2006,11 @@ function beginQuestHunt(goal,entry,event=goal.event){
   const target=combat.huntTarget(at,now,mob=>questMobMatches(goal,mob),at,Math.hypot(region.width,region.height));
   if(!target){setStatus('任務目標尚未出現，可在區域地圖查看首領重生。');return;}
   function start(){
-    toggleHunt();
-    if(!huntAnchor)return;
+    const time=performance.now(), point=displayedPlayer(time);
+    if(bossAssistTarget(target)){
+      if(!beginBossAssist(target,time,point))return;
+    }else startPatrol(point);
     huntObjective={goal,key:entry.key,event};
-    if(target.rank==='boss')huntBoss=target;
     combat.select(target);
   }
   if(!layout.isSafeArea(at.x,at.y)){start();return;}
@@ -2153,7 +2168,9 @@ function tick(now) {
       updateEncounterHud(combat.units,displayedPlayer(now),now);
     }
   }
-  const actionUntil = Math.max(combat?.heroStrike?.ends??-Infinity,combat?.skills.motion?.lock??-Infinity,combat?.player.staggerUntil??0);
+  const dodgeWalking=forceAutoBossTarget&&bossDodgeUntil>now&&autoPath;
+  const actionUntil = Math.max(dodgeWalking?-Infinity:combat?.heroStrike?.ends??-Infinity,
+    combat?.skills.motion?.lock??-Infinity,combat?.player.staggerUntil??0);
   const canMove=!returnChannel.channel&&!regionTransit&&(combat?.skills.afflictions.can('move',now)??true);
   if(!combat){recoverInTown(now,walkingProfile());advanceReturnChannel(now);}
   if(!controlsBlocked&&pathJob)advancePath(156,performance.now()+1.55);
@@ -2245,7 +2262,7 @@ function advancePath(nodes,deadline){
         if(crosses&&(x<Math.min(start.x,target.x)-80||x>Math.max(start.x,target.x)+80||
           y<Math.min(start.y,target.y)-80||y>Math.max(start.y,target.y)+80))return false;
         const gate=crosses?districtView.portalAt(districtView.owner(x,y),x,y):gates.get(sortedKey(x,y));
-        if(automatic)return !gate&&!layout.isSafeArea(x,y)&&(!huntAnchor||bossDetourAllows(start,x,y))&&(!huntAnchor||attackTarget===huntBoss||
+        if(automatic)return !gate&&!layout.isSafeArea(x,y)&&(!huntAnchor||bossDetourAllows(start,x,y))&&(!huntAnchor||attackTarget===forceAutoBossTarget||
           Math.hypot(x-huntAnchor.x,y-huntAnchor.y)<=questHuntRadius());
         return !gate||x===target.x&&y===target.y||crosses&&gate.mode==='road'&&
           districtView.owner(x,y)?.kind==='field'&&getRegion(gate.to).kind==='field';
@@ -2276,6 +2293,8 @@ function advancePath(nodes,deadline){
     const reason={water:'水面過不去，請走橋面',lava:'熔岩無法通行',rockmass:'岩壁擋住去路'}[job.cell?.terrain];
     setStatus(job.capped?'搜尋範圍已達上限，請選較近的落點。':reason??'這裡目前沒有可走的路');
     worldNavigation=null;
+  }else if(job.kind==='hunt'&&job.attackTarget===forceAutoBossTarget&&forceAutoBossTarget){
+    huntNext=performance.now()+650;
   }else if(job.kind==='hunt'&&huntFoe){
     missedHuntTargets.set(huntFoe.id,performance.now()+8500);huntFoe=null;
   }else if(job.kind==='attack')stopManualAttack();
@@ -2454,10 +2473,12 @@ function beginManualAttack(target){
 
 function toggleManualAttack(){
   if(!combat?.player.hp||returnChannel.channel||regionTransit)return;
+  if(forceAutoBossTarget){stopHunt();setStatus('已取消自動討伐。');requestFrame();return;}
   if(manualFoe){stopManualAttack();requestFrame();return;}
   const now=performance.now(), candidates=visibleTargets(displayedPlayer(now),now);
   const target=candidates.includes(combat.selected)?combat.selected:candidates[0];
-  if(target)beginManualAttack(target);
+  if(bossAssistTarget(target))beginBossAssist(target,now);
+  else if(target)beginManualAttack(target);
   else {setStatus('視野內沒有可鎖定的敵人。');requestFrame();}
 }
 
@@ -2469,11 +2490,12 @@ function cycleTarget(){
   const previous=order.indexOf(combat.selected);
   const target=previous<0?candidates[0]:order[(previous+1)%order.length];
   const inHuntRange=huntAnchor&&Math.hypot(target.x-huntAnchor.x,target.y-huntAnchor.y)<=questHuntRadius();
-  if(inHuntRange&&(target.rank!=='boss'||target===huntBoss)){
+  if(inHuntRange&&!forceAutoBossTarget&&target.rank!=='boss'){
     huntFoe=target;missedHuntTargets.delete(target.id);
     if(autoPath){points=[];destination=null;autoPath=false;}
     combat.select(target);requestFrame();
-  }else if(manualFoe&&target.rank!=='boss')beginManualAttack(target);
+  }else if(target===forceAutoBossTarget){combat.select(target);requestFrame();}
+  else if(manualFoe&&target.rank!=='boss')beginManualAttack(target);
   else {
     if(huntAnchor||huntPaused)stopHunt();
     stopManualAttack();combat.select(target);requestFrame();
@@ -2671,34 +2693,59 @@ function attackNearby(automaticTarget,now=performance.now()) {
 function syncHuntButton() {
   huntButton.setAttribute('aria-pressed',String(Boolean(huntAnchor)));
   huntButton.dataset.paused=String(Boolean(huntPaused));
-  huntButton.title='AUTO 掛機 · '+huntRanges[huntPreferences.range]+(huntPaused?' · 首領確認':'');
+  huntButton.dataset.bossAssist=String(Boolean(forceAutoBossTarget));
+  huntButton.title=forceAutoBossTarget?'AUTO 討伐 · '+forceAutoBossTarget.name:
+    huntPaused?'AUTO 確認迎戰 · '+huntPaused.name:'AUTO 掛機 · '+huntRanges[huntPreferences.range];
 }
 
 function stopHunt(paused=null) {
   if(pathJob?.kind==='hunt')pathJob=null;
-  huntAnchor=huntFoe=huntBoss=null;
+  huntAnchor=huntFoe=forceAutoBossTarget=null;
+  bossWasEngaged=false;bossDodgeUntil=bossDodgeRetry=0;
   huntObjective=null;
   huntPaused=paused;
   if(autoPath){points=[];destination=null;autoPath=false;}
   syncHuntButton();
 }
 
-function toggleHunt() {
-  if(!combat?.player.hp||returnChannel.channel||regionTransit)return;
-  stopManualAttack();
-  if(huntAnchor){stopHunt();persistAdventure();setStatus('自動攻擊已停止。');return;}
-  const now=performance.now(), at=displayedPlayer(now);
-  if(layout.isSafeArea(at.x,at.y)){setStatus('離開安全區後可開始自動攻擊。');return;}
+function startPatrol(at){
+  stopManualAttack();stopHunt();
   combat.stand();
-  huntBoss=huntPaused?.hp&&!avoidsTier(huntPaused,huntPreferences.avoidMajorBosses)&&
-    combat.nearestBoss(at,now,15,mob=>!avoidsTier(mob,huntPreferences.avoidMajorBosses))===huntPaused?huntPaused:null;
-  huntPaused=null;huntAnchor={...at};huntNext=0;
+  huntAnchor={...at};huntNext=0;avoidAreas=[];
   missedHuntTargets.clear();
-  held.clear();points=[];destination=null;
+  held.clear();points=[];destination=pathJob=null;
   syncHuntButton();
   persistAdventure();
-  setStatus(huntBoss?'自動迎戰 '+huntBoss.name:'自動攻擊 · '+huntRanges[huntPreferences.range]);
+  setStatus('自動攻擊 · '+huntRanges[huntPreferences.range]);
   requestFrame();
+}
+
+function beginBossAssist(boss,now=performance.now(),at=displayedPlayer(now)){
+  if(!combat?.player.hp||!bossAssistTarget(boss)||returnChannel.channel||regionTransit)return false;
+  if(layout.isSafeArea(at.x,at.y)){setStatus('離開安全區後可開始討伐首領。');return false;}
+  if(forceAutoBossTarget===boss)return true;
+  stopManualAttack();stopHunt();combat.stand();
+  huntAnchor={...at};huntNext=0;
+  forceAutoBossTarget=huntFoe=boss;bossWasEngaged=Boolean(boss.active);
+  avoidAreas=[];held.clear();points=[];destination=pathJob=null;
+  combat.select(boss);
+  syncHuntButton();persistAdventure();
+  setStatus('AUTO 討伐 '+boss.name+' · 再點 AUTO 可取消。');
+  requestFrame();
+  return true;
+}
+
+function toggleHunt() {
+  if(!combat?.player.hp||returnChannel.channel||regionTransit)return;
+  if(huntAnchor){
+    const boss=forceAutoBossTarget;
+    stopHunt();persistAdventure();setStatus(boss?'已取消自動討伐。':'自動攻擊已停止。');return;
+  }
+  const now=performance.now(),at=displayedPlayer(now);
+  if(layout.isSafeArea(at.x,at.y)){setStatus('離開安全區後可開始自動攻擊。');return;}
+  const selected=huntPaused;
+  if(bossAssistTarget(selected)&&combat.nearestBoss(at,now,bossConfirmRange,mob=>mob===selected))beginBossAssist(selected,now,at);
+  else startPatrol(at);
 }
 
 function toggleAutoSkill(slot) {
@@ -2718,18 +2765,95 @@ function bossDetourAllows(origin,x,y){
   });
 }
 let avoidAreas=[];
+function refreshBossDetours(now){
+  avoidAreas=huntPreferences.avoidMajorBosses?combat.units
+    .filter(mob=>mob.hp&&mob!==forceAutoBossTarget&&avoidsTier(mob,true))
+    .flatMap(mob=>[mob.home,positionAt(mob,now)]):[];
+}
+
+function updateBossAssist(now,at){
+  const boss=forceAutoBossTarget, {player:hero,skills}=combat;
+  const separated=bossWasEngaged&&!boss.active;
+  if(!bossAssistTarget(boss)||separated||layout.isSafeArea(at.x,at.y)||
+    !combat.nearestBoss(at,now,bossWasEngaged?bossConfirmRange:Infinity,mob=>mob===boss)){
+    stopHunt();
+    setStatus(boss.hp?'已與 '+boss.name+' 脫戰。':'自動討伐完成 · '+boss.name);
+    return;
+  }
+  bossWasEngaged||=Boolean(boss.active);
+  combat.select(boss);
+  const permit=mob=>mob===boss,loadout=skillLoadouts.get(heroRole),enabled=id=>huntPreferences.enabled(id);
+  const windows=bossDangerWindows(combat.casts,combat.hazards,now);
+  const speed=baseWalkTiles*displayMovement(hero.profile,now).factor/1000;
+  const radius=heroBodyRadius(heroRole)+.08;
+  const route=step?[step,...points]:points;
+  const dangers=threatenedOnRoute(windows,at,route,now,speed,radius);
+  const enemyCast=boss.cast;
+  if(enemyCast?.bar==='spell'&&!enemyCast.hit){
+    const urgentOther=dangers.some(({cast,time})=>cast.mob!==boss&&time-now<450);
+    if(!urgentOther){
+      if(skills.interrupting(enemyCast))return;
+      for(const slot of bossInterruptSlots(skills,loadout,enabled,at,boss,now)){
+        if(castSkill(slot,{permit,fighting:true,interrupt:enemyCast},now))return;
+      }
+    }
+  }
+  if(dangers.length&&skills.afflictions.can('move',now)&&now>=hero.staggerUntil&&now>=bossDodgeRetry){
+    bossDodgeRetry=now+120;
+    const start=step?{x:step.x,y:step.y}:player;
+    const safePath=bossDodgeRoute({layout,origin:at,start,now,speed,radius,windows,boss,canEnter:point=>
+      point.x>=0&&point.x<region.width&&point.y>=0&&point.y<region.height&&
+      !layout.isSafeArea(point.x,point.y)&&!gates.has(sortedKey(point.x,point.y))&&
+      Math.hypot(point.x-boss.home.x,point.y-boss.home.y)<monsterArenaRadius-.15});
+    const canStop=route.length&&!threatenedOnRoute(windows,at,step?[step]:[],now,speed,radius).length;
+    if(safePath?.length||canStop){
+      combat.yieldToDodge(now);
+      points=safePath??[];destination=pathJob=null;autoPath=Boolean(points.length||step);
+      bossDodgeUntil=Math.max(...dangers.map(hit=>hit.time))+75;
+      return;
+    }
+    if(dangers.some(({cast,time})=>!cast.move.arena&&time-now<=300)&&combat.roll(now))return;
+  }
+  if(!windows.length)bossDodgeUntil=0;
+  if(step||now<huntNext)return;
+  const afflictions=skills.afflictions;
+  const inRange=combat.canAttackFrom(at,{...boss,...positionAt(boss,now)});
+  if(inRange&&autoPath&&(points.length||pathJob)&&bossDodgeUntil<=now){points=[];destination=pathJob=null;autoPath=false;}
+  if(points.length||pathJob)return;
+  huntNext=now+130;
+  const fighting=Math.hypot(boss.x-at.x,boss.y-at.y)<=monsterArenaRadius;
+  const slots=combatAutoSlots(combat,loadout,heroRole,now,boss,fighting,enabled,{
+    bossFight:true,burstScore:slot=>bossBurstScore(skills,slot,at,boss,now),
+  });
+  for(const slot of slots){
+    const skill=loadout[slot];
+    if(windows.length&&(skill?.advance||skill?.retreat))continue;
+    if(castSkill(slot,{permit,fighting},now))return;
+  }
+  if(now<hero.attackReady||!afflictions.can('melee',now)||skills.casting||now<(skills.motion?.lock??0))return;
+  if(!inRange&&(bossDodgeUntil>now||!afflictions.can('move',now)))return;
+  if(!attackNearby(boss,now))huntNext=now+400;
+}
+
 function updateHunt(now,at) {
-  if(huntPaused&&!combat.nearestBoss(at,now,15)){
+  if(huntPaused&&(!bossAssistTarget(huntPaused)||!combat.nearestBoss(at,now,bossConfirmRange,mob=>mob===huntPaused))){
     huntPaused=null;syncHuntButton();
   }
-  if(document.hidden||!huntAnchor||held.size||joystick.active||loot.load.state==='overloaded')return;
-  if(huntAnchor){
-    if(!huntBoss?.hp)huntBoss=null;
-    avoidAreas=huntPreferences.avoidMajorBosses?combat.units.filter(mob=>mob.hp&&mob!==huntBoss&&avoidsTier(mob,true)).flatMap(mob=>[mob.home,positionAt(mob,now)]):[];
-    const boss=combat.nearestBoss(at,now,10,mob=>!avoidsTier(mob,huntPreferences.avoidMajorBosses));
-    if(boss&&boss!==huntBoss&&!huntObjective){
+  if(document.hidden||!huntAnchor||held.size||joystick.active)return;
+  refreshBossDetours(now);
+  if(forceAutoBossTarget){updateBossAssist(now,at);return;}
+  if(loot.load.state==='overloaded')return;
+  if(!huntObjective&&!layout.isSafeArea(at.x,at.y)){
+    const full=huntPreferences.range==='full';
+    const automatic=huntPreferences.autoEngageBosses;
+    const boss=combat.nearestBoss(at,now,bossNoticeRange,mob=>bossAssistTarget(mob)&&
+      (full||automatic||!avoidsTier(mob,huntPreferences.avoidMajorBosses)));
+    if(boss){
+      if(automatic){beginBossAssist(boss,now,at);return;}
       stopHunt(boss);
-      setStatus('接近 '+boss.name+'，再次點 AUTO 迎戰。');
+      combat.select(boss);
+      gameAudio.play('boss',160);
+      setStatus('巡邏已暫停 · 發現 '+boss.name+'。點首領或 AUTO 開戰。');
       return;
     }
   }
@@ -2740,14 +2864,13 @@ function updateHunt(now,at) {
   huntNext=now+210;
 
   const anchor=huntAnchor, radius=anchor?questHuntRadius():Infinity;
-  const consent=huntBoss;
-  const inScope=mob=>mob===consent||!anchor||Math.hypot(mob.x-anchor.x,mob.y-anchor.y)<=radius;
+  const inScope=mob=>!anchor||Math.hypot(mob.x-anchor.x,mob.y-anchor.y)<=radius;
   const permit=mob=>inScope(mob)&&(!huntObjective||questMobMatches(huntObjective.goal,mob))&&
-    (mob===consent||!avoidsTier(mob,huntPreferences.avoidMajorBosses)&&(mob.rank!=='boss'||!anchor&&mob.active));
+    !avoidsTier(mob,huntPreferences.avoidMajorBosses)&&(mob.rank!=='boss'||!anchor&&mob.active);
   if(anchor){
     const suitable=mob=>!mob.ai?.returning&&permit(mob)&&bossDetourAllows(at,mob.x,mob.y)&&(missedHuntTargets.get(mob.id)??0)<=now;
     if(!huntFoe?.hp||!permit(huntFoe)||!suitable(huntFoe)){
-      huntFoe=consent??combat.huntTarget(at,now,suitable,anchor,radius);
+      huntFoe=combat.huntTarget(at,now,suitable,anchor,radius);
     }
     if(huntFoe)combat.select(huntFoe);
   }
@@ -3398,6 +3521,10 @@ scene.addEventListener('pointerdown', event => {
     return Math.abs(node.sx - sx) <= 40 * size && sy >= node.sy - monsterHeadHeight(node.monster) && sy <= node.sy + 7;
   });
   if (clicked) {
+    if(bossAssistTarget(clicked.monster)){
+      beginBossAssist(clicked.monster);
+      return;
+    }
     const continuing=Boolean(manualFoe);
     stopHunt();stopManualAttack();combat.select(clicked.monster);
     if(clicked.monster.rank!=='boss'||clicked.monster.active){
@@ -3433,6 +3560,7 @@ addEventListener('keydown', event => {
   if (document.querySelector('dialog[open]')) return;
   if(event.key==='Escape'){
     toggleAtlas(false);clearGroundAim();stopManualAttack();
+    if(forceAutoBossTarget||huntPaused){stopHunt();setStatus('已取消自動討伐。');}
     if(worldNavigation){worldNavigation=null;pathJob=null;points=[];destination=null;}
     if(returnChannel.channel)clearReturnChannel('已取消卷軸讀條。');
   }

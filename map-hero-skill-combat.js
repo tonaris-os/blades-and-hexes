@@ -670,16 +670,53 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
 
   const canPayMana=cost=>Boolean(sandboxRules?.infiniteMana)||mp+1e-9>=cost;
 
+  function castTempo(spec,role,origin,target,time){
+    const flight=flying.has(spec.style)?Math.round(320*clamp(gap(origin,target)/Math.max(1,spec.range),.15,1)):0;
+    const closeCombo=role.distance==='近距離'&&(spec.hits??1)>1&&!flying.has(spec.style);
+    const pace=attackRate(player.profile??{},speedStages(time));
+    const interval=closeCombo?Math.max(65,Math.round(defaultHitInterval/pace)):defaultHitInterval;
+    return {flight,interval};
+  }
+
+  function assistTiming(slot,hero,mob,time){
+    const prepared=effectiveCast(slot);
+    if(!prepared||!player.hp||overloaded()||safe(hero)||!afflictions.can('skill',time)||time<(player.staggerUntil??0))return null;
+    const {spec,role}=prepared;
+    if(!canPayMana(spec.mp)||!sandboxRules?.noCooldown&&time<(cooldowns.get(spec.id)??0))return null;
+    if((spec.consume||spec.requiresSummon)&&!summons.some(pet=>pet.hp&&pet.expires>time))return null;
+    const self=spec.kind==='self'||spec.kind==='selfRing';
+    const range=spec.kind==='selfRing'?spec.radius??spec.range:spec.range;
+    if(spec.kind!=='self'&&!canReach(hero,mob,range,time))return null;
+    const target=self?hero:positionAt(mob,time);
+    const {flight,interval}=castTempo(spec,role,hero,target,time);
+    return {spec,contact:prepared.windup+flight,interval};
+  }
+
+  function yieldAction(time){
+    if(pending)pending.effect.ends=Math.min(pending.effect.ends,time);
+    pending=headingCast=null;
+    requestedMove=null;
+  }
+
+  function interrupting(enemyCast){
+    return Boolean(pending&&!pending.hitCount&&pending.nextHit<enemyCast.hitAt&&
+      (pending.interrupt===enemyCast||pending.unit===enemyCast.mob&&pending.inflict.some(item=>item.type==='silence')));
+  }
+
   function cast(slot,hero,time,auto,aimPoint){
     if(overloaded())return {error:'背包超重，無法施放技能。'};
     const prepared=effectiveCast(slot);
     if(!prepared)return {error:'此技能格尚未設定。'};
     const {role,spec,clip,windup,recovery}=prepared;
+    const enemyCast=auto?.interrupt;
+    if(enemyCast&&(enemyCast.bar!=='spell'||enemyCast.mob?.cast!==enemyCast||enemyCast.hit||enemyCast.cancelled||
+      !enemyCast.mob.hp||!skillConditions(spec).some(item=>item.type==='silence')))
+      return {error:'無法打斷這次詠唱。'};
     const counter=counterFor(spec), restrained=!afflictions.can('skill',time);
     const emergency=counter?.emergency&&afflictions.wouldCleanse('control',time);
     if(restrained&&!emergency)return {error:'受到控制，暫時無法施放。'};
     if(!emergency&&time<(player.staggerUntil??0))return {error:'角色失衡，暫時無法施放。'};
-    if(!player.hp || !emergency&&(time<(headingCast?.lock??0) || time<(player.attackLockedUntil??0) || pending))
+    if(!player.hp || !emergency&&!enemyCast&&(time<(headingCast?.lock??0) || time<(player.attackLockedUntil??0) || pending))
       return {error:'目前還在施放技能。'};
     if(safe(hero) && (spec.kind!=='self'||spec.retreat)) return { error:'請走出安全區再施放攻擊技能。' };
     if(!canPayMana(spec.mp)) return { error:'法力不足。' };
@@ -716,6 +753,9 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       if(!unit&&(!spec.trapDuration||auto))return {error:'射程內沒有視線暢通的目標。'};
     }
     const target=targeted??(unit?point(positionAt(unit,time)):origin);
+    const {flight,interval:hitInterval}=castTempo(spec,role,origin,target,time);
+    if(enemyCast&&(spec.kind==='self'||(self?!canReach(origin,enemyCast.mob,spec.radius??spec.range,time):unit!==enemyCast.mob)||
+      time+windup+flight+65>=enemyCast.hitAt||spec.trapDuration))return {error:'來不及命中首領的詠唱。'};
     const pressureTarget=spec.kind==='pool'?unitsAt().reduce((stronger,mob)=>
       allowed(mob)&&canReach(target,mob,spec.radius,time)&&(mob.level??0)>(stronger?.level??0)?mob:stronger,unit):unit;
     const strainCost=ritualCost(role,spec,pressureTarget);
@@ -728,17 +768,14 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       if(pending&&time<pending.effect.release)pending.effect.ends=time;
       respond(counter,time,hero,role.id);
     }
-    const flight=flying.has(spec.style)?Math.round(320*clamp(gap(origin,target)/Math.max(1,spec.range),.15,1)):0;
-    const closeCombo=role.distance==='近距離'&&(spec.hits??1)>1&&!flying.has(spec.style);
-    const pace=attackRate(player.profile??{},speedStages(time));
-    const hitInterval=closeCombo?Math.max(65,Math.round(defaultHitInterval/pace)):defaultHitInterval;
+    if(enemyCast)yieldAction(time);
     const tail=Math.max(740,(spec.hits??1)*hitInterval+390);
     const effect={...spec,role:role.id,strikeType:skillStrikeType(role.id,spec),origin,target:visualTarget,aimTarget:target,direction,starts:time,release:time+windup,pulses:[],
       flight, hitInterval, ends:time+windup+Math.max(spec.style==='emberCoat'?1600:spec.duration??tail,tail,(spec.trapDuration??0)+flight+200)};
     visuals.push(effect);
     pending={skill:spec,origin,target,direction,unit,role,permit,refill:Boolean(auto?.fighting),nextHit:effect.release+flight,hitCount:0,effect,
       inflict:skillConditions(spec),lucky:skillLuckyCondition(spec),accuracy:new Map(),
-      cost:skillBacklash(spec),counter,counterUsed:emergency,strainCost};
+      cost:skillBacklash(spec),counter,counterUsed:emergency,strainCost,interrupt:enemyCast};
     headingCast={origin,target,time,releaseAt:effect.release,impactAt:effect.release+flight,
       lock:effect.release+flight+((spec.hits??1)-1)*hitInterval+recovery,spec,clip,hitInterval};
     const freeCast=player.profile?.tomes?.freeCast??0;
@@ -753,6 +790,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
 
   return {
     update,cast,canPayMana,specAt:slot=>effectiveCast(slot)?.spec,visuals,summons,supportEffects,status,buff,boons,speedStages,afflictions,afflict,respond,interrupt,
+    assistTiming,interrupting,yieldAction,
     castUniversal(tome,rank,hero,time){
       const {mode,mana,duration,power}=tome.spell,breakControl=mode==='resolve'||mode==='aegis';
       if(!player.hp||overloaded()||pending)return '現在無法施放秘技。';
