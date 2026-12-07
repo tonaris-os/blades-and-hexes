@@ -684,7 +684,15 @@ try{
   },region);
   await forgePhone.goto(origin+'/play/forge#play-1');
   await forgePhone.locator('#loot-full-warning').waitFor({state:'visible'});
-  assert.match(await forgePhone.locator('#loot-full-warning').textContent(),/背包空間已滿/);
+  const fullWarning=forgePhone.locator('#loot-full-warning');
+  assert.match(await fullWarning.textContent(),/背包空間已滿/);
+  const warningLayout=await fullWarning.evaluate(node=>{
+    const box=node.getBoundingClientRect(),game=node.closest('.game').getBoundingClientRect();
+    const toolbar=node.parentElement.querySelector('.game-shortcuts').getBoundingClientRect();
+    return {height:box.height,nearBottom:box.top>game.top+game.height*.7,aboveToolbar:box.bottom<=toolbar.top,
+      fits:node.scrollWidth<=node.clientWidth&&getComputedStyle(node).whiteSpace==='nowrap'};
+  });
+  assert.ok(warningLayout.height<=24&&warningLayout.nearBottom&&warningLayout.aboveToolbar&&warningLayout.fits,JSON.stringify(warningLayout));
   assert.equal(await forgePhone.locator('#loot-wallet').textContent(),'20,013');
   const navigateNpc=async id=>{
     const menu=forgePhone.locator('#hud-drawer-toggle');

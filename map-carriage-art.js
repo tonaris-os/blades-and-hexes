@@ -20,19 +20,19 @@ export function paintCarriagePost(c,x,y){
   c.restore();
 }
 
-function paintWheel(c,wheel,width,height,[x,y,diameter],time){
+function paintWheel(c,wheel,width,height,[x,y,diameter],travelled){
   c.save();
   c.translate((x-96)*width/sceneCell,(y-183)*height/sceneCell);
   c.scale(diameter*width/sceneCell,diameter*height/sceneCell);
-  c.rotate(time*.012);
+  c.rotate(travelled*1.22);
   c.drawImage(wheel.image,wheel.sx+5,wheel.sy+5,182,182,-.5,-.5,1,1);
   c.restore();
 }
 
-export function paintCarriage(c,x,y,{facing=28,now=0,moving=false,alert=false,hp=1,damaged=false}={}){
+export function paintCarriage(c,x,y,{facing=28,now=0,moving=false,travelled=0,alert=false,hp=1,damaged=false}={}){
   const direction=(Math.round(facing/4)%8+8)%8,view=sectors[direction],name=views[view];
   const width=widths[view],height=heights[view];
-  const bob=moving&&now?Math.sin(now*.018)*1.6:0;
+  const bob=moving&&now?Math.sin(travelled*8.4)*1.6:0;
   paintSceneShadow(c,x,y,width*.7);
   c.save();c.translate(x,y+5+bob);
   if(mirrored.has(direction))c.scale(-1,1);
@@ -40,7 +40,7 @@ export function paintCarriage(c,x,y,{facing=28,now=0,moving=false,alert=false,hp
   paintSceneSprite(c,'wagon-'+name,0,0,width,height);
   if(moving&&now){
     const wheel=sceneFrame('wheel');
-    if(wheel)for(const center of wheelCenters[name]??[])paintWheel(c,wheel,width,height,center,now);
+    if(wheel)for(const center of wheelCenters[name]??[])paintWheel(c,wheel,width,height,center,travelled);
   }
   c.restore();
   if(alert){

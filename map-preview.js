@@ -36,7 +36,7 @@ import { loadWorldPropArt, paintWorldProp, worldPropFrame, worldPropName } from 
 import { VALLEY_BRIDGE, loadValleyBridgeArt, paintValleyBridge, valleyBridgeFrontDepths, valleyBridgeLift } from './map-valley-bridge.js';
 import { paintValleyDetail } from './map-valley-props.js';
 import { canStep,createPathSearch,traceWalkable } from './map-path.js';
-import { CarriageSystem,carriageLanding } from './map-carriage-system.js';
+import { CarriageSystem,carriageLanding,vehicleMotion } from './map-carriage-system.js';
 import { boardingRule,localServices,serviceNpcId,transportModes,vehicleRoutes } from './map-transport-routes.js';
 import { atCarriageCamp,linkedCarriageStations,stationFare,stationId } from './map-carriage-stations.js';
 import { paintTransportCraft,paintTransportInfrastructure,paintTransportScenery } from './map-transport-art.js';
@@ -599,7 +599,11 @@ function createHarborView(town, local) {
   };
 }
 
+let deckLift=0;
 function updateCameraScale() {
+  if(region?.transit&&!region.transit.layover){
+    scale=Math.min(width/552,height/392,1.12);return;
+  }
   const narrow = width < 760;
   if (surveyingCapital) scale = Math.min(width / 1290, height / 810, .96);
   else if (region?.capital) scale = narrow ? .86 : .96;
@@ -980,7 +984,7 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   const reported=resumeVitals??(combat?{hp:combat.player.hp,mp:combat.skills.mp}:townVitals);
   const vitals=revive?null:reported;
   clearReturnChannel();
-  pathJob=confirmedWorldBoss=null;
+  pathJob=confirmedWorldBoss=null;deckLift=0;
   zoneManager.enter(next);
   clearTimeout(streetTimer);
   streetTimer = undefined;
@@ -1165,7 +1169,7 @@ function valleyBridgeCenter(owner) {
 
 function viewCamera(camera){
   return {...camera,screenX:width/scale*.5+(camera.shake?.x??0),
-    screenY:height/scale*.51+(camera.elevation??heightAt(camera.x,camera.y))+(camera.shake?.y??0)};
+    screenY:height/scale*.51+deckLift+(camera.elevation??heightAt(camera.x,camera.y))+(camera.shake?.y??0)};
 }
 
 function project(x,y,camera,height=heightAt(x,y)){return isoTilemap.worldToScreen(x,y,camera.projection??viewCamera(camera),height);}
@@ -1317,6 +1321,9 @@ function drawScene(now) {
   const fixedMonsterBar=portraitHud.matches?scale:0;
   const quiet=powerIdle.active;
   const core=Boolean(region.core), visualTime=quiet||reducedMotion.matches?0:now;
+  const sailing=region.transit&&!region.transit.layover;
+  const vesselMotion=sailing?vehicleMotion(carriage.current,visualTime):null;
+  deckLift=vesselMotion?.bob??0;
   const daylight=daylightAt(Date.now());
   const lighting=daylight<.45?'night':'day';
   if(core&&scene.dataset.light!==lighting)scene.dataset.light=lighting;
@@ -1356,7 +1363,7 @@ function drawScene(now) {
   }
   const sceneLayout = districtView ?? harborView ?? layout;
   const terrainOrigin = project(0, 0, camera, 0);
-  if(region.transit)paintTransportScenery(ctx,w,h,region,layout,carriage.current,projectBattle,visualTime);
+  if(region.transit)paintTransportScenery(ctx,w,h,region,layout,carriage.current,projectBattle,visualTime,vesselMotion);
   const paintedGround=region.transit|| (core?paintCoreGround(ctx,sceneLayout,bounds,terrainOrigin,[w,h],region):region.design==='valley'? paintValleyGround(ctx, sceneLayout, bounds, terrainOrigin, [w, h], region.spawn) :
     paintWorldGround(ctx, sceneLayout, bounds, terrainOrigin, [w, h], region));
   if (!paintedGround) {
@@ -1461,10 +1468,6 @@ function drawScene(now) {
     const [px,py]=battleProject(facility.pad.x,facility.pad.y+2);
     if(wagonVisible(px,py))foreground.push({sx:px,sy:py,craft:facility.kind});
   }
-  if(region.transit&&!region.transit.layover){
-    const [deckX,deckY]=projectBattle(region.spawn.x,region.spawn.y);
-    paintTransportCraft(ctx,deckX,deckY,region.transit.kind,{time:visualTime,view:'deck'});
-  }
   if(station){
     const [sx,sy]=battleProject(station.post.x,station.post.y);
     if(wagonVisible(sx,sy))foreground.push({sx,sy,carriagePost:station});
@@ -1475,7 +1478,9 @@ function drawScene(now) {
   }
   if(riding||carriage.escort?.kind==='carriage'){
     const [sx,sy]=battleProject(ride.position.x,ride.position.y);
-    foreground.push({sx,sy,wagon:{facing:ride.facing,moving:riding,alert:Boolean(carriage.escort),hp:ride.cart?ride.cart.hp/ride.cart.maxHp:1}});
+    foreground.push({sx,sy,wagon:{facing:ride.facing,moving:riding,
+      travelled:ride.odometer+(ride.step?Math.hypot(ride.position.x-ride.step.from.x,ride.position.y-ride.step.from.y):0),
+      alert:Boolean(carriage.escort),hp:ride.cart?ride.cart.hp/ride.cart.maxHp:1}});
   }
   if(riding)for(const ally of carriagePets(ride,now)){
     const [sx,sy]=battleProject(ally.x,ally.y);
@@ -1707,6 +1712,10 @@ function drawScene(now) {
       if(structure)ctx.restore();
     }
     if(node.gate)drawGateway(node,now);
+  }
+  if(sailing){
+    const [deckX,deckY]=battleProject(region.spawn.x,region.spawn.y);
+    paintTransportCraft(ctx,deckX,deckY,region.transit.kind,{view:'front'});
   }
   function paintBattleEffects(){
     paintSkillEffects(ctx,combat.skills.visuals,battleProject,now,explorer,true);

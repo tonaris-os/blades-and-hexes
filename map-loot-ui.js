@@ -450,7 +450,7 @@ export function mountLootPane({
         if(items.length){toast('拾取 '+readout(items));onPickup(items,flights);refreshScene();}
         if(full&&time>=nextFullWarning){
           fullUntil=time+3000;nextFullWarning=time+6500;
-          if(fullWarning)fullWarning.textContent='背包空間已滿！請使用回城卷軸整理倉庫或分解裝備';
+          if(fullWarning)fullWarning.textContent='背包空間已滿！請用回城卷軸存倉或分解裝備';
         }
       }
       const load=loot.load.state;

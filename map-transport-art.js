@@ -1,27 +1,94 @@
 import { transportModes,transportRoutePosition } from './map-transport-routes.js';
 import { paintSceneShadow,paintSceneSprite,paintSceneTile,sceneCell,sceneFrame } from './map-scene-sprites.js';
 import { additive,glow } from './map-vfx-drawing.js';
+import { isoTilemap } from './map-isometric-tilemap.js';
+import { transportSprites } from './map-transport-sprites.js';
 
 const cycle=(value,size)=>(value%size+size)%size;
 
-export function paintTransportCraft(ctx,x,y,kind,{time=0,view='dock',alert=false}={}){
-  const sky=kind==='airship',smuggler=kind==='smuggler';
-  const bob=time?Math.sin(time/(sky?660:410))*2.4:0;
-  if(view==='deck'){
-    const rig=sky?'air-rail':smuggler?'dark-mast':'mast';
-    for(const [i,offset] of [-116,-63,88].entries()){
-      paintSceneSprite(ctx,rig,x+offset,y-22+bob,i===1?80:95,i===1?102:118,{flip:i===2});
+const iso=(x,y,z=0)=>isoTilemap.worldToScreen(x,y,undefined,z);
+
+function paintWake(ctx,time,motion){
+  const strength=motion?.wake??0,travel=motion?.travel??0;
+  // The waterline stays level while the vessel rises and falls around it.
+  ctx.save();
+  ctx.translate(0,-(motion?.bob??0));
+  if(strength){
+    const pulse=cycle(travel/1150,1);
+    ctx.globalAlpha=.24+pulse*.24;
+    paintSceneSprite(ctx,'wake',207-pulse*23,-44,82+pulse*25,42,{smooth:true});
+    ctx.globalAlpha=.46-pulse*.18;
+    paintSceneSprite(ctx,'wake',-158-pulse*32,118+pulse*7,147,52,{smooth:true});
+  }
+  ctx.rotate(-Math.atan(.5));
+  for(const side of [-1,1]){
+    for(let i=0;i<8;i++){
+      const phase=cycle(i/8+travel/1650,1),length=16+phase*24;
+      const x=-133-phase*(strength?102:35),y=side*(28+phase*33)+51;
+      ctx.beginPath();ctx.moveTo(x+length,y-side*4);
+      ctx.quadraticCurveTo(x,y+Math.sin(time/210+i)*3,x-length,y+side*4);
+      ctx.strokeStyle='#b7d8dc';ctx.lineWidth=1.2+(1-phase);
+      ctx.globalAlpha=(strength?.64:.23)*(1-phase);ctx.stroke();
     }
-    return;
+    if(strength){
+      for(let i=0;i<3;i++){
+        const phase=cycle(i/3+travel/1400,1);
+        const x=213-phase*44,y=28+side*(7+phase*15);
+        ctx.beginPath();ctx.moveTo(x,y);
+        ctx.quadraticCurveTo(x-16,y+side*9,x-37-phase*17,y+side*13);
+        ctx.globalAlpha=.58*(1-phase);ctx.lineWidth=2.7-1.5*phase;
+        ctx.strokeStyle='#effceb';ctx.stroke();
+      }
+    }
+    for(let i=0;i<16;i++){
+      const phase=cycle(i/16+travel/920,1),x=216-phase*103;
+      const y=28+side*(7+phase*(strength?32:14))+Math.sin(time/130+i*5)*2.4;
+      ctx.globalAlpha=(1-phase)*(strength?.82:.3);
+      ctx.fillStyle=i%3?'#bfe5e5':'#f8f7da';
+      ctx.fillRect(x,y,3.2-1.5*phase,1.65);
+    }
   }
-  paintSceneShadow(ctx,x,y+(sky?11:3),sky?110:90,.66);
-  if(!sky&&time){
-    ctx.save();ctx.globalAlpha=.42;
-    paintSceneSprite(ctx,'wake',x+6,y+18,158,28,{smooth:true});ctx.restore();
+  ctx.restore();
+}
+
+function paintEngineLights(ctx,time){
+  for(const [x,y] of [[-4.65,-2.4],[-3.12,3.25]]){
+    const [px,py]=iso(x,y,-15);
+    additive(ctx,c=>{
+      glow(c,px-7,py,18,'#68ffd2',.43+(time?Math.sin(time/170)*.12:0));
+      if(!time)return;
+      c.save();c.translate(px-8,py);c.scale(.5,1);c.rotate(time*.022);
+      for(let blade=0;blade<3;blade++){
+        c.fillStyle='#b5fff0bb';c.fillRect(-1,-9,2,8);c.rotate(Math.PI*2/3);
+      }
+      c.restore();
+    });
   }
-  paintSceneSprite(ctx,kind,x,y+8+bob,sky?155:128,sky?112:96);
-  if(sky)additive(ctx,c=>glow(c,x-12,y-15+bob,15,'#5ff1d8',.38));
-  if(alert)additive(ctx,c=>glow(c,x,y-35,42,'#ff6139',.31));
+}
+
+export function paintTransportCraft(ctx,x,y,kind,{time=0,view='dock',motion}={}){
+  const air=kind==='airship',docked=view==='dock';
+  const art=transportSprites(kind);
+  if(!art)return;
+  const bob=docked&&time?Math.sin(time/(air?680:580))*1.15:0;
+  if(docked)paintSceneShadow(ctx,x,y+8,air?131:145,.53);
+  ctx.save();
+  ctx.translate(x,y+bob);
+  if(docked)ctx.scale(.36,.36);
+  ctx.imageSmoothingEnabled=true;
+  if(view!=='front'){
+    if(!air)paintWake(ctx,time,motion);
+    ctx.drawImage(art.hull,art.left,art.top);
+    if(air)paintEngineLights(ctx,time);
+    else additive(ctx,c=>{
+      for(const side of [-1,1]){
+        const [lx,ly]=iso(-6.43,side*2.22,15);
+        glow(c,lx,ly,13,'#ffad54',.36+(time?Math.sin(time/320+side)*.08:0));
+      }
+    });
+  }
+  if(view!=='deck')ctx.drawImage(art.rail,art.left,art.top);
+  ctx.restore();
 }
 
 export function paintTransportInfrastructure(ctx,x,y,facility){
@@ -58,7 +125,7 @@ function paintOpenWater(ctx,width,height,travel,time){
   ctx.restore();
 }
 
-export function paintTransportScenery(ctx,width,height,region,layout,ride,project,time){
+export function paintTransportScenery(ctx,width,height,region,layout,ride,project,time,motion){
   const air=region.transit.kind==='airship',layover=region.transit.layover;
   const [east,north]=ride?.route?transportRoutePosition(ride.route,ride.progress??.5):[0,0];
   const travel=east*5+north*2.3;
@@ -86,13 +153,9 @@ export function paintTransportScenery(ctx,width,height,region,layout,ride,projec
   const {spawn}=region;
   const [cx,cy]=project(spawn.x,spawn.y);
   if(!layover){
-    paintSceneShadow(ctx,cx,cy+72,215,air?.48:.4);
-    paintSceneSprite(ctx,'bow-rail',cx+2,cy+144,352,185);
-    if(!air){
-      ctx.save();ctx.globalAlpha=.59;
-      paintSceneSprite(ctx,'wake',cx-143,cy+76,198,74,{smooth:true});
-      ctx.restore();
-    }
+    if(air)paintSceneShadow(ctx,cx+18,cy+119,280,.44);
+    paintTransportCraft(ctx,cx,cy,region.transit.kind,{time,view:'deck',motion});
+    return;
   }
   for(let dy=-10;dy<=10;dy++)for(let dx=10;dx>=-10;dx--){
     const x=spawn.x+dx,y=spawn.y+dy,cell=layout.getCell(x,y);

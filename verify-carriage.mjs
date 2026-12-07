@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { CarriageSystem,encounterChance,planCarriageRoute } from './map-carriage-system.js';
+import { CarriageSystem,encounterChance,planCarriageRoute,vehicleMotion } from './map-carriage-system.js';
 import { carriageStationIds,cleanStations,linkedCarriageStations,stationFare } from './map-carriage-stations.js';
 import { boardingRule,branchEntries,departureAt,transportModes,transportStops,vehicleRoutes } from './map-transport-routes.js';
 import { getRegion,mainTown } from './map-world.js';
@@ -50,6 +50,14 @@ assert.equal(departureAt(120001),240000);
 assert.equal(encounterChance,.20);
 assert.equal(transportModes.ship.chance,.15);
 assert.equal(transportModes.airship.chance,.15);
+const visualShip={kind:'ship',mode:'ride',deck:{},motionOrigin:100,progress:.25,duration:20000};
+const boatMotion=vehicleMotion(visualShip,650);
+assert.ok(Math.abs(boatMotion.bob)>0&&Math.abs(boatMotion.bob)<=3.1);
+assert.equal(boatMotion.wake,1);
+assert.equal(boatMotion.travel,5000);
+assert.equal(vehicleMotion({...visualShip,mode:'layover'},650).wake,0);
+assert.equal(vehicleMotion({...visualShip,kind:'airship'},650).wake,0);
+assert.deepEqual(vehicleMotion(visualShip,0),{bob:0,wake:0,travel:0});
 
 assert.equal(carriageStationIds.length,24);
 assert.ok(cleanStations([east]).includes(worldMapId(10)));
@@ -167,4 +175,67 @@ assert.equal(layoutAt(getRegion(europe)).sanctuaryAt(church.x,church.y).name,chu
 session.bind(()=>({currentZoneId:relay.region.id,gridX:relay.region.spawn.x,gridY:relay.region.spawn.y}));
 session.dismissTutorial();
 assert.equal(saves.inspect(1).data.currentZoneId,relay.region.id);
-console.log('Verified 24 local stations, fee bounds, timed sailing, sky/sea/smuggler routes, combat encounters, docks, level/alignment, loot receipts, safe saves, and both interruptible scrolls.');
+console.log('Verified 24 local stations, fares, moving and moored effects, sky/sea/smuggler routes, combat encounters, docks, loot receipts and both interruptible scrolls.');
+
+if(process.argv.includes('--browser')){
+  const {productionBrowser}=await import('./qa-production-browser.mjs');
+  const {browser,page,assets,origin,errors}=await productionBrowser({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  try{
+    await page.clock.setFixedTime(new Date('2026-12-08T04:00:00Z'));
+    await page.addInitScript(()=>{
+      Math.random=()=>.82;
+      window.vesselLayers=[];
+      const drawImage=CanvasRenderingContext2D.prototype.drawImage;
+      CanvasRenderingContext2D.prototype.drawImage=function(image,...args){
+        if(this.canvas.id==='scene'&&image instanceof OffscreenCanvas&&image.width===536&&image.height===407){
+          const matrix=this.getTransform();
+          window.vesselLayers.push({x:matrix.e,y:matrix.f,scale:matrix.a});
+          if(window.vesselLayers.length>120)window.vesselLayers.shift();
+        }
+        return drawImage.call(this,image,...args);
+      };
+    });
+    await page.goto(origin);
+    await page.evaluate(async assets=>{
+      const {SaveManager}=await import(assets+'map-save.js');
+      const {mainTown}=await import(assets+'map-world.js');
+      const {createLayout}=await import(assets+'map-layout.js');
+      const saves=new SaveManager(localStorage),layout=createLayout(mainTown);
+      for(const [slot,kind] of [[1,'ship'],[2,'airship']]){
+        saves.create(slot,'knight',kind==='ship'?'帆船驗收':'飛船驗收');
+        const session=saves.open(slot),facility=layout.facilities.find(value=>value.kind===kind);
+        session.bind(()=>({currentZoneId:mainTown.id,gridX:facility.approach.x,gridY:facility.approach.y}));
+        session.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:350,bag:[
+          {id:'expedition_pass',rarity:'common',level:1,quantity:1},
+        ]}));
+        session.dismissTutorial();
+      }
+    },assets);
+    for(const [slot,kind,expected,board] of [[1,'ship','遠洋三桅帆船','#travel-charter'],[2,'airship','煉金秘術飛船','#travel-board']]){
+      await page.goto(origin+'/play/transport-'+kind+'#play-'+slot);
+      await page.waitForFunction(()=>document.getElementById('region-name').textContent.includes('潮汐港鎮'));
+      await page.locator('#hud-drawer-toggle').tap();
+      await page.locator('.hud-navigation summary').tap();
+      await page.locator('#exit-select').selectOption('npc-transport-'+kind);
+      await page.locator('#route-exit').tap();
+      await page.locator('#carriage-dialog[open]').waitFor();
+      await page.locator(board).tap();
+      await page.waitForFunction(name=>document.getElementById('region-name').textContent===name,expected);
+      await page.waitForFunction(()=>document.getElementById('travel-progress').value>.10);
+      const framing=await page.evaluate(()=>{
+        const {width,height}=document.getElementById('scene');
+        const layers=window.vesselLayers.filter(layer=>layer.scale>.5);
+        const last=layers.at(-1),previous=layers.at(-2);
+        return {width,height,last,previous,animated:new Set(layers.map(layer=>layer.y.toFixed(2))).size>2};
+      });
+      const {width,height,last,previous,animated}=framing;
+      assert.ok(last&&previous&&animated,JSON.stringify(framing));
+      assert.deepEqual(last,previous,'Hull and foreground rail share the projected anchor');
+      assert.ok(last.x-245*last.scale>=0&&last.x+260*last.scale<=width);
+      assert.ok(last.y-220*last.scale>=0&&last.y+165*last.scale<=height);
+      if(process.env.XUANCHAO_TRANSPORT_QA)await page.locator('.game').screenshot({path:process.env.XUANCHAO_TRANSPORT_QA+'-'+kind+'.png'});
+    }
+    assert.deepEqual(errors,[]);
+    console.log('Mobile sea and air travel rendered synchronized hull and foreground rails inside the viewport.');
+  }finally{await browser.close();}
+}

@@ -6,6 +6,15 @@ import { facingOf } from './map-monster-facing.js';
 import { departureAt,transportModes,travelDeck,vehicleRoutes } from './map-transport-routes.js';
 
 export const encounterChance=transportModes.carriage.chance;
+
+export function vehicleMotion(ride,now){
+  if(!ride?.deck||!now)return {bob:0,wake:0,travel:0};
+  const air=ride.kind==='airship',moving=ride.mode==='ride';
+  const phase=(now-ride.motionOrigin)/(air?675:525);
+  const amplitude=moving?(air?2.1:3.1):1.1;
+  return {bob:amplitude*(Math.sin(phase)*.8+Math.sin(phase*.61+.7)*.2),
+    wake:moving&&!air?1:0,travel:ride.progress*ride.duration};
+}
 const durationPerTile=92;
 const layoverDuration=3000;
 const key=point=>point.x+','+point.y;
@@ -103,7 +112,7 @@ export class CarriageSystem {
     const wait=kind==='ship'&&booking==='scheduled'?departureAt(epoch)-epoch:750;
     const hasEvent=this.random()<config.chance;
     this.current={id:identify(),kind,route,mode:'waiting',pets,goal:this.world(to),deck,origin:this.world(from),
-      progress:0,elapsed:0,started:now+wait,anchor:deck.spawn,position:deck.spawn,facing:12,
+      progress:0,elapsed:0,motionOrigin:now,started:now+wait,anchor:deck.spawn,position:deck.spawn,facing:12,
       duration:route.stop?config.duration:Math.round(config.duration*(kind==='smuggler'?1:.58)),
       encounterAt:hasEvent?(this.random()<.5?.33:.69):1.1,stopped:false,cart:null};
     return this.current;
