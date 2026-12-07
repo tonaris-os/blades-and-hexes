@@ -57,7 +57,7 @@ export const lootItems = {
   ...Object.fromEntries([['bronze','銅印'],['silver','銀印'],['gold','金印']].map(([grade,label])=>{
     const id='world_cache_'+grade;
     return [id,{id,name:label+'・深淵龍骨寶箱',kind:'consumable',icon:22,weight:0,effect:'world_cache',personal:true,
-      description:'世界首領參戰獎勵，含傳說裝備、潮紋幣及神話覺醒碎片。獎勵依貢獻級別增加。'}];
+      description:'世界首領個人貢獻獎勵，含潮紋幣和神話覺醒碎片。王的裝備與技能書另從地面拾取。'}];
   })),
   epic_cache:{id:'epic_cache',name:'走私史詩裝備箱',kind:'consumable',icon:22,effect:'epic_cache',
     description:'開啟後取得一件符合本職業、依角色等級決定階級的隨機史詩裝備。'},
@@ -96,13 +96,17 @@ export const familyMaterial = {
   drake: 'drake_scale',
 };
 
-// Weights follow rarityInfo insertion order: common, uncommon, rare, epic,
-// legendary. Chances are independent 0..1 rolls; coin bounds are inclusive.
-export const lootRates = {
-  normal: { coins: [2, 7], material: 0.38, consumable: 0.08, rarities: [7600, 2000, 380, 20, 0] },
-  elite:  { coins: [10, 24], material: 0.7, consumable: 0.2, rarities: [4500, 3500, 1700, 280, 20] },
-  small:  { coins: [25, 50], material: 1, consumable: 0.4, rarities: [2500, 4000, 2800, 650, 50] },
-  grand:  { coins: [70, 130], material: 1, consumable: 0.65, rarities: [1000, 3000, 4000, 1700, 300] },
-  world:  { coins: [180, 320], material: 1, consumable: 1, rarities: [0, 1800, 4200, 3200, 800] },
+export const materialRarityWeights = {
+  normal:[8600,1350,50,0,0],elite:[5900,3500,570,30,0],
+  small:[3000,4400,2230,350,20],grand:[1200,3400,4100,1150,150],world:[0,2000,4200,3200,600],
 };
+
+export function rareDropStyle(stack){
+  const item=lootItems[stack.id];
+  if(item?.kind==='manual')return {rarity:'epic',color:item.color};
+  if(/^enchant_(?:(?:weapon|armor)_)?blessed$/.test(stack.id))return {rarity:'legendary',color:'#ffe2a1'};
+  if(item?.kind==='equipment'&&['rare','epic','legendary','mythic'].includes(stack.rarity))
+    return {rarity:stack.rarity,color:rarityInfo[stack.rarity].color};
+  return null;
+}
 

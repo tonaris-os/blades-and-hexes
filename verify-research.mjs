@@ -86,8 +86,9 @@ assert.equal(boosted.award(knight,enemy).xp,Math.round(heroExpReward(enemy,1)*1.
 const gear=EquipmentGenerator.generate('gear_weapon_knight',10,'common',{random:()=>.9});
 gear.enchant=6;
 assert.ok(Math.abs(enchantQuote(gear,'standard',max.enchant).chance-.93)<1e-8);
-const rawCoins=rollLoot(enemy,()=>.99,'core-bamboo','knight')[0].quantity;
-assert.equal(rollLoot(enemy,()=>.99,'core-bamboo','knight',0,null,max.loot)[0].quantity,Math.round(rawCoins*1.25));
+const rawCoins=rollLoot({...enemy,level:10},()=>.5,'core-bamboo','knight')[0].quantity;
+assert.equal(rollLoot({...enemy,level:10},()=>.5,'core-bamboo','knight',0,null,max.loot)[0].quantity,Math.round(18.5*1.25));
+assert.equal(rawCoins,19);
 assert.ok(rollLoot(enemy,()=>0,'core-bamboo','knight').some(item=>item.id==='research_hourglass'));
 
 {

@@ -7,6 +7,8 @@ import { PlayerTradeSystem,listingFee,marketInterval,referencePrice,tradeCategor
 import { createLayout } from './map-layout.js';
 import { mainTown } from './map-world.js';
 import { findPath } from './map-path.js';
+import { bookForSkill } from './map-skill-mastery.js';
+import { shopOffers } from './map-shop.js';
 
 const auctioneer=createLayout(mainTown).npcs.find(npc=>npc.id==='auction');
 assert.equal(auctioneer?.name,'金算盤');
@@ -91,6 +93,29 @@ assert.ok(!first.tradeMarket.offers.some(row=>row.id===fair.listing.id));
 assert.ok(first.tradeMarket.offers.some(row=>row.id===costly.listing.id));
 assert.equal(market1.claim().amount,15);
 assert.equal(market1.cancel(costly.listing.id).status,'success');
+
+const seaBreeze=createLayout(mainTown).npcs.find(npc=>npc.id==='merchant');
+const bookOffers=shopOffers(seaBreeze,mainTown,'knight').filter(offer=>offer.item.bookTier);
+assert.equal(bookOffers.length,3);
+assert.ok(bookOffers.every(offer=>offer.item.role==='knight'&&offer.item.bookTier==='basic'));
+const bookContext={npc:seaBreeze,region:mainTown,role:'knight'};
+const forbidden=bookForSkill('samurai-cast-1');
+assert.equal(first.purchase({item:forbidden,unitPrice:360},1,bookContext),'invalid');
+assert.equal(first.purchase({...bookOffers[0],unitPrice:1},1,bookContext),'invalid');
+assert.equal(first.purchase(bookOffers[0],1,bookContext),'success');
+assert.equal(first.bookCount(bookOffers[0].item.skillId),1);
+assert.ok(virtual.some(row=>tradeCategory(row.item)==='skillbook'));
+assert.ok(virtual.filter(row=>tradeCategory(row.item)==='skillbook').length<=3);
+const droppedBook={id:forbidden.id,rarity:forbidden.rarity,level:1,quantity:1};
+const inventory=JSON.parse(session1.storage.getItem(key));
+session1.storage.setItem(key,JSON.stringify({...inventory,bag:[...inventory.bag,droppedBook]}));
+first.refresh();
+const offClassOffer=market1.list(tradeKey(droppedBook),1,referencePrice(droppedBook));
+assert.equal(offClassOffer.status,'success');
+clock+=marketInterval+20;
+assert.equal(market1.tick().status,'success');
+assert.equal(market1.claim().amount,referencePrice(droppedBook));
+assert.ok(first.tradeMarket.history.some(row=>row.id===offClassOffer.listing.id&&row.buyerName.includes('武士')));
 
 const pair=market1.direct();
 assert.equal(pair.onTradeRequest({tradeId:'verify-direct'}).status,'success');

@@ -1,4 +1,4 @@
-import { lootItems, rarityInfo } from './map-loot-catalog.js';
+import { lootItems, rarityInfo,rareDropStyle } from './map-loot-catalog.js';
 import { additive,glow } from './map-vfx-drawing.js';
 import { gearLabel } from './map-equipment-rules.js';
 import { paintGearIcon } from './map-gear-icons.js';
@@ -64,8 +64,8 @@ export function paintGroundLoot(ctx,loot,widths,project,time){
       ctx.save();
       ctx.fillStyle='#131510ab';
       ctx.beginPath();ctx.ellipse(x,floor+5,9,3,0,0,Math.PI*2);ctx.fill();
-      if(entry.kind==='equipment'&&t===1&&['epic','legendary','mythic'].includes(item.rarity))
-        lootBeam(ctx,x,floor,item.rarity,tone,age);
+      const rare=rareDropStyle(item);
+      if(rare&&t===1)lootBeam(ctx,x,floor,rare.rarity,rare.color,age);
       if(entry.kind==='equipment')paintGearIcon(ctx,item.id,x-12,y-12,24,item);
       else if(entry.tomeIcon)paintTomeIcon(ctx,entry.tomeIcon,x-12,y-12,24,entry.kind==='tomePage');
       else if(entry.kind==='manual')paintManualBook(ctx,entry,x-12,y-12,24);
@@ -83,7 +83,7 @@ export function paintGroundLoot(ctx,loot,widths,project,time){
 }
 
 function lootBeam(ctx,x,y,rarity,color,time){
-  const height=rarity==='mythic'?103:rarity==='legendary'?77:60;
+  const height=({rare:46,epic:66,legendary:86,mythic:108})[rarity];
   const pulse=.7+Math.sin(time/270)*.14;
   additive(ctx,c=>{
     c.globalAlpha*=pulse;

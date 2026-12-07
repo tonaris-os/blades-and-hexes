@@ -71,7 +71,9 @@ import { smallBossTemplate } from './map-small-boss-templates.js';
 import { monsterSpriteKeys } from './map-monster-sheets.js';
 import { loadMonsterArt, monsterDrawSize, paintMonster, paintMonsterWarnings, paintMonsterCastBar, paintMonsterBursts } from './map-monster-art.js';
 
-import { lootItems } from './map-loot-catalog.js';
+import { lootItems,rareDropStyle } from './map-loot-catalog.js';
+import { duplicateBookPractice } from './map-skill-mastery.js';
+import { mountRareLootFeedback } from './map-hit-feedback.js';
 import { createLootStore,lootStackKey } from './map-loot.js';
 import { mountEconomyPane } from './map-economy-ui.js';
 import { visibleInterval } from './map-runtime-clock.js';
@@ -187,7 +189,7 @@ const heroSaveKey=activeHeroKey;
 const zoneManager=new ZoneManager(localSave),returnChannel=new ReturnChannel();
 const mapFade=byId('map-fade'),returnReadout=byId('return-channel'),returnProgress=byId('return-progress');
 const regionRadar=byId('region-map'),regionRadarCanvas=byId('region-map-canvas');
-const skillLoadouts=createSkillLoadouts(localSave);
+const skillLoadouts=createSkillLoadouts(localSave,(role,id)=>loot.knowsSkill(role.id,id));
 let npcXpFor=()=>0,gearFor=()=>undefined,tomesFor=()=>null, manualsFor=()=>({}), skillRank=()=>0, resetReceiptFor=()=>0, payForReset=()=>({status:'funds'}),hardStats=()=>({alignment:0}),boosts=()=>0;
 const progression=createHeroProgression(localSave,id=>manualsFor(id),(role,id)=>skillRank(role,id),{
   alignmentFor:()=>hardStats().alignment,boostsFor:()=>boosts(),minimumTomeLevel:sandbox?35:0,researchFor:()=>activeResearch,npcXpFor:id=>npcXpFor(id),gearFor:id=>gearFor(id),tomesFor:id=>tomesFor(id),receiptFor:id=>resetReceiptFor(id),payReset:(id,method,receipt)=>payForReset(id,method,receipt),
@@ -268,7 +270,10 @@ const initialBag = scrollTrial || bookmarkTrial ? scrollTrialItems.map(id => ({ 
   ['red_potion','blue_potion'].map((id,i)=>({id,rarity:'common',level:1,quantity:i?3:5}));
 gameAudio.bind();
 mountAudioSettings(gameAudio,localSave);
-const loot = createLootStore(localSave,{onRareDrop:economySound,capacityAt:()=>progression.profile(heroRole).weaponLoadLimit,
+const announceRareLoot=mountRareLootFeedback({log:byId('rare-loot-log'),flash:byId('rare-loot-flash'),sound:economySound});
+const loot = createLootStore(localSave,{onRareDrop({source,items}){
+  announceRareLoot(source,items.map(item=>({...rareDropStyle(item),name:lootItems[item.id].name})));
+},capacityAt:()=>progression.profile(heroRole).weaponLoadLimit,
   gearLevelAt:id=>progression.level(getHeroRole(id)),accountVault:slotSession,researchAt:()=>activeResearch,huntingAt:()=>Boolean(huntAnchor),
   tomeContextAt:()=>({level:sandbox?Math.max(35,progression.profile(heroRole).level):progression.profile(heroRole).level,safe:tomeSafety()}),
   initialBag,...(trialSaveKey?{storageKey:trialSaveKey,initialWallet:scrollTrial||bookmarkTrial?60:teleportTrial?100:40}:{})});
@@ -284,7 +289,7 @@ skillRank=(role,id)=>loot.skillProgress(role,id)?.rank??0;
 const skillBook=mountSkillBook({current:()=>heroRole,profileFor:role=>progression.profile(role),loadouts:skillLoadouts,learned:manualsFor,loot,
   upgrade:upgradeSkill,refresh:requestFrame,beforeOpen(){held.clear();points=[];destination=null;}});
 skillBook.dialog.addEventListener('close',requestFrame);
-const shopPane = mountShop({ loot, refreshScene: requestFrame });
+const shopPane = mountShop({ loot, refreshScene: requestFrame,roleAt:()=>heroRole });
 const economyPane=mountEconomyPane({loot,refreshShop:()=>shopPane.refresh(),refreshScene:refreshHeroLoadout});
 const warehousePane = mountWarehouse({ loot, refreshScene: requestFrame });
 const teleportPane = mountTeleport({ loot, travel: teleportToTown });
@@ -1935,6 +1940,7 @@ function refreshCombatPanel(now) {
   if(cost)boons.push('過載 '+Math.ceil((cost.until-now)/1000)+' 秒');
   if(combat.skills.strain>=75)boons.push('反噬值偏高');
   const readiness=loadout.map((skill,slot)=>{
+    if(!skill)return null;
     const spec=combat.skills.specAt(slot)??skill, remaining=Math.max(0,combat.skills.readyAt(slot)-now);
     const seconds=Math.ceil(remaining/1000), fraction=Math.min(1,remaining/Math.max(1,spec.cooldown));
     const needsPet=(skill.requiresSummon||skill.consume)&&!combat.skills.summons.length;
@@ -1949,8 +1955,8 @@ function refreshCombatPanel(now) {
   syncSkillBar(loadout,readiness);
   syncQuickPotions(now);
   const key = [heroRole.id, hero.hp, hero.resting, hero.potions, hero.profile.xp, hero.profile.remaining, overloaded, Boolean(manualFoe), target?.id, target?.hp, combat.status, inSafety,locked,staggerLocked,
-    combat.skills.mp,combat.skills.summons.length,...playerStates,...boons,...labels,...loadout.map(item=>item.id),
-    ...readiness.flatMap(item=>[item.seconds,item.disabled,item.rank,item.auto]),
+    combat.skills.mp,combat.skills.summons.length,...playerStates,...boons,...labels,...loadout.map(item=>item?.id),
+    ...readiness.flatMap(item=>item?[item.seconds,item.disabled,item.rank,item.auto]:[]),
     ...slots.flatMap(slot => [slot.trail?.label, slot.seconds, slot.engaged]),
     now < hero.attackReady, now < hero.rollReady, now < hero.prayerReady,now<hero.supplyReady].join('|');
   if (combatPanelKey === key) return;
@@ -2020,20 +2026,24 @@ function learnTome(item){
   return {known:'這本典籍已收錄。',missing:'背包中沒有這本典籍。',storage:'目前無法儲存收錄結果。'}[result.status]??'目前無法收錄。';
 }
 
-function learnManual(item){
-  if(combat?.player.hp===0)return '復活後可學習技能書。';
-  return upgradeSkill(item.skillId??item.id);
+function learnManual(item,key){
+  return upgradeSkill(item.skillId??item.id,key);
 }
 
-function upgradeSkill(id){
-  const result=loot.upgradeSkill(heroRole.id,id);
+function upgradeSkill(id,key=null){
+  if(combat?.player.hp===0)return '復活後可學習技能書。';
+  const before=loot.skillProgress(heroRole.id,id)?.rank;
+  const result=loot.upgradeSkill(heroRole.id,id,key);
   if(result==='success'){
     combat?.refreshStats();
     const rank=loot.skillProgress(heroRole.id,id).rank;
     requestFrame();
-    return '技能已升到 Lv.'+rank+'。';
+    return before?'技能已升到 Lv.'+rank+'。':'已領悟技能 Lv.1。';
   }
+  if(result==='trained')return '已研讀同名書，熟練度 +'+duplicateBookPractice+'。';
   return {role:'這本技能書屬於其他職業。',max:'技能已達最高級。',practice:'熟練度不足。',books:'同名技能書數量不足。',
+    breakthrough:'同名書已保留，請到技能冊用熟練度與同名書突破。',
+    practiceFull:'熟練度已達可累積上限，技能書已保留。',
     storage:'目前無法儲存升級結果，請重試。'}[result]??'目前無法升級。';
 }
 

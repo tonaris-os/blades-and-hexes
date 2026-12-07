@@ -15,17 +15,17 @@ export const manualItems=Object.fromEntries(Object.entries(families).flatMap(([l
 export const manualList=Object.values(manualItems);
 
 export const manualDropRates=Object.freeze({
-  world3:.0025, world2:.0021, world:.0018, grand:.0014, small:.0010, elite:.0005, normal:.00025,
+  world3:.0125, world2:.011, world:.01, grand:.0075, small:.005, elite:.0005, normal:.00025,
 });
-export function manualDropRate(mob) {
-  const rank=mob.bodyTier??mob.bossTier??mob.rank;
+export function manualDropRate(mob,tier) {
+  const rank=tier??mob.bodyTier??mob.bossTier??mob.rank;
   const order=Number(mob.type?.worldOrder);
   if(rank==='world'&&(order===2||order===3))return manualDropRates['world'+order];
   return manualDropRates[rank]??manualDropRates[mob.rank==='boss'?'small':'normal'];
 }
 
-export function rollManual(mob,random,multiplier=1){
-  if(!(random()<Math.min(1,manualDropRate(mob)*multiplier)))return null;
+export function rollManual(mob,random,multiplier=1,tier){
+  if(!(random()<Math.min(1,manualDropRate(mob,tier)*multiplier)))return null;
   const item=manualList[Math.floor(random()*manualList.length)]??manualList.at(-1);
   return {id:item.id,quantity:1,rarity:item.rarity,level:item.level};
 }

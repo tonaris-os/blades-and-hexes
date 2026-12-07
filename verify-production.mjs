@@ -89,6 +89,16 @@ try{
   assert.match(await page.locator('#hardcore-hud').textContent(),/白名 0.*活力 120\/120/);
   assert.equal(await page.locator('#balance-version').textContent(),'DEV 0.8');
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')).classId),'knight');
+  assert.deepEqual(await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')).learnedSkills)),
+    ['knight-cast-1','knight-cast-2']);
+  await page.locator('#hero-skill-open').tap();
+  const book=page.locator('#hero-skill-book');
+  assert.match(await book.locator('#skill-book-count').textContent(),/已習得 2 \/ 10/);
+  const signature=book.locator('[data-skill-id="knight-cast-8"]');
+  assert.match(await signature.textContent(),/未習得.*地區／世界首領掉落／拍賣行/s);
+  assert.equal(await signature.locator('[data-assign-skill]').isDisabled(),true);
+  assert.equal(await signature.locator('[data-upgrade-skill]').isDisabled(),true);
+  await book.getByRole('button',{name:'關閉技能冊'}).tap();
   await page.locator('#hero-stats-open').tap();
   assert.match(await page.locator('[data-stat-milestone="vit"]').textContent(),/基礎 18.*每級 HP \+3.*下階 25/);
   await page.locator('#hero-stats form button').tap();
@@ -96,6 +106,8 @@ try{
   await page.locator('#atlas-search').fill('無盡裂隙・第 1 層');
   await page.locator('[data-region="zone-01-town"]').tap();
   await page.waitForFunction(()=>document.getElementById('region-name').textContent==='無盡裂隙・第 1 層',undefined,{timeout:15000});
+  await page.waitForFunction(()=>document.querySelector('#hero-skill-bar [data-skill-slot="1"]')?.getAttribute('aria-label')==='迴旋盾擊');
+  assert.equal(await page.locator('#hero-skill-bar [data-skill-slot]:disabled').count(),5);
   await page.reload();
   await page.locator('#title-start').tap();
   assert.match(await page.locator('[data-slot="1"] .slot-description').textContent(),/無盡裂隙/);
@@ -113,7 +125,47 @@ try{
   await desktop.goto(origin+'/');
   await desktop.locator('#title-start').click();
   assert.equal(await desktop.locator('.slot-card').count(),4);
-  console.log('Production HTTP, scoped refresh, real case-sensitive 404s, asset caching, PWA installability, offline title, mobile character creation and save reload, and desktop lobby verified.');
+  const desktopErrors=[];
+  desktop.on('pageerror',error=>desktopErrors.push(error.message));
+  await desktop.evaluate(async assets=>{
+    const {SaveManager}=await import(assets+'map-save.js');
+    const {bookForSkill}=await import(assets+'map-skill-mastery.js');
+    const manager=new SaveManager(localStorage);
+    manager.create(1,'mage','秘笈試讀');
+    const session=manager.open(1);
+    const bag=[['mage-cast-1',2],['samurai-cast-1',1]].map(([id,quantity])=>{
+      const book=bookForSkill(id);
+      return {id:book.id,rarity:book.rarity,level:book.level,quantity};
+    });
+    session.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:3000,bag}));
+  },region);
+  await desktop.reload();
+  await desktop.locator('#title-start').click();
+  await desktop.locator('[data-slot="1"] .slot-card').click();
+  await desktop.waitForFunction(()=>document.getElementById('region-name').textContent==='潮汐港鎮');
+  await desktop.locator('#loot-open').click();
+  const bag=desktop.locator('#loot-dialog'), useBook=bag.getByRole('button',{name:'使用技能書',exact:true});
+  await bag.locator('[data-item^=skillbook_samurai-cast-1]').click();
+  await useBook.click();
+  await bag.getByText('這本技能書屬於其他職業。').waitFor();
+  await bag.locator('[data-item^=skillbook_mage-cast-1]').click();
+  await useBook.click();
+  await bag.getByText('已領悟技能 Lv.1。').waitFor();
+  await useBook.click();
+  await bag.getByText('已研讀同名書，熟練度 +2500。').waitFor();
+  await bag.locator('form button').first().click();
+  await desktop.locator('#hero-skill-open').click();
+  const learned=desktop.locator('#hero-skill-book');
+  assert.match(await learned.locator('#skill-book-count').textContent(),/已習得 3 \/ 10/);
+  const frost=learned.locator('[data-skill-id="mage-cast-1"]');
+  assert.equal(await frost.locator('[data-assign-skill]').isEnabled(),true);
+  assert.match(await frost.textContent(),/熟練度 2,500 \/ 10,000/);
+  await learned.getByRole('button',{name:'關閉技能冊'}).click();
+  await desktop.locator('#auction-open').click();
+  await desktop.locator('#market-filter-category').selectOption('skillbook');
+  assert.ok(await desktop.locator('[data-market-offer]').count()>0);
+  assert.deepEqual(desktopErrors,[]);
+  console.log('Production HTTP, mobile starting skill locks and seven slots, save reload, PWA installability/offline, book learning, duplicate study, and the auction skillbook filter verified.');
 }finally{
   await phone?.close();
   await browser?.close();

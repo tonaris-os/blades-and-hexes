@@ -27,7 +27,7 @@ for(const slot of [1,2]){
   await saves.import(Buffer.from(JSON.stringify(data)).toString('base64'),slot);
 }
 const seller=saves.open(1),buyer=saves.open(2);
-const openBag=session=>createLootStore(session.storage,{now:clock,random:()=>roll,accountVault:session,gearLevelAt:()=>54,
+const openBag=session=>createLootStore(session.storage,{now:clock,random:()=>typeof roll==='function'?roll():roll,accountVault:session,gearLevelAt:()=>54,
   researchAt:()=>researchEffects(session.research.accountResearchLevels),tomeContextAt:()=>({safe:true,level:54})});
 const bag=openBag(seller);
 const progression=createHeroProgression(seller.storage,undefined,undefined,{
@@ -90,26 +90,36 @@ deep.game.allyHit(deep.ally,boss,Math.floor(boss.hp*.35),20);
 deep.go(boss.approach,190);assert.equal(boss.phase,2);
 deep.game.allyHit(deep.ally,boss,Math.floor(boss.attrs.hp*.38),210);
 deep.go(boss.approach,230);assert.equal(boss.phase,3);
+const targetRoll=(rarity,sample)=>{
+  const value=rarity==='mythic'?.99999:.72;
+  const index=Array.from({length:32},(_,i)=>i+1).find(rollAt=>{
+    let calls=0;
+    return rollLoot(sample,()=>++calls===rollAt?value:0,'core-abyss',role.id)
+      .some(item=>item.rarity===rarity&&item.id==='gear_weapon_knight');
+  });
+  assert.ok(index);
+  let calls=0;
+  return ()=>++calls===index?value:0;
+};
+roll=targetRoll('legendary',boss);
 deep.game.allyHit(deep.ally,boss,boss.hp,250);
+const legendary=settleGround(deep.zone).find(item=>item.uid&&item.rarity==='legendary');
+assert.ok(legendary);
+assert.equal(legendary.requiredLevel<=54,true);
 const chest=bag.bag.find(item=>item.id==='world_cache_gold');
 assert.ok(chest);
-const sample={tier:MonsterTier.WORLD_BOSS,rank:'boss',family:'drake',level:chest.level,guaranteedLoot:'altar'};
-const rareRoll=Array.from({length:32},(_,i)=>i+1).find(rollAt=>{
-  let calls=0;
-  return rollLoot(sample,()=>++calls===rollAt?.99999:0,'core-abyss',role.id)
-    .some(item=>item.rarity==='mythic'&&item.id==='gear_weapon_knight');
-});
-assert.ok(rareRoll);
-let calls=0;
-const chestBag=createLootStore(seller.storage,{now:clock,accountVault:seller,gearLevelAt:()=>54,random:()=>++calls===rareRoll?.99999:0});
-const opened=chestBag.openWorldChest(lootStackKey(chest),role);
+const sample={tier:MonsterTier.WORLD_BOSS,rank:'boss',family:'drake',level:chest.level,hp:0};
+roll=targetRoll('mythic',sample);
+bag.drop(sample,deep.zone.id,boss,role.id);
+const souled=settleGround(deep.zone).find(item=>item.uid&&item.rarity==='mythic');
+assert.ok(souled);
+roll=0;
+const chestBag=openBag(seller);
+const ownedGear=chestBag.bag.filter(item=>item.uid).length;
+const opened=chestBag.openWorldChest(lootStackKey(chest));
 assert.equal(opened.status,'success');
-const legendary=opened.gear;
-assert.equal(legendary.rarity,'legendary');
-assert.equal(legendary.requiredLevel<=54,true);
-assert.ok(chestBag.bag.some(item=>item.rarity==='mythic'));
+assert.equal(chestBag.bag.filter(item=>item.uid).length,ownedGear);
 assert.ok(chestBag.countItem('mythic_shard')>=12);
-const souled=chestBag.bag.find(item=>item.uid&&item.rarity==='mythic');
 const offer=new PlayerTradeSystem(chestBag,{now:clock});
 assert.equal(offer.list(souled.uid,1,800).status,'soulbound');
 for(let level=0;level<20;level++)assert.deepEqual(chestBag.enchant(legendary.uid,'standard',false,level),{status:'success',level:level+1});
@@ -135,7 +145,7 @@ for(const hero of heroRoles){
     assert.ok(Number.isFinite(value));
 }
 assert.ok(grown.profile(role).physicalPower>researched.physicalPower);
-console.log('Ground kills → materials, dust, tome → account research → five ranks and three world-boss phases → guaranteed legendary and mythic roll → +20 → auction, equip and persisted identity and affixes.');
+console.log('Ground kills → materials, dust, tome → account research → five ranks and three world-boss phases → rare world gear drops → +20 → auction, equip and persisted identity and affixes.');
 
 const taoist=getHeroRole('taoist'), stress=begin('core-crypt',taoist);
 const loadout=createSkillLoadouts().get(taoist);

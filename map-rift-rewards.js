@@ -11,7 +11,5 @@ export function riftRewards(region,monster,random){
   const gate=boss&&monster.rank==='boss';
   if(!gate&&random()>=.035)return [];
   const item=riftScrolls[riftScrollId(Math.min(504,gate?floor+1:floor))];
-  const rewards=[{id:item.id,rarity:item.rarity,level:item.level,quantity:1}];
-  if(gate)rewards.push({id:random()<.5?'enchant_weapon_blessed':'enchant_armor_blessed',rarity:'rare',level:1,quantity:1});
-  return rewards;
+  return [{id:item.id,rarity:item.rarity,level:item.level,quantity:1}];
 }

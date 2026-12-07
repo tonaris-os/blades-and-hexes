@@ -26,7 +26,7 @@ assert.equal(avoidsTier({tier:REGION_BOSS},true),true);
 assert.equal(avoidsTier({tier:WORLD_BOSS},false),false);
 assert.equal(avoidsTier({tier:MAP_BOSS},true),false);
 assert.equal(lootRank({tier:REGION_BOSS}),'grand');
-assert.equal(LootTableRegistry.chance(WORLD_BOSS,55).fragments[0],6);
+assert.equal(LootTableRegistry.chance(WORLD_BOSS,55).fragments[0],4);
 assert.ok(LootTableRegistry.chance(ELITE,30).gear>LootTableRegistry.chance(NORMAL,30).gear);
 
 let wall=10_000;
@@ -104,7 +104,9 @@ function encounter(id){
   game.allyHit(attacker,boss,boss.hp,300);
   assert.equal(game.worldSeconds,7200);
   assert.equal(loot.bag.filter(item=>item.id.startsWith('world_cache_')).length,0);
-  assert.equal(loot.ground('core-abyss').length,0);
+  const worldGround=loot.ground('core-abyss').flatMap(drop=>drop.items);
+  assert.equal(worldGround.filter(item=>item.id==='tide_coin').length,9);
+  assert.ok(worldGround.filter(item=>item.uid).length<=1);
   assert.deepEqual(scene.settlement.map(row=>row.id),['ally','healer']);
   assert.ok(scene.settlement.every(row=>row.delivered));
   assert.equal(allyLoot.bag[0].id,'world_cache_gold');

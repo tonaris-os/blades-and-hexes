@@ -134,7 +134,7 @@ function corePopulation(region,layout){
         const id=elite?(index===0?species.id:species.id+'-'+index):species.id+'-'+group+'-'+member;
         mobs.push({x,y,id,name,level,rank,tier:elite?MonsterTier.ELITE:MonsterTier.NORMAL,family,element,aggro,attrs,
           group,color,frostWeakness:core.dress==='lava'?1.27:1,hue:core.dress==='lava'?-23:core.dress==='crypt'?42:core.dress==='bamboo'?24:53,
-          ecologyElite:elite?id:null,guaranteedLoot:elite&&species.id==='crypt-ghoul'?'crypt-elite':null,
+          ecologyElite:elite?id:null,
           type:elite?{moves:[{base:species.move,name:species.attack,bar:'physical'}]}:null});
         if(member===0&&(elite||index%5===0))targets.push({x,y,label:elite?name+' · 精英':name+'棲地'});
         break;

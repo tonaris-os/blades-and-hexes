@@ -296,7 +296,7 @@ export function placeWorldBoss(region, layout, record, peers = [], rovingId = nu
   return { ...point, id: modern?type.id:rovingId ? tier + '-boss-' + rovingId : 'world-boss', group: null, type, seed: record.seed,
     tier:modern?record.tier:monsterTier({bossTier:tier}),coreSlot:modern?record:null,
     bossTier: tier, bodyTier, rovingId, family: type.family, rank: 'boss', level, attrs,
-    name:type.name,element:type.element,color:type.color,hue:type.hue??0,guaranteedLoot:(modern?record.tier===MonsterTier.WORLD_BOSS:rovingId&&region.core?.boss===rovingId)?'altar':null,
+    name:type.name,element:type.element,color:type.color,hue:type.hue??0,
     approach: { ...approach, label: type.name + '附近' } };
 }
 

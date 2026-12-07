@@ -936,6 +936,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       }
       if(sandbox)return false;
       const blessed=loot?.recordAdventureKill?.(mob)??false;
+      loot?.drop(mob,region.id,hitPoint,role.id,0,player.level,(from,to)=>
+        !gates.has(pointKey(to.x,to.y))&&canStep(layout,from.x,from.y,to.x,to.y),blessed,region);
       if(mob.contributions){
         const receipt=region.id+'-'+mob.id+'-'+(mob.coreSlot?.generation??0)+'-'+mob.seed;
         worldSettlement=mob.contributions.ranking().map(row=>{
@@ -946,8 +948,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
         onWorldSettlement(mob,worldSettlement);
         contributorSinks.clear();
         if(!worldSettlement.some(row=>row.id===participantId))return false;
-      }else loot?.drop(mob,region.id,hitPoint,role.id,0,player.level,(from,to)=>
-        !gates.has(pointKey(to.x,to.y))&&canStep(layout,from.x,from.y,to.x,to.y),blessed,region);
+      }
       loot?.recordBountyKill?.(mob);
       const trained=new Set([...(mob.training??[]),...skills.supportSkills(time)]);
       const practice=loot?.addPractice?.(role.id,trained,mob,player.level)??0;

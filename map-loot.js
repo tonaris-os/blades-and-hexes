@@ -1,8 +1,8 @@
 import { baseBagSlots,researchHourglass,ResearchQueueManager } from './map-research.js';
 import { MonsterTier,MonsterTierConfig,monsterTier,tierConfig } from './map-monster-tiers.js';
-import { currencyId, consumablePool, familyMaterial, lootItems, lootRates, rarityInfo } from './map-loot-catalog.js';
+import { currencyId, consumablePool, familyMaterial, lootItems, materialRarityWeights, rarityInfo,rareDropStyle } from './map-loot-catalog.js';
 
-import { LootTableRegistry,rollEquipmentDrops,rollTomeDrop } from './map-loot-table-registry.js';
+import { LootTableRegistry,baseCoinFactors,rollClassBook,rollEquipmentDrops,rollTomeDrop } from './map-loot-table-registry.js';
 export { LootTableRegistry };
 import { enchantGlow } from './map-equipment-rules.js';
 import { EquipmentGenerator,equipmentItems,equipmentBonus,equipStatus,EquipmentRarity,normalizeEquipmentStack,normalizeLegacyArmor,validEquipped } from './map-equipment-system.js';
@@ -10,8 +10,8 @@ import { awakenGear,bagWeight,bulkGear,encumbrance,equipGear,equippedIds,exchang
 import { potionFamily } from './map-auto-combat.js';
 import { getHeroRole } from './map-hero-roles.js';
 import { rollVariant } from './map-loot-variants.js';
-import { manualDropRate, manualItems, rollManual } from './map-skill-manuals.js';
-import { bookForSkill, cleanTraining, masteryState, practiceReward, rollClassBook } from './map-skill-mastery.js';
+import { manualItems, rollManual } from './map-skill-manuals.js';
+import { bookForSkill,cleanTraining,duplicateBookPractice,knowsSkill,masteryState,practiceReward } from './map-skill-mastery.js';
 import { shopMaxQuantity } from './map-shop.js';
 import { shopBuyback } from './map-shop-buyback.js';
 import { statResetRules } from './map-hero-progression.js';
@@ -20,7 +20,7 @@ import { bookmarkKey, bookmarkLimit, bookmarkName, cleanBookmarks, isBookmarkPoi
 import { cleanTomeLibrary,getTome,tomeSlotsFor,tomeUpgradeCosts,universalTomes } from './map-universal-tomes.js';
 
 import { cleanStations,stationId } from './map-carriage-stations.js';
-import { cleanNpcProgress,harborQuest,marketOffers,fieldEventSchedule } from './map-npc-system.js';
+import { cleanNpcProgress,harborQuest,marketOffers,fieldEventSchedule,harborSkillBookPrice } from './map-npc-system.js';
 import { cleanTradeMarket,receiveTradeItem,soulbound } from './map-player-trade.js';
 import { cleanHardRules, cleanAlignment, deathConsequence, incrementAchievement, monsterAlignment,
   offlineRewards, penitence, replenishVitality, trainingPityLimit, vitalityBonus } from './map-dev08.js';
@@ -87,14 +87,13 @@ export function lootRank(mob) {
 }
 
 export function lootQuantities(tier, level, worldOrder = 1) {
-  const rate = lootRates[tier] ?? lootRates.normal;
+  const table=LootTableRegistry.chance(tier,level);
   const base = amounts[tier] ?? amounts.normal;
   const normalized = Math.min(60, Math.max(1, Math.floor(Number(level) || 1)));
   const band = Math.floor((normalized - 1) / 15);
   const worldBonus = tier === 'world' ? Math.min(2, Math.max(0, (Number(worldOrder) || 1) - 1)) : 0;
-  const coinScale = 1 + (normalized - 1) * .021 + worldBonus * .33;
   return {
-    coins: rate.coins.map(n => Math.round(n * coinScale)),
+    coins:baseCoinFactors.map((factor,index)=>Math.round(normalized*factor*table.coinFactor[index])),
     material: base.material.map(n => n + band + worldBonus),
     consumable: base.consumable.map(n => n + Math.floor(band / 2) + worldBonus),
   };
@@ -134,58 +133,53 @@ export function rollLoot(mob,random=Math.random,regionId="",roleId,luck=0,pity=n
   const blessing=blessed?1+vitalityBonus:1;
   const dropMultiplier=(1+Math.min(.25,Math.max(0,luck)))*(1+research)*blessing;
   const tier = lootRank(mob);
-  const profile = lootRates[tier] ?? lootRates.normal;
   const level = Math.min(60, Math.max(1, Math.round(mob.level ?? 1)));
+  const table=LootTableRegistry.chance(tier,level);
+  const materialRarities=materialRarityWeights[tier]??materialRarityWeights.normal;
   const bounds = lootQuantities(tier, level, mob.type?.worldOrder);
-  const result = [{ id: currencyId, rarity: 'common', quantity: Math.round(quantity(bounds.coins,random)*(1+research)), level: 1 }];
+  const result=[];
+  if(random()<table.coin){
+    const [low,high]=baseCoinFactors, [min,max]=table.coinFactor;
+    const base=level*(low+(high-low)*random());
+    const total=Math.round(base*(min+(min===max?0:(max-min)*random()))*(1+research));
+    const piles=Math.min(total,table.piles), each=Math.floor(total/piles);
+    for(let pile=0;pile<piles;pile++)result.push({id:currencyId,rarity:'common',quantity:each+Number(pile<total%piles),level:1});
+  }
   const district = Number(/^zone-(0[1-9]|1[0-2])-/.exec(regionId)?.[1]) || 1;
   const variant = (kind, rarity) => random() < .92
     ? rollVariant(lootItems, kind, { district, level, rarity, family: mob.family }, random)
     : undefined;
   const entry = (item, quantity) => ({ id: item.id, rarity: item.rarity, quantity, level: item.level });
-  const drawMaterial=random();
-  if (pity?.force || drawMaterial < Math.min(1,profile.material*dropMultiplier+(pity?.bonus??0))) {
-    let rarity = rolledRarity(profile.rarities, random);
+  if (random()<Math.min(1,table.material*dropMultiplier)) {
+    let rarity = rolledRarity(materialRarities, random);
     if(pity&&!qualifies(rarity,pity.floor)&&(pity.force||random()<pity.bonus))rarity=pity.floor;
     const choice = random();
     const id = (tier === 'grand' || tier === 'world') && (rarity === 'epic' || rarity === 'legendary') && choice < .24
-      ? 'boss_seal' : (choice < .32 ? otherMaterial[mob.family] : familyMaterial[mob.family]) ?? 'sentinel_shard';
-    const item = id === 'boss_seal' ? undefined : variant('material', rarity);
+      ? 'boss_seal' : tier==='normal'?(choice<.6?'hemostatic_herb':'basic_ore'):
+        (choice < .32 ? otherMaterial[mob.family] : familyMaterial[mob.family]) ?? 'sentinel_shard';
+    const item = tier==='normal'||id==='boss_seal'?undefined:variant('material', rarity);
     const count = quantity(bounds.material, random);
     result.push(item ? entry(item, count) : { id, rarity, quantity: count, level: 1 });
   }
-  if (random() < Math.min(1,profile.consumable*dropMultiplier)) {
+  if (random() < Math.min(1,table.supplies*dropMultiplier)) {
     const options = tier === 'normal' ? consumablePool.filter(id => id !== 'ward_scroll') : consumablePool;
-    const item = variant('consumable', rolledRarity(profile.rarities, random));
+    const item = variant('consumable', rolledRarity(materialRarities, random));
     const count = quantity(bounds.consumable, random);
     result.push(item ? entry(item, count) : { id: pick(options, random), rarity: 'common', quantity: count, level: 1 });
   }
-  const book=rollManual(mob,random,(1+research)*blessing);
+  const book=rollManual(mob,random,(1+research)*blessing,tier);
   if(book)result.push(book);
-  const classBook=rollClassBook(mob,roleId,random,unit=>manualDropRate(unit)*(1+research)*blessing);
+  const classBook=rollClassBook(tier,level,random,dropMultiplier);
   if(classBook)result.push(classBook);
-  const equipment=rollEquipmentDrops(tier,level,roleId,mob.type?.worldOrder,random,dropMultiplier);
-  if(mob.guaranteedLoot==='altar'){
-    const gear=equipment.find(item=>equipmentItems[item.id]);
-    if(gear&&gear.rarity==='mythic')equipment.push({...gear,rarity:'legendary'});
-    else if(gear)gear.rarity='legendary';
-  }
-  if(mob.guaranteedLoot==='crypt-elite'){
-    const id=random()<.5?'enchant_weapon':'enchant_armor';
-    const scroll=equipment.find(item=>item.id===id);
-    if(scroll)scroll.quantity++;else equipment.push({id,rarity:'common',quantity:1,level:1});
-    const learned=bookForSkill(roleId==='taoist'?'taoist-cast-4':roleId==='hexer'?'hexer-cast-9':
-      random()<.5?'taoist-cast-4':'hexer-cast-9');
-    if(learned)result.push(entry(learned,1));
-  }
-  result.push(...equipment);
+  result.push(...rollEquipmentDrops(tier,level,roleId,mob.type?.worldOrder,random,dropMultiplier));
   const tome=rollTomeDrop(tier,level,random,dropMultiplier);
   if(tome)result.push(tome);
-  const hourglassRate={normal:.006,elite:.033,small:.11,grand:.24,world:.45}[tier];
+  const hourglassRate={normal:.002,elite:.012,small:.045,grand:.10,world:.25}[tier];
   if(random()<hourglassRate*(1+research))result.push({id:researchHourglass,rarity:'rare',level:1,quantity:1});
   const researchMaterial=mob.element==='亡靈'||mob.element==='闇'?'research_bone':regionId==='core-lava'?'fire_crystal':
     mob.family==='beast'?'beast_fang':mob.family==='crawler'?'crawler_shell':null;
-  if(researchMaterial&&random()<.25*(1+research))result.push({id:researchMaterial,rarity:'common',level:1,quantity:1});
+  const researchMaterialRate={normal:.025,elite:.09,small:.16,grand:.23,world:.35}[tier];
+  if(researchMaterial&&random()<researchMaterialRate*(1+research))result.push({id:researchMaterial,rarity:'common',level:1,quantity:1});
   return result;
 }
 
@@ -473,6 +467,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       return Object.fromEntries(Object.entries(state.training[roleId]??{}).filter(([id,entry])=>
         Object.hasOwn(manualItems,id)&&entry.rank>0).map(([id,entry])=>[id,entry.rank]));
     },
+    knowsSkill(roleId,id){return knowsSkill(roleId,id,state.training[roleId]?.[id]);},
     skillProgress(roleId,id){return masteryState(roleId,id,state.training[roleId]?.[id]);},
     bookCount(id){
       const book=bookForSkill(id);
@@ -495,26 +490,31 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       }
       return applied?gain:0;
     },
-    upgradeSkill(roleId,id){
+    upgradeSkill(roleId,id,bookStackKey=null){
       const stored=canSync?fetch():null;
       if(stored)state=stored;
       const current=masteryState(roleId,id,state.training[roleId]?.[id]);
       if(!current)return 'role';
       if(current.rank===current.max)return 'max';
-      if(current.practice<current.practiceCost)return 'practice';
       const book=bookForSkill(id);
-      let needed=current.books;
+      const duplicate=Boolean(bookStackKey&&book.skillId&&current.rank&&current.max===10);
+      if(duplicate&&current.rank>=5)return 'breakthrough';
+      if(!duplicate&&current.practice<current.practiceCost)return 'practice';
+      let needed=duplicate?1:current.books;
       const bag=state.bag.flatMap(stack=>{
-        if(stack.id!==book.id||!needed)return [stack];
+        if(stack.id!==book.id||!needed||(duplicate&&lootStackKey(stack)!==bookStackKey))return [stack];
         const amount=Math.min(needed,stack.quantity);
         needed-=amount;
         return stack.quantity>amount?[{...stack,quantity:stack.quantity-amount}]:[];
       });
       if(needed)return 'books';
-      const rank=current.rank+1;
-      const record={rank,practice:rank===current.max?0:Math.round((current.practice-current.practiceCost)*100)/100};
+      const rank=current.rank+Number(!duplicate);
+      const practice=duplicate?current.practice+duplicateBookPractice:current.practice-current.practiceCost;
+      const {practice:normalized}=masteryState(roleId,id,{rank,practice});
+      if(duplicate&&normalized===current.practice)return 'practiceFull';
+      const record={rank,practice:normalized};
       const training={...state.training,[roleId]:{...state.training[roleId],[id]:record}};
-      return commit({...state,bag,training})?'success':'storage';
+      return commit({...state,bag,training})?(duplicate?'trained':'success'):'storage';
     },
     get unlockedStations(){return state.unlockedStations.slice();},
     unlockStation(id){
@@ -600,27 +600,20 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         return {status:'success'};
       });
     },
-    openWorldChest(key,role){
+    openWorldChest(key){
       return changeMarket(draft=>{
         const item=draft.bag.find(stack=>lootStackKey(stack)===key);
         const cache=item&&worldCacheLoot[item.id];
         if(!cache)return {status:'empty'};
-        const mob={tier:MonsterTier.WORLD_BOSS,bossTier:'world',rank:'boss',family:'drake',level:item.level,guaranteedLoot:'altar'};
         const research=researchAt().loot??0;
-        const rewards=rollLoot(mob,random,'core-abyss',role.id,0,null,research)
-          .filter(entry=>entry.id!==currencyId&&entry.id!=='mythic_shard')
-          .map(entry=>equipmentItems[entry.id]?EquipmentGenerator.generate(entry.id,entry.level,entry.rarity,{random,role:role.id}):entry);
-        const gear=rewards.find(entry=>equipmentItems[entry.id]&&entry.rarity==='legendary');
         const coins=Math.round(cache.coins*(1+research));
-        if(!gear||draft.wallet>maxCoinBalance-coins)return {status:'capacity'};
-        rewards.push({id:'mythic_shard',quantity:cache.shards,level:1,rarity:'common'});
+        if(draft.wallet>maxCoinBalance-coins)return {status:'capacity'};
         item.quantity--;
-        for(const award of rewards){
-          const status=receiveTradeItem(draft,award,capacityAt);
-          if(status)return {status};
-        }
+        const award={id:'mythic_shard',quantity:cache.shards,level:1,rarity:'common'};
+        const status=receiveTradeItem(draft,award,capacityAt);
+        if(status)return {status};
         draft.wallet+=coins;
-        return {status:'success',gear,extra:rewards.length-2,shards:cache.shards,coins};
+        return {status:'success',shards:cache.shards,coins};
       });
     },
     get npcQuest(){return state.npcProgress.quest;},
@@ -897,9 +890,8 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         from:{x:point.x,y:point.y},items:[item]});
       state={...state,ground,pity:pityCounters};
       save();
-      const rare=items.filter(item=>equipmentItems[item.id]&&qualifies(item.rarity,'epic'))
-        .sort((a,b)=>lootRarities.indexOf(b.rarity)-lootRarities.indexOf(a.rarity))[0];
-      if(rare)onRareDrop(rare.rarity);
+      const rare=items.filter(rareDropStyle);
+      if(rare.length)onRareDrop({source:mob.name,items:rare});
       return fall;
     },
     ground(region) {
@@ -984,11 +976,13 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       if(bagWeight(bag)>Math.max(capacityAt(),bagWeight(state.bag))+1e-9)return {status:'weight'};
       return commit({...state,bag:bag.filter(stack=>stack.quantity>0)})?{status:'success',quantity}:{status:'storage'};
     },
-    purchase(offer, quantity) {
+    purchase(offer,quantity,{npc,region,role}={}) {
       const item = offer?.item;
-      if (!item || lootItems[item.id] !== item || (item.kind !== 'consumable' && item.kind !== 'material') ||
+      if (!item || lootItems[item.id] !== item || !['consumable','material','manual'].includes(item.kind) ||
         !Number.isSafeInteger(quantity) || quantity < 1 || quantity > shopMaxQuantity ||
         !Number.isSafeInteger(offer.unitPrice) || offer.unitPrice < 1) return 'invalid';
+      if(item.kind==='manual'&&(npc?.id!=='merchant'||region?.id!=='core-harbor'||harborSkillBookPrice(role,item)!==offer.unitPrice))
+        return 'invalid';
       const cost = offer.unitPrice * quantity;
       if (!Number.isSafeInteger(cost)) return 'invalid';
       const stored = canSync ? fetch() : null;

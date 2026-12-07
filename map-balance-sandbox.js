@@ -109,7 +109,8 @@ export class BalanceSandboxManager {
       ['xuanchao-active-hero-v1',role.id],
       ['xuanchao-role-progress-v1-'+role.id,JSON.stringify(progression)],
       ['xuanchao-adventure-loot-v1',JSON.stringify({...library,wallet:0,automatic:false,
-        bag:[...items,potion('red_potion',12),potion('blue_potion',12)],equipped:{[role.id]:slots}})],
+        bag:[...items,potion('red_potion',12),potion('blue_potion',12)],equipped:{[role.id]:slots},
+        training:{[role.id]:Object.fromEntries(skillsFor(role).map(skill=>[skill.id,{rank:1}]))}})],
       ['xuanchao-skill-loadout-v1-'+role.id,JSON.stringify({active:'hunt',bars:{hunt:loadout.map(skill=>skill.id)}})],
       ['xuanchao-hunting-v1',JSON.stringify({range:'small',skills:loadout.map(skill=>skill.id),potions:{hp:60,mp:25}})],
     ]);

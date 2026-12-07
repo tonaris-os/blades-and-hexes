@@ -1,8 +1,9 @@
 import { findPath } from './map-path.js';
+import { booksByTier } from './map-skill-mastery.js';
 
 export const harborServices=Object.freeze({
   smith:{name:'鋼心',title:'鐵匠',mark:'⚒',reply:'強化、轉移，或把用不到的裝備熔成粉末與鐵砂。'},
-  merchant:{name:'海風',title:'雜貨商',mark:'錢',reply:'出港前補足藥水、卷軸與職業耗材。'},
+  merchant:{name:'海風',title:'雜貨商',mark:'錢',reply:'出港前補好藥水與卷軸。我也有三本你的職業初階秘傳。'},
   healer:{name:'星塵',title:'秘術煉金師',mark:'✦',reply:'我能重鑄裝備詞綴、調配藥水，也收換心法殘頁。'},
   warehouse:{name:'金庫',title:'倉庫管理員',mark:'箱',reply:'同一帳號的四個角色，都能在這裡存取共用倉庫。'},
   teleporter:{name:'海螺',title:'潮汐傳送師',mark:'門',reply:'選擇已解鎖的區域，我會開啟潮汐傳送陣。'},
@@ -10,6 +11,14 @@ export const harborServices=Object.freeze({
   confessor:{name:'慈舟',title:'祝禱祭司',mark:'✦',reply:'擊退群島的妖物能恢復正義；若要贖罪，也可在此捐獻。'},
   auction:{name:'金算盤',title:'拍賣行總管',mark:'秤',reply:'群島各地的貨在這裡買賣。寄售成功後，記得回來領款。'},
 });
+const startingBookPrices=[360,540,720];
+export function harborSkillBooks(role){
+  return booksByTier.basic.filter(book=>book.role===(role?.id??role))
+    .map((item,index)=>({item,unitPrice:startingBookPrices[index]}));
+}
+export function harborSkillBookPrice(role,item){
+  return harborSkillBooks(role).find(offer=>offer.item===item)?.unitPrice;
+}
 export const harborQuest={title:'淺灘草藥補給',item:'hemostatic_herb',quantity:2,gold:45,xp:80};
 export const marketPeriod=600_000;
 export const marketDuration=300_000;

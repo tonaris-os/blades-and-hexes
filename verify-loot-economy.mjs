@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { createLootStore,rollLoot,LootTableRegistry } from './map-loot.js';
+import { createLootStore,rollLoot,LootTableRegistry,lootQuantities } from './map-loot.js';
+import { rollClassBook,rollEquipmentDrops } from './map-loot-table-registry.js';
 import { lootItems } from './map-loot-catalog.js';
 import { enchantQuote,enchantGlow } from './map-equipment-rules.js';
 import { createCombat } from './map-combat.js';
@@ -96,8 +97,29 @@ assert.deepEqual([6,7,10,15].map(n=>enchantGlow(n)?.tier??0),[0,1,2,3]);
   for(const rank of ['normal','elite','small','grand','world']){
     const table=LootTableRegistry.chance(rank,40);
     assert.equal(table.quality.reduce((a,b)=>a+b),10000);
-    if(rank!=='world')assert.equal(table.quality.at(-1),0);
+    if(['normal','elite','small'].includes(rank))assert.equal(table.quality.at(-1),0);
   }
+  assert.deepEqual(lootQuantities('normal',10).coins,[12,25]);
+  assert.deepEqual(lootQuantities('elite',10).coins,[60,200]);
+  assert.equal(LootTableRegistry.chance('normal',10).coin,.65);
+  assert.deepEqual(['normal','elite','small','grand','world'].map(tier=>LootTableRegistry.chance(tier,1).gear),[.012,.08,.28,.55,.85]);
+  assert.deepEqual(['normal','elite','small','grand','world'].map(tier=>LootTableRegistry.chance(tier,60).gear),[.02,.12,.35,.55,.85]);
+  assert.ok(!rollLoot({rank:'normal',level:10},()=>.65).some(item=>item.id==='tide_coin'));
+  const tiers=['normal','elite','small','grand','world'];
+  const classes=new Set();
+  for(const [index,tier] of tiers.entries()){
+    const table=LootTableRegistry.chance(tier,1);
+    assert.equal(rollClassBook(tier,1,()=>table.books),null);
+    for(let sample=0;sample<100;sample++){
+      const book=rollClassBook(tier,1,(()=>{const rolls=[0,sample/100];return ()=>rolls.shift();})());
+      const item=lootItems[book.id];
+      assert.ok([['basic','starter'],['intermediate'],['advanced'],['signature'],['signature']][index].includes(item.bookTier));
+      classes.add(item.role);
+    }
+    const missing=rollEquipmentDrops(tier,1,'knight',1,()=>table.gear);
+    assert.ok(!missing.some(item=>item.id.startsWith('gear_')));
+  }
+  assert.equal(classes.size,11);
   assert.ok(LootTableRegistry.chance('normal',60).gear>LootTableRegistry.chance('normal',1).gear);
   const boss={hp:0,level:55,rank:'boss',bossTier:'world',family:'drake',type:{worldOrder:2}};
   const prizes=rollLoot(boss,first,'zone-01-field-5','knight');
@@ -105,7 +127,7 @@ assert.deepEqual([6,7,10,15].map(n=>enchantGlow(n)?.tier??0),[0,1,2,3]);
     assert.ok(prizes.some(item=>item.id===id),id);
   let time=1000, sounded;
   const field='zone-01-field-5', origin={x:10,y:12};
-  const store=make('ground',[],()=>.5,{now:()=>time,onRareDrop:tier=>{sounded=tier;}});
+  const store=make('ground',[],()=>.5,{now:()=>time,onRareDrop:event=>{sounded=event;}});
   const passable=(from,point)=>point.x>=10&&point.y>=12;
   assert.ok(store.drop(boss,field,origin,'knight',0,30,passable));
   assert.equal(store.drop(boss,field,origin,'knight',0,30,passable),null);
@@ -113,10 +135,13 @@ assert.deepEqual([6,7,10,15].map(n=>enchantGlow(n)?.tier??0),[0,1,2,3]);
   assert.equal(drops.every(drop=>passable(null,drop)),true);
   assert.ok(new Set(drops.map(drop=>drop.x+','+drop.y)).size>2);
   assert.ok(drops.some(drop=>drop.items.some(item=>item.uid)));
-  assert.ok(['epic','legendary','mythic'].includes(sounded),'world quality drop emits rarity sound');
+  assert.ok(sounded?.items.some(item=>item.rarity==='legendary'),'world quality drop emits rarity feedback');
   time+=1250;
   store.setFilters({coins:true,materials:false,supplies:false,gear:true,minRarity:'mythic'});
-  assert.deepEqual(store.collect(field,origin,null,true).map(item=>item.id),['tide_coin']);
+  const collected=store.collect(field,origin,null,true);
+  assert.equal(collected.length,9);
+  assert.ok(collected.every(item=>item.id==='tide_coin'));
+  assert.equal(collected.reduce((sum,item)=>sum+item.quantity,0),Math.round(55*1.85*325));
   assert.ok(store.canPick(field,origin));
   assert.ok(store.collect(field,origin).some(item=>item.uid));
   assert.equal(store.ground(field).length,0);
@@ -139,7 +164,7 @@ assert.deepEqual([6,7,10,15].map(n=>enchantGlow(n)?.tier??0),[0,1,2,3]);
   assert.equal(overloaded.store.load.state,'overloaded');
   for(const {game} of [heavy,free]){
     game.player.hp=20;
-    const cast=game.castSkill(0,pos,100);
+    const cast=game.castSkill(4,pos,100);
     assert.ok(cast.spec);
     for(let t=150;t<=1500;t+=50)game.update(t,pos);
   }

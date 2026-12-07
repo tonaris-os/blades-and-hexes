@@ -21,13 +21,14 @@ assert.ok(Math.abs(Math.hypot(...Object.values(joystickVector(48,-44)))-1)<1e-8)
 assert.deepEqual(clampAim({x:6,y:0},{x:30,y:0},8),{x:14,y:0});
 for(const [key,radius] of [['hold',4],['small',8],['full',Infinity]])assert.equal(huntRadius({},key),radius);
 
-const loadouts=createSkillLoadouts(storage), base=loadouts.get(mage).map(item=>item.id);
+const loadouts=createSkillLoadouts(storage), base=loadouts.get(mage).map(item=>item?.id??null);
 assert.equal(base.length,7);
+assert.equal(base.filter(id=>id===null).length,5);
 loadouts.setPreset(mage,'boss');
 loadouts.set(mage,0,byName(mage,'魔力屏障').id);
 assert.equal(loadouts.get(mage)[0].name,'魔力屏障');
 loadouts.setPreset(mage,'hunt');
-assert.deepEqual(loadouts.get(mage).map(item=>item.id),base);
+assert.deepEqual(loadouts.get(mage).map(item=>item?.id??null),base);
 const restored=createSkillLoadouts(storage);
 restored.setPreset(mage,'boss');
 assert.equal(restored.get(mage)[0].name,'魔力屏障');
@@ -37,6 +38,7 @@ const auto={enabled:()=>true,hp:.2,mp:.1,fighting:true,castingLocked:false,restr
   canCleanse:()=>false,activeBuff:()=>false,liveSummons:1,marked:false,role:'mage'};
 const mageBar=['霜潮暴雪','魔力屏障','秘術回環'].map(name=>byName(mage,name));
 assert.deepEqual(autoRotation(mageBar,auto),[2,1,0]);
+assert.deepEqual(autoRotation([null,...mageBar,null],auto),[3,2,1]);
 assert.deepEqual(autoRotation(mageBar,{...auto,enabled:id=>id!==mageBar[2].id}),[1,0]);
 const taoBar=['操屍術','五雷轟頂'].map(name=>byName(taoist,name));
 assert.deepEqual(autoRotation(taoBar,{...auto,role:'taoist'}),[0,1]);
@@ -94,7 +96,8 @@ assert.deepEqual(autoRotation(hexBar,{...auto,role:'hexer',marked:true}),[0,1]);
   assert.equal(loot.countItem('red_potion'),1);
   assert.ok(combat.player.hp>30);
   assert.ok(combat.skills.supportEffects.some(effect=>effect.type==='heal'));
-  const cast=combat.castSkill(0,at,2,undefined,at);
+  assert.ok(combat.castSkill(0,at,2,undefined,at).error);
+  const cast=combat.castSkill(4,at,2,undefined,at);
   assert.ok(cast.spec);
   assert.equal(combat.canDrink('mp',3),false);
   const before=combat.skills.mp;

@@ -7,6 +7,7 @@ import { manualList,paintManualBook } from './map-skill-manuals.js';
 import { mountSkillPreview } from './map-skill-preview.js';
 import { castMotionOf } from './map-hero-cast-motion.js';
 import { actionTiming,skillManaCost } from './map-combat-mechanics.js';
+import { bookForSkill,bookSources } from './map-skill-mastery.js';
 
 const byId=id=>document.getElementById(id);
 const num=new Intl.NumberFormat('zh-TW');
@@ -38,13 +39,16 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
     const progress=loot.skillProgress(role.id,item.id);
     const line=make('li'),text=make('div'),name=make('strong',item.name),actions=make('div');
     line.dataset.skillId=item.id;
-    const rank=progress.rank?'Lv.'+progress.rank:'未習得';
+    const rank=progress.rank?'Lv.'+progress.rank:'未習得（需使用對應技能書學習）';
+    line.dataset.learned=String(Boolean(progress.rank));
     text.append(name,make('span','　'+rank),make('p',item.description));
     const maxed=progress.rank===progress.max;
     const availableBooks=loot.bookCount(item.id);
+    const book=bookForSkill(item.id), source=bookSources[book?.bookTier];
     const progressText=maxed?'已滿級':[
       progress.practiceCost?'熟練度 '+num.format(progress.practice)+' / '+num.format(progress.practiceCost):null,
       progress.books?'同名書 '+availableBooks+' / '+progress.books:null,
+      !progress.rank&&source?source+'／拍賣行':null,
     ].filter(Boolean).join(' · ');
     if(category!=='passive'){
       const conditions=skillConditions(item);
@@ -72,10 +76,10 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
       const index=bar.indexOf(item);
       const button=make('button',index>=0?'第 '+(index+1)+' 格':'裝到第 '+(slot+1)+' 格');
       button.type='button';button.dataset.assignSkill=item.id;
-      button.draggable=true;
+      button.draggable=Boolean(progress.rank);
       button.addEventListener('dragstart',event=>event.dataTransfer.setData('text/plain',item.id));
       button.setAttribute('aria-label','裝備 '+item.name);
-      button.disabled=index===slot;
+      button.disabled=!progress.rank||index===slot;
       const demo=make('button','試招');
       demo.type='button';demo.dataset.previewSkill=item.id;
       demo.setAttribute('aria-label','試招 '+item.name);
@@ -102,13 +106,15 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
       control.setAttribute('aria-pressed',String(control.dataset.preset===loadouts.preset(role)));
     slots.replaceChildren(...bar.map((item,index)=>{
       const button=make('button');button.type='button';button.dataset.configureSlot=String(index+1);
-      button.setAttribute('aria-label','快捷格 '+(index+1)+' '+item.name);
+      button.setAttribute('aria-label','快捷格 '+(index+1)+' '+(item?.name??'空白'));
       button.setAttribute('aria-pressed',String(index===slot));
       button.addEventListener('dragover',event=>event.preventDefault());
       button.addEventListener('drop',event=>{
         event.preventDefault();slot=index;assign(event.dataTransfer.getData('text/plain'));show();
       });
-      button.append(make('small',String(index+1)),iconFor(item),make('span',item.name));
+      button.append(make('small',String(index+1)));
+      if(item)button.append(iconFor(item));
+      button.append(make('span',item?.name??'空白'));
       return button;
     }));
     for(const button of tabs.querySelectorAll('button'))
@@ -117,7 +123,8 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
     const rows=category==='passive'?[...passivesFor(role),...bookPassives]:skillsFor(role).filter(skill=>skill.category===category);
     list.replaceChildren(...rows.map(item=>skillRow(item,role,bar)));
     const attacks=skillsFor(role).filter(skill=>skill.category==='attack').length;
-    byId('skill-book-count').textContent=attacks+' 攻擊 · '+(skillsFor(role).length-attacks)+' 輔助 · '+
+    const acquired=skillsFor(role).filter(skill=>loot.knowsSkill(role.id,skill.id)).length;
+    byId('skill-book-count').textContent='已習得 '+acquired+' / '+skillsFor(role).length+' 主動技　·　'+attacks+' 攻擊 · '+(skillsFor(role).length-attacks)+' 輔助 · '+
       passivesFor(role).length+' 職業被動'+(bookPassives.length?' · '+bookPassives.length+' 素質心法':'');
   }
 
@@ -143,7 +150,7 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
     }
     if(button.dataset.previewSkill){
       const role=current(), id=button.dataset.previewSkill;
-      preview.show(role,skillsFor(role).find(skill=>skill.id===id),loot.skillProgress(role.id,id).rank);
+      preview.show(role,skillsFor(role).find(skill=>skill.id===id),Math.max(1,loot.skillProgress(role.id,id).rank));
       previewPanel.scrollIntoView({block:'nearest'});
       return;
     }

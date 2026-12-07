@@ -8,7 +8,7 @@ export const huntRadius=(_map,mode)=>mode==='full'?Infinity:mode==='small'||mode
 export function autoRotation(loadout,{enabled,hp,mp,fighting,castingLocked,restrained,canCleanse,
   activeBuff,liveSummons,marked,role}){
   return loadout.flatMap((skill,slot)=>{
-    if(!enabled(skill.id))return [];
+    if(!skill||!enabled(skill.id))return [];
     const counter=counterFor(skill);
     if(canCleanse(counter?.cleanse)&&counter?.emergency)return [{slot,priority:120}];
     if(restrained||castingLocked)return [];

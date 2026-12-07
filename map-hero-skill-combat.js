@@ -621,7 +621,10 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
 
   function effectiveCast(slot){
     const role=roleAt(), item=skillAt(slot);
-    const scaled=scaleCast(item,rankAt(item?.id));
+    if(!item)return null;
+    const rank=rankAt(item.id);
+    if(rank<1)return null;
+    const scaled=scaleCast(item,rank);
     if(!scaled)return null;
     const clip=castMotionOf(role,scaled), {windup,recovery}=actionTiming(scaled,clip,player.profile);
     const aura=scaled.aura?player.profile?.auraPower??0:0;

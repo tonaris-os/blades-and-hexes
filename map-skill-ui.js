@@ -222,7 +222,7 @@ export function mountSkillBar(cast,toggleAuto,aim) {
       clearGesture();
     });
     button.addEventListener('pointerdown',event=>{
-      if(event.button!==0||gesture)return;
+      if(event.button!==0||gesture||button.disabled)return;
       suppressClick=false;
       const next={id:event.pointerId,startX:event.clientX,startY:event.clientY,x:event.clientX,y:event.clientY};
       gesture=next;
@@ -272,6 +272,19 @@ export function mountSkillBar(cast,toggleAuto,aim) {
   return (loadout,readiness)=>{
     for(const [i,{button,lock,icon,time,mp}] of buttons.entries()){
       const skill=loadout[i], state=readiness[i];
+      button.disabled=!skill;
+      lock.disabled=!skill;
+      if(!skill){
+        icon.getContext('2d').clearRect(0,0,32,32);
+        button.dataset.ready='false';button.dataset.lowMp='false';
+        button.style.removeProperty('--cooldown');
+        button.setAttribute('aria-label','第 '+(i+1)+' 格空白');
+        button.removeAttribute('aria-pressed');button.removeAttribute('aria-description');
+        lock.setAttribute('aria-pressed','false');lock.setAttribute('aria-label','空白快捷格');
+        button.title='尚未配置學會的技能';lock.title='';
+        time.textContent='';mp.textContent='';
+        continue;
+      }
       if(current!==loadout){
         paintIcon(icon,skill);button.setAttribute('aria-label',skill.name);
         lock.setAttribute('aria-label',skill.name+' 自動施放');

@@ -1,5 +1,6 @@
 import { lootItems } from './map-loot-catalog.js';
 import { variantItemId } from './map-loot-variants.js';
+import { harborSkillBooks } from './map-npc-system.js';
 
 const shopNames = { merchant: '雜貨商店', healer: '藥草商店', smith: '鐵匠材料商店' };
 const merchantSources = 'https://6sword.com/zh-TW/lc/data/npcs/';
@@ -59,7 +60,7 @@ export function shopName(npc) {
   return Object.hasOwn(shopNames, npc.id) ? shopNames[npc.id] : '';
 }
 
-export function shopOffers(npc, region) {
+export function shopOffers(npc, region, role) {
   if (region.kind !== 'settlement' || !shopName(npc)) return [];
   const district = region.district ?? 1;
   const level = 2 + (district - 1) * 4;
@@ -92,6 +93,7 @@ export function shopOffers(npc, region) {
       local('taoist_paper',9),local('archer_arrows',9),local('hexer_incense',9),
       local('swift_draught',28),local('brave_draught',65),local('ranger_biscuit',65),
       local('grand_heal_scroll',54),local('sanctuary_scroll',90),
+      ...harborSkillBooks(role),
     ];
     return [
       fromReference('herb_bundle', 'heal'), fromReference('red_potion', 'strong'),

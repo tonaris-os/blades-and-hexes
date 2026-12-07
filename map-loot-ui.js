@@ -1,5 +1,6 @@
-import { currencyId, lootItems, lootOrigins, lootRates, rarityInfo } from './map-loot-catalog.js';
+import { currencyId,lootItems,lootOrigins,rarityInfo } from './map-loot-catalog.js';
 import { LootTableRegistry, lootQuantities, lootRankNames, lootRarities, lootStackKey, supplyRecipes } from './map-loot.js';
+import { lootTiers } from './map-loot-table-registry.js';
 import { potionFamily } from './map-auto-combat.js';
 import { economyMessage } from './map-economy-ui.js';
 import { soulbound,tradeCategory } from './map-player-trade.js';
@@ -151,7 +152,7 @@ export function mountLootPane({
     const container = byId('loot-rate-cards');
     const openRanks = new Set([...container.querySelectorAll('details[open]')].map(card => card.dataset.rank));
     const firstRender = !container.childElementCount;
-    const fragments = Object.entries(lootRates).map(([tier, rate]) => {
+    const fragments = lootTiers.map(tier => {
       const card = document.createElement('details'), title = document.createElement('summary');
       const numbers=document.createElement('p'),rarity=document.createElement('p'),gearRates=document.createElement('p');
       const table=LootTableRegistry.chance(tier,Math.max(1,Math.min(60,Number(level.value)||1)));
@@ -160,13 +161,14 @@ export function mountLootPane({
       title.textContent = lootRankNames[tier];
       card.dataset.rank = tier;
       numbers.className = 'loot-rate-numbers';
-      numbers.textContent = '潮紋幣 100%（' + range(bounds.coins) + '）' +
-        '　素材 ' + percent(rate.material) + '（' + range(bounds.material) + '）' +
-        '　消耗品 ' + percent(rate.consumable) + '（' + range(bounds.consumable) + '）' +
-        '　素質書 '+bookRate+'　職業書 '+bookRate;
+      numbers.textContent = '潮紋幣 '+percent(table.coin)+'（' + range(bounds.coins) + '）' +
+        '　素材 ' + percent(table.material) + '（' + range(bounds.material) + '）' +
+        '　消耗品 ' + percent(table.supplies) + '（' + range(bounds.consumable) + '）' +
+        '　素質書 '+bookRate+'　職業書 '+percent(table.books);
       rarity.textContent = lootRarities.map((key, i) =>
         rarityInfo[key].name+' '+percent(table.quality[i]/10000)).join('　');
-      gearRates.textContent='裝備 '+percent(table.gear)+' · 卷軸 '+percent(table.scroll)+' · 覺醒碎片 '+percent(table.mythic)+'。裝備命中後的品質機率如下。';
+      gearRates.textContent='裝備 '+percent(table.gear)+' · 普通武防卷 '+percent(table.scroll)+' · 祝福武防卷 '+
+        percent(table.blessed)+' · 防爆符 '+percent(table.protection)+' · 覺醒碎片 '+percent(table.mythic)+'。裝備命中後的品質機率如下。';
       card.open = firstRender ? tier === 'normal' : openRanks.has(tier);
       card.append(title,numbers,gearRates,rarity);
       return card;
@@ -223,7 +225,7 @@ export function mountLootPane({
     const action = document.createElement('button');
     action.type = 'button';
     action.dataset.action = 'use';
-    action.textContent = item.kind==='tome'?'收錄':item.kind==='manual'?'學習':item.effect==='respec'?'前往洗點':item.travel==='bookmark'?'選擇記憶地點':'使用';
+    action.textContent = item.kind==='tome'?'收錄':item.kind==='manual'?'使用技能書':item.effect==='respec'?'前往洗點':item.travel==='bookmark'?'選擇記憶地點':'使用';
     detail.append(action);
   }
 
@@ -387,7 +389,7 @@ export function mountLootPane({
       showBag();refreshScene();return;
     }
     if(item?.kind==='manual'){
-      feedback.textContent=learnManual(item);
+      feedback.textContent=learnManual(item,lootStackKey(stack));
       showBag();
       refreshScene();
       return;
@@ -400,8 +402,8 @@ export function mountLootPane({
       showBag();refreshScene();return;
     }
     if(item?.effect==='world_cache'){
-      const result=loot.openWorldChest(lootStackKey(stack),roleAt());
-      feedback.textContent=result.status==='success'?'獲得 '+gearLabel(result.gear)+'、'+result.coins+' 潮紋幣及 '+result.shards+' 神話覺醒碎片'+(result.extra?'，以及 '+result.extra+' 項戰利品。':'。'):
+      const result=loot.openWorldChest(lootStackKey(stack));
+      feedback.textContent=result.status==='success'?'獲得 '+result.coins+' 潮紋幣及 '+result.shards+' 神話覺醒碎片。':
         result.status==='weight'?'背包負重不足，寶箱已保留。':economyMessage(result);
       if(result.status==='success')openRewardBox?.();
       showBag();refreshScene();return;

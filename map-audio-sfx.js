@@ -23,7 +23,7 @@ export function styleSound(role,style=''){
 }
 
 const rewards={
-  epic:[75,82,87],legendary:[72,79,84,89],mythic:[67,74,79,83,88],
+  rare:[82,89],epic:[75,82,87],legendary:[72,79,84,89],mythic:[67,74,79,83,88],
   success:[60,64,67,72,76],escort:[60,65,69,72],quest:[65,69,72,77],
   level:[55,62,67,71,74],protected:[69,65],downgraded:[64,59,55],
 };

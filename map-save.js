@@ -6,7 +6,7 @@ import { heroProfile, heroStatKeys, startingAttributes, legacyStartAttribute, st
   migrateHeroStats, migrateHeroXp } from './map-hero-progression.js';
 import { createSkillLoadouts } from './map-skill-loadout.js';
 import { skillsFor } from './map-hero-skills.js';
-import { masteryState } from './map-skill-mastery.js';
+import { masteryState,skillLearningVersion,knowsSkill } from './map-skill-mastery.js';
 import { loadHuntPreferences } from './map-hunt-settings.js';
 import { normalizeLootSave } from './map-loot.js';
 import { cleanTradeMarket } from './map-player-trade.js';
@@ -98,21 +98,33 @@ function saveRecord(input, slot, now){
     unlockedTomes:source.unlockedTomes,equippedTomeSlots:source.equippedTomeSlots,npcProgress:source.npcProgress,unlockedStations:source.unlockedStations,
     training:{[id]:record(source.learnedSkills)},equipped:{[id]:Object.fromEntries(
       Object.entries(gear).map(([position,value])=>[position,gearIdentifier(value)]))}},now,roleId=>roleId===id?migrated.level:Infinity);
+  const training=savedLoot.training[id]??{};
+  if(source.skillLearningVersion!==skillLearningVersion){
+    const legacyLearned=source.learnedSkills==null?null:record(source.learnedSkills);
+    for(const [skillId,learned] of Object.entries(legacyLearned??{})){
+      if(!Number.isSafeInteger(learned?.rank)||learned.rank<=0)continue;
+      const entry=masteryState(id,skillId,learned);
+      if(entry&&entry.rank>(training[skillId]?.rank??0))
+        training[skillId]={rank:entry.rank,practice:entry.practice};
+    }
+    if(legacyLearned===null)for(const {id:skillId} of skillsFor(role))
+      training[skillId]??={rank:1,practice:0};
+    savedLoot.training[id]=training;
+  }
   // New characters start with the same consumables as the normal exploration entry.
   Object.assign(savedLoot,cleanTomeLibrary(savedLoot.unlockedTomes,savedLoot.equippedTomeSlots,migrated.level,savedLoot.equippedTomeSlots.length>4));
   const equippedItems=Object.fromEntries(Object.entries(savedLoot.equipped[id]??{}).map(([position,uid])=>
     [position,saveItem(savedLoot.bag.find(item=>item.uid===uid))]));
   const learnedSkills={};
-  const training=savedLoot.training[id]??{};
   for(const skillId of new Set([...skillsFor(role).map(skill=>skill.id),...Object.keys(training)])){
     const entry=masteryState(id,skillId,training[skillId]);
     if(entry?.rank)learnedSkills[skillId]={rank:entry.rank,practice:entry.practice};
   }
 
   const storedLoadout=parse(read(hk))??source.hotbarSlots??null;
-  const loadouts=createSkillLoadouts({getItem:()=>JSON.stringify(storedLoadout)});
+  const loadouts=createSkillLoadouts({getItem:()=>JSON.stringify(storedLoadout)},(_role,skillId)=>knowsSkill(id,skillId,training[skillId]));
   const active=loadouts.preset(role);
-  const slotSkills=()=>loadouts.get(role).map(skill=>skill.id);
+  const slotSkills=()=>loadouts.get(role).map(skill=>skill?.id??null);
   const hotbarSlots=slotSkills(), bars={[active]:hotbarSlots};
   const other=active==='hunt'?'boss':'hunt';
   loadouts.setPreset(role,other);
@@ -129,7 +141,7 @@ function saveRecord(input, slot, now){
   const validPosition=gridX<zone.width&&gridY<zone.height;
   const profile=heroProfile(role,progress,{},()=>0,savedLoot,Object.fromEntries(Object.entries(equippedItems).map(([slot,item])=>[slot,lootItem(item)])));
   return {
-    saveVersion,version:releaseVersion,slotId:slot,tradeIdentity:typeof source.tradeIdentity==='string'&&/^[a-z0-9-]{1,80}$/.test(source.tradeIdentity)?source.tradeIdentity:'legacy-'+slot,
+    saveVersion,version:releaseVersion,skillLearningVersion,slotId:slot,tradeIdentity:typeof source.tradeIdentity==='string'&&/^[a-z0-9-]{1,80}$/.test(source.tradeIdentity)?source.tradeIdentity:'legacy-'+slot,
     characterName,classId:id,level:profile.level,exp:profile.xp,gold:savedLoot.wallet,
     availableAP:profile.remaining,baseStats:profile.baseAttributes,statVersion:statLayoutVersion,
     legacyBonusAP:profile.legacyBonusAP,legacyFreeReset:profile.legacyFreeReset,currentHP:vitals(source.currentHP,profile.maxHp),
@@ -261,7 +273,7 @@ export class SaveManager {
     const current=this.raw(slot);
     if(current!==null)fail('這個角色欄位已有存檔。');
     if(!cleanName(name))fail('請輸入角色名稱。');
-    const draft={classId,characterName:cleanName(name),inventoryItems:starterBag,tradeIdentity:identity(slot)};
+    const draft={classId,characterName:cleanName(name),inventoryItems:starterBag,tradeIdentity:identity(slot),skillLearningVersion};
     return this.write(slot,draft,current).updated;
   }
 

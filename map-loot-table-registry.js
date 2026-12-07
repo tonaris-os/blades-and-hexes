@@ -1,24 +1,37 @@
 import { MonsterTierConfig } from './map-monster-tiers.js';
 import { armorClasses,equipStatus,equipmentItems } from './map-equipment-system.js';
 import { tomeDropRates,universalTomes } from './map-universal-tomes.js';
+import { booksByTier } from './map-skill-mastery.js';
 
 const tables={
-  normal:{gear:.115,scroll:.072,dust:.18,protection:0,mythic:0,fragments:[0,0],quality:[8070,1580,335,14,1,0]},
-  elite:{gear:.41,scroll:.32,dust:.61,protection:.022,mythic:.03,fragments:[1,1],quality:[3900,3650,2000,425,25,0]},
-  small:{gear:.78,scroll:.63,dust:1,protection:.13,mythic:.29,fragments:[1,2],quality:[1850,3200,3450,1350,150,0]},
-  grand:{gear:1,scroll:.90,dust:1,protection:.28,mythic:.72,fragments:[2,4],quality:[330,1900,4300,3020,450,0]},
-  world:{gear:1,scroll:1,dust:1,protection:.66,mythic:1,fragments:[6,11],quality:[0,500,2500,4930,2000,70]},
+  normal:{coin:.65,coinFactor:[1,1],piles:1,material:[.04,.08],supplies:.04,gear:[.012,.02],
+    books:[.0008,.0015],scroll:[.001,.003],blessed:[0,0],dust:.025,protection:0,mythic:0,fragments:[0,0],quality:[8800,1170,30,0,0,0]},
+  elite:{coin:1,coinFactor:[5,8],piles:1,material:[.18,.25],supplies:.10,gear:[.08,.12],
+    books:[.004,.008],scroll:[.008,.015],blessed:[0,0],dust:.13,protection:0,mythic:0,fragments:[0,0],quality:[3100,4800,2000,100,0,0]},
+  small:{coin:1,coinFactor:[25,40],piles:5,material:[.30,.40],supplies:.18,gear:[.28,.35],
+    books:[.03,.05],scroll:[.04,.07],blessed:[.015,.015],dust:.30,protection:.04,mythic:.08,fragments:[1,2],quality:[0,2450,5500,2000,50,0]},
+  grand:{coin:1,coinFactor:[80,120],piles:7,material:[.45,.55],supplies:.24,gear:[.55,.55],
+    books:[.08,.12],scroll:[.08,.12],blessed:[.08,.12],dust:.46,protection:.08,mythic:.22,fragments:[2,4],quality:[0,0,4700,3900,1300,100]},
+  world:{coin:1,coinFactor:[250,400],piles:9,material:[.60,.70],supplies:.34,gear:[.85,.85],
+    books:[.12,.18],scroll:[.12,.16],blessed:[.12,.18],dust:.60,protection:.14,mythic:.82,fragments:[4,8],quality:[0,0,1100,2500,5400,1000]},
 };
+const bookPools={
+  normal:[...booksByTier.basic,...booksByTier.starter],elite:booksByTier.intermediate,
+  small:booksByTier.advanced,grand:booksByTier.signature,world:booksByTier.signature,
+};
+
+export const baseCoinFactors=[1.2,2.5];
+export const lootTiers=Object.keys(tables);
+const levelRate=(bounds,level)=>bounds[0]+(bounds[1]-bounds[0])*level;
 
 export const LootTableRegistry={
   chance(tier,level){
     tier=MonsterTierConfig[tier]?.loot??tier;
     const row=tables[tier]??tables.normal;
-    const extra=(level-1)/59;
-    const quality=row.quality.slice();
-    const shift=Math.round(Math.min(quality[0],350*extra));
-    quality[0]-=shift;quality[2]+=shift;
-    return {...row,tome:tomeDropRates[tier]??tomeDropRates.normal,quality,gear:Math.min(1,row.gear+extra*.14),scroll:Math.min(1,row.scroll+extra*.09)};
+    const ratio=(Math.max(1,Math.min(60,Number(level)||1))-1)/59;
+    return {...row,tome:tomeDropRates[tier]??tomeDropRates.normal,quality:row.quality.slice(),
+      gear:levelRate(row.gear,ratio),material:levelRate(row.material,ratio),books:levelRate(row.books,ratio),
+      scroll:levelRate(row.scroll,ratio),blessed:levelRate(row.blessed,ratio)};
   },
 };
 
@@ -29,13 +42,20 @@ const pick=(list,roll)=>list[Math.min(list.length-1,Math.floor(roll*list.length)
 const amount=(min,max,roll)=>min+Math.min(max-min,Math.floor(roll*(max-min+1)));
 const stack=(id,quantity=1)=>({id,quantity,level:1,rarity:'common'});
 
+export function rollClassBook(tier,level,random,luck=1){
+  tier=MonsterTierConfig[tier]?.loot??tier;
+  if(random()>=Math.min(1,LootTableRegistry.chance(tier,level).books*luck))return null;
+  const book=pick(bookPools[tier]??bookPools.normal,random());
+  return {...stack(book.id),rarity:book.rarity};
+}
+
 export function rollTomeDrop(tier,level,random,luck=1){
   if(random()>=Math.min(1,LootTableRegistry.chance(tier,level).tome*luck))return null;
   const book=pick(universalTomes,random()).book;
   return {...stack(book),rarity:'rare'};
 }
 
-export function rollEquipmentDrops(tier,level,role,worldOrder,random,luck){
+export function rollEquipmentDrops(tier,level,role,worldOrder,random,luck=1){
   tier=MonsterTierConfig[tier]?.loot??tier;
   const row=LootTableRegistry.chance(tier,level), drops=[];
   const eligible=chance=>chance>0&&random()<Math.min(1,chance*luck);
@@ -48,13 +68,11 @@ export function rollEquipmentDrops(tier,level,role,worldOrder,random,luck){
     drops.push({id:item.id,quantity:1,rarity,level,enchant:0});
   }
   if(eligible(row.scroll)){
-    const roll=random();
-    const blessing={normal:.015,elite:.07,small:.14,grand:.24,world:.43}[tier]??0;
-    const weapon=random()<.5;
-    const scroll=roll<blessing?'enchant_'+(weapon?'weapon':'armor')+'_blessed':roll<blessing+.08?'enchant_'+(weapon?'weapon':'armor')+'_cursed':'enchant_'+(weapon?'weapon':'armor');
-    drops.push(stack(scroll,
-      tier==='world'?2:1));
+    drops.push(stack(random()<.5?'enchant_weapon':'enchant_armor'));
   }
+  if(eligible(row.blessed))drops.push(stack(random()<.5?'enchant_weapon_blessed':'enchant_armor_blessed'));
+  if(tier!=='normal'&&eligible(row.scroll*.14))
+    drops.push(stack(random()<.5?'enchant_weapon_cursed':'enchant_armor_cursed'));
   if(eligible(row.dust))drops.push(stack('enchant_dust',1+Math.floor(level/24)+(tier==='world'?3:tier==='grand'?2:tier==='small'?1:0)));
   if(eligible(row.protection))drops.push(stack('enchant_protection',tier==='world'?2:1));
   if((tier==='grand'||tier==='world')&&eligible(tier==='world'?.14:.06))drops.push(stack('enchant_ancient_ward'));

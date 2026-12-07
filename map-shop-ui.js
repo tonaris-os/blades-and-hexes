@@ -7,7 +7,7 @@ import { shopBuyback } from './map-shop-buyback.js';
 const number = new Intl.NumberFormat('zh-TW');
 const fmt = n => number.format(n);
 
-export function mountShop({ loot, refreshScene }) {
+export function mountShop({ loot, refreshScene,roleAt }) {
   const root = document.getElementById('npc-shop');
   const [title, wallet, shelf, description, comparison, quantity, sellAll, order, amountLabel, total, submit, status] =
     ['title', 'wallet', 'shelf', 'description', 'comparison', 'quantity', 'all', 'order', 'total-label', 'total', 'buy', 'status']
@@ -66,7 +66,7 @@ export function mountShop({ loot, refreshScene }) {
     offers = isSale ? loot.bag.flatMap(stack => {
       const quote = shopBuyback(shop.npc, shop.region, stack);
       return quote ? [{ ...quote, stack, key: lootStackKey(stack) }] : [];
-    }) : shopOffers(shop.npc, shop.region).map(offer => ({ ...offer, key: offer.item.id }));
+    }) : shopOffers(shop.npc,shop.region,roleAt?.()).map(offer => ({ ...offer, key: offer.item.id }));
 
     amountLabel.textContent = isSale ? '可得 ' : '合計 ';
     submit.textContent = isSale ? '售出' : '購買';
@@ -149,7 +149,7 @@ export function mountShop({ loot, refreshScene }) {
         '已售出 ' + deal.item.name + ' ×' + fmt(count) + '，收到 ' + fmt(result.proceeds) + ' 枚潮紋幣。' :
         result.status === 'quantity' ? '背包數量已變更，請確認後再售出。' : '無法完成出售。';
     } else {
-      const result = loot.purchase(deal, count);
+      const result = loot.purchase(deal,count,{npc:shop.npc,region:shop.region,role:roleAt?.()});
       status.textContent = result === 'success' ? '已購買 ' + deal.item.name + ' ×' + fmt(count) :
         result === 'funds' ? '潮紋幣不足。' : result==='weight'?'背包負重不足。':result==='capacity'?'背包格數已滿。':'無法完成購買。';
       updateQuote();

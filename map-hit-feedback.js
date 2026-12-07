@@ -2,6 +2,27 @@ export const hitFlashMs=50, hitstopMs=30;
 const recoilMs=138, shakeMs=120;
 const unit=value=>Math.max(0,Math.min(1,value));
 
+export function mountRareLootFeedback({log,flash,sound}){
+  let activeFlash,clearTimer;
+  const grades=['rare','epic','legendary','mythic'];
+  return (source,rewards)=>{
+    const top=rewards.reduce((best,item)=>grades.indexOf(item.rarity)>grades.indexOf(best.rarity)?item:best);
+    sound(top.rarity);
+    for(const reward of rewards){
+      const line=document.createElement('p');
+      line.textContent='[戰利品] 擊敗 '+source+'，掉落《'+reward.name+'》！';
+      log.append(line);
+    }
+    while(log.childElementCount>3)log.firstElementChild.remove();
+    clearTimeout(clearTimer);
+    clearTimer=setTimeout(()=>log.replaceChildren(),10000);
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    activeFlash?.cancel();
+    flash.style.setProperty('--loot-flash',top.color);
+    activeFlash=flash.animate([{opacity:.75},{opacity:0}],{duration:650,easing:'ease-out'});
+  };
+}
+
 export function isHeavyImpact(impact){
   return Boolean(impact.critical||impact.heavy||impact.control||
     impact.strikeType==='earth'||impact.strikeType==='hammer'&&

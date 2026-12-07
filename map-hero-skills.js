@@ -86,6 +86,37 @@ const catalog=Object.fromEntries(Object.entries(kits).map(([role,base])=>{
 }));
 export function skillsFor(role) {return catalog[role?.id??role]?.casts??[];}
 export function passivesFor(role) {return catalog[role?.id??role]?.passive??[];}
+
+// Skill IDs stay stable across save, loot, and animation registries.
+const bookProgression={
+  greatsword:{starter:[1,7],basic:[2,3,6],signature:[4,10]},
+  samurai:{starter:[5,10],basic:[4,6,8],signature:[1,2,9]},
+  knight:{starter:[1,2],basic:[4,5,10],signature:[7,8]},
+  taoist:{starter:[5,10],basic:[2,6,9],signature:[1,3,8]},
+  hexer:{starter:[5,7],basic:[1,2,10],signature:[4,6]},
+  mage:{starter:[5,9],basic:[4,6,7],signature:[1,2,8]},
+  priest:{starter:[2,1],basic:[3,5,7],signature:[4,10]},
+  alchemist:{starter:[1,3],basic:[5,7,10],signature:[4,6]},
+  archer:{starter:[1,7],basic:[2,5,9],signature:[3,10]},
+  berserker:{starter:[1,9],basic:[2,5,7],signature:[3,4]},
+  ninja:{starter:[5,3],basic:[1,2,7],signature:[4,10]},
+};
+
+export function starterSkillsFor(role){
+  const id=role?.id??role;
+  return (bookProgression[id]?.starter??[]).map(index=>skillsFor(id)[index-1]);
+}
+
+export function skillBookTier(role,skill){
+  const {starter,basic,signature}=bookProgression[role];
+  const index=Number(skill.id.split('-').at(-1));
+  if(skill.category==='passive')return index<=2?'advanced':'signature';
+  if(starter.includes(index))return 'starter';
+  if(basic.includes(index))return 'basic';
+  if(signature.includes(index))return 'signature';
+  return [2,3,4,5,6,7].includes(index)?'intermediate':'advanced';
+}
+
 export function passiveEffectsFor(role,rankAt) {
   const effects={};
   for(const skill of passivesFor(role)){

@@ -3,6 +3,7 @@ import { armorClasses,EquipmentGenerator,gearTemplate,EquipmentRegistry,normaliz
 import { equipmentValue } from './map-equipment-rules.js';
 import { bagWeight,equippedIds } from './map-economy.js';
 import { heroRoles } from './map-hero-roles.js';
+import { booksByTier } from './map-skill-mastery.js';
 
 const rarities=Object.keys(rarityInfo);
 const positive=value=>Number.isSafeInteger(value)&&value>0;
@@ -12,13 +13,15 @@ export const tradeKey=item=>item.uid??item.id+'/'+item.rarity+'/'+item.level;
 export const maxListingPrice=1_000_000_000;
 export const listingFee=total=>Math.ceil(total/20);
 export const marketInterval=20_000;
-export const tradeCategories={weapon:'武器',armor:'防具',accessory:'飾品',scroll:'卷軸',tome:'心法',potion:'藥水',material:'材料',supply:'耗材'};
+export const tradeCategories={weapon:'武器',armor:'防具',accessory:'飾品',scroll:'卷軸',tome:'心法',skillbook:'技能書／秘笈',
+  potion:'藥水',material:'材料',supply:'耗材'};
 export const soulbound=item=>item?.id==='mythic_shard'||/^world_cache_(bronze|silver|gold)$/.test(item?.id??'')||item?.rarity==='mythic'&&Boolean(gearTemplate(item.id));
 export function tradeCategory(stack){
   const item=lootItems[stack.id],gear=gearTemplate(stack.id);
   if(!item)return null;
   if(gear)return ['neck','ring1','ring2'].includes(gear.slot)?'accessory':gear.slot==='weapon'||gear.slot==='offhand'&&gear.role!=='knight'?'weapon':'armor';
-  if(item.kind==='tome'||item.kind==='tomePage'||item.kind==='manual')return 'tome';
+  if(item.kind==='manual')return 'skillbook';
+  if(item.kind==='tome'||item.kind==='tomePage')return 'tome';
   if(stack.id.startsWith('enchant_')&&stack.id!=='enchant_dust'||item.travel||stack.id.endsWith('_scroll'))return 'scroll';
   if(item.kind==='material')return 'material';
   if(item.kind==='consumable')return ['heal','mana','ward','respec'].includes(item.effect)?'potion':'supply';
@@ -70,6 +73,7 @@ export function cleanTradeMarket(raw){
 const baseCosts={enchant_weapon:26,enchant_armor:25,enchant_blessed:100,enchant_protection:72,
   enchant_weapon_blessed:140,enchant_armor_blessed:135,enchant_weapon_cursed:65,enchant_armor_cursed:60,enchant_ancient_ward:160,
   red_potion:5,blue_potion:6,mid_red_potion:14,mid_blue_potion:15,high_red_potion:28,high_blue_potion:32};
+const skillBookPrices={starter:320,basic:680,intermediate:1600,advanced:4600,signature:12000};
 export function referencePrice(item){
   if(gearTemplate(item.id))return Math.max(1,Math.round(equipmentValue(item,rarities.indexOf(item.rarity))*
     (1.55+(item.enchant??0)*.11+Math.max(0,(item.enchant??0)-6)*.27)));
@@ -77,6 +81,7 @@ export function referencePrice(item){
   if(floor)return 26+Math.ceil(floor/5);
   if(lootItems[item.id]?.kind==='tomePage')return 42;
   const category=tradeCategory(item);
+  if(category==='skillbook')return skillBookPrices[lootItems[item.id].bookTier]??2800;
   return baseCosts[item.id]??Math.max(1,Math.round(({tome:56,scroll:14,material:5,potion:10,supply:12}[category]??6)*
     (1+rarities.indexOf(item.rarity)*.48)*Math.sqrt(item.level)));
 }
@@ -103,6 +108,9 @@ const identify=()=>globalThis.crypto?.randomUUID?.()??Date.now().toString(36)+'-
 const virtualName=(role,index)=>['望礁','暮潮','聽雨','霧棧','銀帆','迴沙','逐星','瀾影','夜樹','石雀','潮月'][index]+'・'+role.name;
 const pick=(list,random)=>list[Math.min(list.length-1,Math.floor(random()*list.length))];
 export const marketPeers=heroRoles.map((role,index)=>({role:role.id,name:virtualName(role,index)}));
+const marketBooks=[...booksByTier.basic,...booksByTier.intermediate];
+const demandPrice=offer=>offer.total/offer.item.quantity/referencePrice(offer.item)-
+  (tradeCategory(offer.item)==='skillbook'?.15:0);
 
 function receipt(market,offer,buyer,buyerName,now){
   market.history.unshift({...offer,buyer,buyerName,paid:now,claimed:offer.sim});
@@ -126,17 +134,25 @@ export class SimulatedMarketEngine {
     const offers=market.offers.filter(offer=>!offer.sim||now-offer.at<marketInterval*5);
     const due=offers.filter(offer=>!offer.sim&&now-offer.at>=marketInterval&&
       offer.total<=referencePrice(offer.item)*offer.item.quantity*1.25)
-      .sort((a,b)=>a.total/a.item.quantity/referencePrice(a.item)-b.total/b.item.quantity/referencePrice(b.item));
+      .sort((a,b)=>demandPrice(a)-demandPrice(b));
     const bought=new Set(due.slice(0,Math.min(12,Math.max(1,cycle-prior))).map(offer=>offer.id));
-    for(const offer of due)if(bought.has(offer.id))receipt(market,offer,'sim',pick(marketPeers,this.random).name,now);
+    for(const offer of due)if(bought.has(offer.id)){
+      const book=lootItems[offer.item.id];
+      const peer=book.bookTier?marketPeers.find(peer=>peer.role===book.role):null;
+      receipt(market,offer,'sim',(peer??pick(marketPeers,this.random)).name,now);
+    }
     market.offers=offers.filter(offer=>!bought.has(offer.id));
     const needed=Math.max(3,14-market.offers.filter(offer=>offer.sim).length);
     const stock=['enchant_weapon','enchant_armor','high_red_potion','high_blue_potion'];
     for(let index=0;index<needed&&market.offers.length<120&&market.offers.filter(entry=>entry.sim).length<18;index++){
       const seller=marketPeers[(cycle+index)%marketPeers.length], level=[1,10,20,30,40,50][(cycle+index)%6];
       const missingSupply=stock.find(id=>!market.offers.some(row=>row.sim&&row.item.id===id));
+      const books=market.offers.filter(row=>row.sim&&tradeCategory(row.item)==='skillbook');
+      const bookStock=books.length<3&&(index===0||!missingSupply)?marketBooks[(cycle+index*11)%marketBooks.length]:null;
       let item;
-      if(missingSupply){
+      if(bookStock&&!books.some(row=>row.item.id===bookStock.id)){
+        item=stacks(bookStock.id,1);
+      }else if(missingSupply){
         item=stacks(missingSupply,1+(cycle+index)%5);
       }else{
         const missingCategory=['weapon','armor','accessory'].find(category=>
