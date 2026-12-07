@@ -776,7 +776,8 @@ try{
   assert.deepEqual(rtsErrors,[]);
   await rts.close();
 
-  const territory=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const territoryContext=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const territory=await territoryContext.newPage();
   const territoryErrors=[];
   territory.on('pageerror',error=>territoryErrors.push(error.message));
   await territory.clock.setFixedTime(new Date(epoch));
@@ -786,9 +787,10 @@ try{
       ['map-save.js','map-layout.js','map-world.js','map-village-rts.js','map-village-rts-data.js'].map(file=>import(assets+file)));
     const saves=new SaveManager(localStorage),zone=getRegion('pantheon-005');
     const npc=createLayout(zone).npcs.find(n=>n.id==='territory-guard');
-    for(const [slot,name] of [[1,'訪問者'],[2,'守方角色']]){
+    for(const [slot,name] of [[1,'訪問者'],[2,'守方角色'],[3,'協防角色']]){
       saves.create(slot,'knight',name);const s=saves.open(slot);
-      s.bind(()=>({currentZoneId:zone.id,gridX:npc.approach.x,gridY:npc.approach.y}));
+      const position=slot===2?getRegion('core-harbor').spawn:npc.approach;
+      s.bind(()=>({currentZoneId:slot===2?'core-harbor':zone.id,gridX:position.x,gridY:position.y}));
       s.dismissTutorial();s.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:1750,bag:slot===1?
         [{id:'military_infantry_plan',level:1,rarity:'common',quantity:1},{id:'academy_rune',level:1,rarity:'common',quantity:1}]:[],
         ...(slot===1?{unlockedTomes:{swift_art:1},equippedTomeSlots:['swift_art',null,null,null]}:{})}));
@@ -802,16 +804,18 @@ try{
       }
       s.commitVillage(data);
     }
-    return saves.open(2).data.tradeIdentity;
+    const defender=saves.open(2).data.tradeIdentity;
+    saves.open(3).villageNetworkCommand({kind:'relation',to:defender,relation:'ally'});
+    return defender;
   },region);
   await territory.goto(origin+'/play/territory#play-1');
-  const talkBorder=async()=>{
-    const menu=territory.locator('#hud-drawer-toggle');
+  const talkBorder=async(page=territory)=>{
+    const menu=page.locator('#hud-drawer-toggle');
     if(await menu.getAttribute('aria-expanded')!=='true')await menu.tap();
-    await territory.locator('.hud-navigation summary').tap();
-    await territory.locator('#exit-select').selectOption('npc-territory-guard');
-    await territory.locator('#route-exit').tap();
-    await territory.locator('#village-rts[open]').waitFor();
+    await page.locator('.hud-navigation summary').tap();
+    await page.locator('#exit-select').selectOption('npc-territory-guard');
+    await page.locator('#route-exit').tap();
+    await page.locator('#village-rts[open]').waitFor();
   };
   await talkBorder();
   await territory.getByLabel('選擇領地').selectOption(neighbor);
@@ -821,6 +825,8 @@ try{
   await territory.getByRole('button',{name:'購買',exact:true}).first().tap();
   await territory.getByRole('button',{name:'返回訪問名冊'}).tap();
   await territory.getByRole('button',{name:'進入自己的領地'}).tap();
+  await territory.locator('[data-village-tab=log]').tap();
+  assert.match(await territory.locator('#village-contents').textContent(),/市場.*購得/);
   await territory.locator('[data-village-tab=academy]').tap();
   await territory.locator('#village-tech-infantry').tap();
   await territory.getByText('步兵鍛造 · Lv.1',{exact:true}).waitFor();
@@ -829,15 +835,35 @@ try{
   assert.equal(studied.learnedSkills['knight-passive-1'].rank,1);
   assert.equal(studied.villageRTS.militaryTech.infantry,1);
   assert.equal(studied.version,'0.9.0');
+  const defenderPage=await territory.context().newPage(),allyPage=await territory.context().newPage();
+  for(const page of [defenderPage,allyPage]){
+    page.on('pageerror',error=>territoryErrors.push(error.message));
+    await page.clock.setFixedTime(new Date(epoch));
+  }
+  await defenderPage.goto(origin+'/play/territory?defending=1#play-2');
+  await defenderPage.waitForFunction(()=>document.getElementById('region-name').textContent.includes('潮汐港鎮'));
+  await allyPage.goto(origin+'/play/territory?defending=1#play-3');
   await territory.locator('#village-leave').tap();
   await talkBorder();
   await territory.getByLabel('選擇領地').selectOption(neighbor);
   await territory.getByLabel('外交關係').selectOption('hostile');
   await territory.locator('#village-declare').tap();
+  await defenderPage.locator('#territory-beacon').waitFor({state:'visible'});
+  assert.match(await defenderPage.locator('#territory-beacon').textContent(),/烽火警報.*訪問者.*宣戰/);
   await territory.locator('#village-siege-clock').waitFor({state:'visible'});
   assert.match(await territory.locator('#village-siege-clock').textContent(),/攻城準備/);
+  await talkBorder(allyPage);
+  await allyPage.getByLabel('選擇領地').selectOption(neighbor);
+  await allyPage.getByRole('button',{name:'進入村莊協防'}).tap();
+  await allyPage.getByText('協防盟軍',{exact:true}).waitFor();
+  await allyPage.clock.setFixedTime(new Date(epoch+35_000));
   await territory.clock.setFixedTime(new Date(epoch+35_000));
   await territory.waitForFunction(()=>document.querySelector('#village-siege-clock').textContent.includes('29：55'));
+  await allyPage.locator('#village-siege-cast').tap();
+  const warStatus=await allyPage.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-account-v1')).villageNetwork.wars.at(-1));
+  assert.ok(Object.values(warStatus.allies)[0].hero.cast>=epoch/1000+30);
+  await allyPage.close();
+  await defenderPage.close();
   await territory.locator('#village-siege-cast').tap();
   await territory.locator('#village-leave').tap();
   const menu=territory.locator('#hud-drawer-toggle');
@@ -847,7 +873,7 @@ try{
   await territory.locator('#tome-cast-secret').tap();
   await territory.locator('#tome-library').waitFor({state:'hidden'});
   assert.deepEqual(territoryErrors,[]);
-  await territory.close();
+  await territoryContext.close();
   if(process.env.XUANCHAO_VFX_QA){
     const effectsPage=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
     const effectsErrors=[];

@@ -1,4 +1,5 @@
-import { hasVillageBuilding,createVillage,villageUnitStats } from './map-village-rts.js';
+import { hasVillageBuilding,createVillage,villageUnitStats,consumeVillageRations,recoverVillageTroop,
+  villageMorale,villageSiegeProtection,truceSeconds,logVillage } from './map-village-rts.js';
 import { academyMaterials,isVillageResource,territoryGateMap,territoryHomeMap,villageDay } from './map-village-economy.js';
 import { resourceNames,villageBuildings,villageUnits } from './map-village-rts-data.js';
 import { forgeCores,forgeMaterialIds,mitigateMythicPvp,pvpRetaliation } from './map-equipment-system.js';
@@ -9,7 +10,7 @@ export const siegeDuration=1800, siegePreparation=30;
 export const relations={ally:'同盟',neutral:'中立',hostile:'敵對'};
 const names=['銀楓商隊','鳴砂戍團','玄羽寨主'];
 const peerIds=names.map((_,i)=>'caravan-'+(i+1));
-const military=village=>village.units.filter(u=>u.kind!=='villager'&&u.order!=='expedition');
+const military=village=>village.units.filter(u=>u.kind!=='villager'&&u.order!=='expedition'&&u.hp>0);
 const blank=()=>({food:0,wood:0,gold:0,stone:0});
 const validOwner=id=>typeof id==='string'&&/^[a-z0-9-]{1,80}$/.test(id);
 const textId=(a,b)=>[a,b].sort().join(':');
@@ -38,8 +39,9 @@ export function cleanVillageNetwork(raw={}){
       row.sides?.attack&&row.sides?.defend).slice(-24),
     notices:list(raw?.notices).filter(row=>row&&Number.isSafeInteger(row.id)&&typeof row.text==='string').slice(-24)};
 }
-function announcement(network,text){
-  network.notices.push({id:++network.seq,text});network.notices=network.notices.slice(-24);
+function announcement(network,text,target=null,at=0,key=null){
+  if(key&&network.notices.some(row=>row.key===key&&row.target===target&&at-row.at<20))return;
+  network.notices.push({id:++network.seq,text,target,at,key});network.notices=network.notices.slice(-24);
 }
 function addBuilding(village,kind,x,y){
   village.buildings.push({id:++village.seq,kind,x,y,hp:villageBuildings[kind].hp,work:0,queue:[]});
@@ -99,16 +101,23 @@ export function villageMarketOffers(network,now){
 }
 const active=(network,id)=>network.wars.find(w=>!w.result&&(w.attacker===id||w.defender===id));
 export const activeVillageSiege=active;
+export const joinedVillageSiege=(network,id)=>network.wars.find(w=>!w.result&&
+  Object.hasOwn(w.allies??{},id)&&inField(w.allies[id],w.tick)&&villageRelation(network,w.defender,id)==='ally');
+export const defensiveVillageSiege=(network,id,host)=>!active(network,id)&&
+  network.wars.find(w=>!w.result&&w.defender===host&&w.attacker!==id&&villageRelation(network,host,id)==='ally');
+function makeHero(actor){
+  const level=actor.level??1;
+  const hp=Math.max(240,260+level*18);
+  return {hp,max:hp,power:10+level*1.9,gear:actor.gear,appearance:actor.appearance,
+    mp:80+level*3,ready:0,role:actor.role,skillRanks:actor.learned??{},x:60,y:61};
+}
 function makeSide(actor){
   const village=actor.village;
   const defenses=kind=>village.buildings.filter(b=>b.kind===kind&&!b.work).reduce((sum,b)=>sum+b.hp,0);
-  const learned=actor.learned??{};
-  const level=actor.level??1;
-  return {army:military(village).map(({id,hp,kind,level})=>({id,hp,kind,level})),age:village.age,
-    hero:{hp:Math.max(240,260+level*18),max:Math.max(240,260+level*18),power:10+level*1.9,
-      gear:actor.gear,appearance:actor.appearance,
-      mp:80+level*3,ready:0,role:actor.role,skillRanks:learned,x:60,y:61},
-    gate:defenses('gate')+Math.floor(defenses('wall')*.28),tower:defenses('tower'),
+  const gate=defenses('gate')+Math.floor(defenses('wall')*.28),tower=defenses('tower');
+  return {army:military(village).map(({id,hp,kind,level,combatAt})=>({id,hp,kind,level,combatAt})),age:village.age,
+    hero:makeHero(actor),resources:{food:village.resources.food},rationTicks:village.rationTicks??0,
+    gate,tower,gateMax:gate,towerMax:tower,
     center:village.buildings.find(b=>b.kind==='center').hp,last:0,target:'army'};
 }
 function damageArmy(source,target,power,second){
@@ -118,8 +127,9 @@ function damageArmy(source,target,power,second){
     return priority(a)-priority(b)||a.id-b.id;
   });
   while(line.length&&remainder>0){
-    const u=line[0],incoming=1-villageUnitStats(u).armor;
+    const u=line[0],incoming=(1-villageUnitStats(u).armor)*villageMorale(target.resources?.food>0).incoming;
     const hit=Math.min(u.hp,remainder*incoming);
+    u.combatAt=second;
     u.hp-=hit;remainder-=hit/incoming;
     if(u.hp<=.00001){u.hp=0;line.shift();}
   }
@@ -129,9 +139,11 @@ function damageArmy(source,target,power,second){
 }
 const armyDps=(side,other)=>{
   const family=villageUnits[other.army.find(u=>u.hp>0)?.kind]?.family;
-  return side.army.reduce((p,u)=>u.hp>0?p+villageUnitStats(u).attack*(family&&villageUnits[u.kind].counter===family?1.65:1):p,0);
+  return side.army.reduce((p,u)=>u.hp>0?p+villageUnitStats(u).attack*(family&&villageUnits[u.kind].counter===family?1.65:1):p,0)*
+    villageMorale(side.resources?.food>0).attack;
 };
-const siegeDps=side=>side.army.reduce((p,u)=>u.hp>0?p+(villageUnits[u.kind].buildingPower??0)*villageUnitStats(u).attack:p,0);
+const siegeDps=side=>side.army.reduce((p,u)=>u.hp>0?p+(villageUnits[u.kind].buildingPower??0)*villageUnitStats(u).attack:p,0)*
+  villageMorale(side.resources?.food>0).attack;
 const sideOf=(war,id)=>war.attacker===id?'attack':'defend';
 function walkSiegeHero(hero,side,gate){
   hero.moving=false;
@@ -155,28 +167,50 @@ function strikeSiegeHero(source,target,damage,second,control=false){
   if(control&&((second*37)%100)/100>=(target.gear?.pvpControl??0))
     target.staggerUntil=second+2*(1-(target.gear?.pvpDuration??0));
 }
+function inField(member,stamp){
+  return member.present&&stamp-(member.seen??stamp)<=20;
+}
+function fieldSupport(war){
+  return Object.values(war.allies??{}).filter(member=>inField(member,war.tick)&&member.hero.hp>0);
+}
+const heroPower=hero=>hero.hp>0?hero.power*(1+(hero.appearance?.polymorph?.attackSpeed??0)):0;
 export function advanceVillageWar(war,now){
   const until=Math.min(war.end,seconds(now));
   if(war.result||until<=war.tick)return;
   const {attack,defend}=war.sides;
   while(war.tick<until&&!war.result){
     war.tick++;
+    for(const side of [attack,defend]){
+      const army=side.army.filter(u=>u.hp>0);
+      const fed=side.resources&&consumeVillageRations(side,army.length);
+      if(war.tick<=war.at)for(const soldier of army)recoverVillageTroop(soldier,side.age,war.tick,fed);
+    }
     if(war.tick<=war.at)continue;
     attack.hero.clock=defend.hero.clock=war.tick;
     walkSiegeHero(attack.hero,'attack',defend.gate);
     walkSiegeHero(defend.hero,'defend',defend.gate);
     const pressure=armyDps(attack,defend),response=armyDps(defend,attack);
-    const heroPower=side=>side.hero.hp>0?side.hero.power*(1+(side.hero.appearance?.polymorph?.attackSpeed??0)):0;
     const stage=defend.gate>0?'gate':defend.tower>0?'tower':'center';
     const siege=siegeDps(attack);
     if(attack.target!=='army'||!defend.army.some(u=>u.hp>0)){
-      defend[stage]=Math.max(0,defend[stage]-(siege+(stage==='center'?pressure*.25+heroPower(attack)*.18:0))*.018);
+      defend[stage]=Math.max(0,defend[stage]-(siege+(stage==='center'?pressure*.25+heroPower(attack.hero)*.18:0))*.018);
     }
-    damageArmy(attack,defend,(pressure+heroPower(attack)*.6)*(defend.gate>0?.018:.06)*(attack.target==='army'?1:.48),war.tick);
-    damageArmy(defend,attack,(response+heroPower(defend)*.7+Math.min(90,defend.tower*.12))*(defend.gate>0?.056:.062),war.tick);
-    if(defend.gate<=0&&Math.hypot(attack.hero.x-defend.hero.x,attack.hero.y-defend.hero.y)<=5){
-      strikeSiegeHero(attack.hero,defend.hero,heroPower(attack)*.34,war.tick);
-      strikeSiegeHero(defend.hero,attack.hero,heroPower(defend)*.34,war.tick);
+    damageArmy(attack,defend,(pressure+heroPower(attack.hero)*.6)*(defend.gate>0?.018:.06)*(attack.target==='army'?1:.48),war.tick);
+    damageArmy(defend,attack,(response+heroPower(defend.hero)*.7+Math.min(90,defend.tower*.12))*(defend.gate>0?.056:.062),war.tick);
+    const defenders=[defend.hero];
+    for(const member of fieldSupport(war)){
+      const ally=member.hero;
+      ally.clock=war.tick;walkSiegeHero(ally,'defend',defend.gate);
+      if(Math.hypot(ally.x-55,ally.y-61)<=14)
+        damageArmy(defend,attack,heroPower(ally)*.045,war.tick);
+      defenders.push(ally);
+    }
+    const nearby=defenders.filter(hero=>hero.hp>0&&Math.hypot(attack.hero.x-hero.x,attack.hero.y-hero.y)<=5);
+    if(defend.gate<=0&&nearby.length){
+      const closest=nearby.reduce((best,hero)=>Math.hypot(attack.hero.x-hero.x,attack.hero.y-hero.y)<
+        Math.hypot(attack.hero.x-best.x,attack.hero.y-best.y)?hero:best);
+      strikeSiegeHero(attack.hero,closest,heroPower(attack.hero)*.34,war.tick);
+      for(const hero of nearby)strikeSiegeHero(hero,attack.hero,heroPower(hero)*.34,war.tick);
     }
     if(defend.center<=0)war.result='attack';
     else if(!attack.army.some(u=>u.hp>0)||war.tick>=war.end)war.result='defend';
@@ -185,35 +219,57 @@ export function advanceVillageWar(war,now){
 function resetDefeated(actor,stamp){
   const prior=actor.village;
   const rebuilt=createVillage(stamp,()=>.31);
-  Object.assign(rebuilt,{units:[],rebuild:true,wageDebt:0,losses:prior.losses+1,victories:prior.victories,rewards:prior.rewards,
+  Object.assign(rebuilt,{units:[],rebuild:true,wageDebt:0,losses:prior.losses+1,victories:prior.victories,rewards:prior.rewards,log:prior.log,
     lastEvent:{text:'攻城戰敗。文明退回黑暗時代，請在城鎮中心安置首位村民。',loss:prior.losses+1,at:seconds(stamp)}});
   actor.village=rebuilt;
 }
-function settleWar(network,actors,war,now,changed){
+function settleWar(network,actors,war,changed){
   if(!war.result||war.settled)return;
   const winnerKey=war.result==='attack'?war.attacker:war.defender;
   const loserKey=winnerKey===war.attacker?war.defender:war.attacker;
   const winner=actors.get(winnerKey),loser=actors.get(loserKey);
   if(!winner?.village||!loser?.village)return;
+  for(const [side,actor] of [[war.sides.attack,actors.get(war.attacker)],[war.sides.defend,actors.get(war.defender)]]){
+    if(side.resources){
+      actor.village.resources.food=side.resources.food;
+      actor.village.rationTicks=side.rationTicks;
+    }
+  }
   const resources={...loser.village.resources};
   network.listings=network.listings.filter(offer=>{
     if(offer.seller!==loser.id||!isVillageResource(offer.kind))return true;
     resources[offer.kind]+=offer.count;return false;
   });
   const won=war.sides[war.result];
-  const troops=new Map(won.army.map(u=>[u.id,Math.ceil(u.hp)]));
-  winner.village.units=winner.village.units.flatMap(u=>!troops.has(u.id)?[u]:troops.get(u.id)>0?[{...u,hp:troops.get(u.id),order:'patrol'}]:[]);
+  const troops=new Map(won.army.map(u=>[u.id,u]));
+  winner.village.units=winner.village.units.flatMap(u=>{
+    const fought=troops.get(u.id);
+    return !fought?[u]:fought.hp>0?[{...u,hp:Math.ceil(fought.hp),order:'patrol',combatAt:war.tick}]:[];
+  });
   if(war.result==='defend'){
     const center=winner.village.buildings.find(b=>b.kind==='center');
     center.hp=Math.max(1,Math.ceil(won.center));
-    if(!won.gate)winner.village.buildings=winner.village.buildings.filter(b=>b.kind!=='gate');
-    if(!won.tower)winner.village.buildings=winner.village.buildings.filter(b=>b.kind!=='tower');
+    const initial=makeSide(winner);
+    winner.village.buildings=winner.village.buildings.filter(b=>{
+      const section=b.kind==='tower'?'tower':['wall','gate'].includes(b.kind)?'gate':null;
+      if(section&&!b.work){
+        const max=won[section+'Max']??initial[section];
+        if(max)b.hp=Math.ceil(b.hp*won[section]/max);
+      }
+      return b.hp>0;
+    });
   }
-  resetDefeated(loser,now);
+  resetDefeated(loser,war.tick*1000);
   for(const kind of Object.keys(blank()))winner.village.resources[kind]+=resources[kind];
-  winner.village.time=seconds(now);
-  winner.village.nextRaid=Math.max(winner.village.nextRaid,seconds(now)+120);
-  winner.village.lastEvent={text:'攻城戰勝利，已接收 '+loser.name+' 的全部領地庫存。',at:seconds(now),loss:0};
+  winner.village.time=war.tick;
+  winner.village.nextRaid=Math.max(winner.village.nextRaid,war.tick+120);
+  winner.village.lastEvent={text:'攻城戰勝利，已接收 '+loser.name+' 的全部領地庫存。',at:war.tick,loss:0};
+  for(const actor of [winner,loser]){
+    actor.village.truceUntil=war.tick+truceSeconds;
+    logVillage(actor.village,'siege',actor===winner?
+      '攻城勝利。接收 '+loser.name+' 的剩餘庫存。已啟用 12 小時休戰保護。':
+      '攻城戰敗。'+winner.name+' 接收庫存，領地退回黑暗時代。已啟用 12 小時休戰保護。',war.tick);
+  }
   war.settled=true;war.claim=resources;
   changed.add(winnerKey);changed.add(loserKey);
   announcement(network,winner.name+' 擊敗 '+loser.name+'，接收全部領地庫存。');
@@ -227,6 +283,7 @@ export function applyVillageNetwork(network,actors,self,action,now,zone){
   const fail=status=>({status,changed});
   const foe=actors.get(action.to);
   const dirty=actor=>changed.add(actor.id);
+  const engaged=id=>active(network,id)??joinedVillageSiege(network,id);
   const atMarket=id=>hasVillageBuilding(actors.get(id)?.village,'market')&&!active(network,id);
   if(action.kind==='caravan'){
     if(stamp-network.caravanBought<45||active(network,self))return fail('none');
@@ -239,59 +296,102 @@ export function applyVillageNetwork(network,actors,self,action,now,zone){
     if(result.status==='success')network.caravanBought=stamp;
     return result;
   }
-  if(['tick','cast','focus','move'].includes(action.kind)){
-    const war=active(network,self);
+  if(['tick','cast','focus','move','join-defense','leave-defense'].includes(action.kind)){
+    const joining=action.kind==='join-defense';
+    const war=joining?defensiveVillageSiege(network,self,foe?.id):engaged(self);
     if(!war)return fail('none');
+    if(joining&&(me.peer||zone!==foe.zone||engaged(self)&&engaged(self)!==war))return fail('gate');
+    if(joining&&war.allies?.[self]&&inField(war.allies[self],war.tick))return fail('none');
     if(action.kind==='tick'&&stamp<=war.tick)return fail('none');
     for(const side of ['attack','defend']){
       const participant=actors.get(side==='attack'?war.attacker:war.defender);
-      if(participant)war.sides[side].hero.appearance=participant.appearance;
+      if(!participant?.village)continue;
+      const troop=war.sides[side];
+      troop.hero.appearance=participant.appearance;
+      troop.resources??={food:participant.village.resources.food};
+      troop.rationTicks??=participant.village.rationTicks??0;
     }
     advanceVillageWar(war,now);
+    if(joining&&!war.result){
+      const allies=war.allies??={};
+      const first=!Object.hasOwn(allies,self);
+      const member=allies[self]??={hero:{...makeHero(me),x:67,y:66},present:false};
+      member.present=true;member.seen=Math.max(stamp,war.at);
+      if(first){
+        logVillage(foe.village,'visit',me.name+' 加入領地協防。',stamp);
+        dirty(foe);
+      }
+      return done({war});
+    }
+    if(war.allies?.[self]){
+      if(action.kind==='leave-defense')war.allies[self].present=false;
+      else war.allies[self].seen=Math.max(stamp,war.at);
+    }
     if(!war.result&&stamp>=war.at){
-      const side=sideOf(war,self),unit=war.sides[side];
-      if(action.kind==='focus'&&['army','structure'].includes(action.target))unit.target=action.target;
+      const ally=war.allies?.[self]?.present?war.allies[self]:null;
+      const side=sideOf(war,self),unit=war.sides[side],hero=ally?.hero??unit.hero;
+      if(action.kind==='focus'&&!ally&&side==='attack'&&['army','structure'].includes(action.target))unit.target=action.target;
       if(action.kind==='move'&&[action.x,action.y].every(n=>Number.isInteger(n)&&n>=2&&n<=116)){
-        unit.hero.to={x:action.x,y:action.y};
+        hero.to={x:action.x,y:action.y};
       }
       if(action.kind==='cast'){
         const mana=validAmount(action.mana,90)?action.mana:12;
-        if(unit.hero.ready>stamp||unit.hero.hp<=0||unit.hero.mp<mana)return done({war});
-        unit.hero.mp-=mana;unit.hero.ready=stamp+6;unit.hero.cast=stamp;
+        if(hero.ready>stamp||hero.hp<=0||hero.mp<mana)return done({war});
+        hero.mp-=mana;hero.ready=stamp+6;hero.cast=stamp;
         const enemy=war.sides[side==='attack'?'defend':'attack'];
-        if(action.support)unit.hero.hp=Math.min(unit.hero.max,unit.hero.hp+unit.hero.power*2.1);
+        if(action.support){
+          const target=ally&&unit.hero.hp>0&&unit.hero.hp<unit.hero.max&&Math.hypot(hero.x-unit.hero.x,hero.y-unit.hero.y)<=8?unit.hero:hero;
+          target.hp=Math.min(target.max,target.hp+hero.power*2.1);
+        }
         else{
-          const rank=(unit.hero.skillRanks[action.skill]?.rank??0)+(unit.hero.gear?.skillRanks?.[action.skill]??0);
-          const power=unit.hero.power*(2.1+Math.min(1.5,rank*.10));
-          if(Math.hypot(unit.hero.x-enemy.hero.x,unit.hero.y-enemy.hero.y)<=8)
-            strikeSiegeHero(unit.hero,enemy.hero,power,stamp,action.control);
+          const rank=(hero.skillRanks[action.skill]?.rank??0)+(hero.gear?.skillRanks?.[action.skill]??0);
+          const power=hero.power*(2.1+Math.min(1.5,rank*.10));
+          const targets=side==='attack'?[enemy.hero,...fieldSupport(war).map(m=>m.hero)]:[enemy.hero];
+          const target=targets.filter(t=>t.hp>0).sort((a,b)=>Math.hypot(hero.x-a.x,hero.y-a.y)-Math.hypot(hero.x-b.x,hero.y-b.y))[0];
+          if(target&&Math.hypot(hero.x-target.x,hero.y-target.y)<=8)
+            strikeSiegeHero(hero,target,power,stamp,action.control);
           else damageArmy(unit,enemy,power,stamp);
         }
       }
     }
-    settleWar(network,actors,war,now,changed);
+    settleWar(network,actors,war,changed);
     return done({war});
   }
   if(action.kind==='relation'){
-    if(!foe||foe===me||!Object.hasOwn(relations,action.relation)||active(network,self)||active(network,foe.id))return fail('invalid');
+    if(!foe||foe===me||!Object.hasOwn(relations,action.relation)||engaged(self)||engaged(foe.id))return fail('invalid');
     network.relations[textId(self,foe.id)]=action.relation;
     return done();
   }
   if(action.kind==='declare'){
     if(!foe?.village||!me.village||foe===me||villageRelation(network,self,foe.id)!=='hostile'||!territoryGateMap(zone)||zone!==foe.zone||
-      active(network,self)||active(network,foe.id)||[me,foe].some(actor=>actor.village.campaign))return fail('gate');
+      engaged(self)||engaged(foe.id)||[me,foe].some(actor=>actor.village.campaign))return fail('gate');
+    const protection=villageSiegeProtection(foe.village,stamp);
+    if(protection)return fail(protection);
     if(!military(me.village).length)return fail('army');
     const war={id:++network.seq,attacker:self,defender:foe.id,at:stamp+siegePreparation,end:stamp+siegePreparation+siegeDuration,
-      tick:stamp,result:null,settled:false,sides:{attack:makeSide(me),defend:makeSide(foe)}};
+      tick:stamp,result:null,settled:false,allies:{},sides:{attack:makeSide(me),defend:makeSide(foe)}};
     war.sides.attack.hero.x=47;war.sides.defend.hero.x=66;
     war.sides.attack.target='structure';
     network.wars=[...network.wars.filter(w=>!w.result),...network.wars.filter(w=>w.result).slice(-12),war];
+    if(me.village.truceUntil>stamp){
+      me.village.truceUntil=0;
+      logVillage(me.village,'siege','主動向 '+foe.name+' 宣戰，休戰保護提前解除。',stamp);
+    }
+    logVillage(me.village,'siege','向 '+foe.name+' 宣戰，備戰 30 秒。',stamp);
+    logVillage(foe.village,'siege',me.name+' 已在入口宣戰，備戰 30 秒。',stamp);
+    dirty(foe);
     announcement(network,me.name+' 已在野外入口向 '+foe.name+' 宣戰。30 秒後開戰，戰時 30 分鐘。');
+    announcement(network,'烽火警報｜'+me.name+' 已向你的領地宣戰。請回防！',foe.id,stamp,'siege-'+war.id);
     return done({war});
   }
   if(action.kind==='visit'){
-    if(!foe?.village||foe===me||active(network,self)||active(network,foe.id))return fail('locked');
+    if(!foe?.village||foe===me||engaged(self)||active(network,foe.id))return fail('locked');
     const relation=villageRelation(network,self,foe.id);
+    if(action.move==='enter'){
+      const text=me.name+' 進入領地（'+relations[relation]+'）。';
+      if((foe.village.log??[]).some(row=>row.kind==='visit'&&row.text===text&&stamp-row.at<60))return fail('none');
+      logVillage(foe.village,'visit',text,stamp);dirty(foe);return done();
+    }
     if(action.move==='assist'&&relation==='ally'&&foe.village.raid?.units.length){
       const threat=foe.village.raid.units[0];threat.hp-=21+me.level*2;
       foe.village.raid.units=foe.village.raid.units.filter(u=>u.hp>0);
@@ -303,8 +403,14 @@ export function applyVillageNetwork(network,actors,self,action,now,zone){
       const target=action.targetType==='building'?null:foe.village.units.find(u=>u.id===action.target)??
         military(foe.village)[0];
       if(target){
-        target.hp-=(15+me.level*1.8)*(1-villageUnitStats(target).armor);
+        const morale=target.kind!=='villager'?villageMorale(foe.village.resources.food>0).incoming:1;
+        target.hp-=Math.max(1,Math.round((15+me.level*1.8)*(1-villageUnitStats(target).armor)*morale));
+        target.combatAt=stamp;
         foe.village.units=foe.village.units.filter(u=>u.hp>0);
+        const text=me.name+' 闖入領地，攻擊'+villageUnits[target.kind].name+'。';
+        if(!(foe.village.log??[]).some(row=>row.kind==='siege'&&row.text===text&&stamp-row.at<20))
+          logVillage(foe.village,'siege',text,stamp);
+        announcement(network,'烽火警報｜'+text+'請回防！',foe.id,stamp,'intrusion-'+self);
         dirty(foe);
       }
       return done({protected:!target});
@@ -316,24 +422,29 @@ export function applyVillageNetwork(network,actors,self,action,now,zone){
       network.listings.length>=75)return fail('market');
     if(!changeItem(me,action.item,-action.count))return fail('materials');
     network.listings.push({id:++network.seq,seller:self,kind:action.item,count:action.count,price:action.price,at:stamp});
+    logVillage(me.village,'market','寄售 '+commodityName(action.item)+' ×'+action.count+'，每份 '+action.price+' 潮紋幣。',stamp);
     dirty(me);return done();
   }
   if(action.kind==='cancel'){
     const row=network.listings.find(r=>r.id===action.id&&r.seller===self);
     if(!row||active(network,self)||!changeItem(me,row.kind,row.count))return fail('capacity');
-    network.listings=network.listings.filter(r=>r!==row);dirty(me);return done();
+    network.listings=network.listings.filter(r=>r!==row);
+    logVillage(me.village,'market','下架 '+commodityName(row.kind)+' ×'+row.count+'。',stamp);
+    dirty(me);return done();
   }
   if(action.kind==='buy'){
     const row=villageMarketOffers(network,now).find(r=>r.id===action.id);
     const access=atMarket(self)||atMarket(action.market)&&villageRelation(network,self,action.market)!=='hostile';
     const seller=row&&actors.get(row.seller);
-    if(!access||!row||row.seller===self||!validAmount(action.count,row.count)||seller&&active(network,seller.id))return fail('market');
+    if(!access||active(network,self)||!row||row.seller===self||!validAmount(action.count,row.count)||seller&&active(network,seller.id))return fail('market');
     const cost=action.count*row.price;
     if(me.wallet<cost)return fail('coins');
     if(seller&&!Number.isSafeInteger(seller.wallet+cost))return fail('capacity');
     if(!changeItem(me,row.kind,action.count))return fail('capacity');
     me.wallet-=cost;
-    if(seller){seller.wallet+=cost;dirty(seller);}
+    const trade=commodityName(row.kind)+' ×'+action.count+'，共 '+cost+' 潮紋幣。';
+    logVillage(me.village,'market','向 '+(seller?.name??row.name??'商隊')+' 購得 '+trade,stamp);
+    if(seller){seller.wallet+=cost;logVillage(seller.village,'market','出售給 '+me.name+'：'+trade,stamp);dirty(seller);}
     if(row.seller==='caravan'){
       const day=villageDay(stamp);
       if(network.caravanSales.day!==day)network.caravanSales={day,counts:{}};

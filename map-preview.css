@@ -1733,6 +1733,15 @@ body:has(.game[data-portrait]) #combat-xp-bar {height:4px;}
 .territory-siege-clock {margin:5px 0;color:#ffd6a3;background:#472b2c;border:1px solid #d58d70;
   border-radius:5px;padding:4px 10px;font-size:12px;text-align:center;font-variant-numeric:tabular-nums;}
 #territory-siege-hud {position:absolute;z-index:14;top:calc(var(--hud-top) + 103px);left:50%;transform:translateX(-50%);pointer-events:none;white-space:nowrap;}
+#territory-beacon {
+  position:fixed;z-index:40;inset:max(5px,env(safe-area-inset-top)) 6px auto;margin:0 auto;
+  width:min(670px,calc(100% - 12px));box-sizing:border-box;padding:9px 12px;pointer-events:none;
+  color:#fff0d8;background:linear-gradient(90deg,#6f1117f5,#ae2925fa,#6f1117f5);border:1px solid #fb9a79;
+  border-radius:5px;box-shadow:0 4px 24px #9e221d99;text-align:center;font-weight:800;font-size:clamp(.78rem,3.4vw,1rem);
+}
+.village-status {color:#efc974;}
+.village-status:has(span:empty + span:empty) {display:none;}
+.village-status [data-danger=true] {color:#ff9b8e;}
 #village-contents :is(select,input) {min-height:35px;max-width:100%;color:#f0e3cb;background:#222e28;border:1px solid #8f805b;
   border-radius:5px;padding:4px 6px;font:inherit;font-size:12px;}
 #village-contents input[type=number] {width:105px;}

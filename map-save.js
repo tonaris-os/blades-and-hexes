@@ -15,7 +15,8 @@ import { masteryState,skillLearningVersion,knowsSkill } from './map-skill-master
 import { loadHuntPreferences } from './map-hunt-settings.js';
 import { normalizeLootSave } from './map-loot.js';
 import { baseWarehouseSlots,maxWarehouseSlots,cleanCapacity } from './map-storage-capacity.js';
-import { cleanVillage,hasVillageBuilding,researchVillageMilitary } from './map-village-rts.js';
+import { cleanVillage,hasVillageBuilding,researchVillageMilitary,villageOrder,logVillage } from './map-village-rts.js';
+import { villageUnits } from './map-village-rts-data.js';
 import { applyVillageNetwork,activeVillageSiege,cleanVillageNetwork,localVillageActors } from './map-village-network.js';
 import { territoryHomeMap } from './map-village-economy.js';
 import { cleanTradeMarket } from './map-player-trade.js';
@@ -28,7 +29,7 @@ import { canonicalOutlawPoint,canonicalRespawnPoint,cleanDeathReport,insideSanct
 
 export const saveVersion=12;
 const checksummedSaveVersion=8;
-const accountKey='xuanchao-account-v1';
+export const accountKey='xuanchao-account-v1';
 export const autosaveMs=30_000;
 export const slotIds=Object.freeze([1,2,3,4]);
 export const activeHeroKey='xuanchao-active-hero-v1';
@@ -394,6 +395,17 @@ export class SaveManager {
       get research(){return thisManager.settleResearch();},
       commitResearch(next,research,revision){return commit({...data.modules,[lootKey]:JSON.stringify(next)},{},{research,revision});},
       commitVillage(villageRTS){return commit(data.modules,{villageRTS});},
+      recruitVillage(order){
+        const village=structuredClone(data.villageRTS),def=Object.hasOwn(villageUnits,order.kind)&&villageUnits[order.kind];
+        if(!village||!def?.coins||order.type!=='train'||activeVillageSiege(thisManager.account().villageNetwork,data.tradeIdentity))
+          return 'locked';
+        const loot=JSON.parse(data.modules[lootKey]);
+        const status=villageOrder(village,order,loot.wallet);
+        if(status!=='success')return status;
+        loot.wallet-=def.coins;
+        commit({...data.modules,[lootKey]:JSON.stringify(loot)},{villageRTS:village});
+        return status;
+      },
       villageForgeState(){
         return activeVillageSiege(thisManager.account().villageNetwork,data.tradeIdentity)?null:data.villageRTS;
       },
@@ -416,11 +428,16 @@ export class SaveManager {
         loot.wallet-=earnedWages;
         if(mint){
           if(!Number.isSafeInteger(mint)||mint<1||mint>100||!hasVillageBuilding(next,'mint')||
+            activeVillageSiege(thisManager.account().villageNetwork,data.tradeIdentity)||
             next.resources.gold<mint*10||!Number.isSafeInteger(loot.wallet+mint*100))return {status:'invalid'};
           next.resources.gold-=mint*10;loot.wallet+=mint*100;
+          logVillage(next,'mint','熔煉 '+mint*10+' 份原礦黃金，鑄出 '+mint*100+' 潮紋幣。',Math.floor(thisManager.now()/1000));
         }
         const paid=next.wageDebt>0&&loot.wallet>=next.wageDebt?next.wageDebt:0;
-        if(paid){loot.wallet-=paid;next.wageDebt=0;}
+        if(paid){
+          loot.wallet-=paid;next.wageDebt=0;
+          logVillage(next,'wages','已發放 '+paid+' 潮紋幣薪水。',Math.floor(thisManager.now()/1000));
+        }
         commit({...data.modules,[lootKey]:JSON.stringify(loot)},{villageRTS:next});
         return {status:'success',paid:earnedWages+paid,coins:mint*100};
       },

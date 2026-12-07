@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { advanceVillage,canPlaceVillageBuilding,cleanVillage,createVillage,villageOrder,villagePopulation } from './map-village-rts.js';
+import { advanceVillage,canPlaceVillageBuilding,cleanVillage,createVillage,villageOrder,villagePopulation,villageBuildingMax,
+  consumeVillageRations,villageMorale } from './map-village-rts.js';
 import { resourceNodes,villageAges,villageBuildings,villageCampaigns,villageCaps,villageUnits } from './map-village-rts-data.js';
 import { createLootStore } from './map-loot.js';
 import { getTome } from './map-universal-tomes.js';
@@ -10,7 +11,7 @@ import { SaveManager } from './map-save.js';
 
 const start=1_800_000_000_000;
 const begin=()=>createVillage(start,()=>.37);
-const order=(state,type,options={})=>villageOrder(state,{type,...options});
+const order=(state,type,options={})=>villageOrder(state,{type,...options},5000);
 const second=(state,time)=>advanceVillage(state,start+time*1000);
 const sign=(state,kind,index=0)=>{
   const def=villageUnits[kind];
@@ -22,6 +23,34 @@ function erected(state,kind,index=0){
   state.buildings.push(building);return building;
 }
 const treasury={food:5000,wood:5000,gold:5000,stone:5000};
+
+const repair=begin(),repairCenter=repair.buildings[0];
+repairCenter.hp-=18;repair.resources={food:0,wood:2,gold:0,stone:1};
+assert.equal(order(repair,'job',{id:2,kind:'build'}),'success');
+second(repair,30);
+assert.equal(repairCenter.hp,villageBuildingMax(repairCenter,0)-12);
+assert.deepEqual(repair.resources,{food:0,wood:1,gold:0,stone:0});
+repair.resources.stone=2;second(repair,45);
+assert.equal(repairCenter.hp,villageBuildingMax(repairCenter,0)-6);
+assert.equal(repair.units[0].job,'build');
+const damagedWall=erected(repair,'wall');
+repairCenter.hp=villageBuildingMax(repairCenter,0);damagedWall.hp-=6;
+repair.resources.wood=1;second(repair,75);
+assert.equal(damagedWall.hp,villageBuildingMax(damagedWall,0));
+const sustained=begin(),hungry=begin();
+for(const state of [sustained,hungry]){
+  const u=sign(state,'militia');
+  Object.assign(u,{hp:20,order:'hold',combatAt:state.time});
+  state.units.push(u);
+}
+sustained.resources.food=3;
+second(sustained,5);assert.equal(sustained.units[1].hp,20);
+second(sustained,12);assert.ok(sustained.units[1].hp>20);
+second(hungry,12);assert.equal(hungry.units[1].hp,20);
+second(sustained,120);assert.equal(sustained.resources.food,2);
+assert.equal(consumeVillageRations({resources:{food:1},rationTicks:119},1),false);
+assert.deepEqual(villageMorale(false),{attack:.85,incoming:1});
+assert.equal(villageMorale(true).attack,1.10);
 
 const original=begin(),harbor=createLayout(mainTown),steward=harbor.npcs.find(npc=>npc.id==='steward');
 assert.ok(steward&&findPath(harbor,mainTown.spawn,steward.approach));

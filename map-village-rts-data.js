@@ -43,9 +43,12 @@ export const villageAges=[
   {name:'城堡時代',cost:{food:300,stone:120,wood:75},requires:['range','stable','mine'],seconds:45},
   {name:'帝王時代',cost:{food:550,stone:240,wood:150},requires:['workshop','tower','gate'],seconds:65},
 ];
-const train=(name,building,age,family,hp,attack,range,speed,seconds,cost,rest={})=>
-  ({name,building,age,family,hp,attack,range,speed,seconds,
-    cost:Object.fromEntries(Object.entries(cost).map(([id,n])=>[id==='gold'?'stone':id,n])),...rest});
+function train(name,building,age,family,hp,attack,range,speed,seconds,cost,rest={}){
+  const soldier=building!=='center'&&building!=='enemy';
+  return {name,building,age,family,hp,attack,range,speed,seconds,
+    cost:soldier?{food:cost.food??18+age*6,wood:cost.wood??8+age*4,stone:Math.max(5,cost.gold??age*4)}:cost,
+    coins:soldier?Math.max(6+age*6,cost.gold??0):0,...rest};
+}
 export const villageUnits={
   villager:train('村民','center',0,'civil',42,2,1,2.8,16,{food:40}),
   militia:train('民兵','barracks',0,'infantry',54,8,1.25,2.8,15,{food:28,gold:8},{upgrade:'sword'}),

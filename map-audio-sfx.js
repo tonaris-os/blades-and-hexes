@@ -41,6 +41,12 @@ export function playEffect(synth,bus,time,id,{impact=false}={}){
     return;
   }
   switch(id){
+    case 'siegeBeacon':
+      for(const [start,hz,volume] of [[time,91,.22],[time+.18,79,.18],[time+.40,62,.28]]){
+        note(hz,.24,volume,{to:38,wave:'sine',attack:.003},start);
+        noise(.11,volume*.42,{type:'bandpass',from:480,to:190,q:.9},start);
+      }
+      break;
     case 'click':note(490,.066,.058,{to:325,wave:'triangle'});break;
     case 'coins':
       for(let i=0;i<4;i++)chime(1250+i*227,.072-i*.010,.155+i*.015,time+i*.024);

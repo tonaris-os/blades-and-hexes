@@ -20,6 +20,33 @@ const clockSeconds=stamp=>Math.max(0,Math.floor(stamp/1000));
 const workerJobs=new Set(['idle','food','wood','gold','stone','build','repair']);
 const militaryOrders=new Set(['patrol','hold','move','expedition']);
 const buildingLimit=4000;
+export const truceSeconds=12*3600, rationSeconds=120;
+const logLimit=80, combatRecovery=6;
+const logKinds=new Set(['resources','wages','mint','market','visit','siege']);
+export function logVillage(state,kind,text,at=state?.time){
+  if(!state)return;
+  (state.log??=[]).push({kind,text,at});
+  if(state.log.length>logLimit)state.log.splice(0,state.log.length-logLimit);
+}
+export function villageSiegeProtection(state,stamp){
+  if(!state)return 'gate';
+  if(state.truceUntil>stamp)return 'truce';
+  return state.age<1?'novice':null;
+}
+export function consumeVillageRations(state,troops){
+  if(!state.resources.food||!troops){state.rationTicks=0;return state.resources.food>0;}
+  const supply=(state.rationTicks??0)+troops;
+  state.resources.food=Math.max(0,state.resources.food-Math.floor(supply/rationSeconds));
+  state.rationTicks=state.resources.food?supply%rationSeconds:0;
+  return state.resources.food>0;
+}
+export const villageMorale=fed=>fed?{attack:1.10,incoming:1/1.10}:{attack:.85,incoming:1};
+export function recoverVillageTroop(unit,age,stamp,fed){
+  if(fed&&unit.hp>0&&stamp-(unit.combatAt??-Infinity)>=combatRecovery){
+    const max=villageUnitStats(unit,age).hp;
+    if(unit.hp<max)unit.hp=Math.min(max,unit.hp+Math.max(2,Math.ceil(max*.045)));
+  }
+}
 
 export function villageTerrain(x,y,enemy=false){
   if(x<1||y<1||x>=119||y>=119||(enemy?false:x<38&&Math.sin(y*.12)*4+x<30&&y>24&&y<103))return 'water';
@@ -31,7 +58,7 @@ const makeUnit=(id,kind,x,y,level=1)=>({id,kind,x,y,level,hp:villageUnitStats({k
   ...(kind==='villager'?{job:'idle',mode:'to',work:0,cargo:0,target:0,node:null}:{order:'patrol',step:id%4,to:null})});
 function newVillage(time,seed){
   return {version:2,time,seq:2,age:0,seed,resources:blank(),resourceDay:villageDay(time),
-    deposits:{},wageDay:villageDay(time),wageDebt:0,rebuild:false,militaryTech:cleanMilitaryTech(),
+    deposits:{},wageDay:villageDay(time),wageDebt:0,rebuild:false,militaryTech:cleanMilitaryTech(),truceUntil:0,rationTicks:0,log:[],
     buildings:[makeBuilding(1,'center',villageCenter.x,villageCenter.y)],units:[makeUnit(2,'villager',60,65)],
     nextRaid:time+villageRaidInterval,raid:null,campaign:null,victories:[],rewards:[],losses:0,lastEvent:null};
 }
@@ -57,6 +84,7 @@ function cleanUnits(raw,cap,take){
       }else{
         unit.order=militaryOrders.has(row.order)?row.order:'patrol';
         unit.step=int(row.step,0,3);unit.to=row.to?pos(row.to):null;
+        if(Number.isSafeInteger(row.combatAt)&&row.combatAt>=0)unit.combatAt=row.combatAt;
       }
       return unit;
     });
@@ -72,6 +100,11 @@ export function cleanVillage(raw,now=Date.now()){
   data.resourceDay=int(raw.resourceDay,0,villageDay(stamp),villageDay(time));
   data.wageDay=int(raw.wageDay,0,villageDay(stamp),villageDay(time));
   data.wageDebt=int(raw.wageDebt,0,1e9);
+  data.truceUntil=int(raw.truceUntil,0,stamp+truceSeconds);
+  data.rationTicks=int(raw.rationTicks,0,rationSeconds-1);
+  data.log=(Array.isArray(raw.log)?raw.log:[]).filter(row=>row&&logKinds.has(row.kind)&&typeof row.text==='string'&&
+    Number.isSafeInteger(row.at)&&row.at>=0&&row.at<=stamp).slice(-logLimit)
+    .map(({kind,text,at})=>({kind,text:text.slice(0,240),at}));
   data.rebuild=raw.rebuild===true;
   data.deposits=Object.fromEntries(Object.entries(raw.deposits??{}).filter(([id,v])=>typeof id==='string'&&
     (/^farm-\d+$/.test(id)||resourceNodes.some(node=>node.id===id))&&Number.isInteger(v)&&v>=0&&v<=960));
@@ -130,9 +163,16 @@ export function villageReserve(state,node){
 }
 function newDay(state){
   const day=villageDay(state.time);
-  if(day!==state.resourceDay){state.resourceDay=day;state.deposits={};}
+  if(day!==state.resourceDay){
+    const days=day-state.resourceDay;
+    state.resourceDay=day;state.deposits={};
+    logVillage(state,'resources','台北 08:00 資源刷新'+(days>1?'，離線跨 '+days+' 日':'')+'。',day*86400);
+  }
   if(day>state.wageDay){
-    state.wageDebt=Math.min(1e9,state.wageDebt+(day-state.wageDay)*wagePerVillager*state.units.filter(u=>u.kind==='villager').length);
+    const workers=state.units.filter(u=>u.kind==='villager').length;
+    const wages=(day-state.wageDay)*wagePerVillager*workers;
+    state.wageDebt=Math.min(1e9,state.wageDebt+wages);
+    if(wages)logVillage(state,'wages',workers+' 名村民計薪 '+wages+' 潮紋幣，未付合計 '+state.wageDebt+'。',day*86400);
     state.wageDay=day;
   }
 }
@@ -205,11 +245,10 @@ function random(state){
   return state.seed/0x7fffffff;
 }
 const findCenter=state=>state.buildings.find(b=>b.kind==='center');
-const halt=worker=>Object.assign(worker,{job:'idle',mode:'to',work:0,target:0,node:null});
 const workerAt=(state,id)=>state.units.find(u=>u.kind==='villager'&&u.id===id);
 const live=(items)=>items.filter(item=>item.hp>0);
 
-export function villageOrder(state,order){
+export function villageOrder(state,order,wallet=0){
   const {type,id,kind}=order;
   const urban=state.buildings.find(b=>b.id===id);
   const workers=state.units.filter(u=>u.kind==='villager');
@@ -268,6 +307,7 @@ export function villageOrder(state,order){
     const {villagers,army,housing,queuedVillagers,queuedArmy}=villagePopulation(state);
     if(state.units.length+queuedVillagers+queuedArmy>=housing||(
       kind==='villager'?villagers+queuedVillagers>=villageCaps.villagers:army+queuedArmy>=villageCaps.army))return 'cap';
+    if(wallet<def.coins)return 'coins';
     if(!spend(state,def.cost))return 'funds';
     urban.queue.push({kind,work:def.seconds});
     return 'success';
@@ -365,13 +405,15 @@ function workVillagers(state,board,paths){
     const walk=target=>move(worker,target,villageUnits.villager.speed,board,paths);
     if(worker.job==='build'||worker.job==='repair'){
       const building=state.buildings.find(b=>b.id===worker.target&&b.hp>0&&b.work>0)??
-        state.buildings.find(b=>b.hp>0&&(b.work||b.hp<villageBuildingMax(b,state.age)));
-      if(!building){halt(worker);continue;}
+        nearest(state.buildings.filter(b=>b.hp>0&&b.work>0),worker)??
+        nearest(state.buildings.filter(b=>ready(b)&&b.hp<villageBuildingMax(b,state.age)),worker);
+      if(!building){worker.target=0;continue;}
+      worker.target=building.id;
       if(walk(doorstep(board,building.kind,building,worker))){
         if(!building.work){
-          building.hp=Math.min(villageBuildingMax(building,state.age),building.hp+5);
+          if(spend(state,{wood:1,stone:1}))building.hp=Math.min(villageBuildingMax(building,state.age),building.hp+6);
         }else if(!--building.work){
-          building.hp=villageBuildingMax(building,state.age);halt(worker);
+          building.hp=villageBuildingMax(building,state.age);worker.target=0;
           if(!['wall','gate'].includes(building.kind))notify(state,villageBuildings[building.kind].name+' 已完工。');
         }
       }
@@ -428,10 +470,13 @@ function workQueues(state,board){
 function contact(state,source,target,kind,enemy=false,fort=false){
   if(state.impacts.length<54)state.impacts.push({from:{x:source.x,y:source.y},to:{x:target.x,y:target.y},kind,enemy,fort});
 }
-function attackUnit(state,source,target,age=0,enemy=false,fort=false){
+function attackUnit(state,source,target,age=0,enemy=false,fort=false,fed=false){
   const type=villageUnits[source.kind];
+  const morale=villageMorale(fed);
+  const prevent=enemy?morale.incoming:morale.attack;
   target.hp-=Math.max(1,Math.round(villageUnitStats(source).attack*(1+age*.10)*
-    (type.counter===villageUnits[target.kind].family?2.55:1)*(1-villageUnitStats(target).armor)));
+    (type.counter===villageUnits[target.kind].family?2.55:1)*(1-villageUnitStats(target).armor)*prevent));
+  (enemy?target:source).combatAt=state.time;
   contact(state,source,target,type.family,enemy,fort);
 }
 export function villageSquads(state){
@@ -442,7 +487,7 @@ export function villageSquads(state){
     return {id:troops[start].id,leader:troops[start],members:troops.slice(start,end)};
   });
 }
-function localArmy(state,board,paths){
+function localArmy(state,board,paths,fed){
   const enemy=state.raid?.units??[];
   const buildings=state.buildings;
   const edge=Math.min(33,Math.max(10,...buildings.map(b=>Math.ceil(dist(villageCenter,b))+4)));
@@ -456,7 +501,7 @@ function localArmy(state,board,paths){
   for(const soldier of force){
     const plan=plans.get(soldier.id),def=villageUnits[soldier.kind];
     const target=plan?.target?.hp>0?plan.target:nearest(live(enemy).filter(u=>dist(u,soldier)<18),soldier);
-    if(target&&dist(soldier,target)<=def.range){attackUnit(state,soldier,target,state.age);continue;}
+    if(target&&dist(soldier,target)<=def.range){attackUnit(state,soldier,target,state.age,false,false,fed);continue;}
     if(target&&soldier.order!=='hold'){
       const flank=plan&&def.family==='cavalry'&&dist(soldier,target)>3;
       const goal=flank?{x:target.x+(plan.index%2?2:-2),y:target.y+1}:target;
@@ -490,13 +535,13 @@ function raidStart(state,counter=false){
   state.raid={kind:counter?'counter':demons?'demons':'raiders',units:[...existing,...units].slice(0,20)};
   notify(state,counter?'遠征軍覆沒，敵對城寨已派軍反攻你的城鎮中心！':demons?'妖魔軍團正從領地邊緣進攻！':'發現海盜掠奪隊，守軍已開始迎敵！');
 }
-function fightRaid(state,board,paths){
+function fightRaid(state,board,paths,fed){
   if(!state.raid)return;
   const units=state.units.filter(u=>armyMember(u)&&u.order!=='expedition'&&u.hp>0);
   for(const enemy of live(state.raid.units)){
     const def=villageUnits[enemy.kind];
     const rival=nearest(units.filter(u=>u.hp>0&&dist(u,enemy)<7),enemy);
-    if(rival&&dist(rival,enemy)<def.range+.35){attackUnit(state,enemy,rival,0,true);continue;}
+    if(rival&&dist(rival,enemy)<def.range+.35){attackUnit(state,enemy,rival,0,true,false,fed);continue;}
     const landmark=nearest(state.buildings.filter(b=>b.hp>0),enemy);
     if(!landmark)continue;
     const gate=nearest(state.buildings.filter(b=>b.hp>0&&['wall','gate'].includes(b.kind)&&dist(b,enemy)<5.5),enemy);
@@ -509,11 +554,12 @@ function fightRaid(state,board,paths){
 }
 
 export const siegeStructures={gate:{x:64,y:61},tower0:{x:76,y:53},tower1:{x:76,y:69},center:{x:89,y:61}};
-function fightSiege(state){
+function fightSiege(state,fed){
   const battle=state.campaign;
   if(!battle)return;
   const site=villageCampaigns[battle.site];
   const army=()=>state.units.filter(u=>u.hp>0&&battle.ids.includes(u.id));
+  const morale=villageMorale(fed);
   const paths=new Map();
   const fortBoard={getCell(x,y){
     const border=(x===64&&y>=39&&y<=82)&&!(battle.gate<=0&&y>=59&&y<=63);
@@ -533,14 +579,16 @@ function fightSiege(state){
     const focus=stages.includes(battle.focus)?battle.focus:nearest(stages.map(id=>({...siegeStructures[id],id})),unit).id;
     const point=siegeStructures[focus];
     if(hp(focus)>0&&siege&&dist(unit,point)<=def.range){
-      reduce(focus,Math.round(villageUnitStats(unit).attack*def.buildingPower*(1+state.age*.12)));
+      unit.combatAt=state.time;
+      reduce(focus,Math.round(villageUnitStats(unit).attack*def.buildingPower*(1+state.age*.12)*morale.attack));
       contact(state,unit,point,unit.kind,false,true);
       if(def.splash)for(const guard of live(battle.guards))if(dist(guard,point)<=def.splash)
-        guard.hp-=Math.round(villageUnitStats(unit).attack*(1-villageUnitStats(guard).armor));
-    }else if(foe&&def.family!=='siege'&&dist(foe,unit)<=def.range){attackUnit(state,unit,foe,state.age,false,true);}
+        guard.hp-=Math.round(villageUnitStats(unit).attack*(1-villageUnitStats(guard).armor)*morale.attack);
+    }else if(foe&&def.family!=='siege'&&dist(foe,unit)<=def.range){attackUnit(state,unit,foe,state.age,false,true,fed);}
     else if(foe&&def.family!=='siege'&&(battle.focus==='guards'||dist(unit,foe)<4)){move(unit,foe,def.speed,fortBoard,paths);}
     else if(!siege&&focus==='center'&&dist(unit,point)<=def.range+1){
-      reduce(focus,Math.round(villageUnitStats(unit).attack*.75));
+      unit.combatAt=state.time;
+      reduce(focus,Math.round(villageUnitStats(unit).attack*.75*morale.attack));
       contact(state,unit,point,def.family,false,true);
     }else{
       const goal=battle.gate>0?{x:62,y:point.y}:point;
@@ -552,7 +600,7 @@ function fightSiege(state){
     const frontline=opponents.filter(u=>villageUnits[u.kind].family!=='siege'&&dist(u,guard)<12);
     const target=nearest(frontline.length?frontline:opponents,guard);
     if(!target)break;
-    if(dist(target,guard)<=def.range)attackUnit(state,guard,target,site.age,true,true);
+    if(dist(target,guard)<=def.range)attackUnit(state,guard,target,site.age,true,true,fed);
     else{
       const goal=battle.gate>0&&target.x<64?{x:65,y:Math.max(53,Math.min(69,target.y))}:target;
       move(guard,goal,def.speed,fortBoard,paths);
@@ -561,7 +609,8 @@ function fightSiege(state){
   for(let i=0;i<2;i++)if(battle.towers[i]>0){
     const point=siegeStructures['tower'+i],target=nearest(army(),point);
     if(target&&dist(point,target)<=14){
-      target.hp-=Math.max(1,Math.round((10+site.age*3)*(1-villageUnitStats(target).armor)));
+      target.combatAt=state.time;
+      target.hp-=Math.max(1,Math.round((10+site.age*3)*(1-villageUnitStats(target).armor)*morale.incoming));
       contact(state,point,target,'tower',true,true);
     }
   }
@@ -572,6 +621,7 @@ function fightSiege(state){
     state.rewards.push({site:battle.site,id:'siege-'+state.time+'-'+(++state.seq)});
     if(!state.victories.includes(battle.site))state.victories.push(battle.site);
     state.campaign=null;notify(state,'攻陷 '+site.name+'！戰利品與稱號已結算。');
+    logVillage(state,'siege','攻陷 '+site.name+'，已取得遠征戰利品。');
   }else if(!army().length){
     state.campaign=null;raidStart(state,true);
   }else if(!army().some(u=>villageUnits[u.kind].family==='siege')&&(battle.gate||battle.towers.some(Boolean))){
@@ -582,9 +632,10 @@ function fightSiege(state){
 }
 
 function collapse(state){
-  const {victories,rewards,time,seed,losses,seq}=state;
-  Object.assign(state,newVillage(time,seed),{victories,rewards,losses:losses+1,seq});
+  const {victories,rewards,time,seed,losses,seq,log,truceUntil}=state;
+  Object.assign(state,newVillage(time,seed),{victories,rewards,losses:losses+1,seq,log,truceUntil});
   notify(state,'你的城鎮中心已被夷為平地，文明火種熄滅，領地退回黑暗時代！',state.losses);
+  logVillage(state,'siege',state.lastEvent.text);
 }
 export function advanceVillage(state,now=Date.now(),maxSteps=Infinity,payWages=null){
   const target=clockSeconds(now);
@@ -593,7 +644,9 @@ export function advanceVillage(state,now=Date.now(),maxSteps=Infinity,payWages=n
   state.impacts=[];
   const daily=()=>{
     newDay(state);
-    if(state.wageDebt&&payWages?.(state.wageDebt))state.wageDebt=0;
+    if(state.wageDebt&&payWages?.(state.wageDebt)){
+      logVillage(state,'wages','已發放 '+state.wageDebt+' 潮紋幣薪水。');state.wageDebt=0;
+    }
   };
   if(floor>state.time){state.nextRaid+=floor-state.time;state.time=floor;daily();}
   let paths=new Map(),attackPaths=new Map(),board,raidBoard,buildingSignature='';
@@ -615,9 +668,12 @@ export function advanceVillage(state,now=Date.now(),maxSteps=Infinity,payWages=n
     }
     workVillagers(state,board,paths);
     workQueues(state,board);
-    localArmy(state,board,paths);
-    fightRaid(state,raidBoard,attackPaths);
-    fightSiege(state);
+    const force=state.units.filter(u=>armyMember(u)&&u.hp>0);
+    const fed=consumeVillageRations(state,force.length);
+    localArmy(state,board,paths,fed);
+    fightRaid(state,raidBoard,attackPaths,fed);
+    fightSiege(state,fed);
+    for(const unit of force)recoverVillageTroop(unit,state.age,state.time,fed);
     if(!findCenter(state)?.hp||findCenter(state).hp<0){collapse(state);buildingSignature='';continue;}
     state.units=live(state.units);
     state.buildings=live(state.buildings);

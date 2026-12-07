@@ -265,6 +265,7 @@
       </section>
       <p id="loot-notice" class="loot-notice" role="status" hidden></p>
       <p id="territory-siege-hud" class="territory-siege-clock" role="status" hidden></p>
+      <p id="territory-beacon" popover="manual" role="alert" hidden></p>
       <p id="loot-full-warning" class="loot-full-warning" role="alert" hidden></p>
       <div id="rare-loot-flash" aria-hidden="true"></div>
       <div class="game-bottom">
@@ -536,6 +537,7 @@
           <span>石頭 <b id="village-stone">0</b></span>
         </div>
         <div class="village-metrics"><span id="village-population"></span><span id="village-arrival"></span></div>
+        <div class="village-metrics village-status"><span id="village-protection"></span><span id="village-morale"></span></div>
         <p id="village-siege-clock" class="territory-siege-clock" role="status" hidden></p>
       </header>
       <aside class="village-navigation" aria-label="戰場鏡頭">
@@ -560,6 +562,7 @@
           <button type="button" data-village-tab="train">募兵</button>
           <button type="button" data-village-tab="army">指揮</button>
           <button type="button" data-village-tab="war">攻城</button>
+          <button type="button" data-village-tab="log">領地日誌</button>
           <button type="button" data-village-tab="rewards">戰利品</button>
           <button type="button" data-village-tab="diplomacy">外交</button>
           <button type="button" data-village-tab="market">市場</button>
