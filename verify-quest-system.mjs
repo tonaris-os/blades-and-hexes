@@ -103,7 +103,13 @@ loot.recordBountyKill({id:'not-world',tier:MonsterTier.REGION_BOSS},'pantheon-20
 assert.equal(weekly().rows[0].ready,false);
 loot.recordBountyKill({id:'leviathan',tier:MonsterTier.WORLD_BOSS},'pantheon-200');
 assert.equal(weekly().rows[0].ready,true);
-assert.equal(loot.questAction('claim','weekly/world',week).status,'success');
+const mythicBefore=loot.countItem('mythic_shard');
+const worldReward=loot.questAction('claim','weekly/world',week);
+assert.equal(worldReward.status,'success');
+assert.equal(worldReward.reward.items.quest_gold_medal,1);
+assert.equal(worldReward.reward.items.quest_powder_cache,2);
+assert.equal(loot.countItem('mythic_shard'),mythicBefore);
+assert.ok(weekly().rows.every(quest=>!Object.hasOwn(quest.reward.items,'mythic_shard')));
 now=monday+day;
 assert.equal(loot.questAction('accept',patrol.key,initialDaily.current.daily.at).status,'expired');
 assert.equal(daily().rows[0].accepted,false);

@@ -86,7 +86,7 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
       for(const pet of engine.summons)pet.ready=begin+4200;
     }
     const counter=counterFor(skill);
-    const trialType={all:'dirge',wounds:'pool',mobility:'frostBreath'}[counter?.cleanse];
+    const trialType={all:counter?.emergency?'dirge':'breath',wounds:'pool',mobility:'frostBreath'}[counter?.cleanse];
     if(trialType)for(const effect of attackAfflictions(trialType))engine.afflict(effect,begin-16,hero,40);
     engine.update(begin,hero);
     const cast=isBasic?{spec:skill}:engine.cast(0,hero,begin);

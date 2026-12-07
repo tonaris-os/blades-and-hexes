@@ -10,6 +10,8 @@ import { worldMapId } from './map-world-regions.js';
 import { createLootStore,rollLoot } from './map-loot.js';
 import { SaveManager } from './map-save.js';
 import { createCombat } from './map-combat.js';
+import { shopOffers } from './map-shop.js';
+import { canonicalRespawnPoint } from './map-sanctuary.js';
 
 const layouts=new Map();
 function layoutAt(region){
@@ -141,7 +143,13 @@ assert.equal(loot.openSailorCache().id,'sea_chart');
 assert.equal(loot.awardCarriageEscort('qa-airship-1','airship'),'success');
 assert.equal(loot.countItem('enchant_weapon'),1);
 assert.ok(!rollLoot({rank:'normal',level:7},()=>0,east).some(item=>item.id==='return_scroll'));
-assert.ok(rollLoot({rank:'small',level:12},()=>0,east).some(item=>item.id==='return_scroll'));
+assert.ok(rollLoot({rank:'boss',tier:'MAP_BOSS',level:12},()=>0,east).some(item=>item.id==='return_scroll'));
+const sale=shopOffers({id:'merchant'},mainTown,'knight').find(offer=>offer.item.id==='return_scroll');
+assert.ok(sale?.unitPrice>0);
+const balance=loot.wallet;
+assert.equal(loot.purchase(sale,1),'success');
+assert.equal(loot.wallet,balance-sale.unitPrice);
+assert.equal(loot.countItem('return_scroll'),1);
 const channel=new ReturnChannel();
 for(const itemId of ['return_scroll','blink_scroll']){
   channel.start({key:'qa',itemId,region:east,damage:0,at:0});
@@ -150,6 +158,12 @@ for(const itemId of ['return_scroll','blink_scroll']){
   channel.start({key:'qa',itemId,region:east,damage:0,at:0});
   assert.equal(channel.poll({time:600,region:east,damage:1,living:true}).result,'interrupted');
 }
+channel.start({key:'retreat',itemId:'return_scroll',region:east,damage:0,at:0,sanctuary:true});
+assert.deepEqual(channel.poll({time:1500,region:east,damage:0,living:true}),
+  {result:'ready',key:'retreat',itemId:'return_scroll',sanctuary:true});
+const church=canonicalRespawnPoint({zoneId:europe},getRegion);
+assert.equal(church.zoneId,europe);
+assert.equal(layoutAt(getRegion(europe)).sanctuaryAt(church.x,church.y).name,church.churchName);
 session.bind(()=>({currentZoneId:relay.region.id,gridX:relay.region.spawn.x,gridY:relay.region.spawn.y}));
 session.dismissTutorial();
 assert.equal(saves.inspect(1).data.currentZoneId,relay.region.id);

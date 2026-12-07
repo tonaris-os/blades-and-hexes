@@ -97,3 +97,56 @@ const order=autoRotation([loadout[0],loadout[2],{...loadout[1],id:'locked'}],{
 assert.equal(order[0],1);
 assert.ok(!order.includes(2));
 console.log('Boss warning geometry, terrain and arena shelter, interrupt pre-emption and timing, enabled slots, burst window and persistent consent setting verified.');
+
+if(process.argv.includes('--browser')){
+  const {productionBrowser}=await import('./qa-production-browser.mjs');
+  const {browser,page,assets,origin,errors}=await productionBrowser({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  try{
+    await page.goto(origin);
+    const church=await page.evaluate(async assets=>{
+      const {SaveManager}=await import(assets+'map-save.js');
+      const {getRegion,regions}=await import(assets+'map-world.js');
+      const {worldMapId}=await import(assets+'map-world-regions.js');
+      const {createLayout}=await import(assets+'map-layout.js');
+      const {createBossRegistry,placeWorldBoss}=await import(assets+'map-bosses.js');
+      const {createMonsterPopulation}=await import(assets+'map-monsters.js');
+      const {sanctuarySite}=await import(assets+'map-sanctuary.js');
+      const {traceWalkable}=await import(assets+'map-path.js');
+      const zone=getRegion(worldMapId(12)),layout=createLayout(zone),population=createMonsterPopulation(zone,layout);
+      const ledger=createBossRegistry(localStorage,{worldRegions:regions});
+      const boss=placeWorldBoss(zone,layout,ledger.coreSlots(zone.id)[0],population.entry);
+      if(!boss)throw Error('Missing tier-3 boss for the retreat fixture.');
+      const positions=[];
+      for(let dy=-9;dy<=9;dy++)for(let dx=-9;dx<=9;dx++){
+        const x=boss.x+dx,y=boss.y+dy,distance=Math.hypot(dx,dy);
+        if(distance<7||distance>9||layout.getCell(x,y).blocked||layout.isSafeArea(x,y)||
+          !traceWalkable(layout,{x,y},boss)||population.entry.some(mob=>Math.hypot(mob.x-x,mob.y-y)<6))continue;
+        positions.push({x,y,distance});
+      }
+      const point=positions.sort((a,b)=>b.distance-a.distance)[0];
+      if(!point)throw Error('Missing safe approach for the retreat fixture.');
+      const church=sanctuarySite(getRegion(worldMapId(51))).respawnPoint;
+      const manager=new SaveManager(localStorage);
+      manager.create(1,'knight','撤退驗收');
+      const session=manager.open(1);
+      session.bind(()=>({currentZoneId:zone.id,gridX:point.x,gridY:point.y,currentHP:12,respawnPoint:church}));
+      session.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({bag:[
+        {id:'return_scroll',rarity:'common',level:1,quantity:1},
+      ]}));
+      session.storage.setItem('xuanchao-hunting-v1',JSON.stringify({range:'full',autoEngageBosses:true,potions:{hp:0,mp:0,weight:true}}));
+      session.dismissTutorial();
+      return church;
+    },assets);
+    await page.goto(origin+'/play/retreat#play-1');
+    await page.locator('#combat-auto').tap();
+    await page.locator('#return-channel').waitFor({state:'visible',timeout:5000});
+    await page.waitForFunction(name=>document.querySelector('#combat-log')?.textContent.includes(name),church.churchName,{timeout:10000});
+    assert.equal(await page.locator('#combat-auto').getAttribute('aria-pressed'),'false');
+    const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')));
+    assert.equal(saved.currentZoneId,church.zoneId);
+    assert.deepEqual([saved.gridX,saved.gridY],[church.x,church.y]);
+    assert.equal(saved.inventoryItems.some(item=>item.id==='return_scroll'),false);
+    assert.deepEqual(errors,[]);
+    console.log('Live low-HP boss retreat spent one scroll and landed at the bound church.');
+  }finally{await browser.close();}
+}

@@ -1066,7 +1066,7 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   landmarks = new Map(region.landmarks.map(mark => [sortedKey(mark.x, mark.y), mark]));
   byId('district').textContent = region.area??transportModes[region.transit?.kind]?.name??'';
   byId('region-name').textContent = region.name;
-  byId('region-detail').textContent=region.core?coreZoneLabel(region):region.design === 'valley' ? '河谷探索 · 石堤村' :
+  byId('region-detail').textContent=region.core?coreZoneLabel(region):region.design === 'valley' ? '河谷探索 · '+region.name :
     regionLabel(region) + ' · ' + region.width + ' × ' + region.height + ' 格';
   const exits = region.portals.map((portal, index) => new Option(portal.label ?? getRegion(portal.to).name, index));
   if (layout.waypoints?.length) {
@@ -1895,12 +1895,14 @@ function advanceReturnChannel(now){
   clearReturnChannel();
   if(result.result==='interrupted'){setStatus('受到攻擊，卷軸讀條中斷。');return;}
   const returning=result.itemId==='return_scroll';
-  const next=returning?mainTown:region, nextLayout=returning?createLayout(next):layout;
-  const landing=returning?mainTown.spawn:randomScrollLanding(region,layout,player,combat.units,Math.random,permitsSanctuary);
+  const church=result.sanctuary&&returning?resolveSanctuaryRespawn(respawnPoint,hardStats().alignment,getRegion,outlawRespawnPoint):null;
+  const next=returning?(church?getRegion(church.zoneId):mainTown):region;
+  const nextLayout=returning?createLayout(next):layout;
+  const landing=returning?(church??mainTown.spawn):randomScrollLanding(region,layout,player,combat.units,Math.random,permitsSanctuary);
   if(!landing||nextLayout.getCell(landing.x,landing.y).blocked){setStatus('找不到可傳送的落點。');return;}
   const status=loot.consumeTravelScroll(result.key,result.itemId);
   if(status!=='success'){setStatus(status==='storage'?'存檔失敗，卷軸未使用。':'背包中已無這張卷軸。');return;}
-  if(returning)transitTo(next,landing,nextLayout,'回城卷軸 · 已抵達潮汐港鎮');
+  if(returning)transitTo(next,landing,nextLayout,'回城卷軸 · 已抵達 '+(church?.churchName??next.name));
   else finishScrollMove(next,landing,nextLayout,'隨機瞬移卷軸 · 已移至新位置');
 }
 
@@ -3074,7 +3076,7 @@ function retreatFromHunt(reason){
   stopHunt();stopManualAttack();clearGroundAim();points=[];
   const scroll=loot.bag.find(stack=>lootItems[stack.id].travel==='return');
   if(!scroll){setStatus(reason+'，缺少回城卷軸，已停止掛機。');return;}
-  const error=useTravelScroll(lootStackKey(scroll),lootItems[scroll.id]);
+  const error=useTravelScroll(lootStackKey(scroll),lootItems[scroll.id],{sanctuary:reason==='首領戰危急'});
   setStatus(reason+' · '+(error||'已停止掛機，開始回城讀條。'));
 }
 
@@ -3535,7 +3537,7 @@ function finishScrollMove(next, at, nextLayout, message) {
   requestFrame();
 }
 
-function useTravelScroll(key,item){
+function useTravelScroll(key,item,{sanctuary=false}={}){
   if(carriage.active||region.transit&&!region.transit.layover)return '請先離開載具。';
   if(regionTransit||returnChannel.channel)return '傳送進行中。';
   if(item.travel==='rift')return '此卷軸是舊裂隙紀念物，可留存於背包。';
@@ -3546,7 +3548,7 @@ function useTravelScroll(key,item){
   if(!returning&&item.travel!=='blink')return '這張卷軸無法使用。';
   worldNavigation=null;pathJob=null;
   stopHunt();stopManualAttack();clearGroundAim();joystick.cancel();held.clear();points=[];step=destination=null;
-  returnChannel.start({key,itemId:item.id,region:region.id,damage:combat?.player.damageSerial,at:performance.now()});
+  returnChannel.start({key,itemId:item.id,region:region.id,damage:combat?.player.damageSerial,at:performance.now(),sanctuary:returning&&sanctuary});
   byId('travel-scroll-label').textContent=item.name+' · 讀條中';
   returnReadout.hidden=false;setStatus(item.name+' · 讀條中');requestFrame();return '';
 }

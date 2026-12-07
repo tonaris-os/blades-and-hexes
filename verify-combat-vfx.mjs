@@ -186,10 +186,11 @@ const highlights=new VFXManager();
 highlights.sync([action],[],[],190);
 assert.equal(highlights.contacts.size,1);
 const sparks=[];
-highlights.particles.each(339,entry=>{if(entry.start===340)sparks.push(entry);});
+highlights.particles.each(259,entry=>{if(entry.start===260)sparks.push(entry);});
 assert.equal(sparks.length,0);
-highlights.particles.each(340,entry=>{if(entry.start===340)sparks.push(entry);});
-assert.equal(sparks.length,14);
+highlights.sync([action],[],[],260);
+highlights.particles.each(260,entry=>{if(entry.start===260)sparks.push(entry);});
+assert.equal(sparks.length,8,'The second cut spawns impact sparks at contact');
 const samurai=getRole('samurai'), knight=getRole('knight');
 function getRole(id){return heroRoles.find(role=>role.id===id);}
 const echo=(role,id)=>({origin:action.origin,target:center,releaseAt:180,visualDestination:center,spec:{id,advance:2}});

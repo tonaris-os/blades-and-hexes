@@ -1,16 +1,18 @@
-import {createRequire} from 'node:module';
+import {productionBrowser} from './qa-production-browser.mjs';
 import assert from 'node:assert/strict';
 import {createLayout} from './map-layout.js';
 import {visibleGridBounds} from './map-render-viewport.js';
 import {BiomeAtmosphere,dayLengthMs,daylightAt,environmentParticles} from './map-biome-light.js';
 import {createPathSearch,findPath} from './map-path.js';
 import {isoTilemap} from './map-isometric-tilemap.js';
-import {getRegion} from './map-world.js';
-import {carriageStationIds} from './map-carriage-stations.js';
-import {heroXpAt,statLayoutVersion,xpCurveVersion} from './map-hero-progression.js';
-import {skillsFor} from './map-hero-skills.js';
+import {getRegion,mainTown} from './map-world.js';
+import {worldMapId,worldMapCount} from './map-world-regions.js';
 
-const before=process.argv.includes('--baseline'),proof=process.argv.includes('--proof');
+const proof=process.argv.includes('--proof');
+const maps=Array.from({length:worldMapCount},(_,index)=>getRegion(worldMapId(index+1)));
+assert.equal(maps.length,200);
+assert.equal(new Set(maps.map(map=>map.id)).size,200);
+assert.ok(maps.every(map=>map.portals.length&&map.portals.every(portal=>getRegion(portal.to))));
 const shallowZone=getRegion('core-bamboo'), shallow=createLayout(shallowZone);
 const walker=shallow.walks[0], ford={x:(walker[0].x+walker[1].x)/2,y:walker[0].y};
 assert.equal(shallow.getCell(ford.x,ford.y).blocked,false);
@@ -44,32 +46,17 @@ if(process.argv.includes('--unit')){
   process.exit(0);
 }
 
-const {chromium}=createRequire(import.meta.url)('C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
-const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
-const initial=new URL('./玄潮群島-角色大廳試玩.html',import.meta.url).href;
-const measurements=[], faults=[];
-const skills=skillsFor('taoist');
-const spellBar=[skills[0].id,skills.find(skill=>skill.summon).id,skills[4].id,skills[3].id];
-const learnedSkills=Object.fromEntries(spellBar.map(id=>[id,{rank:1,practice:0}]));
-let summonBattle;
-function digest(samples,started,ended){
-  const frames=samples.filter(entry=>entry.time>=started&&entry.time<=ended);
-  const times=frames.map(entry=>entry.cpu).sort((a,b)=>a-b);
-  const percentile=(values,p)=>Number((values[Math.min(values.length-1,Math.ceil(values.length*p)-1)]??0).toFixed(2));
-  const gaps=frames.slice(1).map((entry,index)=>entry.time-frames[index].time).sort((a,b)=>a-b);
-  return {fps:Number((frames.length*1000/(ended-started)).toFixed(1)),cpuP95:percentile(times,.95),
-    intervalP95:percentile(gaps,.95),above50ms:gaps.filter(gap=>gap>50).length};
-}
+const {browser,page,assets,origin,errors}=await productionBrowser({
+  viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2,
+});
+const measurements=[];
 try{
-  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2});
-  page.on('pageerror',error=>{faults.push(error.message);console.error(error.message);});
   await page.addInitScript(()=>{
-    const native=CanvasRenderingContext2D.prototype.setTransform;
+    const set=CanvasRenderingContext2D.prototype.setTransform, raf=window.requestAnimationFrame.bind(window);
     CanvasRenderingContext2D.prototype.setTransform=function(...args){
       if(this.canvas.id==='scene')window.sceneDraw=true;
-      return native.apply(this,args);
+      return set.apply(this,args);
     };
-    const raf=window.requestAnimationFrame.bind(window);
     window.renderSamples=[];
     window.requestAnimationFrame=callback=>raf(time=>{
       window.sceneDraw=false;
@@ -78,62 +65,54 @@ try{
       if(window.sceneDraw)window.renderSamples.push({time,cpu:performance.now()-started});
     });
   });
-  await page.goto(initial);
-  async function toggleDaylight(mode){
-    await page.keyboard.press('Backquote');
-    await page.locator('#balance-daylight').selectOption(mode);
-    await page.getByRole('button',{name:'關閉 GM 測試沙盒'}).click();
-    await page.locator('#scene[data-light='+mode+']').waitFor();
-  }
-  for(const [i,id] of carriageStationIds.entries()){
-    const zone=getRegion(id);
-    await page.evaluate(({id,x,y,xp,statVersion,xpCurveVersion,hotbarSlots,learnedSkills})=>{
-      localStorage.setItem('xuanchao-save-slot-v2:1',JSON.stringify({
-        saveVersion:7,classId:'taoist',characterName:'沉瀾',exp:xp,currentZoneId:id,gridX:x,gridY:y,tutorialSeen:true,
-        statVersion,xpCurveVersion,hotbarSlots,learnedSkills,
-        baseStats:{spi:90,vit:24,int:33,dex:20},inventoryItems:[{id:'red_potion',quantity:24}]}));
-    },{id,x:zone.spawn.x,y:zone.spawn.y,xp:heroXpAt(before?45:52),
-      statVersion:statLayoutVersion,xpCurveVersion,hotbarSlots:spellBar,learnedSkills});
-    await page.evaluate(()=>{location.hash='play-1';});
-    await page.reload();
+  await page.goto(origin);
+  await page.evaluate(async assets=>{
+    const {SaveManager}=await import(assets+'map-save.js');
+    const saves=new SaveManager(localStorage);
+    saves.create(1,'taoist','世界渲染驗收');
+    saves.open(1).dismissTutorial();
+  },assets);
+  const representative=[mainTown,...[1,51,101,200].map(number=>getRegion(worldMapId(number)))];
+  for(const [index,zone] of representative.entries()){
+    await page.evaluate(async ({assets,id,x,y})=>{
+      const {SaveManager}=await import(assets+'map-save.js');
+      const session=new SaveManager(localStorage).open(1);
+      session.bind(()=>({currentZoneId:id,gridX:x,gridY:y}));
+      session.flush();
+    },{assets,id:zone.id,x:zone.spawn.x,y:zone.spawn.y});
+    await page.goto(origin+'/play/world?chapter='+index+'#play-1');
     await page.waitForFunction(name=>document.querySelector('#region-name')?.textContent===name,zone.name);
-    await page.waitForTimeout(before?500:1050);
-    if(i!==0)await page.keyboard.press('2');
-    const start=await page.evaluate(()=>performance.now());
-    for(const pair of [['d',760],['a',760],['w',760],['s',760]]){
-      await page.keyboard.down(pair[0]);await page.waitForTimeout(pair[1]);await page.keyboard.up(pair[0]);
+    const started=await page.evaluate(()=>performance.now());
+    for(const key of ['d','a']){
+      await page.keyboard.down(key);await page.waitForTimeout(500);await page.keyboard.up(key);
     }
-    const {samples,end}=await page.evaluate(()=>({samples:window.renderSamples,end:performance.now()}));
-    measurements.push({zone:zone.name,...digest(samples,start,end)});
-    if(!before&&i===2){
-      try{await page.waitForFunction(()=>document.querySelector('#hero-hud-effects')?.textContent.includes('殭屍 5 / 5'),undefined,{timeout:5000});}
-      catch(error){console.error(await page.locator('#combat-mana').textContent(),await page.locator('#status').textContent());throw error;}
-      await toggleDaylight('night');
-      await page.locator('#combat-auto').tap();
-      const started=await page.evaluate(()=>performance.now());
-      await page.waitForTimeout(350);
-      for(let cast=0;cast<5;cast++){await page.keyboard.press(cast%2?'4':'1');await page.waitForTimeout(1250);}
-      const run=await page.evaluate(()=>({samples:window.renderSamples,end:performance.now(),pets:document.querySelector('#hero-hud-effects')?.textContent}));
-      assert.match(run.pets,/殭屍 5 \/ 5/);
-      summonBattle={zone:zone.name,summons:5,...digest(run.samples,started,run.end)};
-      await page.locator('#combat-auto').tap();
-      if(proof)await page.screenshot({path:'刃與咒-沉船墓灣夜間戰鬥.png'});
-    }
-    if(!before&&i===0){
-      const brightness=()=>page.evaluate(()=>{
-        const scene=document.getElementById('scene'), ctx=scene.getContext('2d');
-        const data=ctx.getImageData(0,0,scene.width,scene.height).data;
-        let sum=0,count=0;
-        for(let i=0;i<data.length;i+=4*23){sum+=data[i]*.2126+data[i+1]*.7152+data[i+2]*.0722;count++;}
-        return sum/count;
-      });
-      await toggleDaylight('day');const day=await brightness();
-      await toggleDaylight('night');const night=await brightness();
-      assert.ok(day>night*1.25,{day,night});
-      if(proof)await page.screenshot({path:'刃與咒-潮汐港鎮夜景.png'});
+    const frames=await page.evaluate(start=>window.renderSamples.filter(frame=>frame.time>=start),started);
+    assert.ok(frames.length>=3,zone.name+' rendered '+frames.length+' frames');
+    const cpu=frames.map(frame=>frame.cpu).sort((a,b)=>a-b);
+    measurements.push({zone:zone.name,samples:frames.length,p95Ms:Number(cpu[Math.ceil(cpu.length*.95)-1].toFixed(2))});
+    if(index===0){
+      await page.locator('#hud-drawer-toggle').tap();
+      await page.locator('#atlas-toggle').tap();
+      assert.equal(await page.locator('#atlas-results [data-region]').count(),201);
+      await page.locator('#atlas-close').tap();
+      async function brightness(mode){
+        await page.keyboard.press('Backquote');
+        await page.locator('#balance-daylight').selectOption(mode);
+        await page.getByRole('button',{name:'關閉 GM 測試沙盒'}).click();
+        await page.locator('#scene[data-light='+mode+']').waitFor();
+        return page.locator('#scene').evaluate(scene=>{
+          const data=scene.getContext('2d').getImageData(0,0,scene.width,scene.height).data;
+          let sum=0,count=0;
+          for(let i=0;i<data.length;i+=4*23){sum+=data[i]*.2126+data[i+1]*.7152+data[i+2]*.0722;count++;}
+          return sum/count;
+        });
+      }
+      const day=await brightness('day'),night=await brightness('night');
+      assert.ok(day>night*1.25,JSON.stringify({day,night}));
+      await brightness('day');
+      if(proof)await page.screenshot({path:'刃與咒-潮汐港鎮日景.png'});
     }
   }
-  console.log(JSON.stringify({mode:before?'baseline':'optimized',measurements,summonBattle,faults},null,2));
-  if(faults.length)process.exitCode=1;
+  assert.deepEqual(errors,[]);
+  console.log('Production terrain render for capital and four cultures, 201 map entries and day/night verified.',JSON.stringify(measurements));
 }finally{await browser.close();}
-

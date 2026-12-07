@@ -1184,15 +1184,16 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
           else{
             const stack=draft.bag.find(entry=>lootStackKey(entry)===lootStackKey(picked));
             const merges=stack&&!picked.uid;
-            if(draft.bag.length>=slotCap&&!(salvage&&merges)){full=true;remaining.push(item);continue;}
+            if(!merges&&draft.bag.length>=slotCap){full=true;remaining.push(item);continue;}
             if(merges&&stack.quantity>maxCoinBalance-picked.quantity){remaining.push(item);continue;}
+            if(salvage&&itemWeight(picked.id)*picked.quantity>room+1e-9){remaining.push(item);continue;}
             if(merges)stack.quantity+=picked.quantity;
             else if(!stack)draft.bag.push(picked);
           }
           collected.push(picked);
           flights.push({x:drop.x,y:drop.y,rarity:item.rarity});
           if(quantity<item.quantity)remaining.push({...item,quantity:item.quantity-quantity});
-          if(!salvage)room=Math.max(0,room-weight*quantity);
+          room=Math.max(0,room-itemWeight(picked.id)*picked.quantity);
         }
         return remaining.length?[{...drop,items:remaining}]:[];
       });

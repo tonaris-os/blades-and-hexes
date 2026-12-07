@@ -481,7 +481,7 @@ try{
     window.powerSavingFrames=0;
     const transform=CanvasRenderingContext2D.prototype.setTransform;
     CanvasRenderingContext2D.prototype.setTransform=function(...args){
-      if(this.canvas.id==='scene')window.powerSavingFrames++;
+      if(this.canvas.id==='scene'&&!document.getElementById('power-idle').hidden)window.powerSavingFrames++;
       return transform.apply(this,args);
     };
   });
@@ -489,7 +489,7 @@ try{
   await portrait.locator('#power-idle').waitFor({state:'visible'});
   await portrait.waitForFunction(()=>document.querySelector('#power-idle-stats').textContent.includes('00:00:01'));
   const powerFrames=await portrait.evaluate(()=>window.powerSavingFrames);
-  assert.ok(powerFrames>=7&&powerFrames<=24,'Idle render count '+powerFrames+' at one second');
+  assert.ok(powerFrames>=7&&powerFrames<=17,'Idle render count '+powerFrames+' at one second');
   assert.match(await portrait.locator('#power-idle-stats').textContent(),/經驗 \+\d+.*潮紋幣 \+\d+/u);
   const slider=await portrait.locator('#power-idle-unlock').boundingBox();
   await gesture({x:slider.x+9,y:slider.y+slider.height/2},{x:slider.x+slider.width-3,y:slider.y+slider.height/2});

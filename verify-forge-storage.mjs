@@ -110,8 +110,11 @@ assert.equal(foundry.wallet,1000-recipe.fee);
 assert.equal(foundry.bag.length,1);
 assert.equal(foundry.forgeEquipment(recipe.item.id,1).status,'materials');
 land.age=3;
+const townCenter=land.buildings.find(b=>b.kind==='center');
 for(let level=2;level<=5;level++){
-  assert.equal(villageOrder(land,{type:'reinforce',id:land.buildings.find(b=>b.kind==='center').id}),'success');
+  assert.equal(villageOrder(land,{type:'reinforce',id:3}),'locked');
+  assert.equal(villageOrder(land,{type:'reinforce',id:townCenter.id}),'success');
+  assert.equal(townCenter.level,level);
   assert.equal(villageOrder(land,{type:'reinforce',id:3}),'success');
   assert.equal(workshop.level,level);
 }
@@ -161,6 +164,15 @@ assert.ok(withPowder.countItem('enchant_dust')>1);
 assert.equal(withPowder.ground(field).length,0);
 assert.equal(withCappedPowder.collect(field,point).items.length,0);
 assert.equal(withCappedPowder.ground(field)[0].items.length,2);
+const potionStorage=memory();
+potionStorage.setItem(lootKey,JSON.stringify({bag:[...Array.from({length:24},equipment),stack('red_potion',2)],
+  ground:[drop('merge',12,[stack('red_potion',3),stack('blue_potion',2)])]}));
+const merge=createLootStore(potionStorage,{now:clock});
+const collected=merge.collect(field,point);
+assert.equal(merge.bagSlots.used,25);
+assert.equal(merge.countItem('red_potion'),5);
+assert.equal(collected.full,true);
+assert.deepEqual(merge.ground(field).flatMap(row=>row.items),[stack('blue_potion',2)]);
 wall=t0+60_000;assert.equal(receiver.ground(field).length,0);
 assert.equal(normalizeLootSave(JSON.parse(world.getItem(lootKey)),wall).ground.length,0);
 assert.ok(!receiver.bag.some(item=>lootStackKey(item)===lootStackKey(excluded)));

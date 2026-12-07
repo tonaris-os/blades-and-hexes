@@ -154,9 +154,9 @@ export class ZoneManager {
 
 export class ReturnChannel {
   channel=null;
-  start({key,itemId,region,damage,at}){
+  start({key,itemId,region,damage,at,sanctuary=false}){
     if(this.channel)return false;
-    this.channel={key,itemId,region,damage,at,ends:at+scrollChannelMs};
+    this.channel={key,itemId,region,damage,at,sanctuary,ends:at+scrollChannelMs};
     return true;
   }
   cancel(){this.channel=null;}
@@ -168,6 +168,6 @@ export class ReturnChannel {
       this.cancel();return {result:'interrupted'};
     }
     if(time<cast.ends)return null;
-    this.cancel();return {result:'ready',key:cast.key,...(cast.itemId?{itemId:cast.itemId}:{})};
+    this.cancel();return {result:'ready',key:cast.key,...(cast.itemId?{itemId:cast.itemId}:{}),...(cast.sanctuary?{sanctuary:true}:{})};
   }
 }

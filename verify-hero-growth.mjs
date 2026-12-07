@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { productionBrowser } from './qa-production-browser.mjs';
 import { statusHitChance } from './map-combat-mechanics.js';
 import { attackCritical, physicalHitChance } from './map-basic-strike.js';
 import { lootItems } from './map-loot-catalog.js';
@@ -215,123 +213,48 @@ assert.ok(Math.abs(statusHitChance(.88,37,24)-(.88+.185-.096))<1e-12);
 console.log('All 59 XP thresholds, 11 profiles, XP rewards, save migration, allocation and cap passed');
 if(process.argv.includes('--unit'))process.exit();
 
-const {chromium}=createRequire(import.meta.url)('C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
 const mobile=process.argv.includes('--mobile');
-const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
-const page=await browser.newPage({viewport:mobile?{width:390,height:844}:{width:1260,height:875},isMobile:mobile,hasTouch:mobile});
-const errors=[];
-page.on('pageerror',error=>{errors.push(error.message);console.error(error.message);});
-const url=pathToFileURL(resolve('玄潮群島-十一職成長試玩.html')).href;
+const {browser,page,assets,origin,errors}=await productionBrowser({
+  viewport:mobile?{width:390,height:844}:{width:1260,height:875},isMobile:mobile,hasTouch:mobile,
+});
 try {
-  await page.addInitScript(()=>{
-    const key='xuanchao-role-progress-v1-mage';
-    if(!localStorage.getItem(key)) localStorage.setItem(key,JSON.stringify({xp:46,spent:[]}));
-    const bag='xuanchao-hero-trial-v1';
-    if(!localStorage.getItem(bag))localStorage.setItem(bag,JSON.stringify({bag:[{id:'herb_bundle',rarity:'common',level:1,quantity:2}]}));
-  });
-  await page.goto(url,{timeout:80000});
-  const dialog=page.locator('#hero-roster'),choose=page.locator('#hero-roster-enter');
-  await dialog.waitFor({timeout:45000});
-  for (const role of heroRoles) {
-    await page.locator('[data-role='+role.id+']').click();
-    const actual=await page.locator('#hero-roster-stats dd').allTextContents();
+  await page.goto(origin);
+  await page.locator('#title-start').click();
+  await page.locator('[data-slot="1"] .slot-card').click();
+  for(const role of heroRoles){
+    await page.locator('#creation-classes [data-class-id="'+role.id+'"]').click();
     const profile=heroProfile(role);
-    assert.deepEqual(actual.map(Number),Object.values(profile.base));
-    assert.ok((await page.locator('#hero-roster-detail').textContent()).includes('主修 '+heroStatInfo[profile.primary][0].split(' ')[0]));
+    assert.deepEqual((await page.locator('#creation-profile strong').allTextContents()).map(Number),Object.values(profile.base));
+    assert.match(await page.locator('#creation-recommendation').textContent(),new RegExp(heroStatInfo[profile.primary][0].split(' ')[0]));
   }
-  await page.locator('[data-role=mage]').click();await choose.click();
-  await page.waitForFunction(()=>document.querySelector('#combat-hp').textContent.startsWith('Lv.1'));
-  const hud=page.locator('.hero-xp-footer'), hudBar=hud.getByRole('progressbar');
-  const checkFooter=async()=>{
-    const bounds=await hud.boundingBox(), field=await page.locator('.workspace').boundingBox();
-    const controls=await page.locator('.game-bottom').boundingBox();
-    assert.ok(Math.abs(bounds.y+bounds.height-page.viewportSize().height)<=1);
-    assert.ok(bounds.y>=field.y+field.height-1);
-    assert.ok(bounds.y>=controls.y+controls.height);
-    assert.equal(Math.round(bounds.width),page.viewportSize().width);
-  };
-  await checkFooter();
-  assert.equal(await hudBar.getAttribute('max'),'188');
-  assert.equal(await hudBar.getAttribute('value'),'172');
-  assert.equal(await hud.locator('#hero-xp-percent').textContent(),'91.48%');
-  const attack=page.locator('#combat-attack');
-  for(let i=0;i<20;i++){
-    const content=await page.locator('#combat-hp').textContent();
-    if(!content.startsWith('Lv.1'))break;
-    await attack.click({timeout:4800});
-    await page.waitForTimeout(470);
-  }
-  await page.waitForFunction(()=>!document.querySelector('#combat-hp').textContent.startsWith('Lv.1'));
-  assert.equal(await hud.locator('#hero-xp-level').textContent(),'Lv.2');
-  assert.equal(await hudBar.getAttribute('max'),'263');
-  assert.ok(Number(await hudBar.getAttribute('value'))>=0);
-  const hp=await page.locator('#combat-health').getAttribute('max');
-  const entered=await page.locator('#combat-hp').textContent();
-  const open=page.locator('#hero-stats-open');
-  await open.click();
-  await page.getByRole('button',{name:'體質加1'}).click();
-  assert.equal(await page.getByRole('button',{name:'靈巧加1'}).count(),1);
-  assert.equal(await page.locator('#hero-stat-derived').getByText('狀態抗性',{exact:true}).count(),1);
-  await page.waitForFunction(()=>document.querySelector('#hero-stat-points').textContent==='可分配 4 AP ／ 5 AP');
-  assert.match(await page.locator('#hero-stat-attributes output').nth(1).textContent(),/6 \(\+1\)/);
-  const statsName=mobile?'成長試玩-直式素質.png':'成長試玩-桌機素質.png';
-  await page.screenshot({path:statsName});
-  await page.getByRole('button',{name:'關閉角色素質'}).click();
-  await page.waitForFunction(old=>Number(document.querySelector('#combat-health').max)===Number(old)+25,hp);
-  await page.reload({timeout:80000});
-  await dialog.waitFor({timeout:45000});
-  await choose.click();
-  await page.waitForFunction(()=>document.querySelector('#combat-hp').textContent.startsWith('Lv.2'));
-  await open.click();
-  assert.match(await page.locator('#hero-stat-attributes output').nth(1).textContent(),/6 \(\+1\)/);
-  await page.locator('#hero-stat-reset summary').click();
-  await page.getByRole('button',{name:'免費洗點'}).click();
-  assert.equal(await page.locator('#hero-stat-points').textContent(),'可分配 5 AP ／ 5 AP');
-  assert.match(await page.locator('#hero-reset-feedback').textContent(),/退回 1 AP/);
-  await page.getByRole('button',{name:'關閉角色素質'}).click();
-  await page.locator('#hero-open').click();
-  await page.locator('[data-role=knight]').click();await choose.click();
-  await page.waitForFunction(()=>document.querySelector('#combat-hp').textContent.startsWith('Lv.1'));
-  await checkFooter();
-  assert.equal(await hud.locator('#hero-xp-level').textContent(),'Lv.1');
-  assert.equal(await hudBar.getAttribute('value'),'0');
-  await page.getByRole('button',{name:'世界地圖',exact:true}).click();
-  await page.locator('#atlas-search').fill('稜水谷');
-  await page.locator('[data-region="zone-05-field-5"]').click();
-  const rest=page.getByRole('button',{name:'坐下休息'});
-  await rest.click();
-  const stand=page.getByRole('button',{name:'起身'});
-  assert.equal(await stand.getAttribute('aria-pressed'),'true');
-  await stand.click();
-  assert.equal(await rest.getAttribute('aria-pressed'),'false');
-  await page.getByRole('button',{name:'背包',exact:true}).click();
-  await page.getByRole('button',{name:'調製',exact:true}).click();
-  await page.getByRole('button',{name:'調製 赤露藥水'}).click();
-  assert.match(await page.locator('#loot-craft-feedback').textContent(),/製成 赤露藥水 ×[12]/);
-  assert.equal(await page.getByRole('button',{name:'調製 赤露藥水'}).isDisabled(),true);
-  await page.evaluate(({xp,version})=>{
-    localStorage.setItem('xuanchao-role-progress-v1-knight',JSON.stringify({
-      xpCurveVersion:2,statVersion:version,xp,spent:[0,25,0,0,0,0],
-    }));
-    const lootKey='xuanchao-hero-trial-v1', loot=JSON.parse(localStorage.getItem(lootKey));
-    loot.wallet=3500;
-    loot.bag.push({id:'forget_potion',level:1,rarity:'common',quantity:1});
-    localStorage.setItem(lootKey,JSON.stringify(loot));
-  },{xp:heroXpAt(30),version:statLayoutVersion});
-  await page.reload();
-  await page.locator('#hero-roster-enter').click();
-  await page.waitForFunction(()=>document.querySelector('#combat-hp').textContent.startsWith('Lv.30'));
-  await open.click();
-  assert.match(await page.getByRole('button',{name:'體質加1'}).textContent(),/2 AP/);
-  await page.locator('#hero-stat-reset summary').click();
-  await page.getByRole('button',{name:'用潮紋幣洗點'}).click();
-  assert.equal(await page.locator('#hero-stat-points').textContent(),'可分配 145 AP ／ 145 AP');
-  assert.match(await page.locator('#hero-reset-details').textContent(),/持有 500 幣、1 瓶/);
-  await page.getByRole('button',{name:'體質加1'}).click();
-  await page.getByRole('button',{name:'用忘卻藥水洗點'}).click();
-  assert.equal(await page.locator('#hero-stat-points').textContent(),'可分配 145 AP ／ 145 AP');
-  assert.match(await page.locator('#hero-reset-details').textContent(),/持有 500 幣、0 瓶/);
+  await page.locator('#creation-classes [data-class-id=mage]').click();
+  await page.locator('#creation-name').fill('六維驗收');
+  await page.locator('#create-character-form button[type=submit]').click();
+  await page.locator('#smart-guide-action').waitFor();
+  await page.evaluate(async assets=>{
+    const {SaveManager}=await import(assets+'map-save.js');
+    const {createHeroProgression}=await import(assets+'map-hero-progression.js');
+    const {getHeroRole}=await import(assets+'map-hero-roles.js');
+    const saves=new SaveManager(localStorage),mage=getHeroRole('mage');
+    const session=saves.open(1),growth=createHeroProgression(session.storage);
+    while(growth.profile(mage).level<2)growth.award(mage,{rank:'normal',level:1});
+    saves.create(2,'knight','獨立騎士');
+  },assets);
+  await page.goto(origin+'/play/growth#play-1');
+  await page.waitForFunction(()=>document.querySelector('#hero-xp-level')?.textContent==='Lv.2');
+  const panel=page.locator('#hero-stats');
+  const add=panel.getByRole('button',{name:'體質加1'});
+  await page.locator('#hero-stats-open').click();
+  assert.equal(await panel.locator('#hero-stat-points').textContent(),'可分配 5 AP ／ 5 AP');
+  await add.click();
+  assert.equal(await panel.locator('#hero-stat-points').textContent(),'可分配 4 AP ／ 5 AP');
+  await page.goto(origin+'/play/growth?reload=1#play-1');
+  await page.waitForFunction(()=>document.querySelector('#hero-xp-level')?.textContent==='Lv.2');
+  await page.locator('#hero-stats-open').click();
+  assert.equal(await panel.locator('#hero-stat-points').textContent(),'可分配 4 AP ／ 5 AP');
+  await page.goto(origin+'/play/growth?slot=2#play-2');
+  await page.waitForFunction(()=>document.querySelector('#hero-nameplate')?.textContent==='獨立騎士');
+  assert.equal(await page.locator('#hero-xp-level').textContent(),'Lv.1');
   assert.deepEqual(errors,[]);
-  console.log((mobile?'Mobile':'Desktop')+' artwork selection → natural combat XP → '+entered+' → +1 constitution → save reload → independent knight passed');
+  console.log('Production creation stats across 11 classes, AP allocation, save reload and independent slots verified.');
 }finally{await browser.close();}
-

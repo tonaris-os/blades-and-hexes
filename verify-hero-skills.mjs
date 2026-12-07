@@ -210,8 +210,9 @@ assert.ok(strongRitual.engine.summons[0].maxHp>weakRitual.engine.summons[0].maxH
   const venom=hex.cast(0,hero,100);
   hex.update(100+venom.spec.windup,hero);
   assert.equal(hex.status(target,'poison',700),1);
-  const weaker=ninja.cast(0,hero,740);
-  ninja.update(740+weaker.spec.windup,hero);
+  assert.ok(ninja.cast(0,hero,740).spec);
+  const arrival=ninja.visuals.at(-1).release+ninja.visuals.at(-1).flight;
+  ninja.update(arrival,hero);
   const active=ninja.supportMarks(target,1300).filter(([type])=>type==='poison');
   assert.equal(active.length,1);
   assert.equal(active[0][1].skillId,venom.spec.id);
@@ -228,7 +229,10 @@ assert.ok(strongRitual.engine.summons[0].maxHp>weakRitual.engine.summons[0].maxH
   mob.x=30;
   const trap=alch.engine.cast(7,hero,100);
   assert.ok(trap.spec.trapDuration);
-  const release=100+trap.spec.windup;
+  const projectile=alch.engine.visuals.at(-1);
+  const release=projectile.release+projectile.flight;
+  alch.engine.update(release-1,hero);
+  assert.equal(alch.engine.armedTraps,0);
   alch.engine.update(release,hero);
   assert.equal(alch.engine.armedTraps,1);
   assert.ok(alch.engine.strain>0);
@@ -264,8 +268,9 @@ assert.ok(strongRitual.engine.summons[0].maxHp>weakRitual.engine.summons[0].maxH
       accuracyBonus:dex*.008,attributes:{dex}}});
     const mob=h.monsters[0];
     Object.assign(mob,{rank:'elite',level:27});
-    const cast=h.engine.cast(0,hero,100);
-    h.engine.update(100+cast.spec.windup,hero);
+    assert.ok(h.engine.cast(0,hero,100).spec);
+    const {release,flight}=h.engine.visuals.at(-1);
+    h.engine.update(release+flight,hero);
     return h.hits.length;
   }
   assert.equal(arc(10),0);
