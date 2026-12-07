@@ -73,13 +73,13 @@ const contact={confirmed:true,role:'greatsword',strikeType:'blade',amount:50,tim
 const mob={name:'潮間野豬',rank:'normal'};
 const boss={name:'深海骸骨巨龍・奧西里斯',tier:MonsterTier.WORLD_BOSS};
 const undead={name:'白毛殭屍',element:'亡靈'};
-const rock=ZoneSpawnRegistry['core-lava'].normal[1];
-assert.equal(impactMaterial(ZoneSpawnRegistry['core-abyss'].elite),'flesh');
-assert.equal(impactMaterial(ZoneSpawnRegistry['core-bamboo'][MonsterTier.REGION_BOSS]),'flesh');
+const monsters=Object.values(ZoneSpawnRegistry).flatMap(zone=>zone.normal);
+const rock=monsters.find(species=>species.name==='石像鬼守衛');
+assert.equal(impactMaterial(monsters.find(species=>species.name==='深淵觸手邪靈')),'flesh');
+assert.equal(impactMaterial(monsters.find(species=>species.name==='山魈彘妖')),'flesh');
 assert.equal(impactMaterial(boss),'undead');
 assert.equal(impactMaterial(undead),'undead');
-for(const material of [...ZoneSpawnRegistry['core-lava'].normal,ZoneSpawnRegistry['core-lava'][MonsterTier.MAP_BOSS]])
-  assert.equal(impactMaterial(material),'mineral');
+for(const material of monsters.filter(species=>species.impactMaterial==='mineral'))assert.equal(impactMaterial(material),'mineral');
 for(const strikeType of ['blade','iai','shield','hammer','twin'])assert.ok(isMeleeWeaponImpact({...contact,strikeType}));
 for(const invalid of [{confirmed:false},{actualAmount:0},{amount:'未命中'},{condition:'bleed'},{magic:true},
   {style:'hammerReturn',strikeType:'hammer'},{style:'boomerang',strikeType:'shield'},{strikeType:'point'},

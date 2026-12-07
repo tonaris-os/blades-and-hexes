@@ -3,6 +3,7 @@ const hour=3_600_000, minute=60_000;
 export const vitalityCap=120;
 export const vitalityBonus=.30;
 export const penitence=Object.freeze({cost:1500,alignment:2500});
+export const pantheonPrayer=Object.freeze({vitality:20,cooldown:24*hour});
 export const trainingPityLimit=40;
 
 export function cleanAlignment(value){
@@ -38,6 +39,7 @@ export function cleanHardRules(input,now){
     vitality:integer(input?.vitality,0,vitalityCap,vitalityCap),
     vitalityAt:stamp(input?.vitalityAt),
     dailyVitalityAt:stamp(input?.dailyVitalityAt),
+    pantheonPrayerAt:integer(input?.pantheonPrayerAt,0,now,0),
     restMs:integer(input?.restMs,0,5*minute-1,0),
     resting:input?.resting===true,
     offlineAt:stamp(input?.offlineAt),

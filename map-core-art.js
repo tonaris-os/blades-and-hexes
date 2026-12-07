@@ -5,7 +5,9 @@ import { lootItems } from './map-loot-catalog.js';
 const stroke=(c,points,color,width)=>path(c,points,color,width);
 const poly=(c,points,color,border='#181d19')=>path(c,points,border,1,color);
 
-const propSizes={'core-research-lab':{width:125,height:95,cut:51},'core-shrine':{width:124,height:94,cut:56},'core-bamboo':{width:70,height:82,cut:41},
+const propSizes={'core-research-lab':{width:125,height:95,cut:51},'core-shrine':{width:124,height:94,cut:56},
+  'core-pantheon-altar':{width:78,height:64,cut:37},'core-torii':{width:100,height:80,cut:48},
+  'core-pyramid':{width:122,height:88,cut:55},'core-megalith':{width:50,height:70,cut:35},'core-bamboo':{width:70,height:82,cut:41},
   'core-chain':{width:37,height:84,cut:47},'core-wreck':{width:75,height:63,cut:35}};
 export function corePropSize(prop){return propSizes[prop];}
 
@@ -40,6 +42,38 @@ export function paintCoreProp(c,prop,x,y,seed,time,lights=true){
         }
       }
     }
+  }else if(prop==='core-torii'){
+    for(const x of [-29,29]){
+      poly(c,[[x-5,-1],[x-5,-55],[x+4,-55],[x+4,-4]],'#8c4336');
+      stroke(c,[[x-2,-51],[x-2,-6]],'#c16f54',1.8);
+      stroke(c,[[x-5,-4],[x+4,-5]],'#302d33',5);
+    }
+    poly(c,[[-46,-68],[-31,-61],[32,-61],[46,-67],[42,-56],[-41,-55]],'#483139');
+    poly(c,[[-39,-50],[39,-50],[37,-44],[-37,-45]],'#a35440');
+    poly(c,[[-5,-55],[6,-55],[6,-43],[-5,-43]],'#d6a25b');
+  }else if(prop==='core-megalith'){
+    poly(c,[[-20,-3],[-17,-46],[-10,-63],[9,-61],[19,-48],[17,-9],[5,5]],'#6d706b');
+    poly(c,[[5,5],[17,-9],[19,-48],[9,-61],[2,-53]],'#41484a');
+    stroke(c,[[-11,-47],[-7,-42],[-9,-28],[-2,-20]],'#a0b489',1.4);
+  }else if(prop==='core-pyramid'){
+    for(let tier=0;tier<5;tier++){
+      const w=57-tier*10,y=-tier*13;
+      poly(c,[[-w,y],[-w,y-8],[0,y-w*.39-8],[w,y-8],[w,y],[0,y+w*.39]],'#877755');
+      poly(c,[[0,y+w*.39],[w,y],[w,y-8],[0,y+w*.39-8]],'#5a5142');
+    }
+    stroke(c,[[-6,3],[-6,-49],[5,-49],[5,3]],'#d3ab6b',2);
+  }else if(prop==='core-pantheon-altar'){
+    poly(c,[[-33,-4],[0,-19],[33,-4],[0,10]],'#817357');
+    poly(c,[[-22,-13],[0,-25],[22,-13],[22,-6],[0,4],[-22,-6]],'#414457','#211f29');
+    poly(c,[[-8,-16],[-6,-43],[0,-55],[6,-43],[8,-16],[0,-12]],'#736557','#211f29');
+    stroke(c,[[0,-45],[0,-22]],'#e8c57c',1.75);
+    stroke(c,[[-14,-36],[14,-36]],'#e8c57c',1.45);
+    for(const side of [-1,1]){
+      const x=side*13;
+      stroke(c,[[x,-36],[x-5,-25],[x+5,-25],[x,-36]],'#c09e64',.9);
+      poly(c,[[x-6,-25],[x+6,-25],[x,-21]],'#bc934c');
+    }
+    if(lights)additive(c,ctx=>glow(ctx,0,-31,18,'#ebbb75',.34));
   }else if(prop==='core-shrine'){
     poly(c,[[-53,-4],[-28,-19],[50,-17],[55,1],[27,12],[-49,5]],'#625d50');
     poly(c,[[-40,-60],[36,-62],[38,-21],[12,-9],[-40,-24]],'#5a4b3d');

@@ -1,7 +1,6 @@
 import { MonsterTier,MonsterTierConfig,monsterTier } from './map-monster-tiers.js';
 
 const get=id=>document.getElementById(id);
-const phaseText=['','第一階段 · 骸骨之軀','第二階段 · 咒魂甦醒','第三階段 · 深海狂暴'];
 export function mountEncounterHud(){
   const section=get('encounter-hud'),title=get('encounter-title'),line=get('encounter-label');
   const hp=get('encounter-hp'),poise=get('encounter-poise'),values=get('encounter-values');
@@ -18,11 +17,13 @@ export function mountEncounterHud(){
     if(!boss){section.hidden=true;last='';return;}
     const tier=monsterTier(boss),world=tier===MonsterTier.WORLD_BOSS;
     const broken=Math.max(0,Math.ceil(((boss.poiseBrokenUntil??0)-now)/1000));
-    const key=[boss.name,tier,boss.hp,boss.attrs.hp,boss.poise,boss.phase,broken].join('/');
+    const key=[boss.name,tier,boss.hp,boss.attrs.hp,boss.poise,boss.phase,broken,boss.solarShield].join('/');
     if(last===key)return;
     last=key;section.hidden=false;section.dataset.tier=tier;
     title.textContent=boss.name;
-    line.textContent=broken?'破防癱瘓 · 承傷 +35% · '+broken+' 秒':world?(boss.behavior&&boss.element==='火'?'第 '+(boss.phase??1)+' 階段 · 焚天炎龍':phaseText[boss.phase??1]):MonsterTierConfig[tier].label;
+    line.textContent=broken?'破防癱瘓 · 承傷 +35% · '+broken+' 秒':world?
+      '第 '+(boss.phase??1)+' 階段'+(boss.solarShield?' · 獻祭護盾 '+boss.solarShield.toLocaleString():''):
+      MonsterTierConfig[tier].label;
     hp.max=boss.attrs.hp;hp.value=boss.hp;
     poise.hidden=!boss.poiseMax;
     if(!poise.hidden){poise.max=boss.poiseMax;poise.value=boss.poise;}

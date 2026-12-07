@@ -1,16 +1,19 @@
 import { findPath } from './map-path.js';
 import { booksByTier } from './map-skill-mastery.js';
+import { worldMapId } from './map-world-regions.js';
 
 export const harborServices=Object.freeze({
-  smith:{name:'鋼心',title:'鐵匠',mark:'⚒',reply:'強化、轉移，或把用不到的裝備熔成粉末與鐵砂。'},
-  merchant:{name:'海風',title:'雜貨商',mark:'錢',reply:'出港前補好藥水與卷軸。我也有三本你的職業初階秘傳。'},
-  healer:{name:'星塵',title:'秘術煉金師',mark:'✦',reply:'我能重鑄裝備詞綴、調配藥水，也收換心法殘頁。'},
-  warehouse:{name:'金庫',title:'倉庫管理員',mark:'箱',reply:'同一帳號的四個角色，都能在這裡存取共用倉庫。'},
-  teleporter:{name:'海螺',title:'潮汐傳送師',mark:'門',reply:'選擇已解鎖的區域，我會開啟潮汐傳送陣。'},
-  researcher:{name:'奧古斯都',title:'首席研究員',mark:'研',reply:'帶回群島各地的素材，替帳號角色解鎖永久研究成果。'},
-  confessor:{name:'慈舟',title:'祝禱祭司',mark:'✦',reply:'擊退群島的妖物能恢復正義；若要贖罪，也可在此捐獻。'},
-  auction:{name:'金算盤',title:'拍賣行總管',mark:'秤',reply:'群島各地的貨在這裡買賣。寄售成功後，記得回來領款。'},
+  smith:{name:'赫菲斯托斯・鋼心',title:'鐵匠',culture:'greek',origin:'希臘鍛造神裔',mark:'⚒',reply:'強化、轉移，或把用不到的裝備熔成粉末與鐵砂。'},
+  merchant:{name:'波卡洪塔斯・海風',title:'雜貨商',culture:'powhatan',origin:'波瓦坦草藥與貿易商',mark:'錢',reply:'出港前補好藥水與卷軸。我也有三本你的職業初階秘傳。'},
+  healer:{name:'尼可・勒梅・星塵',title:'秘術煉金師',culture:'medieval',origin:'歐洲中世紀煉金術師',mark:'✦',reply:'我能重鑄裝備詞綴、調配藥水，也收換心法殘頁。'},
+  warehouse:{name:'沈萬三・金庫',title:'倉庫管理員',culture:'east',origin:'東方商幫掌櫃',mark:'箱',reply:'同一帳號的四個角色，都能在這裡存取共用倉庫。'},
+  teleporter:{name:'羽蛇祭司・魁札爾',title:'潮汐傳送師',culture:'mexica',origin:'阿茲特克／瑪雅星門祭司',mark:'門',reply:'選擇已解鎖的區域，我會開啟潮汐傳送陣。'},
+  researcher:{name:'奧古斯都・亞歷山大',title:'首席研究員',culture:'medieval',origin:'羅馬與亞歷山大圖書館學者',mark:'研',reply:'帶回群島各地的素材，替帳號角色解鎖永久研究成果。'},
+  confessor:{name:'阿努比斯使者・瑪特',title:'萬國祭壇／贖罪祭司',culture:'egypt',origin:'古埃及秤心審判官',mark:'秤',reply:'萬國祭壇可祈禱補充活力。若你的正義為負，也可在此捐獻贖罪。'},
+  auction:{name:'美第奇・金算盤',title:'拍賣行總管',culture:'medieval',origin:'文藝復興銀行家',mark:'秤',reply:'群島各地的貨在這裡買賣。寄售成功後，記得回來領款。'},
 });
+export const carterProfile={name:'成吉思・老車輪',title:'驛站車伕',culture:'steppe',origin:'歐亞草原驛站使者',mark:'車'};
+export const blackMarketProfile={name:'黑鬍子・灰帆',title:'黑市走私商',culture:'atlantic',origin:'加勒比海與大西洋海盜',mark:'錢'};
 const startingBookPrices=[360,540,720];
 export function harborSkillBooks(role){
   return booksByTier.basic.filter(book=>book.role===(role?.id??role))
@@ -53,7 +56,7 @@ export function roamingMarket(time){
   const cycle=Math.floor(time/marketPeriod),started=cycle*marketPeriod;
   const seed=hash('island-market:'+cycle);
   if(time>=started+marketDuration||seed%100>=40)return null;
-  const regionId=['core-bamboo','core-crypt','core-lava'][(seed>>>12)%3];
+  const regionId=worldMapId(1+(seed>>>12)%150);
   return {id:'blackmarket:'+regionId+':'+cycle,kind:'blackmarket',regionId,started,expires:started+marketDuration};
 }
 export function fieldEventSchedule(region,time){
@@ -69,8 +72,8 @@ export function createFieldNPC(region,layout,event){
   const point=eventLocation(region,layout,event.id);
   if(!point)return null;
   const scout=event.kind==='scout';
-  return {...event,...point,name:scout?'受傷的遠征軍':'灰帆',title:scout?'遠征軍':'黑市走私商',
-    facing:16,mark:scout?'?':'錢'};
+  const profile=scout?{name:'受傷的遠征軍',title:'遠征軍',mark:'?'}:blackMarketProfile;
+  return {...event,...point,...profile,facing:16};
 }
 export function adjacentNpcTiles(npc,layout){
   return [[0,1],[1,0],[0,-1],[-1,0],[1,1],[-1,1],[1,-1],[-1,-1]]

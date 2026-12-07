@@ -120,7 +120,7 @@ assert.equal(final.upgradeSkill('mage',ice.id),'max');
 assert.ok(scaleCast(ice,10).power>ice.power);
 assert.ok(scaleCast(ice,10).cooldown<ice.cooldown);
 
-const region=getRegion('zone-01-field-5'),layout=createLayout(region),origin={x:25,y:40};
+const region=getRegion('core-bamboo'),layout=createLayout(region),origin={x:25,y:40};
 const practiceLoot=createLootStore(null);
 const realBar=createSkillLoadouts();
 const battle=createCombat(region,layout,0,null,practiceLoot,mage,undefined,realBar.get);

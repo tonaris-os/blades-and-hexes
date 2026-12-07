@@ -30,7 +30,7 @@ export const classBooks=Object.fromEntries(skillRoles.flatMap(role=>roleSkills(r
 export const booksByTier=Object.freeze(Object.fromEntries(['starter','basic','intermediate','advanced','signature']
   .map(tier=>[tier,Object.freeze(Object.values(classBooks).filter(book=>book.bookTier===tier))])));
 export const bookSources={
-  starter:'一般怪掉落（可用於升階）',basic:'海風販售／一般怪掉落',intermediate:'精英怪掉落',advanced:'地圖首領掉落',signature:'地區／世界首領掉落',
+  starter:'一般怪掉落（可用於升階）',basic:'波卡洪塔斯・海風販售／一般怪掉落',intermediate:'精英怪掉落',advanced:'地圖首領掉落',signature:'地區／世界首領掉落',
 };
 
 export function bookForSkill(id){

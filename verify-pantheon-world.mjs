@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import { regions,mainTown,getRegion,explorationMaps } from './map-world.js';
+import { capitalSpawn,worldMapId,worldBlocks,worldStationIds,worldBossMapId } from './map-world-regions.js';
+import { ZoneSpawnRegistry,pantheonWorldBosses,bossMapIds } from './map-zone-spawn-registry.js';
+import { MonsterTier,MonsterTierConfig,WorldBossContributions } from './map-monster-tiers.js';
+import { createLayout } from './map-layout.js';
+import { createMonsterPopulation } from './map-monsters.js';
+import { routeThroughPortals,ZoneManager,gatherNodes } from './map-zone-manager.js';
+import { planCarriageRoute } from './map-carriage-system.js';
+import { findPath } from './map-path.js';
+import { createBossRegistry,placeWorldBoss } from './map-bosses.js';
+import { SaveManager } from './map-save.js';
+import { createLootStore,rollLoot } from './map-loot.js';
+import { lootItems } from './map-loot-catalog.js';
+import { canBookmarkTile } from './map-bookmarks.js';
+import { createCombat } from './map-combat.js';
+import { makeSandboxBuild,sandboxFits } from './map-balance-sandbox.js';
+import { getHeroRole } from './map-hero-roles.js';
+import { EquipmentGenerator,weaponMonsterBonus } from './map-equipment-system.js';
+
+const {MAP_BOSS,REGION_BOSS,WORLD_BOSS,ELITE}=MonsterTier;
+const memory=new Map();
+const storage={getItem:key=>memory.get(key)??null,setItem:(key,value)=>memory.set(key,value),
+  get length(){return memory.size;},key:index=>[...memory.keys()][index]};
+const placements=new Map(),layoutAt=region=>{
+  if(!placements.has(region.id))placements.set(region.id,createLayout(region));
+  return placements.get(region.id);
+};
+assert.equal(regions.length,201);
+assert.equal(mainTown.name,'潮汐港鎮・萬國樞紐');
+assert.equal(mainTown.width,92);
+assert.equal(mainTown.height,92);
+assert.deepEqual(new Set(mainTown.portals.map(gate=>gate.direction)),new Set(['north','east','south','west']));
+assert.equal(layoutAt(mainTown).npcs.find(npc=>npc.id==='confessor').name,'阿努比斯使者・瑪特');
+assert.ok(layoutAt(mainTown).npcs.some(npc=>npc.id==='auction'));
+assert.ok(layoutAt(mainTown).npcs.some(npc=>npc.id==='researcher'));
+for(const block of worldBlocks){
+  const maps=explorationMaps.filter(map=>map.block===block.id);
+  assert.equal(maps.length,50);
+  assert.equal(maps[0].core.levels[0],block.min);
+  assert.equal(maps.at(-1).core.levels[1],block.max);
+}
+const service=new ZoneManager(storage);
+const gatherStore=createLootStore(null);
+for(const map of explorationMaps){
+  const layout=layoutAt(map),spec=ZoneSpawnRegistry[map.id];
+  assert.equal(map.id,worldMapId(map.number));
+  assert.ok(routeThroughPortals(mainTown.id,map.id,getRegion)?.length,map.name);
+  assert.equal(new Set(map.portals.map(gate=>gate.direction)).size,map.portals.length,map.name);
+  for(const gate of map.portals){
+    const target=getRegion(gate.to),arrival={x:gate.toX,y:gate.toY};
+    assert.ok(target.portals.some(back=>back.to===map.id));
+    assert.ok(findPath(layout,map.spawn,gate,()=>true,3000),map.name+' '+gate.direction);
+    assert.ok(!layoutAt(target).getCell(arrival.x,arrival.y).blocked,target.name);
+  }
+  assert.equal(Boolean(layout.station),map.number%10===0,map.name);
+  if(layout.station){
+    const camp=layout.station.approach;
+    assert.ok(layout.isSafeArea(camp.x,camp.y));
+    assert.ok(!service.canPvP(layout,camp,camp));
+    assert.ok(canBookmarkTile(map,layout,camp.x,camp.y));
+  }
+  assert.equal(service.canPvP(layout,map.spawn,map.spawn),map.number>=180);
+  assert.ok(map.core.resources.every(item=>lootItems[item]?.kind==='material'));
+  const nodes=gatherNodes(map,layout,gatherStore,0);
+  assert.ok(nodes.length>0,map.name);
+  assert.ok(map.core.resources.every(item=>nodes.some(node=>node.item===item)),map.name);
+  const population=createMonsterPopulation(map,layout).entry;
+  const normals=new Set(population.filter(mob=>mob.tier==='NORMAL').map(mob=>mob.name));
+  assert.deepEqual(normals,new Set(spec.normal.map(mob=>mob.name)),map.name);
+  assert.equal(population.filter(mob=>mob.tier===ELITE).length,spec.elites.length,map.name);
+  assert.equal(Boolean(spec[MAP_BOSS]),map.number%5===0);
+}
+assert.equal(bossMapIds.length,40);
+assert.deepEqual(explorationMaps.filter(map=>ZoneSpawnRegistry[map.id][REGION_BOSS]).map(map=>map.number),[50,100,150,195]);
+assert.ok(ZoneSpawnRegistry[worldBossMapId][WORLD_BOSS]);
+assert.equal(worldStationIds.length,21);
+for(const to of worldStationIds.slice(1)){
+  assert.ok(planCarriageRoute(mainTown.id,to,getRegion,layoutAt)?.length,to);
+  assert.ok(planCarriageRoute(to,mainTown.id,getRegion,layoutAt)?.length,to);
+}
+assert.ok(planCarriageRoute(worldMapId(50),worldMapId(200),getRegion,layoutAt)?.some(leg=>leg.region===mainTown));
+
+const finalMap=getRegion(worldBossMapId);
+let time=1000;
+const registry=createBossRegistry(storage,{now:()=>time,random:()=>.25,worldRegions:regions});
+for(const mapId of bossMapIds){
+  const map=getRegion(mapId),layout=layoutAt(map),peers=[];
+  for(const slot of registry.coreSlots(mapId)){
+    const boss=placeWorldBoss(map,layout,slot,peers);
+    assert.ok(boss?.approach,map.name+' '+slot.name);
+    assert.ok(findPath(layout,map.spawn,boss.approach,()=>true,4500),slot.name);
+    peers.push(boss);
+  }
+}
+const worldActors=[];
+for(let i=0;i<4;i++){
+  const expected=pantheonWorldBosses[i%3];
+  const slot=registry.coreSlots(worldBossMapId).find(record=>record.tier===WORLD_BOSS);
+  assert.equal(slot.name,expected.name);
+  assert.equal(slot.generation,i+1);
+  const placed=placeWorldBoss(finalMap,layoutAt(finalMap),slot);
+  worldActors.push(placed);
+  assert.equal(placed.type.behavior,expected.behavior);
+  assert.equal(placed.level,58);
+  const cooldown=registry.defeatCore(slot,placed.home??placed);
+  assert.equal(cooldown.readyAt-time,MonsterTierConfig[WORLD_BOSS].respawnMs);
+  assert.equal(registry.coreSlots(worldBossMapId).find(record=>record.tier===WORLD_BOSS).name,pantheonWorldBosses[(i+1)%3].name);
+  time=cooldown.readyAt;
+}
+
+function activeFight(spec){
+  // Keep the authored profile and isolate the time-based mechanics from spawn terrain.
+  const role=getHeroRole('knight'),build=makeSandboxBuild(role,50,sandboxFits.epic),point={x:20,y:20};
+  const layout={width:60,height:60,isSafeArea:()=>false,getCell:(x,y)=>({blocked:x<1||x>=59||y<1||y>=59})};
+  const map={...finalMap,portals:[],spawn:point};
+  const hero={x:21,y:20};
+  const combat=createCombat(map,layout,0,null,null,role,{profile:()=>({...build.profile,maxHp:60_000})},
+    ()=>build.loadout,{random:()=>.25,sandbox:{targets:[{...spec,...point}],rules:{}}});
+  combat.update(0,hero);
+  const [mob]=combat.units;
+  mob.hp=Math.round(mob.attrs.hp*.65);mob.nextAction=Infinity;mob.nextSkill=Infinity;
+  combat.attack(hero,1,mob);
+  const at=combat.heroStrike.hitAt+1;
+  combat.update(at,hero);
+  assert.equal(mob.phase,2);
+  assert.equal(combat.units.filter(unit=>unit.master===mob).length,3);
+  return {combat,mob,hero,at};
+}
+{
+  const {combat,mob,hero,at}=activeFight(worldActors[0]);
+  assert.ok(combat.units.some(unit=>unit.name==='阿努比斯木乃伊援軍'));
+  mob.roarAt=at+10;
+  combat.update(at+10,hero);
+  assert.equal(mob.cast.move.name,'滅世龍吟');
+  assert.equal(mob.cast.bar,'spell');
+}
+{
+  const {combat,mob,hero,at}=activeFight(worldActors[1]);
+  mob.specialIndex=1;mob.nextSkill=mob.nextAction=at+10;
+  combat.update(at+10,hero);
+  const cast=mob.cast;
+  assert.equal(cast.kind,'serpentVolley');
+  for(let i=0;i<8;i++){
+    combat.update(cast.hitAt+i*cast.move.pulseInterval,hero);
+    assert.equal(cast.pulsesDone,i+1);
+  }
+}
+{
+  const {combat,mob,hero,at}=activeFight(worldActors[2]);
+  assert.ok(mob.solarShield>0);
+  mob.roarAt=at+10;
+  combat.update(at+10,hero);
+  const cast=mob.cast;
+  assert.equal(cast.kind,'solarEclipse');assert.equal(cast.shelters.length,3);
+  combat.update(cast.hitAt,cast.shelters[0]);
+  assert.ok(combat.impacts.some(hit=>hit.amount==='日蝕庇護'));
+}
+const contribution=new WorldBossContributions();
+contribution.add('tank','knight','damageTaken',700);
+contribution.add('medic','priest','healing',500);
+contribution.add('attack','samurai','damage',300);
+assert.deepEqual(contribution.ranking().map(row=>row.id),['tank','attack','medic']);
+
+const highRisk=getRegion(worldMapId(180)),sample={level:56,family:'beast',rank:'normal',tier:'NORMAL'};
+const edgeRoll=()=>.021;
+const dropsAt=map=>rollLoot(sample,edgeRoll,map.id,'knight',0,null,0,false,map);
+const gearDrops=items=>items.some(item=>lootItems[item.id]?.kind==='equipment');
+assert.ok(gearDrops(dropsAt(highRisk)));
+assert.ok(!gearDrops(dropsAt(getRegion(worldMapId(179)))));
+assert.equal(dropsAt(highRisk).find(item=>item.id==='tide_coin').quantity,
+  dropsAt(getRegion(worldMapId(179))).find(item=>item.id==='tide_coin').quantity);
+const newGather=createLootStore(null,{now:()=>1000});
+assert.equal(newGather.gatherResource(gatherNodes(highRisk,layoutAt(highRisk),newGather,1000)[0]),'success');
+const sword=EquipmentGenerator.generate('gear_weapon_knight',1,'common',{role:'knight',random:()=>.9});
+const smith=createLootStore(null,{initialWallet:300,initialBag:[sword,{id:'moonlit_silver_ore',quantity:6,rarity:'common',level:1}]});
+assert.equal(smith.equip('knight',sword.uid).status,'success');
+assert.equal(smith.forgeSilverWeapon('knight').status,'success');
+assert.equal(smith.wallet,180);
+assert.equal(weaponMonsterBonus(smith.gear('knight'),'knight',getRegion(worldMapId(75)),{element:'亡靈'}),.15);
+
+const manager=new SaveManager(storage,{now:()=>time});
+manager.create(1,'knight','舊世界旅人');
+const key='xuanchao-save-slot-v2:1',old=JSON.parse(storage.getItem(key));
+old.currentZoneId='zone-05-dungeon-4-8';old.gridX=27;old.gridY=28;old.gold=177;
+const lootKey='xuanchao-adventure-loot-v1',bag=JSON.parse(old.modules[lootKey]);
+bag.bookmarks=Array.from({length:50},(_,i)=>({region:'zone-08-field-6',name:'故鄉 '+i,x:30+i,y:30}));
+bag.wallet=177;
+bag.bag.push({id:'rift_scroll_500',rarity:'rare',quantity:3,level:1});
+old.modules[lootKey]=JSON.stringify(bag);
+storage.setItem(key,JSON.stringify(old));
+const imported=manager.open(1);
+assert.equal(imported.data.currentZoneId,mainTown.id);
+assert.deepEqual({x:imported.data.gridX,y:imported.data.gridY},capitalSpawn);
+assert.equal(imported.data.gold,177);
+assert.ok(imported.data.inventoryItems.some(item=>item.id==='rift_scroll_500'&&item.quantity===3));
+const migratedBag=JSON.parse(imported.storage.getItem(lootKey));
+assert.equal(migratedBag.bookmarks.length,50);
+assert.equal(new Set(migratedBag.bookmarks.map(point=>point.y)).size,50);
+assert.ok(migratedBag.bookmarks.every(point=>point.region===mainTown.id&&canBookmarkTile(mainTown,layoutAt(mainTown),point.x,point.y)));
+const roundTrip=await manager.previewImport(await manager.export(1),2);
+assert.equal(roundTrip.currentZoneId??roundTrip.data?.currentZoneId,mainTown.id);
+console.log('201 regions, 200 reciprocal portal networks, 21 stations, every spawn pool and gathering group, 40 map bosses, four regional bosses, 2-hour three-boss rotation, and legacy migration verified.');

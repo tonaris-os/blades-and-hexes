@@ -8,6 +8,7 @@ import {PlayerTradeSystem} from './map-player-trade.js';
 import {createCombat} from './map-combat.js';
 import {createBossRegistry} from './map-bosses.js';
 import {getRegion,regions} from './map-world.js';
+import {worldBossMapId,worldMapId} from './map-world-regions.js';
 import {createLayout} from './map-layout.js';
 import {findPath} from './map-path.js';
 import {MonsterTier} from './map-monster-tiers.js';
@@ -75,7 +76,7 @@ const researched=progression.profile(role);
 assert.equal(researched.physicalPower,Math.round(before.physicalPower*1.02));
 assert.equal(openBag(buyer).researchBonuses.attack,.02);
 
-for(const [id,tier] of [['core-bamboo',MonsterTier.ELITE],['core-bamboo',MonsterTier.MAP_BOSS],['core-bamboo',MonsterTier.REGION_BOSS]]){
+for(const [id,tier] of [['core-bamboo',MonsterTier.ELITE],[worldMapId(5),MonsterTier.MAP_BOSS],[worldMapId(50),MonsterTier.REGION_BOSS]]){
   const encounter=begin(id),unit=encounter.game.units.find(mob=>mob.hp&&mob.tier===tier);
   assert.ok(unit);
   encounter.go(unit.approach??unit,10);
@@ -83,7 +84,7 @@ for(const [id,tier] of [['core-bamboo',MonsterTier.ELITE],['core-bamboo',Monster
   assert.equal(unit.hp,0);
   settleGround(encounter.zone);
 }
-const deep=begin('core-abyss');
+const deep=begin(worldBossMapId);
 const boss=deep.game.units.find(unit=>unit.tier===MonsterTier.WORLD_BOSS);
 deep.go(boss.approach,10);
 deep.game.allyHit(deep.ally,boss,Math.floor(boss.hp*.35),20);
@@ -94,7 +95,7 @@ const targetRoll=(rarity,sample)=>{
   const value=rarity==='mythic'?.99999:.72;
   const index=Array.from({length:32},(_,i)=>i+1).find(rollAt=>{
     let calls=0;
-    return rollLoot(sample,()=>++calls===rollAt?value:0,'core-abyss',role.id)
+    return rollLoot(sample,()=>++calls===rollAt?value:0,worldBossMapId,role.id)
       .some(item=>item.rarity===rarity&&item.id==='gear_weapon_knight');
   });
   assert.ok(index);

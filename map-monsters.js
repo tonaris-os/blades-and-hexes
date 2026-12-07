@@ -74,8 +74,10 @@ function buildMob(region, point, family, id, group = null, rank = 'normal', adju
   const zone = biomes[region.theme] ?? biomes.coast;
   const level = clampLevel(regionMonsterLevel(region) + adjustment + (rank === 'boss' ? 4 : rank === 'elite' ? 2 : 0));
   const impactMaterial=family==='wisp'?(region.theme==='ruins'?'undead':'mineral'):undefined;
-  return { ...point, id, family, rank, tier:rank==='elite'?MonsterTier.ELITE:MonsterTier.NORMAL, group, level, element: zone[6], color: zone[5],
-    impactMaterial,name: family === 'drake' && rank !== 'boss' ? zone[4].replace(/龍$/, '幼龍') : zone[kinds.indexOf(family)], hue: biomeHue[region.theme] ?? 0, attrs: monsterAttributes(family, level, rank) };
+  const originalName=family==='drake'&&rank!=='boss'?zone[4].replace(/龍$/,'幼龍'):zone[kinds.indexOf(family)];
+  return { ...point, id, family, rank, tier:rank==='elite'?MonsterTier.ELITE:MonsterTier.NORMAL, group, level, element: zone[6],
+    color:zone[5],impactMaterial,name:originalName,
+    hue:biomeHue[region.theme]??0,attrs:monsterAttributes(family,level,rank) };
 }
 
 function buildable(layout, x, y) {
@@ -110,13 +112,13 @@ function corePopulation(region,layout){
       !occupied.has(coord(x,y))&&distance(point,spawn)>3&&region.portals.every(portal=>distance(point,portal)>6)&&
       !(core.boss&&distance(point,region.landmarks[0])<11);
   };
-  const groups=Array.from({length:ecology.normal.length?26:12},(_,index)=>({
+  const groups=Array.from({length:26},(_,index)=>({
     x:Math.floor(10+(index%7)*(width-20)/6),
     y:spawn.y+[-15,-6,7,19][Math.floor(index/7)],
   }));
-  groups.unshift({x:spawn.x+7,y:spawn.y+5});
+  groups.unshift(...ecology.elites.map((_,index)=>({x:spawn.x-9-index*5,y:spawn.y+(index?-13:12)})));
   for(const [index,anchor] of groups.entries()){
-    const elite=index===0||!ecology.normal.length;
+    const elite=index<ecology.elites.length;
     const count=elite?1:index%4===1?4:3;
     const group='ecology-'+index;
     for(let member=0;member<count;member++){
@@ -125,15 +127,15 @@ function corePopulation(region,layout){
         const y=anchor.y+Math.floor(zoneRandom(attempt,index*19+member,seed+99)*9)-4;
         if(!canSpawn(x,y))continue;
         occupied.add(coord(x,y));
-        const species=elite?ecology.elite:ecology.normal[(index+member)%ecology.normal.length];
-        const {family,name,element,color,aggro,impactMaterial}=species;
+        const species=elite?ecology.elites[index]:ecology.normal[(index+member)%ecology.normal.length];
+        const {family,name,element,color,aggro,impactMaterial,culture,origin}=species;
         const spread=Math.min(maximum,60)-minimum;
         const level=elite?species.level:Math.min(maximum,minimum+Math.floor(x/(width-1)*spread*.91)+Number(member===2));
         const rank=elite?'elite':'normal',attrs=monsterAttributes(family,level,rank);
         if(core.dress==='lava')attrs.armor=Math.ceil(attrs.armor*1.65+6);
         if(core.dress==='bamboo')attrs.alert=Math.min(attrs.alert,3.4);
-        const id=elite?(index===0?species.id:species.id+'-'+index):species.id+'-'+group+'-'+member;
-        mobs.push({x,y,id,name,level,rank,tier:elite?MonsterTier.ELITE:MonsterTier.NORMAL,family,element,aggro,attrs,impactMaterial,
+        const id=elite?species.id:species.id+'-'+group+'-'+member;
+        mobs.push({x,y,id,name,level,rank,tier:elite?MonsterTier.ELITE:MonsterTier.NORMAL,family,element,aggro,attrs,impactMaterial,culture,origin,
           group,color,frostWeakness:core.dress==='lava'?1.27:1,hue:core.dress==='lava'?-23:core.dress==='crypt'?42:core.dress==='bamboo'?24:53,
           ecologyElite:elite?id:null,
           type:elite?{moves:[{base:species.move,name:species.attack,bar:'physical'}]}:null});

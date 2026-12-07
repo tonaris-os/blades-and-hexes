@@ -128,6 +128,11 @@ export function paintMonster(ctx, mob, x, y, time, selected, showOverlay = true,
   const tier=monsterTier(mob),elite=tier===MonsterTier.ELITE;
   if(mob.enraged)paintEnrage(ctx,x,y,size,time);
   if(tier===MonsterTier.WORLD_BOSS)paintDragonPhase(ctx,mob,x,y,size,time);
+  if(mob.solarShield)additive(ctx,layer=>{
+    glow(layer,x,y-45*size,27*size,'#ffb964',.30);
+    layer.beginPath();layer.ellipse(x,y-21*size,28*size,31*size,0,Math.PI,TAU);
+    layer.strokeStyle='#ffda8b';layer.lineWidth=1.8;layer.stroke();
+  });
   const sinceHit=time-mob.lastHit;
   const hold=mob.recoil?.hold??0;
   const motionTime=feedback===undefined&&sinceHit>=0&&sinceHit<hold?mob.lastHit:feedback?.time??time;
@@ -255,9 +260,15 @@ export function paintMonsterWarnings(ctx,casts,project,time,hazards=[]) {
     ctx.strokeStyle='#a0c857a6';ctx.lineWidth=1.3;ctx.stroke();
     ctx.restore();
   }
-  for(const cast of casts){
-    if(cast.cancelled||time<cast.starts||time>=cast.hitAt)continue;
-    const elapsed=(time-cast.starts)/(cast.hitAt-cast.starts);
+  for(let cast of casts){
+    if(cast.cancelled||time<cast.starts)continue;
+    const pulsing=cast.move.pulses&&time>=cast.hitAt&&cast.pulsesDone<cast.move.pulses;
+    if(time>=cast.hitAt&&!pulsing)continue;
+    if(pulsing){
+      const angle=Math.atan2(cast.dy,cast.dx)+(cast.pulsesDone/(cast.move.pulses-1)-.5)*1.6;
+      cast={...cast,dx:Math.cos(angle),dy:Math.sin(angle)};
+    }
+    const elapsed=pulsing?.78:(time-cast.starts)/(cast.hitAt-cast.starts);
     const visible=cast.bar&&cast.mob.rank!=='normal';
     const center=cast.move.shape==='pool'?cast.target:cast.origin;
     const outer=outline(cast);
@@ -273,6 +284,14 @@ export function paintMonsterWarnings(ctx,casts,project,time,hazards=[]) {
       trace(ctx,progress,project);
       ctx.fillStyle='#f93535a1';ctx.fill();
       ctx.strokeStyle='#ff534bd4';ctx.lineWidth=1.3;ctx.stroke();
+    }
+    for(const spot of cast.shelters??[]){
+      const rim=Array.from({length:24},(_,i)=>({x:spot.x+Math.cos(i*TAU/24)*cast.move.shelter,
+        y:spot.y+Math.sin(i*TAU/24)*cast.move.shelter}));
+      trace(ctx,rim,project);
+      ctx.fillStyle='#ffe28065';ctx.fill();ctx.strokeStyle='#fff0a2';ctx.lineWidth=2;ctx.stroke();
+      const [x,y]=project(spot.x,spot.y);
+      glow(ctx,x,y-25,22,'#ffd665',.5);
     }
     ctx.restore();
   }
@@ -321,7 +340,36 @@ function paintBossBurst(ctx, cast, project, t) {
   ctx.strokeStyle = mob.color;
   ctx.fillStyle = mob.color;
   ctx.globalAlpha = .95 * (1 - t);
-  if(kind==='worldRoar'){
+  if(kind==='solarEclipse'){
+    additive(ctx,layer=>{
+      for(let i=0;i<14;i++){
+        const phase=t*2.5-i*.095;
+        if(phase<0||phase>=1)continue;
+        const r=i?move.size*(.28+(i%4)*.20):0,a=i*2.4;
+        const [x,y]=project(origin.x+Math.cos(a)*r,origin.y+Math.sin(a)*r);
+        const fade=Math.sin(phase*Math.PI);
+        const beam=layer.createLinearGradient(x,y-225,x,y);
+        beam.addColorStop(0,'#ff6c0f00');beam.addColorStop(1,'#fff2a9');
+        layer.globalAlpha=fade*.75;
+        layer.fillStyle=beam;layer.fillRect(x-5-i%4,y-225,10+(i%4)*2,225);
+        glow(layer,x,y,27+i%5*6,'#ff8f38',fade*.58);
+      }
+    });
+  }else if(kind==='serpentVolley'){
+    const index=Math.max(0,(cast.pulsesDone??1)-1),heading=Math.atan2(cast.dy,cast.dx)+(index/7-.5)*1.6;
+    additive(ctx,layer=>{
+      for(let lane=-2;lane<=2;lane++){
+        const a=heading+lane*.13, points=[];
+        for(let i=0;i<=7;i++){
+          const r=move.size*i/7;
+          points.push({x:origin.x+Math.cos(a)*r,y:origin.y+Math.sin(a)*r});
+        }
+        trace(layer,points,project);
+        layer.strokeStyle=lane%2?'#ff9475':'#ceacff';
+        layer.lineWidth=2+(1-t)*6;layer.stroke();
+      }
+    });
+  }else if(kind==='worldRoar'||kind==='thunderfireField'){
     additive(ctx,layer=>{
       for(let wave=0;wave<3;wave++){
         const expansion=Math.max(.04,t*1.45-wave*.18);

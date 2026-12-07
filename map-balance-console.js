@@ -91,7 +91,7 @@ function reportPanel(dialog,data){
 
 function download(type,contents){
   const link=el('a'),url=URL.createObjectURL(new Blob([contents],{type:type==='csv'?'text/csv;charset=utf-8':'application/json'}));
-  link.href=url;link.download='刃與咒-11職平衡報表.'+type;
+  link.href=url;link.download='萬神紀元-刃與咒-11職平衡報表.'+type;
   document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
@@ -207,7 +207,7 @@ export function mountBalanceConsole({sandbox,currentRole,spawn,changed,openLab,d
   get('balance-export-json').addEventListener('click',()=>{if(last)download('json',JSON.stringify(last,null,2));});
   get('balance-export-csv').addEventListener('click',()=>{if(last)download('csv',balanceCsv(last));});
   get('balance-baseline').textContent='Lv.'+benchmarkBaseline.level+' · 全套 +'+benchmarkBaseline.enchant+' 史詩 · 四本 Lv.3 心法 · '+
-    '同一位 Lv.'+benchmarkBaseline.targetLevel+' 深海骸骨巨龍。採用各職 7 招智慧循環，紅藍水各 12 瓶，門檻 60%／25%。';
+    '同一位 Lv.'+benchmarkBaseline.targetLevel+' 深海骸骨冥王・奧西里斯。採用各職 7 招智慧循環，紅藍水各 12 瓶，門檻 60%／25%。';
   return {open};
 }
 

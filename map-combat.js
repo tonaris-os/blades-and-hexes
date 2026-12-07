@@ -86,7 +86,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     return !cell.blocked&&!cell.shallow&&!['water','lava'].includes(cell.terrain)&&!layout.isSafeArea(tx,ty);
   }});
   const gates = new Set(region.portals.map(point => pointKey(point.x, point.y)));
-  let selected=null, message=region.id==='core-bamboo'?'潮間野豬與毒霧蛙受擊後反擊，留意巡邏的海賊斥候。':
+  let selected=null, message=region.id==='core-bamboo'?'河童渡口有水虎河童、山魈彘妖與白毛殭屍。':
     '一般怪物會主動攻擊進入警戒範圍的旅人。',active=[],previousChunk='';
   let latestContact=null, lastHero=null, basicSequence=0;
   let recentHeroStrike = null, pendingStrike = null, nextBossCheck = -Infinity, regeneration = null;
@@ -311,6 +311,12 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     mob.ai.transition(bar?MonsterState.CASTING:MonsterState.ATTACK);
     mob.cast = { kind, move, bar, origin, target, dx, dy, starts: time,
       hitAt: time + windup, ends: time + windup + recovery, mob, hit: false };
+    if(move.shelter){
+      const offsets=[[4,0],[-4,0],[0,4],[0,-4],[3,3],[-3,-3]];
+      mob.cast.shelters=offsets.map(([x,y])=>({x:Math.round(origin.x+x),y:Math.round(origin.y+y)}))
+        .filter(at=>!layout.getCell(at.x,at.y).blocked&&!safe(at)).slice(0,3);
+      if(!mob.cast.shelters.length)mob.cast.shelters.push({...target});
+    }
     mob.nextAction=mob.cast.ends+Math.max(100,mob.attrs.interval-move.windup)/speed;
     if (kind !== 'melee') {
       mob.mp=Math.max(0,mob.mp-mob.maxMp*.12);
@@ -396,6 +402,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       mob.roarAt=null;
       mob.addsSpawned=0;
       mob.addsRetryAt=0;
+      mob.solarShield=0;mob.solarShieldTriggered=false;
     }
   }
 
@@ -423,7 +430,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       reinforcements.add(add);
       active.push(add);
     }
-    if(count)notify(mob,time,'召喚 '+count+' 隻深淵骷髏兵','#e1bdff');
+    if(count)notify(mob,time,'召喚 '+count+' 隻'+spec.name,'#e1bdff');
     mob.addsRetryAt=time+600;
   }
 
@@ -435,6 +442,10 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     if(next>=2&&mob.addsSpawned<profile.adds.count&&time>=mob.addsRetryAt)summonGuard(mob,time,occupied);
     if(next<=mob.phase)return;
     mob.phase=next;
+    if(profile.shieldShare&&next>=2&&!mob.solarShieldTriggered){
+      mob.solarShieldTriggered=true;mob.solarShield=Math.round(mob.attrs.hp*profile.shieldShare);
+      notify(mob,time,'黑曜石獻祭護盾','#ffce79');
+    }
     if(next===3){
       mob.enraged=true;
       mob.nextSkill=time+Math.max(0,mob.nextSkill-time)*profile.enrage.cooldown;
@@ -453,6 +464,10 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       if(!unit.hp||pet&&unit.expires<=time||!move.arena&&time<(unit.immuneUntil??0))continue;
       const radius=pet ? .23 : unit===player ? heroBodyRadius(role) : .32;
       if(!strikeCovers(cast,point,radius)||!move.arena&&!lineClear(layout,cast.origin,point))continue;
+      if(cast.shelters?.some(at=>distance(at,point)<=move.shelter)){
+        if(unit===player)notify(point,time,'日蝕庇護','#ffdf8e');
+        continue;
+      }
       if(blind&&random()<blind){
         notify(mob,time,'攻擊落空','#d7c6f4');
         if(unit===player)message=mob.name+'因致盲而攻擊落空。';
@@ -465,6 +480,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
         const damage=Math.max(2,Math.round(((pet?power*.72:power)-defense*.61)*physical));
         const dealt=Math.min(damage,unit.hp);
         unit.hp-=dealt;
+        if(!pet)recordContribution(mob.master??mob,unit,'damageTaken',dealt);
         const hit={x:point.x,y:point.y,time,amount:damage,actualAmount:dealt,color:'#e5a48a',origin:cast.origin,height:55};
         feedback.hit(unit,hit);
         impacts.push(hit);
@@ -500,7 +516,16 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
           hazards.push({...cast,kind:'poisonPool',starts:cast.hitAt,ends:cast.hitAt+duration,next:cast.hitAt+interval,
             interval,move:{...cast.move,factor,afflictions:[],dot:true}});
         }
-        resolveMonsterHit(cast,time);
+        if(cast.move.pulses)cast.pulsesDone=0;
+        else resolveMonsterHit(cast,time);
+      }
+    }
+    if(cast.hit&&cast.move.pulses){
+      const {pulses,pulseInterval}=cast.move;
+      while(cast.pulsesDone<pulses&&time>=cast.hitAt+cast.pulsesDone*pulseInterval){
+        const heading=Math.atan2(cast.dy,cast.dx)+(cast.pulsesDone/(pulses-1)-.5)*1.6;
+        resolveMonsterHit({...cast,dx:Math.cos(heading),dy:Math.sin(heading)},time);
+        cast.pulsesDone++;
       }
     }
     if(time<cast.ends)return true;
@@ -586,7 +611,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     keepFighting(time);
     if(skillGuard>itemGuard)skills.guardContact(hero,cast.origin,time,Math.max(2,Math.round(adjusted*(1-itemGuard)*resistance))-damage);
     const before=player.hp;
-    takePlayerDamage(damage,time,Math.max(0,Math.round(power)-damage));
+    const taken=takePlayerDamage(damage,time,Math.max(0,Math.round(power)-damage));
+    recordContribution(mob.master??mob,player,'damageTaken',taken);
     if(player.hp<before)player.damageSerial++;
     const hit={...hero,time,amount:damage,actualAmount:before-player.hp,color:'#ff9a84',origin:cast.origin,
       style:cast.move.dot?'poison':undefined,condition:cast.move.dot?'poison':undefined,magic:cast.move.elemental,
@@ -881,6 +907,11 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     }
     loss=Math.max(1,Math.round(loss*researchDamage(research,mob)));
     if(mob.poiseBrokenUntil>time)loss=Math.max(1,Math.round(loss*poiseBreakDamage));
+    if(mob.solarShield>0){
+      const absorbed=Math.min(mob.solarShield,Math.floor(loss*.75));
+      mob.solarShield-=absorbed;loss-=absorbed;
+      if(!mob.solarShield)notify(hitPoint,time,'黑曜護盾破碎','#ffdd9b');
+    }
     const actualAmount=Math.min(mob.hp,loss);
     if(telemetry&&!externalHit)telemetry.outgoing(time,actualAmount,effect.condition?'dot':effect.sourceUnit?'summon':
       effect.skillId||effect.tomeReflection?'skill':'basic',effect.skillId,mob);
@@ -933,7 +964,6 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
           registry?.defeatRoving(mob.rovingId,region.id,mob.seed,mob.home):registry?.defeat(region.id,mob.seed,mob.home);
         syncBoss(time, true);
         if(registry && !defeated) return false;
-        if(region.rift?.boss&&mob.tier===MonsterTier.MAP_BOSS)zoneManager?.defeatRiftBoss(region);
       } else {
         const wait=tierConfig(mob).respawnMs;
         mob.respawn=time+wait;

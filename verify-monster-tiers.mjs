@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {MonsterTier,MonsterTierConfig,monsterTier,avoidsTier,immovableMonster} from './map-monster-tiers.js';
-import {ZoneSpawnRegistry,coreBossTiers} from './map-zone-spawn-registry.js';
+import {ZoneSpawnRegistry,coreBossTiers,pantheonWorldBosses} from './map-zone-spawn-registry.js';
+import {worldBossMapId,worldMapId} from './map-world-regions.js';
 import {getRegion,regions} from './map-world.js';
 import {createLayout} from './map-layout.js';
 import {createMonsterPopulation} from './map-monsters.js';
@@ -34,7 +35,7 @@ const storage=memory(), registry=createBossRegistry(storage,{now:()=>wall,random
 for(const [id,ecology] of Object.entries(ZoneSpawnRegistry)){
   const zone=getRegion(id),layout=createLayout(zone);
   const entries=createMonsterPopulation(zone,layout).entry,slots=registry.coreSlots(id);
-  assert.deepEqual(new Set(entries.map(mob=>mob.name)),new Set([...ecology.normal,ecology.elite].map(mob=>mob.name)));
+  assert.deepEqual(new Set(entries.map(mob=>mob.name)),new Set([...ecology.normal,...ecology.elites].map(mob=>mob.name)));
   assert.ok(entries.every(unit=>!layout.getCell(unit.x,unit.y).blocked&&!layout.isSafeArea(unit.x,unit.y)));
   assert.deepEqual(slots.map(slot=>slot.tier),coreBossTiers.filter(tier=>ecology[tier]));
   for(const slot of slots){
@@ -74,7 +75,7 @@ function encounter(id){
     get settlement(){return settlement;},get notice(){return notice;}};
 }
 {
-  const scene=encounter('core-bamboo'), {game,attacker,loot}=scene;
+  const scene=encounter(worldMapId(50)), {game,attacker,loot}=scene;
   const mob=game.units.find(unit=>unit.tier===REGION_BOSS);
   scene.go(mob.approach,10);
   assert.ok(mob.poiseMax>0);
@@ -91,7 +92,7 @@ function encounter(id){
   assert.equal(loot.bounties[REGION_BOSS],0);
 }
 {
-  const scene=encounter('core-abyss'), {game,attacker,healer,loot,healerLoot,allyLoot}=scene;
+  const scene=encounter(worldBossMapId), {game,attacker,healer,loot,healerLoot,allyLoot}=scene;
   const boss=game.units.find(unit=>unit.tier===WORLD_BOSS);
   scene.go(boss.approach,10);
   game.allyHit(attacker,boss,Math.floor(boss.attrs.hp*.34),20);
@@ -104,7 +105,7 @@ function encounter(id){
   game.allyHit(attacker,boss,boss.hp,300);
   assert.equal(game.worldSeconds,7200);
   assert.equal(loot.bag.filter(item=>item.id.startsWith('world_cache_')).length,0);
-  const worldGround=loot.ground('core-abyss').flatMap(drop=>drop.items);
+  const worldGround=loot.ground(worldBossMapId).flatMap(drop=>drop.items);
   assert.equal(worldGround.filter(item=>item.id==='tide_coin').length,9);
   assert.ok(worldGround.filter(item=>item.uid).length<=1);
   assert.deepEqual(scene.settlement.map(row=>row.id),['ally','healer']);
@@ -115,10 +116,10 @@ function encounter(id){
   const {receipt,chest}=scene.settlement[1];
   assert.equal(healerLoot.awardWorldChest(receipt,chest,boss.level).status,'already');
   assert.equal(healerLoot.openWorldChest(chest+'/legendary/'+boss.level,getHeroRole('priest')).status,'success');
-  assert.equal(healerLoot.countItem('mythic_shard'),9);
+  assert.equal(healerLoot.countItem('mythic_shard'),11);
   scene.clock.wall+=7200000;
   scene.go(boss.approach,1500);
-  assert.equal(scene.notice?.name,boss.name);
+  assert.equal(scene.notice?.name,pantheonWorldBosses[1].name);
 }
 {
   const store=memory(),loot=createLootStore(store);

@@ -12,11 +12,12 @@ import { ReturnChannel,ZoneManager,gatherNodes } from './map-zone-manager.js';
 import { createCombat,monsterMoves } from './map-combat.js';
 import { getHeroRole } from './map-hero-roles.js';
 import { radarCamera } from './map-region-radar.js';
+import { worldBossMapId,worldMapId } from './map-world-regions.js';
 
 const memory=new Map(),storage={getItem:id=>memory.get(id),setItem:(id,value)=>memory.set(id,value)};
-const zones=coreZoneIds.map(getRegion), layouts=zones.map(createLayout), manager=new ZoneManager(storage);
+const zones=[...coreZoneIds.slice(0,4),worldBossMapId].map(getRegion), layouts=zones.map(createLayout), manager=new ZoneManager(storage);
 assert.ok(zones.every(Boolean));
-assert.equal(returnTownFor(zones[4]).name,'潮汐港鎮');
+assert.equal(returnTownFor(zones[4]).name,'潮汐港鎮・萬國樞紐');
 assert.equal(manager.recovery(mainTown),4);
 assert.deepEqual(mainTown===zones[0],true);
 assert.ok(layouts[0].npcs.some(npc=>npc.id==='teleporter'));
@@ -26,9 +27,10 @@ assert.ok(layouts[2].getFlags(...Object.values(zones[2].spawn))&ZoneFlag.COMBAT_
 assert.ok(layouts[4].getFlags(...Object.values(zones[4].spawn))&ZoneFlag.PVP_BOSS_ZONE);
 assert.equal(manager.canPvP(layouts[0],mainTown.spawn,mainTown.spawn),false);
 assert.equal(manager.canPvP(layouts[4],zones[4].spawn,zones[4].spawn),true);
-assert.equal(manager.routes(regions,1).find(route=>route.town.id===zones[2].id).locked,true);
-manager.enter(zones[2]);
-assert.equal(new ZoneManager(storage).routes(regions,1).find(route=>route.town.id===zones[2].id).locked,false);
+const station=getRegion(worldMapId(60));
+assert.equal(manager.routes(regions,1).find(route=>route.town.id===station.id).locked,true);
+manager.enter(station);
+assert.equal(new ZoneManager(storage).routes(regions,1).find(route=>route.town.id===station.id).locked,false);
 
 const iso=new IsometricTilemap({width:64});
 const camera={x:3.6,y:22.3,screenX:180,screenY:220};
@@ -65,15 +67,16 @@ assert.ok(findPath(lavaLayout,{x:found.x,y:found.y-3},{x:found.x,y:found.y+3}),'
 
 const bamboo=createMonsterPopulation(zones[1],layouts[1]).entry;
 assert.ok(bamboo.filter(mob=>!mob.aggro).length>bamboo.length/2);
-for(const name of ['潮間野豬','毒霧蛙','海賊斥候'])assert.ok(bamboo.some(mob=>mob.name===name));
-const crypt=createMonsterPopulation(zones[2],layouts[2]).entry, elite=crypt.find(mob=>mob.name==='怨靈船長');
+for(const name of ['山魈彘妖','水虎河童','湘西白毛殭屍'])assert.ok(bamboo.some(mob=>mob.name===name));
+const crypt=createMonsterPopulation(zones[2],layouts[2]).entry, elite=crypt.find(mob=>mob.rank==='elite');
 assert.ok(crypt.every(mob=>mob.aggro&&mob.level>=16&&mob.level<=30));
 const drops=rollLoot(elite,()=>0,zones[2].id,'taoist');
 assert.ok(drops.some(item=>item.id==='enchant_armor'||item.id==='enchant_weapon'));
 assert.ok(drops.some(item=>lootItems[item.id]?.bookTier==='intermediate'));
 assert.ok(!rollLoot(elite,()=>.98,zones[2].id,'taoist').some(item=>lootItems[item.id]?.skillId));
 const lavaMobs=createMonsterPopulation(lava,lavaLayout).entry;
-assert.ok(lavaMobs.every(mob=>mob.aggro&&mob.level>=31&&mob.level<=45&&mob.frostWeakness>1));
+assert.ok(lavaMobs.every(mob=>mob.level>=31&&mob.level<=48&&mob.frostWeakness>1));
+assert.ok(lavaMobs.some(mob=>mob.aggro));
 
 let time=5000;
 const loot=createLootStore(storage,{storageKey:'gather-world-test',now:()=>time});
@@ -87,22 +90,22 @@ assert.equal(gatherNodes(zones[1],layouts[1],loot,time).find(item=>item.id===her
 assert.ok(gatherNodes(lava,lavaLayout,loot,time).some(node=>node.item==='fire_crystal'));
 
 const register=createBossRegistry(storage,{worldRegions:regions,now:()=>time,random:()=>.31});
-const world=register.worldRoster().find(record=>record.id==='leviathan');
+const world=register.coreSlots(worldBossMapId).find(record=>record.id==='leviathan');
 assert.equal(world.mapId,zones[4].id);
-const dragon=placeWorldBoss(zones[4],layouts[4],world,[],world.id);
-assert.equal(dragon.name,'玄潮深淵・骸骨龍王');
+const dragon=placeWorldBoss(zones[4],layouts[4],world);
+assert.equal(dragon.name,'深海骸骨冥王・奧西里斯');
 for(const [roll,rarity] of [[.01,'rare'],[.52,'legendary']]){
   const treasure=rollLoot(dragon,()=>roll,zones[4].id,'mage');
   assert.ok(treasure.some(stack=>stack.rarity===rarity&&lootItems[stack.id].kind==='equipment'));
   assert.ok(treasure.some(stack=>stack.id==='mythic_shard'));
 }
 assert.ok(!rollLoot(dragon,()=>.999999,zones[4].id,'mage').some(stack=>lootItems[stack.id].kind==='equipment'));
-assert.ok(register.defeatRoving('leviathan',zones[4].id,world.seed,dragon));
-const pending=register.worldRoster().find(record=>record.id==='leviathan');
+assert.ok(register.defeatCore(world,dragon));
+const pending=register.coreSlots(worldBossMapId).find(record=>record.id==='leviathan');
 assert.equal(pending.readyAt-time,2*3600000);
 time=pending.readyAt;
-assert.equal(register.rovingAt(zones[4].id).readyAt,0);
-assert.equal(register.rovingAt(zones[4].id).id,'leviathan');
+assert.equal(register.coreSlots(worldBossMapId).find(record=>record.id==='leviathan').readyAt,0);
+assert.equal(register.coreSlots(worldBossMapId).find(record=>record.id==='leviathan').name,'百鬼妖皇・八岐大蛇');
 
 const at=zones[2].spawn, fight=createCombat(zones[2],layouts[2],0,null,loot,getHeroRole('mage'),undefined,null,
   {zoneManager:manager,initialHp:140,initialMp:22,random:()=>.5});

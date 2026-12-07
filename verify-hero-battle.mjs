@@ -14,7 +14,7 @@ import { comboSwingFrame, skillStrikeType, strikeContact, strikePoseTime } from 
 import { isMeleeWeaponImpact } from './map-hit-feedback.js';
 
 const origin={x:25,y:40};
-const region=getRegion('zone-01-field-5'),layout=createLayout(region);
+const region=getRegion('core-crypt'),layout=createLayout(region);
 function arrange(role='archer'){
   const combat=createCombat(region,layout,0,null,null,getHeroRole(role),undefined,null,{random:()=>.5});
   combat.update(0,origin);
@@ -125,7 +125,10 @@ function arrangeCondition(role,random=()=>.5,{loadout,progression}={}){
   combat.update(0,origin);
   const target=combat.units.find(mob=>mob.hp&&mob.active&&mob.rank!=='boss'&&Math.hypot(mob.x-origin.x,mob.y-origin.y)<12);
   assert.ok(target);
-  for(const mob of combat.units)mob.nextAction=Infinity;
+  for(const mob of combat.units){
+    mob.nextAction=Infinity;
+    if(mob!==target){mob.hp=0;mob.respawn=Infinity;}
+  }
   Object.assign(target,{x:origin.x-.32,y:origin.y,hp:900,rank:'normal',active:true,cast:null,step:null,steadyUntil:0});
   target.attrs={...target.attrs,hp:1000,armor:18,leash:100,attack:90};
   combat.select(target);

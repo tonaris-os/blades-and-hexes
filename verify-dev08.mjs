@@ -5,8 +5,8 @@ import { createLootStore,lootStackKey } from './map-loot.js';
 import { createHeroProgression,heroXpAt,heroXpForNext,migrateHeroXp } from './map-hero-progression.js';
 import { aggression,alignmentStatus,cleanAlignment,deathConsequence,playerKillPenalty,trainingPityLimit } from './map-dev08.js';
 import { getHeroRole } from './map-hero-roles.js';
-import { getRegion,mainTown,regions,riftFloor,riftFloors } from './map-world.js';
-import { ZoneManager } from './map-zone-manager.js';
+import { getRegion,mainTown,regions } from './map-world.js';
+import { routeThroughPortals } from './map-zone-manager.js';
 import { createLayout } from './map-layout.js';
 import { findPath } from './map-path.js';
 import { createCombat } from './map-combat.js';
@@ -63,20 +63,15 @@ assert.equal(loot.useSwiftness(stackKey('brave_draught'),knight).status,'success
 assert.equal(loot.useSwiftness(stackKey('ranger_biscuit'),knight).status,'role');
 assert.equal(loot.combatBoosts(),.27);
 
-const zones=new ZoneManager(session.storage);
-assert.equal(regions.length,509);
-assert.equal(riftFloors.length,504);
-const town=createLayout(mainTown),entrance=mainTown.portals.find(portal=>portal.to===riftFloor(1).id);
+assert.equal(regions.length,201);
+const town=createLayout(mainTown),entrance=mainTown.portals.find(portal=>portal.direction==='north');
 assert.ok(findPath(town,mainTown.spawn,entrance));
-assert.equal(riftFloors.filter(floor=>floor.rift.boss).length,50);
-assert.equal(zones.canEnterRift(riftFloor(11)),false);
-assert.equal(zones.defeatRiftBoss(riftFloor(20)),false);
-assert.equal(zones.defeatRiftBoss(riftFloor(10)),true);
-assert.equal(new ZoneManager(session.storage).canEnterRift(riftFloor(11)),true);
+assert.ok(routeThroughPortals(mainTown.id,'pantheon-200',getRegion)?.length);
+assert.equal(getRegion('zone-01-town'),undefined);
 assert.equal(tradeCategory({id:'rift_scroll_11'}),'scroll');
 const gate=loot.drop({hp:0,rank:'boss',tier:MonsterTier.MAP_BOSS,level:8,name:'守門者',family:'drake'},
-  riftFloor(10).id,{x:36,y:24},'knight',0,4,undefined,false,riftFloor(10));
-assert.ok(gate.items.some(item=>item.id==='rift_scroll_11'));
+  'pantheon-010',{x:36,y:24},'knight',0,4,undefined,false,getRegion('pantheon-010'));
+assert.ok(gate.items.every(item=>!item.id.startsWith('rift_scroll_')));
 
 const eliteLoot=createLootStore(null,{random:()=>.9999});
 for(let index=0;index<trainingPityLimit;index++){
@@ -111,4 +106,4 @@ const altered=JSON.parse(Buffer.from(envelope.payload,'base64').toString());
 altered.gold++;
 envelope.payload=Buffer.from(JSON.stringify(altered)).toString('base64');
 await assert.rejects(box.previewImport(Buffer.from(JSON.stringify(envelope)).toString('base64'),2),/校驗碼不符/);
-console.log('DEV 0.8 progression, authority-free PvP exercise, eight-hour offline receipts, rift gates, rare pity, consumables, and SHA-256 save verification passed.');
+console.log('DEV 0.8 progression, local PvP exercise, eight-hour offline receipts, new world routes, rare pity, consumables, and SHA-256 save verification passed.');

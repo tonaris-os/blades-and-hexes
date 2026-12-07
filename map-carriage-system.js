@@ -1,4 +1,5 @@
-import { carriageStationIds,stationId,walkableRoad } from './map-carriage-stations.js';
+import { stationId,walkableRoad } from './map-carriage-stations.js';
+import { routeThroughPortals } from './map-zone-manager.js';
 import { monsterAttributes } from './map-monsters.js';
 import { canStep,findPath } from './map-path.js';
 import { facingOf } from './map-monster-facing.js';
@@ -24,21 +25,20 @@ function ambushSites(region,layout,point){
 }
 
 export function planCarriageRoute(from,to,world,layoutAt){
-  const first=carriageStationIds.indexOf(from),last=carriageStationIds.indexOf(to);
-  if(first===last||first<0||last<0)return null;
-  const legs=[],direction=Math.sign(last-first);
+  if(from===to||!stationId(from)||!stationId(to))return null;
+  const route=routeThroughPortals(from,to,world);
+  if(!route)return null;
+  const legs=[];
   let entry;
-  for(let i=first;;i+=direction){
-    const region=world(carriageStationIds[i]), layout=layoutAt(region);
+  for(const {from:id,gate:exit} of [...route,{from:to,gate:null}]){
+    const region=world(id), layout=layoutAt(region);
     const start=entry??layout.station?.pad;
-    const exit=i===last?null:region.portals.find(portal=>portal.to===carriageStationIds[i+direction]);
-    const end=i===last?layout.station?.pad:exit;
+    const end=exit??layout.station?.pad;
     if(!start||!end)return null;
     const path=walkableRoad(region,layout,start,end);
     if(!path)return null;
     legs.push({region,layout,start,path,exit});
-    if(i===last)break;
-    entry={x:exit.toX,y:exit.toY};
+    if(exit)entry={x:exit.toX,y:exit.toY};
   }
   return legs;
 }
@@ -140,7 +140,7 @@ export class CarriageSystem {
     const level=Math.min(60,hi,Math.max(lo,heroLevel));
     const maxHp=270+level*13;
     ride.cart={id:'escort-'+ride.id,hp:maxHp,maxHp,profile:{armor:3+level*.25,magicArmor:4+level*.30}};
-    const raised=leg.region.id!=='core-bamboo';
+    const raised=['europe','abyss'].includes(leg.region.block);
     const count=3+Math.floor(this.random()*3), sites=event.sites.slice(), specs=[];
     for(let i=0;i<count;i++){
       const point=sites.splice(Math.min(sites.length-1,Math.floor(this.random()*sites.length)),1)[0];

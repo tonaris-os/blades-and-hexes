@@ -165,7 +165,7 @@ if(process.argv.includes('--browser')){
     await page.locator('#creation-name').fill('潮生·道士');
     await tap('#create-character-form button[type=submit]');
     await page.locator('#new-player-guide').waitFor({state:'visible'});
-    assert.equal(await page.locator('#region-name').textContent(),'潮汐港鎮');
+    assert.equal(await page.locator('#region-name').textContent(),'潮汐港鎮・萬國樞紐');
     assert.equal((await saved(1)).classId,'taoist');
     assert.equal((await saved(1)).characterName,'潮生·道士');
     await tap('#dismiss-new-player');
@@ -205,14 +205,14 @@ if(process.argv.includes('--browser')){
     await tap('.hud-navigation summary');
     await page.locator('#exit-select').selectOption('0');
     await tap('#route-exit');
-    await page.waitForFunction(()=>document.querySelector('#region-name')?.textContent==='青苔淺灘',{},{timeout:30000});
+    await page.waitForFunction(()=>document.querySelector('#region-name')?.textContent==='001 青苔淺灘・河童渡口',{},{timeout:30000});
     await page.locator('#map-fade').waitFor({state:'hidden'});
     assert.equal((await saved(1)).currentZoneId,'core-bamboo');
     await page.reload();
     await tap('#title-start');
     assert.match(await page.locator('[data-slot="1"] .slot-description').textContent(),/青苔淺灘/);
     await tap('[data-slot="1"] .slot-card');
-    await page.waitForFunction(()=>document.querySelector('#region-name')?.textContent==='青苔淺灘');
+    await page.waitForFunction(()=>document.querySelector('#region-name')?.textContent==='001 青苔淺灘・河童渡口');
     await page.reload();
     await tap('#title-start');
     await tap('[data-slot="2"] .slot-delete');

@@ -1,6 +1,7 @@
 import { findPath } from './map-path.js';
 import { MonsterTier,MonsterTierConfig,monsterTier } from './map-monster-tiers.js';
-import { ZoneSpawnRegistry,coreBossTiers } from './map-zone-spawn-registry.js';
+import { ZoneSpawnRegistry,coreBossTiers,pantheonBossFor } from './map-zone-spawn-registry.js';
+import { worldBossMapId } from './map-world-regions.js';
 import { monsterAttributes, regionMonsterLevel } from './map-monsters.js';
 import { smallBossTemplate } from './map-small-boss-templates.js';
 import { worldBossTemplates, rovingBossIds, rovingBossTemplates } from './map-grand-boss-templates.js';
@@ -103,12 +104,10 @@ export function createBossRegistry(storage, { now = Date.now, random = Math.rand
     const value=read(coreBossLedgerKey);
     return value&&typeof value==='object'&&!Array.isArray(value)?value:{};
   }
-  function coreSlots(mapId){
+  function coreSlotsFor(mapId,ledger,state,time){
     const ecology=ZoneSpawnRegistry[mapId];
     if(!ecology)return [];
-    const ledger=readCoreLedger(),entries=[];
-    let changed=false;
-    const time=now();
+    const entries=[];
     for(const tier of coreBossTiers){
       const spec=ecology[tier];
       if(!spec)continue;
@@ -118,20 +117,30 @@ export function createBossRegistry(storage, { now = Date.now, random = Math.rand
         record=ledger[spec.id]={seed:nextSeed(prior?.seed),readyAt:0,previous:prior?.previous??null,
           generation:(Number.isSafeInteger(prior?.generation)&&prior.generation>0?prior.generation:0)+1,
           revivedAt:validRecord(prior)?time:0};
-        changed=true;
+        state.changed=true;
       }
-      entries.push({...record,id:spec.id,tier,name:spec.name,mapId});
+      if(tier===MonsterTier.WORLD_BOSS&&mapId===worldBossMapId){
+        const active=pantheonBossFor(record.generation),next=pantheonBossFor((record.generation??1)+1);
+        entries.push({...record,id:spec.id,tier,name:record.readyAt?next.name:active.name,mapId,variant:active.id});
+      }else entries.push({...record,id:spec.id,tier,name:spec.name,mapId});
     }
-    if(changed)write(coreBossLedgerKey,ledger);
+    return entries;
+  }
+  function allCoreSlots(mapIds){
+    const ledger=readCoreLedger(),time=now(),state={changed:false};
+    const entries=mapIds.flatMap(id=>coreSlotsFor(id,ledger,state,time));
+    if(state.changed)write(coreBossLedgerKey,ledger);
     return entries;
   }
   return {
     time: now,
-    coreSlots,
+    coreSlots:mapId=>allCoreSlots([mapId]),
+    allCoreSlots,
     defeatCore(slot,location){
       const ledger=readCoreLedger(),prior=ledger[slot.id];
       if(!validRecord(prior)||prior.seed!==slot.seed||prior.readyAt)return null;
-      ledger[slot.id]={...prior,readyAt:now()+MonsterTierConfig[slot.tier].respawnMs,previous:{x:location.x,y:location.y}};
+      const cooldown=MonsterTierConfig[slot.tier].respawnMs;
+      ledger[slot.id]={...prior,readyAt:now()+cooldown,previous:{x:location.x,y:location.y}};
       write(coreBossLedgerKey,ledger);
       return ledger[slot.id];
     },
@@ -165,11 +174,12 @@ export function createBossRegistry(storage, { now = Date.now, random = Math.rand
   };
 }
 
-export function coreBossType(regionId,tier){
-  const config=ZoneSpawnRegistry[regionId]?.[tier];
+export function coreBossType(regionId,tier,generation=1){
+  const rotating=regionId===worldBossMapId&&tier===MonsterTier.WORLD_BOSS;
+  const config=rotating?pantheonBossFor(generation):ZoneSpawnRegistry[regionId]?.[tier];
   if(!config)return null;
   const base=tier===MonsterTier.WORLD_BOSS?worldBossTemplates[config.id]:bossTypes[config.familyKey];
-  return {...bossTypes[base.familyKey??config.familyKey],...base,...config,hp:base.hp??base.weight??1};
+  return {...bossTypes[base?.familyKey??config.familyKey],...base,...config,hp:config.weight??base?.hp??base?.weight??1};
 }
 
 function bossFor(region, rovingId) {
@@ -182,7 +192,8 @@ function bossFor(region, rovingId) {
   const script = smallBossTemplate(region);
   if (!script) return null;
   const base = bossTypes[script.familyKey], variant = script.skillVariant;
-  return { ...base, ...script, ...(region.rift?{name:'裂隙守門者・第 '+region.rift.floor+' 層'}:{}), sheet: script.alternateBody ? 'boss-small-' + script.familyKey : base.sheet,
+  return { ...base, ...script,
+    sheet: script.alternateBody ? 'boss-small-' + script.familyKey : base.sheet,
     color: script.accent, size: base.size * (.93 + script.echelon * .015),
     moves: [{ base: base.skill, name: smallSkills[script.familyKey][variant],bar:'physical',
       rangeScale: [.95, 1, 1.08][variant], areaScale: [.85, 1, 1.12][variant], windupScale: [.90, 1, 1.16][variant] },
@@ -208,7 +219,7 @@ function canSpawn(layout, point) {
 
 export function placeWorldBoss(region, layout, record, peers = [], rovingId = null) {
   if (region.kind === 'settlement' || !record || record.readyAt) return null;
-  const modern=record.tier&&coreBossType(region.id,record.tier);
+  const modern=record.tier&&coreBossType(region.id,record.tier,record.generation);
   const type = modern || bossFor(region, rovingId);
   if (!type) return null;
   const roll = randomFor(record.seed ^ region.seed);
@@ -296,7 +307,7 @@ export function placeWorldBoss(region, layout, record, peers = [], rovingId = nu
   return { ...point, id: modern?type.id:rovingId ? tier + '-boss-' + rovingId : 'world-boss', group: null, type, seed: record.seed,
     tier:modern?record.tier:monsterTier({bossTier:tier}),coreSlot:modern?record:null,
     bossTier: tier, bodyTier, rovingId, family: type.family, rank: 'boss', level, attrs,
-    name:type.name,element:type.element,color:type.color,hue:type.hue??0,
+    name:type.name,element:type.element,color:type.color,hue:type.hue??0,culture:type.culture,origin:type.origin,
     approach: { ...approach, label: type.name + '附近' } };
 }
 

@@ -1,3 +1,4 @@
+import { gatheringMaterials } from './map-world-regions.js';
 import { generateLootItems } from './map-loot-variants.js';
 import { manualItems } from './map-skill-manuals.js';
 import { economyItems } from './map-equipment-rules.js';
@@ -45,6 +46,9 @@ export const lootItems = {
   basic_ore:{id:'basic_ore',name:'基礎礦石',kind:'material',icon:19,weight:.28,description:'青苔淺灘礦物，可製作防具強化卷軸。'},
   fire_crystal:{id:'fire_crystal',name:'火晶石',kind:'material',icon:21,weight:.18,description:'黑曜火山島的高純度晶石，可兌換祝福強化卷軸。'},
   tempered_sand:{id:'tempered_sand',name:'淬鍊鐵砂',kind:'material',icon:20,weight:.24,description:'黑曜火山島的礦砂，可兌換防爆保護符。'},
+  ...Object.fromEntries(Object.entries(gatheringMaterials).map(([id,name])=>[id,{id,name,kind:'material',
+    icon:id.endsWith('ore')||id.endsWith('sand')?20:21,weight:.16,
+    description:id==='moonlit_silver_ore'?'六份月光銀礦可在潮汐港鎮鐵匠處把已裝備的普通武器鍛成銀質。':'古文明板塊野外採集素材。'}])),
   tide_coin: { id: 'tide_coin', name: '潮紋幣', kind: 'currency', icon: 0, description: '群島通行的金屬貨幣。' },
   red_potion: { id: 'red_potion', name: '赤露藥水', kind: 'consumable', icon: 1, effect: 'heal', description: '恢復 45% 生命。' },
   blue_potion: { id: 'blue_potion', name: '碧泉藥水', kind: 'consumable', icon: 2, effect: 'mana', description: '回復 35% 最大法力，並重置普攻和翻滾的基礎冷卻。' },
@@ -109,4 +113,3 @@ export function rareDropStyle(stack){
     return {rarity:stack.rarity,color:rarityInfo[stack.rarity].color};
   return null;
 }
-

@@ -25,17 +25,16 @@ export class WorldBossContributions {
   #scores=new Map();
   #finisher=null;
   add(id,roleId,kind,amount){
-    if(id==null||!['damage','healing'].includes(kind)||!Number.isFinite(amount)||amount<=0)return;
+    if(id==null||!['damage','damageTaken','healing'].includes(kind)||!Number.isFinite(amount)||amount<=0)return;
     let entry=this.#scores.get(id);
-    if(!entry){entry={id,roleId,damage:0,healing:0};this.#scores.set(id,entry);}
+    if(!entry){entry={id,roleId,damage:0,damageTaken:0,healing:0};this.#scores.set(id,entry);}
     entry[kind]+=amount;
   }
   markFinisher(id){if(this.#scores.has(id))this.#finisher=id;}
   clear(){this.#scores.clear();this.#finisher=null;}
   ranking(){
-    // The final blow receives 5% of total effective contribution; sustained contribution remains dominant.
-    const baseTotal=[...this.#scores.values()].reduce((sum,entry)=>sum+entry.damage+entry.healing*.5,0);
-    const rows=[...this.#scores.values()].map(entry=>({...entry,finisher:entry.id===this.#finisher,score:entry.damage+entry.healing*.5+(entry.id===this.#finisher?baseTotal*.05:0)}));
+    const rows=[...this.#scores.values()].map(entry=>({...entry,finisher:entry.id===this.#finisher,
+      score:entry.damage+entry.damageTaken*.5+entry.healing*.5}));
     const total=rows.reduce((sum,row)=>sum+row.score,0);
     return rows.sort((a,b)=>b.score-a.score).map((row,index)=>{
       const share=row.score/total;

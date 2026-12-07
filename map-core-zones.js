@@ -1,20 +1,21 @@
 import { tileFlags,ZoneFlag } from './map-isometric-tilemap.js';
-import { carriageStationIds,makeCarriageStation,atCarriageCamp } from './map-carriage-stations.js';
+import { makeCarriageStation,atCarriageCamp } from './map-carriage-stations.js';
 import { placeTownPeople } from './map-town-npcs.js';
+import { zoneCivilizations } from './map-civilizations.js';
 
-export const coreZoneIds=carriageStationIds;
+export const coreZoneIds=['core-harbor','core-bamboo','core-crypt','core-lava','core-abyss'];
 export const mainTownId=coreZoneIds[0];
 const profiles=[
-  {name:'潮汐港鎮',kind:'settlement',theme:'coast',size:92,levels:[1,99],zone:'SAFE_ZONE',
-    feature:'玄潮傳送陣',terrain:'plaza',dress:'harbor'},
+  {name:'潮汐港鎮・萬國樞紐',kind:'settlement',theme:'coast',size:92,levels:[1,60],zone:'SAFE_ZONE',
+    feature:'羽蛇星門傳送陣',terrain:'plaza',dress:'harbor'},
   {name:'青苔淺灘',kind:'field',theme:'forest',size:104,levels:[1,15],zone:'COMBAT_ZONE',
-    feature:'翠霧水塘',terrain:'meadow',dress:'bamboo',district:2,resources:['hemostatic_herb','basic_ore']},
+    feature:'百鬼水澤・翠霧塘',terrain:'meadow',dress:'bamboo',district:2,resources:['hemostatic_herb','basic_ore']},
   {name:'沉船墓灣',kind:'field',theme:'ruins',size:116,levels:[16,30],zone:'COMBAT_ZONE',
-    feature:'無名祠堂',terrain:'ruins',dress:'crypt',district:8,elite:'crypt-ghoul'},
+    feature:'夜叉鎮海祠',terrain:'ruins',dress:'crypt',district:8,elite:'crypt-ghoul'},
   {name:'黑曜火山島',kind:'field',theme:'volcanic',size:128,levels:[31,45],zone:'COMBAT_ZONE',
-    feature:'赤晶礦脈',terrain:'basalt',dress:'lava',district:7,resources:['fire_crystal','tempered_sand']},
+    feature:'蘇爾特爾赤晶礦脈',terrain:'basalt',dress:'lava',district:7,resources:['fire_crystal','tempered_sand']},
   {name:'深淵海溝・祭壇',kind:'dungeon',theme:'ruins',size:110,levels:[45,99],zone:'PVP_BOSS_ZONE',
-    feature:'骸骨龍王祭壇',terrain:'ruins',dress:'abyss',district:8,boss:'leviathan'},
+    feature:'奧西里斯冥海祭壇',terrain:'ruins',dress:'abyss',district:8,boss:'leviathan'},
 ];
 
 export function makeCoreRegions(){
@@ -22,18 +23,11 @@ export function makeCoreRegions(){
     const {size,name,kind,theme,feature,district=1}=config;
     const middle=Math.floor(size/2),spawn={x:middle,y:middle};
     const landmark=index===0?spawn:{x:middle+12,y:middle};
-    return {id:coreZoneIds[index],name,area:'玄潮五境',kind,theme,district,width:size,height:size,
+    return {id:coreZoneIds[index],name,area:zoneCivilizations[coreZoneIds[index]].name,kind,theme,district,width:size,height:size,
       seed:78271+index*9001,spawn,originX:0,originY:0,core:config,portals:[],arrivals:[],
-      landmarks:[{...landmark,kind:'core',label:feature}]};
+      landmarks:[{...landmark,kind:'core',label:feature},
+        ...(index===0?[{x:middle-6,y:middle-5,kind:'core',label:'萬國祭壇'}]:[])]};
   });
-  for(let i=0;i<maps.length-1;i++){
-    const from=maps[i],to=maps[i+1];
-    const east={x:from.width-3,y:from.spawn.y},west={x:2,y:to.spawn.y};
-    const eastLand={...east,x:east.x-3},westLand={...west,x:west.x+3};
-    from.portals.push({...east,to:to.id,toX:westLand.x,toY:westLand.y,label:'前往 '+to.name,mode:'portal'});
-    to.portals.push({...west,to:from.id,toX:eastLand.x,toY:eastLand.y,label:'返回 '+from.name,mode:'portal'});
-    from.arrivals.push(eastLand);to.arrivals.push(westLand);
-  }
   return maps;
 }
 
@@ -49,7 +43,7 @@ const inside=(...args)=>oval(...args)<1;
 
 export function createCoreLayout(region){
   const {width,height,spawn,seed,core}=region, map=core.dress, mid=spawn.x;
-  const safe=map==='harbor';
+  const safe=map==='harbor',biome=core.biome;
   const fordX=map==='crypt'?mid-9:mid+15;
   const key=(x,y)=>x+','+y;
   const cached=new Map(), layoutNpcs=new Map(), roads=[];
@@ -67,13 +61,14 @@ export function createCoreLayout(region){
     if(x<1||y<1||x>=width-1||y>=height-1)return border;
     if(map==='harbor'){
       const shore=x<mid-12+Math.round(Math.sin(y*.12)*2);
-      const quay=x>=mid-27&&Math.abs(dy)<=3||x>=mid-23&&Math.abs(dy-10)<=1;
+      const quay=Math.abs(dy)<=1||x>=mid-27&&Math.abs(dy)<=3||x>=mid-23&&Math.abs(dy-10)<=1;
       if(shore&&!quay){terrain='water';blocked=true;}
       else if(shore){terrain='timber';bridge='x';}
       else if(Math.abs(dx)>10||Math.abs(dy)>12)terrain=road?'road':n>.65?'meadow':'grass';
       if(!blocked&&!bridge&&Math.abs(dy)>4&&Math.abs(dx)>5&&dx%7===0&&dy%5===0){prop='building';blocked=true;}
       if(!blocked&&!bridge&&!prop&&Math.abs(dx)>4&&dx%9===0&&Math.abs(dy)===3)prop='core-lantern';
       if(dx===7&&dy===-6){prop='core-research-lab';blocked=true;terrain='plaza';}
+      if(dx===-6&&dy===-5){prop='core-pantheon-altar';blocked=true;terrain='plaza';}
       if(shore&&!quay&&[[-23,-8],[-20,7],[-29,3]].some(([a,b])=>dx===a&&dy===b))prop='core-boat';
     }else if(map==='bamboo'){
       const depth=Math.min(oval(dx,dy,12,9,7,5),oval(dx,dy,-12,-15,8,5));
@@ -84,6 +79,12 @@ export function createCoreLayout(region){
       if(!road&&!blocked&&!shallow&&Math.abs(dx)+Math.abs(dy)>3){
         if(zoneRandom(Math.floor(x/3),Math.floor(y/3),seed^91)>.67&&n<.29){prop='core-bamboo';blocked=true;}
         else if(n>.978){prop='shrub';}
+      }
+      if(!road&&!blocked&&biome==='mangrove'&&Math.abs(dy-8*Math.sin(dx*.1))<2.2){
+        prop=null;terrain='shallow-water';shallow=true;
+      }
+      if(!road&&!blocked&&!shallow&&biome==='shrine'&&Math.abs(dx-13)<2&&Math.abs(dy+7)<2){
+        prop='core-torii';terrain='stone';blocked=true;
       }
     }else if(map==='crypt'){
       terrain=road?'stone':n<.27?'dirt':'ruins';
@@ -98,6 +99,13 @@ export function createCoreLayout(region){
         blocked=true;
         if(x===landmark.x&&dy===-5)prop='core-shrine';
       }
+      if(!road&&!shallow){
+        if(biome==='fjord'&&!blocked){terrain=n>.12?'snow':'stone';if(n>.95)prop='rock';}
+        if(biome==='megalith'&&Math.abs(Math.hypot(dx-11,dy+9)-6)<.65){prop='core-megalith';blocked=true;}
+        if((biome==='arena'||biome==='marble')&&Math.abs(dx-12)<10&&Math.abs(dy)<7&&!blocked){
+          terrain='plaza';if(Math.abs(dy)===5&&dx%5===0){prop='column';blocked=true;}
+        }
+      }
     }else if(map==='lava'){
       const rift=Math.abs(dy-10-3*Math.sin(dx*.13))<1.9||
         Math.abs(dy+14-4*Math.sin(dx*.108+2))<2.2;
@@ -111,6 +119,10 @@ export function createCoreLayout(region){
       if(!plaza&&!road&&n<.15){terrain='rockmass';blocked=true;}
       if(!road&&!blocked&&(Math.abs(dy)===8&&dx%6===0||!plaza&&n>.98)){prop='core-chain';blocked=true;}
       if(plaza&&!road&&!prop&&Math.abs(dy)===4&&(x-landmark.x)%6===0)prop='core-torch';
+      if((biome==='pyramid'||biome==='sunken'||biome==='altar')&&!road&&Math.abs(x-landmark.x)<2&&dy===-5){
+        prop=x===landmark.x?'core-pyramid':'core-torch';blocked=true;
+      }
+      if(biome==='sunken'&&!road&&!plaza&&!blocked&&Math.abs(dy-11)<3){terrain='shallow-water';shallow=true;}
     }
     if(x===landmark.x&&y===landmark.y){prop=null;blocked=false;terrain='stone';}
     if(roads.some(portal=>portal.x===x&&portal.y===y)){prop=null;blocked=false;terrain='stone';}

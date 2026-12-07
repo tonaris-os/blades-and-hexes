@@ -1,24 +1,27 @@
 import { findPath } from './map-path.js';
+import { carterProfile } from './map-npc-system.js';
+import { capitalId,worldNumber,worldStationIds,worldMapId } from './map-world-regions.js';
 
-export const carriageStationIds=['core-harbor','core-bamboo','core-crypt','core-lava','core-abyss'];
+export const carriageStationIds=worldStationIds;
 export const stationId=id=>carriageStationIds.includes(id);
+const migratedStations=Object.fromEntries([1,51,101,151].map(number=>[worldMapId(number),worldMapId(number+9)]));
 export function stationFare(from,to){
   if(!stationId(from)||!stationId(to)||from===to)return 0;
-  return 1+Math.abs(carriageStationIds.indexOf(to)-carriageStationIds.indexOf(from));
+  return 2+Math.ceil(Math.abs((worldNumber(from)??0)-(worldNumber(to)??0))/25);
 }
-export const cleanStations=ids=>Array.isArray(ids)?carriageStationIds.filter(id=>ids.includes(id)):[];
+export const cleanStations=ids=>Array.isArray(ids)?carriageStationIds.filter(id=>ids.includes(id)||
+  ids.some(old=>migratedStations[old]===id)):[];
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const same=(a,b)=>Boolean(a&&b&&a.x===b.x&&a.y===b.y);
 
 export function makeCarriageStation(region,cellAt,people){
   if(!stationId(region.id))return null;
-  const entrance=region.portals.find(edge=>edge.to===carriageStationIds[carriageStationIds.indexOf(region.id)-1]);
-  const anchor=entrance?{x:entrance.x+12,y:region.spawn.y}:{x:region.spawn.x+6,y:region.spawn.y};
+  const anchor={x:region.spawn.x+(region.id===capitalId?6:-7),y:region.spawn.y};
   const offsets=[[0,-3],[0,3],[2,-3],[2,3],[-2,-3],[-2,3],[4,3],[-4,3]];
   for(const [dx,dy] of offsets){
     const pad={x:anchor.x+dx,y:anchor.y+dy},sign=Math.sign(dy);
     const post={x:pad.x-1,y:pad.y},approach={x:pad.x,y:pad.y-sign};
-    const carter={x:pad.x+1,y:pad.y,bearing:16,id:'carter',name:'老車輪',title:'驛站車伕',mark:'車',approach};
+    const carter={x:pad.x+1,y:pad.y,bearing:16,id:'carter',...carterProfile,approach};
     if([pad,post,approach,carter].some(at=>{
       const cell=cellAt(at.x,at.y);
       return cell.blocked||cell.prop||people.some(npc=>same(npc,at)||same(npc.approach,at));

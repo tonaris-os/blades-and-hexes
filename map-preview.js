@@ -1,5 +1,8 @@
-import { ZoneManager,ReturnChannel,gatherNodes } from './map-zone-manager.js';
-import { coreZoneIds } from './map-core-zones.js';
+import { ZoneManager,ReturnChannel,gatherNodes,routeThroughPortals } from './map-zone-manager.js';
+import { worldBossMapId } from './map-world-regions.js';
+import { ZoneSpawnRegistry,bossMapIds,pantheonWorldBosses } from './map-zone-spawn-registry.js';
+import { civilizations } from './map-civilizations.js';
+import { mountCivilizationAtlas } from './map-civilization-atlas.js';
 import { BiomeAtmosphere,daylightAt,multiplyNight,setDaylightMode } from './map-biome-light.js';
 import { visibleGridBounds,intersectsViewport,RenderBudget } from './map-render-viewport.js';
 import { isoTilemap,depthOrder,overheadOpacity } from './map-isometric-tilemap.js';
@@ -7,7 +10,7 @@ import { paintCoreProp,corePropSize,paintFieldRune,paintResource,paintReturnLigh
 import { paintRadar,radarCamera } from './map-region-radar.js';
 import { MonsterTier,MonsterTierConfig,avoidsTier,tierConfig } from './map-monster-tiers.js';
 import { mountBountyBoard,mountEncounterHud,mountStrainHud } from './map-monster-ui.js';
-import { regions,getRegion,mainTown,returnTownFor,townTravelRoutes,riftFloor } from './map-world.js';
+import { regions,getRegion,mainTown,returnTownFor,townTravelRoutes } from './map-world.js';
 import { randomScrollLanding } from './map-travel-scrolls.js';
 import { bookmarkKey, canBookmarkTile } from './map-bookmarks.js';
 import { createLayout } from './map-layout.js';
@@ -20,7 +23,7 @@ import { loadValleyHouseArt, loadWorldHouseArt, loadTownCenterArt, paintValleyHo
 import { loadCapitalArt } from './map-capital-art.js';
 import { townNpcDialogue } from './map-town-npcs.js';
 import { paintTownNpc,paintNpcMarker } from './map-town-npc-art.js';
-import { harborServices,harborQuest,roamingMarket,fieldEventSchedule,createFieldNPC,npcQuestStatus,withinNpcReach,npcApproaches } from './map-npc-system.js';
+import { harborServices,carterProfile,blackMarketProfile,harborQuest,roamingMarket,fieldEventSchedule,createFieldNPC,npcQuestStatus,withinNpcReach,npcApproaches } from './map-npc-system.js';
 import { mountPlayerTrade } from './map-player-trade-ui.js';
 import { mountNpcEvents } from './map-npc-event-ui.js';
 import { loadTownWorkerArt, paintTownWorker } from './map-town-worker-art.js';
@@ -63,12 +66,10 @@ import { ProceduralActionAnimator } from './map-procedural-action-animator.js';
 
 import { mountHeroRoster } from './map-hero-ui.js';
 import { createHeroProgression, heroExpReward } from './map-hero-progression.js';
-import { alignmentStatus,penitence,vitalityCap } from './map-dev08.js';
+import { alignmentStatus,pantheonPrayer,penitence,vitalityCap } from './map-dev08.js';
 import { manualList } from './map-skill-manuals.js';
 import { mountHeroStats } from './map-hero-stat-ui.js';
-import { createBossRegistry,coreBossType } from './map-bosses.js';
-import { rovingBossTemplates } from './map-grand-boss-templates.js';
-import { smallBossTemplate } from './map-small-boss-templates.js';
+import { createBossRegistry } from './map-bosses.js';
 import { monsterSpriteKeys } from './map-monster-sheets.js';
 import { loadMonsterArt, monsterDrawSize, paintMonster, paintMonsterWarnings, paintMonsterCastBar, paintMonsterBursts } from './map-monster-art.js';
 
@@ -119,7 +120,6 @@ const routeButton = byId('route-exit');
 const nearExit = byId('near-exit');
 const capitalOverview = byId('capital-overview');
 const workerRoster = byId('worker-roster');
-const smallBossCatalog = new Map(regions.map(map => [map.id, smallBossTemplate(map)]));
 const npcDialog = byId('npc-dialog');
 const npcPortrait = byId('npc-portrait').getContext('2d');
 const kindLabel = { settlement: '城鎮', field: '野外', dungeon: '地城' };
@@ -145,7 +145,7 @@ let surveyingCapital = false;
 let streetTimer;
 let visibleNpcs=[], visibleMonsters=[], visibleLoot=[], visibleResources=[], activeResources=[];
 let resourceUpdate=0,regionTransit=null,townVitals=null;
-let fieldNpcs=[],fieldEventKey='',lastMarket='',broadcastTimer,harborNav=null;
+let fieldNpcs=[],fieldEventKey='',lastMarket='',broadcastTimer,harborNav=null,worldNavigation=null;
 let combat = null, combatPanelKey = '';
 const allies = {id:'jiangshi',color:'#e8bf6d'};
 const combatPanel = byId('combat-panel');
@@ -708,9 +708,6 @@ function advanceCarriage(now){
 }
 
 function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearBoss=false,revive=false,resumeVitals=null){
-  if(!zoneManager.canEnterRift(next)&&!sandbox&&!heroTrial){
-    next=mainTown;at=next.spawn;nextLayout=createLayout(next);
-  }
   const reported=resumeVitals??(combat?{hp:combat.player.hp,mp:combat.skills.mp}:townVitals);
   const vitals=revive?null:reported;
   clearReturnChannel();
@@ -829,7 +826,10 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   if(region.id==='core-bamboo')fieldGuide?.advance('zone');
   persistAdventure();
   requestFrame();
-  if(harborNav&&!regionTransit)queueMicrotask(followHarborNav);
+  if(!regionTransit){
+    if(harborNav)queueMicrotask(followHarborNav);
+    else if(worldNavigation)queueMicrotask(followWorldNavigation);
+  }
 }
 
 function isFieldBoundary(portal) {
@@ -839,10 +839,6 @@ function isFieldBoundary(portal) {
 function followPortal(portal) {
   if(carriage.active)return;
   const next = getRegion(portal.to);
-  if(next?.rift&&!zoneManager.canEnterRift(next)){
-    stopHunt();points=[];destination=null;
-    setStatus('先擊敗第 '+next.rift.requiredBoss+' 層守門者。');return;
-  }
   if (isFieldBoundary(portal)) {
     const counterpart = next.portals.find(candidate => candidate.to === region.id);
     const dx = next.originX - region.originX, dy = next.originY - region.originY;
@@ -1509,7 +1505,7 @@ function coreZoneLabel(zone){
   const config=zone.core;
   if(!config)return regionLabel(zone);
   const types={SAFE_ZONE:'安全區',COMBAT_ZONE:'一般戰鬥區',PVP_BOSS_ZONE:'首領／自由對戰區'};
-  const levels=config.zone==='PVP_BOSS_ZONE'?'Lv.45+':'Lv.'+config.levels.join('–');
+  const levels='Lv.'+config.levels.join('–');
   return levels+' · '+types[config.zone];
 }
 
@@ -1555,7 +1551,6 @@ function recoverInTown(now){
 
 function transitTo(next,at,nextLayout,message,revive=false,ritual=false){
   if(!next||regionTransit||carriage.active)return false;
-  if(!zoneManager.canEnterRift(next)){setStatus('先擊敗第 '+next.rift.requiredBoss+' 層守門者。');return false;}
   pathJob=null;
   stopHunt();stopManualAttack();clearGroundAim();clearReturnChannel();joystick.cancel();
   held.clear();points=[];step=destination=null;
@@ -1580,7 +1575,7 @@ function advanceTransit(now){
     setStatus(transition.message);
   }
   mapFade.style.opacity=String(Math.max(0,Math.min(1,elapsed/160,(360-elapsed)/200)));
-  if(elapsed>=360){regionTransit=null;mapFade.hidden=true;followHarborNav();}
+  if(elapsed>=360){regionTransit=null;mapFade.hidden=true;if(harborNav)followHarborNav();else followWorldNavigation();}
 }
 
 function clearReturnChannel(message){
@@ -1645,19 +1640,32 @@ function openRegionRadar(){
   radarBossTimer?.();radarBossTimer=visibleInterval(drawRegionBossRadar,1000);
 }
 
-function chooseCoreRoute(next){
-  if(next.rift&&!zoneManager.canEnterRift(next)){
-    setStatus('先擊敗第 '+next.rift.requiredBoss+' 層守門者。');
+function bossApproach(tier){
+  return tier===MonsterTier.WORLD_BOSS?combat?.worldTarget:tier===MonsterTier.REGION_BOSS?combat?.grandTarget:combat?.bossTarget;
+}
+
+function chooseCoreRoute(next,tier){
+  if(!next||carriage.active||regionTransit)return;
+  toggleAtlas(false);stopHunt();stopManualAttack();held.clear();joystick.cancel();harborNav=null;
+  if(region===next&&!tier){worldNavigation=null;openRegionRadar();return;}
+  worldNavigation={id:next.id,tier};
+  followWorldNavigation();
+}
+
+function followWorldNavigation(){
+  if(!worldNavigation||!region||regionTransit||carriage.active||combat?.player.hp===0)return;
+  const {id,tier}=worldNavigation,target=getRegion(id);
+  if(region===target){
+    worldNavigation=null;
+    const point=tier?bossApproach(tier):null;
+    if(point){moveTo({...point,waypoint:true});return;}
+    if(tier){setStatus('首領目前未現身。');openRegionRadar();}
     return;
   }
-  if(region===next){toggleAtlas(false);openRegionRadar();return;}
-  const from=coreZoneIds.indexOf(region.id), to=coreZoneIds.indexOf(next.id);
-  const adjacent=region.portals.find(portal=>portal.to===next.id)??(from>=0&&to>=0?
-    region.portals.find(portal=>portal.to===coreZoneIds[from+Math.sign(to-from)]):null);
-  toggleAtlas(false);
-  if(adjacent)moveTo({...adjacent,waypoint:true});
-  else setStatus(next.rift?'由潮汐港鎮的裂隙傳送陣入塔，或使用對應樓層卷軸。':
-    '從潮汐港鎮沿區域傳送門前往 '+next.name+'，或找潮汐港鎮傳送師。');
+  const gate=routeThroughPortals(region.id,id,getRegion)?.[0]?.gate;
+  if(!gate||!moveTo({...gate,waypoint:true})){
+    worldNavigation=null;setStatus('目前無法尋路前往 '+target?.name);
+  }
 }
 
 function teleportRoutes(){
@@ -1720,11 +1728,11 @@ function tick(now) {
   if(!sandbox&&now>=lastBossWarning){
     lastBossWarning=now+1000;
     const stamp=bossRegistry.time();
-    for(const zoneId of ['core-abyss','core-lava'])for(const slot of bossRegistry.coreSlots(zoneId)){
+    for(const slot of bossRegistry.coreSlots(worldBossMapId)){
       if(slot.tier!==MonsterTier.WORLD_BOSS||slot.readyAt<=stamp||slot.readyAt-stamp>300_000)continue;
       if(lastWorldWarnings.get(slot.id)!==slot.readyAt){
         lastWorldWarnings.set(slot.id,slot.readyAt);
-        showBossAnnouncement('本機首領公告 · '+(coreBossType(zoneId,slot.tier)?.name??slot.id)+' 將於 '+formatBossWait(Math.ceil((slot.readyAt-stamp)/1000))+' 內刷新',true);
+        showBossAnnouncement('世界首領公告 · '+slot.name+' 將於 '+formatBossWait(Math.ceil((slot.readyAt-stamp)/1000))+' 後降臨萬神終焉祭壇',true);
       }
     }
   }
@@ -1920,7 +1928,7 @@ function advancePath(nodes,deadline){
   if(!automatic){
     const reason={water:'水面過不去，請走橋面',lava:'熔岩無法通行',rockmass:'岩壁擋住去路'}[job.cell?.terrain];
     setStatus(job.capped?'搜尋範圍已達上限，請選較近的落點。':reason??'這裡目前沒有可走的路');
-    harborNav=null;
+    harborNav=null;worldNavigation=null;
   }else if(job.kind==='hunt'&&huntFoe){
     missedHuntTargets.set(huntFoe.id,performance.now()+8500);huntFoe=null;
   }else if(job.kind==='attack')stopManualAttack();
@@ -2458,6 +2466,8 @@ function showTownNpc(npc) {
   byId('npc-role').textContent = npc.job?.task ?? npc.title;
   byId('npc-close').textContent = '結束對話';
   byId('npc-name').textContent = npc.name;
+  const origin=byId('npc-origin');
+  if(origin){origin.textContent=npc.origin??'';origin.hidden=!npc.origin;}
   byId('npc-reply').textContent=npc.kind==='blackmarket'?'這批貨只賣五分鐘，挑好就付錢。':
     npc.kind==='scout'?'我還能走。若你有生命藥水，請借我一瓶。':npc.job?.detail??townNpcDialogue(npc,region);
   if (portraitWorker) drawWorkerPortrait(performance.now());
@@ -2486,7 +2496,27 @@ function showTownNpc(npc) {
         result.status==='neutral'?'你的正義值已不為負。':'潮紋幣不足，或存檔未完成。';
       requestFrame();
     });
-    actions.append(donate);
+    const pray=document.createElement('button');
+    pray.type='button';pray.textContent='祭壇祈禱 · 恢復最多 '+pantheonPrayer.vitality+' 活力';
+    pray.addEventListener('click',()=>{
+      const {status,restored}=loot.prayAtPantheon();
+      byId('npc-reply').textContent=status==='success'?'祈禱完成，活力 +'+restored:
+        status==='cooldown'?'祭壇祈禱每 24 小時可領取一次。':status==='full'?'活力已滿。':'祈禱未能儲存。';
+      requestFrame();
+    });
+    actions.append(donate,pray);
+  }
+  if(npc.id==='smith'&&npc.harbor){
+    const forge=document.createElement('button');
+    forge.type='button';forge.textContent='銀質鍛造 · 6 月光銀礦＋120 潮紋幣';
+    forge.addEventListener('click',()=>{
+      const {status}=loot.forgeSilverWeapon(heroRole.id);
+      byId('npc-reply').textContent=({success:'已將主手武器鍛成銀質。',materials:'需要六份月光銀礦。',
+        funds:'需要 120 潮紋幣。',weapon:'請裝備可鍛造的普通材質武器。'})[status]??'目前無法儲存銀質鍛造結果。';
+      if(status==='success'){combat?.refreshStats();flushCharacter();}
+      requestFrame();
+    });
+    actions.append(forge);
   }
   if(npc.id==='healer'){
     const select=document.createElement('select'), exchange=document.createElement('button');
@@ -2510,25 +2540,13 @@ function showTownNpc(npc) {
       });
       actions.append(button);
     }
-    if(region===mainTown&&zoneManager.riftBoss>=10){
-      const branch=document.createElement('button');
-      branch.type='button';branch.textContent='探索已打通的隨機秘境';
-      branch.addEventListener('click',()=>{
-        const index=Math.floor(Math.random()*zoneManager.riftBoss*.9);
-        const floor=Math.floor(index/9)*10+index%9+1;
-        const next=riftFloor(floor);
-        npcDialog.close();transitTo(next,next.spawn,createLayout(next),'進入 '+next.name,false,true);
-      });
-      actions.append(branch);
-    }
   }
   npcDialog.showModal();
   requestFrame();
 }
 
 function currentBookmarkPoint() {
-  if (region.kind !== 'field') return { error: '請在野外記憶座標。' };
-  if (!combat?.player.hp) return { error: '角色倒下時無法記憶座標。' };
+  if (combat?.player.hp===0) return { error: '角色倒下時無法記憶座標。' };
   if (!canBookmarkTile(region, layout, player.x, player.y)) return { error: '請移到可站立的地面再記憶。' };
   held.clear();
   step = destination = null;
@@ -2553,7 +2571,7 @@ function finishScrollMove(next, at, nextLayout, message) {
 
 function useBookmarkScroll(key, destinationKey) {
   if (combat?.player.hp === 0) return '角色倒下時無法使用卷軸。';
-  if (region.kind === 'dungeon') return '請在城鎮或野外使用指定傳送卷軸。';
+  if(region.core?.zone==='PVP_BOSS_ZONE'&&!layout.isSafeArea(player.x,player.y))return '請在安全營地使用指定傳送卷軸。';
   loot.refresh();
   const point = loot.bookmarks.find(entry => bookmarkKey(entry) === destinationKey);
   const next = point && getRegion(point.region);
@@ -2573,15 +2591,7 @@ function useBookmarkScroll(key, destinationKey) {
 function useTravelScroll(key,item){
   if(carriage.active)return '請先離開商隊。';
   if(regionTransit||returnChannel.channel)return '傳送進行中。';
-  if(item.travel==='rift'){
-    const next=riftFloor(item.floor);
-    if(!next||!zoneManager.canEnterRift(next))return '先擊敗前段裂隙的守門者。';
-    if(next===region||combat?.player.hp===0)return '目前無法前往指定樓層。';
-    const nextLayout=createLayout(next);
-    if(loot.consumeTravelScroll(key,item.id)!=='success')return '卷軸未能使用。';
-    transitTo(next,next.spawn,nextLayout,'抵達 '+next.name,false,true);
-    return '';
-  }
+  if(item.travel==='rift')return '此卷軸是舊裂隙紀念物，可留存於背包。';
   if (!combat) return '請在野外或地城使用回城卷軸，瞬間移動卷軸可在野外使用。';
   if (!combat.player.hp) return '角色倒下時無法使用卷軸。';
 
@@ -2616,7 +2626,7 @@ function teleportToTown(id) {
 
   const nextLayout = createLayout(route.town);
   const keeper=nextLayout.npcs.find(person=>person.id==='warehouse');
-  const landing=keeper?.approach??route.town.arrivals[0]??route.town.spawn;
+  const landing=keeper?.approach??nextLayout.station?.approach??route.town.spawn;
   if(nextLayout.getCell(landing.x,landing.y).blocked||regionTransit)return 'unavailable';
   const result = loot.payTravelFare(route.fee);
   if (result !== 'success') return result;
@@ -2677,7 +2687,7 @@ function refreshFieldNpcs(time){
     lastMarket=market.id;
     const regionName=getRegion(market.regionId)?.name;
     const notice=byId('npc-broadcast');
-    notice.textContent='黑市走私商現身於'+regionName+'，本輪僅停留 5 分鐘。';
+    notice.textContent=blackMarketProfile.name+'現身於'+regionName+'，本輪僅停留 5 分鐘。';
     notice.hidden=false;
     clearTimeout(broadcastTimer);
     broadcastTimer=setTimeout(()=>{notice.hidden=true;},9000);
@@ -2700,7 +2710,7 @@ function updateNpcNavLists(){
   for(const id of ['atlas-npc-navigation','radar-npc-navigation']){
     const list=byId(id);
     if(list.children.length)continue;
-    for(const [key,person] of Object.entries(harborServices)){
+    for(const [key,person] of Object.entries({...harborServices,carter:carterProfile})){
       const button=document.createElement('button');
       button.type='button';button.dataset.navigateNpc=key;
       button.textContent=person.name+' · '+person.title;
@@ -2708,24 +2718,14 @@ function updateNpcNavLists(){
         if(regionTransit||combat?.player.hp===0)return;
         if(regionRadar.open)regionRadar.close();
         toggleAtlas(false);stopHunt();stopManualAttack();held.clear();joystick.cancel();
-        harborNav=key;followHarborNav();
+        worldNavigation=null;harborNav=key;followHarborNav();
       });
       list.append(button);
     }
   }
 }
 
-function firstHarborPortal(){
-  const seen=new Set([region.id]), queue=region.portals.map(edge=>({edge,to:edge.to}));
-  for(let i=0;i<queue.length;i++){
-    const {edge,to}=queue[i];
-    if(seen.has(to))continue;
-    seen.add(to);
-    if(to===mainTown.id)return edge;
-    for(const next of getRegion(to)?.portals??[])if(!seen.has(next.to))queue.push({edge,to:next.to});
-  }
-  return null;
-}
+function firstHarborPortal(){return routeThroughPortals(region.id,mainTown.id,getRegion)?.[0]?.gate;}
 
 function followHarborNav(){
   if(!harborNav||regionTransit||!region||combat?.player.hp===0)return false;
@@ -2774,38 +2774,39 @@ function manualStep() {
 
 function renderAtlas() {
   updateNpcNavLists();
-  const filter = atlasDistrict.value;
-  const query = atlasSearch.value.trim().toLocaleLowerCase();
-  const results = regions.filter(current =>
-    (!filter || current.district === Number(filter)) &&
-    (!query || [current.name, current.area, regionLabel(current), smallBossCatalog.get(current.id)?.name]
-      .join(' ').toLocaleLowerCase().includes(query)));
-  byId('atlas-summary').textContent = results.length + ' 張地圖 · 選取可直接勘查';
-  const cards = results.map(current => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'atlas-row';
-    button.dataset.region = current.id;
-    button.dataset.current = String(current.id === region.id);
-    const name = document.createElement('span');
-    const kind = document.createElement('span');
-    name.textContent = current.name;
-    kind.textContent = regionLabel(current);
-    const localBoss = smallBossCatalog.get(current.id);
-    if (localBoss) {
-      const title = document.createElement('small');
-      title.className = 'atlas-small-boss';
-      title.textContent = '小首領 · ' + localBoss.title;
-      name.append(title);
-    }
-    button.append(name, kind);
-    return button;
+  const filter=atlasDistrict.value,query=atlasSearch.value.trim().toLocaleLowerCase();
+  const level=Number(/^(?:lv\.?\s*(\d+)|(\d+)\s*級)$/i.exec(query)?.slice(1).find(Boolean));
+  const bossOnly=Boolean(byId('atlas-boss-only')?.checked);
+  const results=regions.filter(current=>{
+    const ecology=ZoneSpawnRegistry[current.id];
+    const bosses=ecology?Object.values(MonsterTier).flatMap(tier=>ecology[tier]?[ecology[tier].name]:[]):[];
+    if(current.id===worldBossMapId)bosses.push(...pantheonWorldBosses.map(boss=>boss.name));
+    return (!filter||current.district===Number(filter))&&(!bossOnly||bosses.length>0)&&
+      (!query||(level?level>=current.core.levels[0]&&level<=current.core.levels[1]:
+        [current.name,current.area,current.core.feature,...(current.cultures??[]).map(key=>civilizations[key]?.name),...bosses]
+          .join(' ').toLocaleLowerCase().includes(query)));
   });
-  if (!cards.length) {
-    const empty = document.createElement('p');
-    empty.className = 'empty';
-    empty.textContent = '沒有符合的地圖';
-    cards.push(empty);
+  byId('atlas-summary').textContent=results.length+' 張地圖 · 選取後自動尋路';
+  const cards=results.map(current=>{
+    const button=document.createElement('button'),name=document.createElement('span'),kind=document.createElement('span');
+    button.type='button';button.className='atlas-row';button.dataset.region=current.id;
+    button.dataset.current=String(current.id===region.id);
+    name.textContent=current.name;kind.textContent=coreZoneLabel(current);
+    const leaders=ZoneSpawnRegistry[current.id];
+    const tiers=[MonsterTier.WORLD_BOSS,MonsterTier.REGION_BOSS,MonsterTier.MAP_BOSS].filter(tier=>leaders?.[tier]);
+    const matched=tiers.find(tier=>query&&leaders[tier].name.toLocaleLowerCase().includes(query));
+    const worldMatch=current.id===worldBossMapId&&query&&pantheonWorldBosses.some(boss=>boss.name.toLocaleLowerCase().includes(query));
+    const tier=worldMatch?MonsterTier.WORLD_BOSS:matched??tiers[0], leader=leaders?.[tier];
+    if(tier&&(bossOnly||matched||worldMatch))button.dataset.bossTier=tier;
+    if(leader){
+      const label=document.createElement('small');label.className='atlas-small-boss';
+      label.textContent=current.id===worldBossMapId?'三大世界首領輪替':leader.name+' · Lv.'+leader.level;
+      name.append(label);
+    }
+    button.append(name,kind);return button;
+  });
+  if(!cards.length){
+    const empty=document.createElement('p');empty.className='empty';empty.textContent='沒有符合的地圖';cards.push(empty);
   }
   atlasResults.replaceChildren(...cards);
 }
@@ -2837,7 +2838,7 @@ function showWorldContributions(){
   list.replaceChildren(...lastWorldResult.map(row=>{
     const line=document.createElement('li'), label=document.createElement('strong'), detail=document.createElement('small');
     label.textContent=row.id===owner?(nameFor(heroRole)||heroRole.name):getHeroRole(row.roleId)?.name??'參戰玩家';
-    detail.textContent='傷害 '+Math.round(row.damage).toLocaleString()+' · 治療 '+Math.round(row.healing).toLocaleString()+
+    detail.textContent='傷害 '+Math.round(row.damage).toLocaleString()+' · 承傷 '+Math.round(row.damageTaken).toLocaleString()+' · 治療 '+Math.round(row.healing).toLocaleString()+
       ' · '+(row.share*100).toFixed(1)+'% · '+lootItems[row.chest].name+(row.delivered?'（已入背包）':'（待發送）');
     line.append(label,detail);
     if(row.id===owner&&!row.delivered){
@@ -2857,10 +2858,9 @@ function showWorldContributions(){
 
 function renderGrandRoster() {
   const now = bossRegistry.time();
-  const coreSlots=coreZoneIds.flatMap(id=>bossRegistry.coreSlots(id));
-  const slots=bossRegistry.rosterSlots().filter(slot=>!getRegion(slot.mapId)?.core);
+  const coreSlots=bossRegistry.allCoreSlots(bossMapIds);
   const countdown = slot => Math.max(0, Math.ceil((slot.readyAt - now) / 1000));
-  const key=[...coreSlots,...slots].map(slot=>slot.id+'/'+slot.mapId+'/'+countdown(slot)).join('|')+'/'+lastWorldResult.length;
+  const key=coreSlots.map(slot=>slot.id+'/'+slot.name+'/'+countdown(slot)).join('|')+'/'+lastWorldResult.length;
   if (key === rosterKey) return;
   rosterKey = key;
   const body=[];
@@ -2872,28 +2872,9 @@ function renderGrandRoster() {
     const heading=document.createElement('h3');heading.textContent=MonsterTierConfig[tier].label;body.push(heading);
     for(const slot of coreSlots.filter(record=>record.tier===tier)){
       const button=document.createElement('button'),name=document.createElement('strong'),note=document.createElement('span');
-      button.type='button';button.className='atlas-row';button.dataset.coreBoss=slot.id;button.disabled=Boolean(slot.readyAt);
+      button.type='button';button.className='atlas-row';button.dataset.coreBoss=slot.id;
       name.textContent=slot.name;note.textContent=getRegion(slot.mapId).name+' · '+(slot.readyAt?'重生 '+formatBossWait(countdown(slot)):'存活中');
       button.append(name,note);body.push(button);
-    }
-  }
-  for (const tier of ['world', 'grand']) {
-    const category = document.createElement('h3');
-    category.textContent=tier==='world'?'外海世界首領':'外海地區首領';
-    body.push(category);
-    for (const slot of slots.filter(item => item.tier === tier)) {
-      const type = rovingBossTemplates[slot.id], map = getRegion(slot.mapId);
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.dataset.grand = slot.id;
-      button.className = 'atlas-row';
-      button.disabled = Boolean(slot.readyAt);
-      const name = document.createElement('strong'), location = document.createElement('span');
-      name.textContent = type.worldOrder ? type.worldOrder + '　' + type.name : type.name;
-      location.textContent = slot.readyAt ? '重生倒數 ' + formatBossWait(countdown(slot)) :
-        map.name + (type.worldOrder ? ' · Lv.' + type.level + ' · '  + MonsterTierConfig[MonsterTier.WORLD_BOSS].respawnMs/3600000 + ' 小時' : '');
-      button.append(name, location);
-      body.push(button);
     }
   }
   grandList.replaceChildren(...body);
@@ -2910,30 +2891,15 @@ grandDialog.addEventListener('close',()=>{rosterTimer?.();rosterTimer=undefined;
 grandList.addEventListener('click', event => {
   if(event.target.closest('[data-contributions]')){showWorldContributions();return;}
   const coreId=event.target.closest('[data-core-boss]')?.dataset.coreBoss;
-  if(coreId){
-    const slot=coreZoneIds.flatMap(id=>bossRegistry.coreSlots(id)).find(record=>record.id===coreId);
-    if(!slot||slot.readyAt)return;
-    grandDialog.close();held.clear();
-    if(region.id!==slot.mapId){chooseCoreRoute(getRegion(slot.mapId));return;}
-    const point=slot.tier===MonsterTier.WORLD_BOSS?combat?.worldTarget:slot.tier===MonsterTier.REGION_BOSS?combat?.grandTarget:combat?.bossTarget;
-    if(point)moveTo({...point,waypoint:true});
-    return;
-  }
-  const button = event.target.closest('button[data-grand]');
-  if (!button || button.disabled) return;
-  const slot = bossRegistry.rosterSlots().find(candidate => candidate.id === button.dataset.grand);
-  if (!slot || slot.readyAt) return;
-  grandDialog.close();
-  held.clear();
-  const next=getRegion(slot.mapId);
-  if(next.core){
-    if(next===region&&combat?.worldTarget)moveTo({...combat.worldTarget,waypoint:true});else chooseCoreRoute(next);
-  }else setupRegion(next,undefined,undefined,slot.tier);
+  const slot=coreId&&bossRegistry.allCoreSlots(bossMapIds).find(record=>record.id===coreId);
+  if(!slot)return;
+  grandDialog.close();held.clear();chooseCoreRoute(getRegion(slot.mapId),slot.tier);
 });
 
 if(!sandbox)visibleInterval(()=>{
   if(!region||document.hidden)return;
-  for(const id of coreZoneIds)for(const record of bossRegistry.coreSlots(id))announceBoss(record);
+  const tracked=bossMapIds.filter(id=>ZoneSpawnRegistry[id][MonsterTier.REGION_BOSS]||id===worldBossMapId);
+  for(const record of bossRegistry.allCoreSlots(tracked))announceBoss(record);
 },1000);
 
 const districts = new Map(regions.map(entry => [entry.district, entry.area]));
@@ -2941,14 +2907,14 @@ atlasDistrict.replaceChildren(new Option('全部地區', ''), ...[...districts].
 byId('map-count').textContent = regions.length;
 atlasSearch.addEventListener('input', renderAtlas);
 atlasDistrict.addEventListener('change', renderAtlas);
+byId('atlas-boss-only')?.addEventListener('change',renderAtlas);
+mountCivilizationAtlas(byId('atlas-civilizations'));
 atlasResults.addEventListener('click', event => {
   const button = event.target.closest('button[data-region]');
   if (!button) return;
   held.clear();
   const next=getRegion(button.dataset.region);
-  if(next.core||next.rift){chooseCoreRoute(next);return;}
-  setupRegion(next);
-  toggleAtlas(false);
+  chooseCoreRoute(next,button.dataset.bossTier);
 });
 byId('atlas-toggle').addEventListener('click',()=>toggleAtlas(atlas.dataset.open!=='true'));
 byId('minimap-toggle').addEventListener('click',openRegionRadar);
@@ -3077,6 +3043,7 @@ scene.addEventListener('pointerdown', event => {
     return;
   }
   const gate = gates.get(sortedKey(target.x, target.y));
+  worldNavigation=null;
   if(!gate&&joystick.begin(event))return;
   stopHunt();stopManualAttack();
   if (gate && target.x === player.x && target.y === player.y && !step) followPortal(gate);
@@ -3086,7 +3053,11 @@ scene.addEventListener('pointerdown', event => {
 addEventListener('keydown', event => {
   if(!region)return;
   if (document.querySelector('dialog[open]')) return;
-  if(event.key==='Escape'){toggleAtlas(false);clearGroundAim();stopManualAttack();if(returnChannel.channel)clearReturnChannel('已取消回城。');}
+  if(event.key==='Escape'){
+    toggleAtlas(false);clearGroundAim();stopManualAttack();
+    if(worldNavigation){worldNavigation=null;pathJob=null;points=[];destination=null;}
+    if(returnChannel.channel)clearReturnChannel('已取消回城。');
+  }
   if(carriage.onBoard||returnChannel.channel||regionTransit)return;
   if(atlas.dataset.open==='true')return;
   if (event.target.closest('input, select, textarea') || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -3104,7 +3075,7 @@ addEventListener('keydown', event => {
   }
   if (!Object.hasOwn(movement, key) || combat?.player.hp === 0) return;
   event.preventDefault();
-  harborNav=null;
+  harborNav=null;worldNavigation=null;
   if(huntAnchor||huntPaused)stopHunt();
   stopManualAttack();
   held.add(key);
@@ -3239,11 +3210,11 @@ if(sandbox){
 }else if(slotSession){
   const saved=slotSession.data, dead=saved.currentHP===0;
   const candidate=getRegion(saved.currentZoneId);
-  const startRegion=dead||!candidate||!zoneManager.canEnterRift(candidate)?mainTown:candidate;
+  const startRegion=dead||!candidate?mainTown:candidate;
   const startLayout=createLayout(startRegion);
   const at=dead||startRegion!==candidate?startRegion.spawn:{x:saved.gridX,y:saved.gridY};
   const targetLevel=startRegion.core?Math.min(60,Math.max(startRegion.core.levels[0],Math.min(saved.level,startRegion.core.levels[1]))):
-    Math.min(60,Math.max(1,1+Math.floor((startRegion.rift?.floor??1)/8)));
+    1;
   const offline=loot.settleAbsence(startRegion.id,{safe:dead||startLayout.isSafeArea(at.x,at.y),level:saved.level,
     experience:heroExpReward({level:targetLevel,rank:'normal'},saved.level),coin:3+Math.floor(targetLevel/4),material:.08});
   slotSession.bind(()=>region?{

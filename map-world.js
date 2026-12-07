@@ -1,40 +1,66 @@
-// The original overworld registrations are retained as stable save IDs, but
-// become a single, ordered dungeon. Five authored core regions remain intact.
 import { makeCoreRegions,mainTownId } from './map-core-zones.js';
+import { explorationName,worldBlocks,worldMapId } from './map-world-regions.js';
 
 export const regions=[];
 const byId=new Map();
 const add=region=>{regions.push(region);byId.set(region.id,region);return region;};
-const core=makeCoreRegions();
-for(const region of core)add(region);
-export const mainTown=byId.get(mainTownId);
+const [capital,...entries]=makeCoreRegions();
+export const mainTown=add(capital);
+const directions={
+  north:{label:'北',opposite:'south',point:(span)=>({x:span>>1,y:2}),land:{x:0,y:3}},
+  east:{label:'東',opposite:'west',point:(span)=>({x:span-3,y:span>>1}),land:{x:-3,y:0}},
+  south:{label:'南',opposite:'north',point:(span)=>({x:span>>1,y:span-3}),land:{x:0,y:-3}},
+  west:{label:'西',opposite:'east',point:(span)=>({x:2,y:span>>1}),land:{x:3,y:0}},
+};
+const terrainProfiles={
+  bamboo:['bamboo','forest','meadow','翠霧水塘'],shrine:['bamboo','forest','stone','鳥居祭堂'],
+  mangrove:['bamboo','swamp','shallow-water','紅樹林古沼'],crypt:['crypt','ruins','ruins','幽船棧橋'],
+  megalith:['crypt','ruins','grass','凱爾特巨石陣'],arena:['crypt','ruins','stone','古羅馬鬥技場'],
+  marble:['crypt','mountain','stone','希臘大理石神殿'],fjord:['crypt','frost','snow','霜羽峽灣'],
+  lava:['lava','volcanic','basalt','熔岩裂谷'],pyramid:['abyss','desert','stone','階梯神殿'],
+  highland:['bamboo','mountain','meadow','安地斯黃金高地'],obsidian:['lava','volcanic','basalt','黑曜祭場'],
+  abyss:['abyss','ruins','ruins','深淵海溝'],sunken:['abyss','ruins','ruins','沉沒金字塔'],
+  altar:['abyss','ruins','stone','萬神交鋒祭壇'],
+};
+function connect(a,b,side){
+  const back=directions[side].opposite;
+  function link(from,to,facing,arrival){
+    const gate=directions[facing], at=gate.point(from.width), other=directions[arrival], landing=other.point(to.width);
+    const exit={...at,to:to.id,toX:landing.x+other.land.x,toY:landing.y+other.land.y,
+      label:gate.label+'門 · '+to.name,mode:'portal',direction:facing};
+    from.portals.push(exit);
+    to.arrivals.push({x:exit.toX,y:exit.toY});
+  }
+  link(a,b,side,back);
+  link(b,a,back,side);
+}
+for(const [blockIndex,block] of worldBlocks.entries()){
+  const entry=entries[blockIndex], grid=[];
+  for(let row=0;row<5;row++)for(let column=0;column<10;column++){
+    const offset=row*10+column,number=block.first+offset;
+    const id=worldMapId(number),name=explorationName(number,block,row,column);
+    const biome=number===200?'altar':block.biomes[row];
+    const [dress,theme,terrain,feature]=terrainProfiles[biome];
+    const size=offset===0?entry.width:number===200?110:72+(number%3)*8;
+    const level=block.min+Math.floor((block.max-block.min)*offset/49);
+    const zone=number>=180?'PVP_BOSS_ZONE':'COMBAT_ZONE';
+    const spawn={x:size>>1,y:size>>1};
+    const boss=number%5===0;
+    const core={dress,biome,terrain,feature,resources:block.resources,levels:[level,Math.min(block.max,level+2)],zone,boss};
+    const map={id,name,number,block:block.id,cultures:block.cultures,area:block.name,kind:biome==='abyss'||biome==='altar'?'dungeon':'field',
+      width:size,height:size,spawn,seed:offset===0?entry.seed:129_799+number*7919,theme,core,
+      district:blockIndex+2,originX:0,originY:0,portals:[],arrivals:[],
+      landmarks:[{x:spawn.x+12,y:spawn.y,kind:boss?'boss':'core',label:feature}]};
+    grid.push(add(map));
+    if(column)connect(grid[offset-1],map,block.direction==='west'?'west':'east');
+    if(row)connect(grid[offset-10],map,block.direction==='north'?'north':'south');
+  }
+  connect(mainTown,grid[0],block.direction);
+}
+export const explorationMaps=regions.slice(1);
+export const getRegion=id=>byId.get(id);
+export const returnTownFor=()=>mainTown;
+export const townTravelRoutes=()=>[];
+// Archived scroll item IDs are retained in inventory; their maps are no longer reachable.
+export const riftFloor=()=>undefined;
 export const riftFloors=[];
-const themes=['ruins','frost','volcanic','forest','desert','swamp','mountain','jungle','coast','autumn','steppe','marsh'];
-const legacyIds=[];
-for(let district=1;district<=12;district++){
-  const prefix='zone-'+String(district).padStart(2,'0');
-  legacyIds.push(prefix+'-town');
-  for(let field=1;field<=9;field++)legacyIds.push(prefix+'-field-'+field);
-  for(let branch=1;branch<=4;branch++)for(let floor=1;floor<=8;floor++)legacyIds.push(prefix+'-dungeon-'+branch+'-'+floor);
-}
-for(const [index,id] of legacyIds.entries()){
-  const floor=index+1, width=72, height=72;
-  const region=add({id,name:'無盡裂隙・第 '+floor+' 層',area:'無盡裂隙',kind:'dungeon',
-    theme:themes[Math.floor(index/10)%themes.length],width,height,seed:902311+floor*7919,
-    district:1+Math.floor(index/42),floor,spawn:{x:36,y:57},portals:[],arrivals:[],
-    landmarks:[{x:36,y:24,kind:floor%10===0?'boss':'chamber',label:floor%10===0?'裂隙守門者':'裂隙核心'}],
-    rift:{floor,boss:floor%10===0,requiredBoss:Math.floor((floor-1)/10)*10}});
-  riftFloors.push(region);
-}
-function link(a,b,pa,pb){
-  const aLanding={x:pa.x,y:pa.y+4},bLanding={x:pb.x,y:pb.y-4};
-  a.portals.push({...pa,to:b.id,toX:bLanding.x,toY:bLanding.y,label:'進入無盡裂隙・第 '+b.rift.floor+' 層',mode:'portal'});
-  b.portals.push({...pb,to:a.id,toX:aLanding.x,toY:aLanding.y,label:a.rift?'返回第 '+a.rift.floor+' 層':'返回潮汐港鎮',mode:'portal'});
-  a.arrivals.push(aLanding);b.arrivals.push(bLanding);
-}
-link(mainTown,riftFloors[0],{x:mainTown.spawn.x+8,y:mainTown.spawn.y+4},{x:36,y:61});
-for(let i=1;i<riftFloors.length;i++)link(riftFloors[i-1],riftFloors[i],{x:36,y:10},{x:36,y:61});
-export function riftFloor(number){return Number.isInteger(number)&&number>=1&&number<=riftFloors.length?riftFloors[number-1]:undefined;}
-export function returnTownFor(){return mainTown;}
-export function getRegion(id){return byId.get(id);}
-export function townTravelRoutes(){return [];}

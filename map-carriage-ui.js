@@ -15,7 +15,7 @@ export function mountCarriageUI({loot,world,ready,start,fare=stationFare}){
     stations.replaceChildren(...carriageStationIds.map((id,index)=>{
       const button=document.createElement('button'), ordinal=document.createElement('b'), text=document.createElement('span'), state=document.createElement('small');
       button.type='button';button.dataset.station=id;button.setAttribute('aria-pressed',String(target===id));
-      button.disabled=id===origin;ordinal.textContent='0'+(index+1);
+      button.disabled=id===origin;ordinal.textContent=String(index+1).padStart(2,'0');
       text.textContent=world(id).name;state.textContent=id===origin?'本站':known.has(id)?'已解鎖':'未探索';
       button.addEventListener('click',()=>{target=id;status.textContent='';render();stations.querySelector('[aria-pressed=true]')?.focus();});
       button.append(ordinal,text,state);

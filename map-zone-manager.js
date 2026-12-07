@@ -1,38 +1,51 @@
 import { coreZoneIds,mainTownId,zoneRandom } from './map-core-zones.js';
 import { eliteSpeciesIds } from './map-zone-spawn-registry.js';
 import { ZoneFlag } from './map-isometric-tilemap.js';
+import { worldNumber,worldStationIds } from './map-world-regions.js';
 
 export const scrollChannelMs=1500;
 const zoneKey='xuanchao-zone-progress-v1';
-const fees=[0,12,26,42,60];
+const eliteIds=new Set(eliteSpeciesIds);
+
+export function routeThroughPortals(from,to,world){
+  if(from===to)return [];
+  if(!world(from)||!world(to))return null;
+  const cameVia=new Map([[from,null]]),pending=[from];
+  for(let i=0;i<pending.length;i++)for(const gate of world(pending[i]).portals){
+    if(cameVia.has(gate.to)||!world(gate.to))continue;
+    cameVia.set(gate.to,{from:pending[i],gate});
+    if(gate.to===to){
+      const path=[];
+      for(let cursor=to;cursor!==from;){
+        const leg=cameVia.get(cursor);
+        path.push(leg);cursor=leg.from;
+      }
+      return path.reverse();
+    }
+    pending.push(gate.to);
+  }
+  return null;
+}
 
 export class ZoneManager {
   constructor(storage){
     this.storage=storage;
     let raw;
     try{raw=JSON.parse(storage?.getItem(zoneKey)??'null');}catch{ /* Use defaults. */ }
-    this.visited=new Set([mainTownId,coreZoneIds[1],...(Array.isArray(raw?.visited)?raw.visited.filter(id=>coreZoneIds.includes(id)):[])]);
-    this.elites=Object.fromEntries(Object.entries(raw?.elites??{}).filter(([id,time])=>eliteSpeciesIds.some(species=>id===species||species==='abyss-fiend'&&/^abyss-fiend-\d{1,2}$/.test(id))&&Number.isFinite(time)&&time>0));
-    this.riftBoss=Math.max(0,Math.min(500,Number.isInteger(raw?.riftBoss)?Math.floor(raw.riftBoss/10)*10:0));
+    this.visited=new Set([mainTownId,coreZoneIds[1],...(Array.isArray(raw?.visited)?raw.visited.filter(id=>id===mainTownId||worldNumber(id)!==null):[])]);
+    this.elites=Object.fromEntries(Object.entries(raw?.elites??{}).filter(([id,time])=>eliteIds.has(id)&&Number.isFinite(time)&&time>0));
   }
-  save(){try{this.storage?.setItem(zoneKey,JSON.stringify({visited:[...this.visited],elites:this.elites,riftBoss:this.riftBoss}));}catch{ /* Keep progress in this session. */ }}
-  canEnterRift(region){return !region?.rift||region.rift.requiredBoss<=this.riftBoss;}
-  defeatRiftBoss(region){
-    const floor=region?.rift?.floor;
-    if(!region?.rift?.boss||floor!==this.riftBoss+10)return false;
-    this.riftBoss=floor;this.save();return true;
-  }
+  save(){try{this.storage?.setItem(zoneKey,JSON.stringify({visited:[...this.visited],elites:this.elites}));}catch{ /* Keep progress in this session. */ }}
   enter(region){
     if(!region.core||this.visited.has(region.id))return;
     this.visited.add(region.id);this.save();
   }
   unlocked(region,level){
-    if(region.rift)return this.canEnterRift(region);
     return !region.core||this.visited.has(region.id)||level>=region.core.levels[0];
   }
   routes(regions,level,{includeHome=false}={}){
-    return regions.filter(region=>region.core&&(includeHome||region.id!==mainTownId)).map(region=>({
-      town:region,fee:fees[coreZoneIds.indexOf(region.id)],locked:!this.unlocked(region,level),
+    return regions.filter(region=>worldStationIds.includes(region.id)&&(includeHome||region.id!==mainTownId)).map(region=>({
+      town:region,fee:region.id===mainTownId?0:10+Math.floor(region.number/5),locked:!this.unlocked(region,level),
       level:region.core.levels[0],
     }));
   }
@@ -40,7 +53,7 @@ export class ZoneManager {
   canPvP(layout,a,b){
     return [a,b].every(point=>{
       const flags=layout.getFlags(Math.floor(point.x),Math.floor(point.y));
-      return (flags&ZoneFlag.PVP_BOSS_ZONE)!==0&&(flags&ZoneFlag.WALKABLE)!==0;
+      return (flags&ZoneFlag.SAFE_ZONE)===0&&(flags&ZoneFlag.PVP_BOSS_ZONE)!==0&&(flags&ZoneFlag.WALKABLE)!==0;
     });
   }
   eliteReady(id){return this.elites[id]??0;}

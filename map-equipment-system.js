@@ -1,4 +1,5 @@
 import { skillsFor } from './map-hero-skills.js';
+import { worldNumber } from './map-world-regions.js';
 
 export const EquipmentSlots=Object.freeze({
   MAIN_HAND:'weapon',OFF_HAND:'offhand',HEAD:'head',BODY:'body',FEET:'feet',NECK:'neck',RING_1:'ring1',RING_2:'ring2',
@@ -166,8 +167,8 @@ function skillBonus(template,role,random,existing){
 
 export const weaponMaterials=Object.freeze({silver:{name:'銀質',bonus:.15},holy:{name:'神聖',bonus:.20},orichalcum:{name:'奧里哈魯根',bonus:.30}});
 export function weaponMonsterBonus(gear,role,region,monster,silverArrows=false){
-  const zone=typeof region==='string'?region:region?.id;
-  if(!['core-crypt','core-abyss'].includes(zone))return 0;
+  const number=worldNumber(typeof region==='string'?region:region?.id);
+  if(!(number>=51&&number<=100||number>=151&&number<=200))return 0;
   const ids=[monster?.id,monster?.speciesId,monster?.ecologyElite,monster?.type?.id].filter(Boolean);
   const eligible=monster?.element==='亡靈'||ids.some(id=>/^(wreck-wraith|white-jiangshi|crypt-ghoul|sea-general|ghost-admiral|abyss-fiend|cerberus|leviathan)(-|$)/.test(id))||
     /亡靈|幽靈|骸骨|殭屍|惡魔|深淵邪靈/.test(monster?.name??'');

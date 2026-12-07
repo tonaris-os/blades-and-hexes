@@ -11,7 +11,19 @@ export const BossBehaviorProfile=Object.freeze({
     thresholds:[.70,.30],
     primary:['dragonClaw','corrosiveBreath'],
     roar:{move:'worldRoar',interval:25000},
-    adds:{count:3,name:'深淵骷髏兵',family:'sentinel',color:'#ab9bbb',element:'亡靈'},
+    adds:{count:3,name:'阿努比斯木乃伊援軍',family:'sentinel',color:'#ab9bbb',element:'亡靈'},
+    enrage:{attackSpeed:1.25,moveSpeed:1.25,cooldown:.70},
+  }),
+  yamata:Object.freeze({
+    thresholds:[.70,.30],primary:['serpentFangs','serpentVolley'],
+    roar:{move:'thunderfireField',interval:25000},
+    adds:{count:3,name:'百鬼妖群・提燈妖',family:'wisp',color:'#ccabff',element:'闇'},
+    enrage:{attackSpeed:1.25,moveSpeed:1.25,cooldown:.70},
+  }),
+  solarDestroyer:Object.freeze({
+    thresholds:[.70,.30],primary:['solarSpear','solarFurnace'],
+    roar:{move:'solarEclipse',interval:25000},shieldShare:.10,
+    adds:{count:3,name:'黑曜獻祭衛士',family:'sentinel',color:'#cfa660',element:'火'},
     enrage:{attackSpeed:1.25,moveSpeed:1.25,cooldown:.70},
   }),
 });
@@ -19,6 +31,15 @@ export const BossBehaviorProfile=Object.freeze({
 export const phaseOf=(profile,ratio)=>ratio<profile.thresholds[1]?3:ratio<=profile.thresholds[0]?2:1;
 
 export const dragonMoves={
+  serpentFangs:{name:'百鬼雙牙',shape:'cone',angle:.44,range:5,size:6.2,windup:1040,recovery:520,factor:1.28},
+  serpentVolley:{name:'八首連擊扇形噴吐',shape:'cone',angle:.62,range:7,size:8.3,windup:1650,
+    recovery:1680,factor:.47,pulses:8,pulseInterval:180,bar:'spell',elemental:true},
+  thunderfireField:{name:'雷火狂暴領域',shape:'ring',arena:true,bar:'spell',elemental:true,range:monsterArenaRadius,size:monsterArenaRadius,
+    windup:2850,recovery:1180,factor:2.32,zone:{duration:4300,interval:1050,factor:.38}},
+  solarSpear:{name:'日輪獵矛',shape:'line',width:1.25,range:7,size:8.5,windup:1280,recovery:570,factor:1.37,elemental:true},
+  solarFurnace:{name:'黑曜熔井',shape:'pool',range:7,size:3.1,windup:1550,recovery:620,factor:1.03,elemental:true},
+  solarEclipse:{name:'日蝕隕星 · 尋找金光庇護',shape:'ring',arena:true,bar:'spell',elemental:true,range:monsterArenaRadius,
+    size:monsterArenaRadius,windup:3200,recovery:1360,factor:3.2,shelter:1.5},
   dragonClaw:{name:'龍爪順劈',shape:'cone',angle:Math.PI/4,range:4.3,size:5.4,windup:1120,recovery:630,factor:1.25},
   corrosiveBreath:{name:'腐蝕吐息',shape:'pool',bar:'spell',elemental:true,range:7,size:2.55,windup:1400,recovery:700,
     factor:.85,zone:{duration:6000,interval:1000,factor:.36}},

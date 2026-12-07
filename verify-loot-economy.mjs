@@ -149,7 +149,7 @@ assert.deepEqual([6,7,10,15].map(n=>enchantGlow(n)?.tier??0),[0,1,2,3]);
 }
 
 {
-  const region=getRegion('zone-01-field-5'), layout=createLayout(region);
+  const region=getRegion('core-bamboo'), layout=createLayout(region);
   const pos={x:25,y:40}, role=getHeroRole('mage');
   const rounds=(key,max,initial)=> {
     const store=make(key,[stack('red_potion',initial)],first,{capacityAt:()=>max});

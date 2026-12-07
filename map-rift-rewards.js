@@ -2,7 +2,7 @@ export const riftScrollId=floor=>'rift_scroll_'+floor;
 export const riftScrolls=Object.fromEntries(Array.from({length:504},(_,index)=>{
   const floor=index+1,id=riftScrollId(floor);
   return [id,{id,name:'裂隙 '+floor+'F 卷軸',kind:'consumable',travel:'rift',floor,icon:15,level:1,rarity:'rare',
-    color:'#ba9dfa',description:'傳送至對應裂隙樓層。仍須擊敗前一段守門者。'}];
+    color:'#ba9dfa',description:'舊裂隙的探索紀念物。原樓層已停止開放。'}];
 }));
 
 export function riftRewards(region,monster,random){

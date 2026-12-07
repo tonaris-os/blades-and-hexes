@@ -94,6 +94,7 @@ try{
   page.on('response',response=>{if(response.status()>=400)badResponses.push(response.url()+' '+response.status());});
   await page.goto(origin+'/play/refresh',{timeout:65000});
   await page.locator('#title-start').waitFor();
+  assert.equal(await page.locator('#game-title-name').textContent(),'萬神紀元：刃與咒');
   await page.waitForFunction(()=>document.querySelector('.title-art')?.naturalWidth>0);
   await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller),undefined,{timeout:30000});
   assert.equal(await page.locator('meta[name="apple-mobile-web-app-capable"]').getAttribute('content'),'yes');
@@ -112,7 +113,7 @@ try{
   assert.deepEqual(await page.locator('#creation-profile strong').allTextContents(),['15','18','11','11','8','12']);
   await page.locator('#creation-name').fill('港鎮試航');
   await page.locator('#create-character-form button[type=submit]').tap();
-  await page.waitForFunction(()=>document.getElementById('region-name').textContent==='潮汐港鎮');
+  await page.waitForFunction(()=>document.getElementById('region-name').textContent==='潮汐港鎮・萬國樞紐');
   assert.equal(await page.locator('#hero-nameplate').textContent(),'港鎮試航');
   await page.locator('#hardcore-hud').waitFor({state:'visible'});
   assert.match(await page.locator('#hardcore-hud').textContent(),/白名 0.*活力 120\/120/);
@@ -135,15 +136,23 @@ try{
   assert.ok(await page.locator('#hud-drawer #hud-settings-open').isVisible());
   assert.equal(await page.locator('#hud-drawer #balance-version').count(),1);
   await page.locator('#atlas-toggle').tap();
-  await page.locator('#atlas-search').fill('無盡裂隙・第 1 層');
-  await page.locator('[data-region="zone-01-town"]').tap();
-  await page.waitForFunction(()=>document.getElementById('region-name').textContent==='無盡裂隙・第 1 層',undefined,{timeout:15000});
+  assert.equal(await page.locator('#atlas-results [data-region]').count(),201);
+  await page.locator('#atlas-civilizations summary').tap();
+  await page.locator('#atlas-culture').selectOption('美洲');
+  await page.locator('#atlas-culture-entries').getByRole('heading',{name:/印加與安地斯/}).waitFor();
+  await page.locator('#atlas-civilizations summary').tap();
+  await page.locator('#atlas-search').fill('維齊洛波奇特利');
+  assert.equal(await page.locator('#atlas-results [data-region]').count(),1);
+  assert.equal(await page.locator('#atlas-results button').getAttribute('data-boss-tier'),'WORLD_BOSS');
+  await page.locator('#atlas-search').fill('002');
+  await page.locator('[data-region="pantheon-002"]').tap();
+  await page.waitForFunction(()=>document.getElementById('region-name').textContent.startsWith('002 青苔淺灘'),undefined,{timeout:30000});
   await page.waitForFunction(()=>document.querySelector('#hero-skill-bar [data-skill-slot="1"]')?.getAttribute('aria-label')==='迴旋盾擊');
   assert.equal(await page.locator('#hero-skill-bar [data-skill-slot]:disabled').count(),5);
   await portraitDimensions(page);
   await page.reload();
   await page.locator('#title-start').tap();
-  assert.match(await page.locator('[data-slot="1"] .slot-description').textContent(),/無盡裂隙/);
+  assert.match(await page.locator('[data-slot="1"] .slot-description').textContent(),/002 青苔淺灘/);
 
   await phone.setOffline(true);
   await page.goto(origin+'/play/refresh');
@@ -284,7 +293,7 @@ try{
   await desktop.reload();
   await desktop.locator('#title-start').click();
   await desktop.locator('[data-slot="1"] .slot-card').click();
-  await desktop.waitForFunction(()=>document.getElementById('region-name').textContent==='潮汐港鎮');
+  await desktop.waitForFunction(()=>document.getElementById('region-name').textContent==='潮汐港鎮・萬國樞紐');
   await desktop.locator('#loot-open').click();
   const bag=desktop.locator('#loot-dialog'), useBook=bag.getByRole('button',{name:'使用技能書',exact:true});
   await bag.locator('[data-item^=skillbook_samurai-cast-1]').click();
@@ -431,7 +440,7 @@ try{
     console.log('DPR 2 portrait Canvas VFX benchmark',JSON.stringify(stats));
     await effectsPage.close();
   }
-  console.log('Production HTTP/PWA, 320/390/430px portrait HUD and 1.3× zoom, target hold, skill grid swipe/hold/aim/collapse, saved impact modes, landscape restoration, save reload and book/auction flows verified.');
+  console.log('Production HTTP/PWA, the Pantheon title and codex, 201-map atlas, real two-gate navigation, 320/390/430px portrait HUD and 1.3× zoom, target hold, skill grid swipe/hold/aim/collapse, saved impact modes, landscape restoration, save reload and book/auction flows verified.');
 }finally{
   await phone?.close();
   await browser?.close();

@@ -23,8 +23,8 @@ import { cleanStations,stationId } from './map-carriage-stations.js';
 import { cleanNpcProgress,harborQuest,marketOffers,fieldEventSchedule,harborSkillBookPrice } from './map-npc-system.js';
 import { cleanTradeMarket,receiveTradeItem,soulbound } from './map-player-trade.js';
 import { cleanHardRules, cleanAlignment, deathConsequence, incrementAchievement, monsterAlignment,
-  offlineRewards, penitence, replenishVitality, trainingPityLimit, vitalityBonus } from './map-dev08.js';
-import { riftRewards } from './map-rift-rewards.js';
+  offlineRewards, pantheonPrayer, penitence, replenishVitality, trainingPityLimit, vitalityBonus, vitalityCap } from './map-dev08.js';
+import { gatheringIds,gatheringNodeMap,pvpLootBonus,worldBlocks } from './map-world-regions.js';
 
 export const lootRankNames=Object.fromEntries(Object.values(MonsterTierConfig).map(row=>[row.loot,row.label]));
 export const lootRarities = Object.keys(rarityInfo);
@@ -129,9 +129,10 @@ function pityMaterial(items,rule){
     (lootItems[item.id]?.kind==='material'||item.id==='boss_seal'));
 }
 
-export function rollLoot(mob,random=Math.random,regionId="",roleId,luck=0,pity=null,research=0,blessed=false) {
+export function rollLoot(mob,random=Math.random,regionId="",roleId,luck=0,pity=null,research=0,blessed=false,regionData=null) {
   const blessing=blessed?1+vitalityBonus:1;
-  const dropMultiplier=(1+Math.min(.25,Math.max(0,luck)))*(1+research)*blessing;
+  const riskBonus=regionData?.core?.zone==='PVP_BOSS_ZONE'?1+pvpLootBonus:1;
+  const dropMultiplier=(1+Math.min(.25,Math.max(0,luck)))*(1+research)*blessing*riskBonus;
   const tier = lootRank(mob);
   const level = Math.min(60, Math.max(1, Math.round(mob.level ?? 1)));
   const table=LootTableRegistry.chance(tier,level);
@@ -145,7 +146,7 @@ export function rollLoot(mob,random=Math.random,regionId="",roleId,luck=0,pity=n
     const piles=Math.min(total,table.piles), each=Math.floor(total/piles);
     for(let pile=0;pile<piles;pile++)result.push({id:currencyId,rarity:'common',quantity:each+Number(pile<total%piles),level:1});
   }
-  const district = Number(/^zone-(0[1-9]|1[0-2])-/.exec(regionId)?.[1]) || 1;
+  const district = regionData?.district??(Number(/^zone-(0[1-9]|1[0-2])-/.exec(regionId)?.[1]) || 1);
   const variant = (kind, rarity) => random() < .92
     ? rollVariant(lootItems, kind, { district, level, rarity, family: mob.family }, random)
     : undefined;
@@ -176,7 +177,7 @@ export function rollLoot(mob,random=Math.random,regionId="",roleId,luck=0,pity=n
   if(tome)result.push(tome);
   const hourglassRate={normal:.002,elite:.012,small:.045,grand:.10,world:.25}[tier];
   if(random()<hourglassRate*(1+research))result.push({id:researchHourglass,rarity:'rare',level:1,quantity:1});
-  const researchMaterial=mob.element==='亡靈'||mob.element==='闇'?'research_bone':regionId==='core-lava'?'fire_crystal':
+  const researchMaterial=mob.element==='亡靈'||mob.element==='闇'?'research_bone':regionData?.block==='america'||regionId==='core-lava'?'fire_crystal':
     mob.family==='beast'?'beast_fang':mob.family==='crawler'?'crawler_shell':null;
   const researchMaterialRate={normal:.025,elite:.09,small:.16,grand:.23,world:.35}[tier];
   if(researchMaterial&&random()<researchMaterialRate*(1+research))result.push({id:researchMaterial,rarity:'common',level:1,quantity:1});
@@ -254,7 +255,7 @@ export function normalizeLootSave(saved, now=Date.now(),levelAt=()=>Infinity) {
     escortReceipts:Array.isArray(saved?.escortReceipts)?saved.escortReceipts.filter(validEscortId).slice(-48):[],npcProgress:cleanNpcProgress(saved?.npcProgress,now),wallet: Number.isSafeInteger(saved?.wallet) && saved.wallet >= 0 ? saved.wallet : 0,
     automatic: saved?.automatic !== false, filters:cleanFilters(saved?.filters),bag:settleTomeCopies(bag,library.unlockedTomes),warehouse,ground,equipped, bookmarks: cleanBookmarks(saved?.bookmarks),
     harvest:Object.fromEntries(Object.entries(saved?.harvest??{}).filter(([key,record])=>
-      /^core-(bamboo|lava)-gather-\d+$/.test(key)&&Number.isInteger(record?.cycle)&&record.cycle>=1&&Number.isFinite(record.readyAt))),
+      gatheringNodeMap(key)!==null&&Number.isInteger(record?.cycle)&&record.cycle>=1&&Number.isFinite(record.readyAt))),
     training:cleanTraining(saved?.training),resetReceipts:Object.fromEntries(Object.entries(saved?.resetReceipts??{})
       .filter(([role,receipt])=>/^[a-z]+$/.test(role)&&Number.isSafeInteger(receipt)&&receipt>0)),pity:Object.fromEntries(Object.entries(saved?.pity??{})
       .filter(([key,count])=>/^[a-z]+:(field|boss)$/.test(key)&&Number.isInteger(count)&&count>0)
@@ -408,8 +409,9 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
     },
     gatherState(id){return state.harvest[id]??{cycle:0,readyAt:0};},
     gatherResource(node){
-      if(!/^core-(bamboo|lava)-gather-\d+$/.test(node.id)||
-        !['hemostatic_herb','basic_ore','fire_crystal','tempered_sand'].includes(node.item))return 'invalid';
+      const number=gatheringNodeMap(node.id);
+      if(number===null||!gatheringIds.has(node.item)||
+        !worldBlocks[Math.floor((number-1)/50)].resources.includes(node.item))return 'invalid';
       const stored=canSync?fetch():null;
       if(stored)state=stored;
       const prior=state.harvest[node.id]??{cycle:0,readyAt:0};
@@ -596,6 +598,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         const stack=draft.bag.find(item=>item.id===id&&item.level===level);
         if(stack)stack.quantity++;
         else draft.bag.push({id,rarity:'legendary',level,quantity:1});
+        grantItem(draft.bag,'mythic_shard',id==='world_cache_gold'?3:id==='world_cache_silver'?2:1);
         draft.worldReceipts=[...draft.worldReceipts.slice(-127),receipt];
         return {status:'success'};
       });
@@ -797,6 +800,27 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         return {status:'success',alignment:draft.hardRules.alignment};
       });
     },
+    forgeSilverWeapon(roleId){
+      return changeMarket(draft=>{
+        const uid=draft.equipped[roleId]?.weapon;
+        const item=uid&&draft.bag.find(stack=>stack.uid===uid);
+        if(!item||equipmentItems[item.id]?.slot!=='weapon'||item.favoriteLocked||item.weaponMaterial)return {status:'weapon'};
+        if(draft.wallet<120)return {status:'funds'};
+        if(!spendItems(draft.bag,id=>id==='moonlit_silver_ore',6))return {status:'materials'};
+        item.weaponMaterial='silver';draft.wallet-=120;
+        return {status:'success'};
+      });
+    },
+    prayAtPantheon(){
+      return changeMarket(draft=>{
+        const stamp=now(), rules=replenishVitality(draft.hardRules,stamp,true);
+        if(rules.pantheonPrayerAt&&stamp-rules.pantheonPrayerAt<pantheonPrayer.cooldown)return {status:'cooldown'};
+        const restored=Math.min(pantheonPrayer.vitality,vitalityCap-rules.vitality);
+        if(!restored)return {status:'full'};
+        draft.hardRules={...rules,vitality:rules.vitality+restored,pantheonPrayerAt:stamp};
+        return {status:'success',restored};
+      });
+    },
     tradeInsight(id){
       return changeMarket(draft=>{
         if(!Object.hasOwn(manualItems,id))return {status:'invalid'};
@@ -870,8 +894,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         floor:rule.floor,force:missed+1>=rule.guaranteed,bonus:.045*(missed-rule.starts+1),
       }:null;
       const token=instance+'-'+(++serial);
-      const items=[...rollLoot(mob,random,region,roleId,luck,pity,researchAt().loot??0,blessed),
-        ...riftRewards(regionData,mob,random)].map(item=>
+      const items=rollLoot(mob,random,region,roleId,luck,pity,researchAt().loot??0,blessed,regionData).map(item=>
         equipmentItems[item.id]?EquipmentGenerator.generate(item.id,item.level,item.rarity,{random,role:roleId}):item);
       if(monsterTier(mob)===MonsterTier.ELITE){
         const missedBook=items.some(row=>Object.hasOwn(manualItems,row.id))?0:state.hardRules.trainingPity+1;

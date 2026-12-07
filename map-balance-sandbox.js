@@ -8,6 +8,7 @@ import { heroProfile,heroXpAt,heroStatKeys,attributePointCost,startingAttributes
 import { skillsFor } from './map-hero-skills.js';
 import { coreBossType } from './map-bosses.js';
 import { MonsterTier } from './map-monster-tiers.js';
+import { worldBossMapId } from './map-world-regions.js';
 import { monsterAttributes } from './map-monsters.js';
 import { findPath } from './map-path.js';
 import { AutoPotionManager,combatAutoSlots } from './map-auto-combat.js';
@@ -43,7 +44,7 @@ const buildPriority={
   priest:['spi','vit','int','dex'],alchemist:['dex','int','vit','spi'],
 };
 export const benchmarkBaseline=Object.freeze({level:40,rarity:'epic',enchant:8,tomeRank:3,seed:28741,
-  stepMs:25,target:'深海骸骨巨龍',targetLevel:48,targetHp:145000,hpThreshold:60,mpThreshold:25,potionsEach:12});
+  stepMs:25,target:'深海骸骨冥王・奧西里斯',targetLevel:48,targetHp:145000,hpThreshold:60,mpThreshold:25,potionsEach:12});
 
 export function balanceRandom(seed){
   let state=seed>>>0;
@@ -152,7 +153,7 @@ export function makeTestTargets(kind,layout,point,direction,level,{benchmark=fal
   }
   sites.sort((a,b)=>Math.hypot(a.x-forward.x,a.y-forward.y)-Math.hypot(b.x-forward.x,b.y-forward.y));
   const reachable=sites.filter(site=>findPath(layout,point,site,()=>true,320));
-  const dragonType=coreBossType('core-abyss',MonsterTier.WORLD_BOSS);
+  const dragonType=coreBossType(worldBossMapId,MonsterTier.WORLD_BOSS);
   return reachable.slice(0,pack?10:1).map((at,index)=>{
     const family=dragon?'drake':pack?'beast':'sentinel';
     const difficulty=dragon?'world':armored?'small':'normal';

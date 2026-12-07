@@ -3,6 +3,7 @@ import { audioSettingsKey,cleanAudioSettings } from './map-audio-settings.js';
 import { impactSettingsKey,cleanImpactMode } from './map-impact-settings.js';
 import { getHeroRole, heroRoles, defaultHeroRole } from './map-hero-roles.js';
 import { getRegion, mainTown } from './map-world.js';
+import { legacyWorldId } from './map-world-regions.js';
 import { heroProfile, heroStatKeys, startingAttributes, legacyStartAttribute, statLayoutVersion, xpCurveVersion,
   migrateHeroStats, migrateHeroXp } from './map-hero-progression.js';
 import { createSkillLoadouts } from './map-skill-loadout.js';
@@ -138,9 +139,11 @@ function saveRecord(input, slot, now){
   const settings=loadHuntPreferences({getItem:()=>JSON.stringify(hunt)});
   const autoCombatSettings={range:settings.range,avoidMajorBosses:settings.avoidMajorBosses,potions:settings.potions,skills:skillsFor(role)
     .map(skill=>skill.id).filter(skillId=>settings.enabled(skillId))};
-  const zone=getRegion(source.currentZoneId??source.zoneId)??mainTown;
+  const savedZoneId=source.currentZoneId??source.zoneId;
+  const savedZone=getRegion(savedZoneId);
+  const zone=savedZone??mainTown;
   const gridX=uint(source.gridX,zone.spawn.x), gridY=uint(source.gridY,zone.spawn.y);
-  const validPosition=gridX<zone.width&&gridY<zone.height;
+  const validPosition=Boolean(savedZone)&&!legacyWorldId(savedZoneId)&&gridX<zone.width&&gridY<zone.height;
   const profile=heroProfile(role,progress,{},()=>0,savedLoot,Object.fromEntries(Object.entries(equippedItems).map(([slot,item])=>[slot,lootItem(item)])));
   return {
     saveVersion,version:releaseVersion,skillLearningVersion,slotId:slot,tradeIdentity:typeof source.tradeIdentity==='string'&&/^[a-z0-9-]{1,80}$/.test(source.tradeIdentity)?source.tradeIdentity:'legacy-'+slot,

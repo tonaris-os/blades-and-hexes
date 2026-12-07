@@ -33,7 +33,7 @@ export function mountNpcEvents({loot,validAt,onChanged}){
   function render(){
     content.replaceChildren();
     if(person.kind==='blackmarket'){
-      title.textContent='灰帆的黑市補給';
+      title.textContent=npc.name+'的黑市補給';
       for(const offer of marketOffers){
         const remaining=loot.marketRemaining(person,offer.id);
         const row=item('div','');row.className='npc-service-row';
