@@ -1,27 +1,13 @@
 import { midi } from './map-audio-voices.js';
 
-// Original motifs in MIDI note numbers. Each phrase consists of four measures.
+export const musicLowpassHz=410;
+const minorPentatonic=[0,3,5,7,10];
 const scores={
-  harbor:{
-    beat:.70,chords:[[48,55,64,67],[45,52,60,64],[41,48,57,60],[43,50,59,62]],
-    leads:[72,76,79,null,76,74,72,null,69,72,76,null,74,72,67,null],sound:'harbor',
-  },
-  bamboo:{
-    beat:.51,chords:[[50,57,66,69],[47,54,62,66],[43,50,59,62],[45,52,61,64]],
-    leads:[74,78,81,83,81,78,76,null,74,76,78,81,76,73,74,null],sound:'flute',
-  },
-  crypt:{
-    beat:.89,chords:[[42,49,57,61],[38,45,54,57],[40,47,55,59],[41,48,57,60]],
-    leads:[66,null,null,61,null,57,null,null,55,null,59,null,null,60,56,null],sound:'bell',
-  },
-  lava:{
-    beat:.43,chords:[[43,50,58,62],[43,50,55,62],[39,46,55,58],[41,48,56,60]],
-    leads:[55,null,58,60,62,null,60,null,58,63,null,65,60,56,55,null],sound:'drum',
-  },
-  abyss:{
-    beat:.62,chords:[[38,45,53,57],[34,41,50,53],[36,43,51,55],[33,40,49,55]],
-    leads:[62,65,69,67,65,62,60,57,63,67,72,70,69,65,61,57],sound:'organ',
-  },
+  harbor:{beat:.91,roots:[36,32,34,36],bow:.13,brass:.035,drum:.17,drums:[0,12,20],plucks:[[5,2],[14,3],[22,1]]},
+  bamboo:{beat:.79,roots:[38,35,33,35],bow:.105,brass:.045,drum:.20,drums:[0,6,12,20,25],plucks:[[4,1],[11,2],[21,4],[26,3]]},
+  crypt:{beat:1.01,roots:[33,31,29,32],bow:.14,brass:.05,drum:.22,drums:[0,13,24],plucks:[[6,0],[19,2],[27,1]]},
+  lava:{beat:.72,roots:[35,35,31,33],bow:.12,brass:.08,drum:.29,drums:[0,4,10,15,16,22,25],plucks:[[7,3],[18,1],[26,2]]},
+  abyss:{beat:.86,roots:[31,28,29,26],bow:.14,brass:.09,drum:.27,drums:[0,5,12,16,23,27],plucks:[[6,1],[14,4],[20,2]]},
 };
 export const audioScoreFor=region=>scores[region?.core?.dress]??scores[
   {coast:'harbor',forest:'bamboo',ruins:region?.kind==='dungeon'?'abyss':'crypt',volcanic:'lava'}[region?.theme]
@@ -33,39 +19,30 @@ export function bell(synth,bus,time,freq,level,decay=.74){
     synth.tone(bus,time,freq*ratio,decay*(1-index*.16),level*gains[index],{attack:.004});
 }
 
-export function beatScore(synth,bus,score,index,at){
-  const phase=index%4,chord=score.chords[Math.floor(index/4)%score.chords.length];
-  const note=score.leads[index%score.leads.length], b=score.beat;
-  if(score.sound==='harbor'){
-    const arpeggio=[0,2,1,3];
-    synth.tone(bus,at,midi(chord[arpeggio[phase]]),b*1.65,.036,{wave:'pluck',cutoff:2300});
-    synth.tone(bus,at+b*.52,midi(chord[arpeggio[(phase+2)%4]]),b*1.1,.023,{wave:'pluck',cutoff:1700});
-    if(note)synth.tone(bus,at+.038,midi(note),b*1.4,.030,{wave:'pluck',cutoff:3500});
-  }else if(score.sound==='flute'){
-    if(phase%2===0)synth.tone(bus,at,midi(chord[phase===0?0:1]),b*1.55,.035,{wave:'pluck',cutoff:1750});
-    if(note){
-      synth.tone(bus,at,midi(note),b*(phase===3?.73:1.17),.037,{wave:'flute',attack:.052,cutoff:3800});
-      synth.air(bus,at,.17,.016,{from:2500,to:1620,attack:.035,q:.6});
-    }
-  }else if(score.sound==='bell'){
-    if(phase===0||phase===2)synth.tone(bus,at,midi(chord[phase===0?0:1]-12),b*2.6,.049,{wave:'organ',cutoff:370,attack:.20});
-    if(note)bell(synth,bus,at,midi(note),.022,b*2.7);
-    if(phase===2)synth.air(bus,at,b*.82,.027,{from:630,to:330,q:5,attack:.19});
-  }else if(score.sound==='drum'){
-    const accent=phase===0||phase===2;
-    synth.tone(bus,at,accent?94:121,.24,accent?.096:.060,{to:accent?42:69,wave:'triangle'});
-    synth.air(bus,at,.12,accent?.073:.045,{from:480,to:210,q:1.1});
-    synth.air(bus,at+b*.54,.078,.041,{from:2200,to:1200,type:'highpass',layer:2});
-    if(note)synth.tone(bus,at+.035,midi(note-12),b*.72,.047,{wave:'pluck',cutoff:1000});
-  }else{
-    if(phase%2===0){
-      synth.tone(bus,at,midi(chord[0]-12),b*2.42,.069,{wave:'organ',cutoff:580,attack:.12});
-      synth.tone(bus,at+.04,midi(chord[2]-12),b*2.15,.035,{wave:'organ',cutoff:750,attack:.19});
-    }
-    if(note){
-      synth.tone(bus,at,midi(note),b*.62,.037,{wave:'string',attack:.047,cutoff:1950});
-      synth.tone(bus,at+b*.53,midi(note+(phase%2===0?-5:-12)),b*.55,.029,{wave:'string',attack:.037,cutoff:1450,detune:-5});
-    }
-  }
+function warDrum(synth,bus,at,beat,strength){
+  synth.tone(bus,at,78,.43,strength,{to:35,attack:.007});
+  synth.tone(bus,at+.011,117,.21,strength*.25,{to:67,attack:.006});
+  synth.air(bus,at,.19,strength*.43,{type:'bandpass',from:212,to:104,q:1.45,attack:.012});
+  synth.air(bus,at+beat*.12,.28,strength*.11,{type:'lowpass',from:380,to:160,q:.65,layer:3});
 }
 
+export function beatScore(synth,bus,score,index,at){
+  const step=index%32, phrase=Math.floor(step/8), b=score.beat;
+  const root=score.roots[phrase];
+  if(step%8===0){
+    const breath=phrase===3?4.65:6.25;
+    synth.tone(bus,at,midi(root),b*breath,score.bow,
+      {wave:'cello',attack:b*.94,cutoff:335,sustain:.52});
+    synth.tone(bus,at+b*.36,midi(root+12),b*(breath-.45),score.bow*.46,
+      {wave:'cello',attack:b*1.24,cutoff:293,sustain:.38,detune:-7});
+    synth.tone(bus,at+b*.62,midi(root+7),b*(breath-.86),score.brass,
+      {wave:'horn',attack:b*1.37,cutoff:380,sustain:.43,detune:4});
+  }
+  if(score.drums.includes(step))warDrum(synth,bus,at,b,score.drum*(step%8===0?1:.65));
+  const pluck=score.plucks.find(([when])=>when===step);
+  if(pluck){
+    const hz=midi(root+19+minorPentatonic[pluck[1]]);
+    synth.tone(bus,at,hz,b*1.35,.067,{wave:'gut',cutoff:420,attack:.012});
+    synth.tone(bus,at+.045,hz/2,b*1.45,.019,{wave:'gut',cutoff:312,attack:.019,detune:-6});
+  }
+}

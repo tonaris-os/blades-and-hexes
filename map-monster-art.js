@@ -202,6 +202,7 @@ export function paintMonster(ctx, mob, x, y, time, selected, showOverlay = true,
   paintMonsterBody(ctx,mob,x,y,size,time,feedback,reduced);
 
   if(showOverlay&&mob.hp>0){
+    if(elite){x+=feedback?.x??0;y+=feedback?.y??0;}
     const bar=hudZoom?36/hudZoom:38*size+3, top=y-monsterHeadHeight(mob)-2;
     const border=hudZoom ? .65/hudZoom : 1, barHeight=hudZoom?4/hudZoom-border*2:3;
     const frame=elite?'#c3d3eb':tier===MonsterTier.MAP_BOSS?'#ecc266':'#211b20';
@@ -212,11 +213,21 @@ export function paintMonster(ctx, mob, x, y, time, selected, showOverlay = true,
     if(tier===MonsterTier.NORMAL&&(!selected||hudZoom)){ctx.restore();return;}
     if(tier===MonsterTier.MAP_BOSS)paintTierMarker(ctx,tier,x-bar/2-8,top+1,time,11);
     ctx.textAlign = 'center';
+    if(elite){
+      const fontSize=hudZoom?11/hudZoom:11;
+      ctx.font='700 '+fontSize+'px "Microsoft JhengHei", sans-serif';
+      ctx.lineJoin='round';ctx.lineWidth=fontSize*.28;
+      ctx.fillStyle='#ffe4a3';ctx.strokeStyle='#39224f';
+      const title='★ '+mob.name;
+      ctx.strokeText(title,x,top-5,160);
+      ctx.fillText(title,x,top-5,160);
+      ctx.restore();return;
+    }
     ctx.font = 'bold 11px "Microsoft JhengHei", sans-serif';
     ctx.fillStyle = mob.rank === 'normal' ? '#ffe8c4' : '#ffcf83';
     ctx.strokeStyle = '#1e201a';
     ctx.lineWidth = 3;
-    const rank=tier===MonsterTier.NORMAL?'':elite?' [精英]':' · '+tierConfig(mob).label;
+    const rank=tier===MonsterTier.NORMAL?'':' · '+tierConfig(mob).label;
     const title='Lv.'+mob.level+' '+mob.name+rank+(mob.behavior&&mob.active?' · '+['','I','II','III'][mob.phase]:'');
     ctx.strokeText(title, x, top - 5, 220);
     ctx.fillText(title, x, top - 5, 220);

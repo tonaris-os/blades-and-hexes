@@ -545,6 +545,23 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap; justify-self:start; max-width:100%;
 }
 .field-messages p:empty { display:none; }
+#loot-pickup-feed {display:grid;gap:2px;min-width:0;}
+#loot-pickup-feed:empty {display:none;}
+.field-messages #loot-pickup-feed p {
+  margin:0;padding:2px 6px;font:700 12px/1.28 system-ui,sans-serif;
+  color:#f0e6d1;background:#191613a8;border-inline-start:1px solid #aa8f696b;
+  text-shadow:0 1px 2px #090605;animation:pickup-rise 2.8s ease-out both;
+}
+.field-messages #loot-pickup-feed [data-rare] {color:#ffdb84;border-inline-start-color:#d89d51;}
+@keyframes pickup-rise {
+  0% {opacity:0;transform:translateY(5px);}
+  12%,78% {opacity:1;transform:translateY(0);}
+  100% {opacity:0;transform:translateY(-7px);}
+}
+@media (prefers-reduced-motion:reduce) {
+  .field-messages #loot-pickup-feed p {animation:none;}
+}
+[data-portrait] .field-messages #loot-pickup-feed p {font-size:11px;line-height:13px;}
 .game-shortcuts { display:flex; flex-wrap:wrap; gap:4px; }
 .hud-icon, .hud-navigation summary {
   display:grid; place-items:center; position:relative;
@@ -808,8 +825,17 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
 #hero-skill-bar .skill-auto-lock::after { top:10px; width:10px; height:7px; border:1px solid currentColor; border-radius:2px; }
 #hero-skill-bar .skill-auto-lock[aria-pressed=true] { color:#bbffc8; }
 #hero-skill-bar .skill-auto-lock[aria-pressed=true]::before { transform:translateX(3px); }
-#manual-tactical-slot {position:absolute;right:0;bottom:150px;z-index:2;}
-#manual-tactical-slot[hidden] {display:none;}
+.tactical-head {position:absolute;right:0;bottom:150px;z-index:2;display:grid;justify-items:end;gap:3px;}
+.tactical-head:has(#manual-tactical-slot[hidden]) {display:none;}
+#rage-controls {display:flex;gap:3px;}
+#rage-controls button {
+  width:33px;min-width:0;height:24px;padding:0;border:1px solid #8a6248;border-radius:3px;
+  color:#f2d8ae;background:linear-gradient(#423024ee,#251a14ee);font:700 10px/1 system-ui,sans-serif;
+  pointer-events:auto;touch-action:manipulation;
+}
+#rage-controls #rage-pulse:enabled {border-color:#e69450;color:#fff0c7;background:linear-gradient(#9b4220,#49211a);box-shadow:0 0 6px #ff824568;}
+#rage-controls #rage-pulse:disabled {opacity:.55;}
+#rage-controls #rage-auto-toggle[aria-pressed=true] {border-color:#bd9a57;color:#fff1ad;box-shadow:inset 0 -2px #a47939;}
 [data-tactical-skill] {
   position:relative;display:grid;place-items:center;width:42px;height:42px;min-width:0;padding:0;
   border:1px solid #ed9f5d;border-radius:4px;color:#ffe0a5;
@@ -821,21 +847,10 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
   content:'手';position:absolute;left:3px;top:2px;z-index:1;
   font:700 9px/1 serif;color:#ffce89;text-shadow:0 1px 2px #190908;pointer-events:none;
 }
-[data-tactical-skill]:not([data-skill-id], [data-rage-ready])::before {content:'＋';font:600 20px/1 sans-serif;}
+[data-tactical-skill]:not([data-skill-id])::before {content:'＋';font:600 20px/1 sans-serif;}
 [data-tactical-skill] canvas {width:27px;height:27px;pointer-events:none;}
 [data-tactical-skill]:not([data-skill-id]) canvas {display:none;}
 [data-tactical-skill] .skill-cooldown {border-radius:2px;}
-#manual-tactical-slot [data-rage-ready] {
-  border-color:#ffb25e;color:#fff1cc;
-  background:radial-gradient(ellipse at 50% 95%,#ec722a 0%,#932918 52%,#2a100f 88%);
-  box-shadow:inset 0 0 5px #ffd689,0 0 9px #ff7639ac;
-}
-[data-tactical-skill][data-rage-ready] :is(.skill-cooldown,.skill-time,.skill-mp),
-[data-tactical-skill][data-rage-ready]::after {display:none;}
-.tactical-rage-label {width:100%;padding:1px;font:700 10px/1.14 sans-serif;text-align:center;text-shadow:0 1px 2px #370500;}
-@media (prefers-reduced-motion:no-preference) {
-  [data-rage-ready]:enabled .tactical-rage-label {animation:rage-embers .68s alternate infinite;}
-}
 [data-tactical-skill] .skill-time {position:absolute;inset:0;display:grid;place-items:center;color:#fff1cc;font-weight:700;pointer-events:none;}
 [data-tactical-skill][data-ready=false][data-skill-id] canvas {opacity:.58;}
 .skill-book-tactical:not([hidden]) {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 10px;}
@@ -1750,7 +1765,7 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
   animation:rage-embers .68s alternate infinite;pointer-events:none;}
 #hero-rage-hud[data-awake] {background:linear-gradient(90deg,#834028,#ffbc63);box-shadow:0 0 6px #fca755;}
 @keyframes rage-embers {from {opacity:.4;transform:translateY(1px)} to {opacity:1;transform:translateY(-1px)}}
-[data-portrait] #manual-tactical-slot {bottom:calc(100% + 6px);}
+[data-portrait] .tactical-head {bottom:calc(100% + 6px);}
 [data-portrait] .hero-hud-readouts:has(#hero-rage-hud:not([hidden])) {gap:1px;}
 @media (prefers-reduced-motion:reduce) {#hero-rage-hud[data-full]::after {animation:none;}}
 .game[data-portrait] #combat-deck-controls {

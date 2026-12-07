@@ -91,26 +91,33 @@ export function mountPlayerHud(paintPortrait) {
   };
 }
 
-export function mountRageHud({preferences,changed}) {
+export function mountRageHud({preferences,activate,changed}) {
   const byId=id=>document.getElementById(id);
   const host=byId('hero-rage-hud'),meter=byId('hero-rage-meter'),status=byId('hero-rage-status');
-  const setting=byId('auto-rage-setting');
+  const setting=byId('auto-rage-setting'),automatic=byId('rage-auto-toggle'),burst=byId('rage-pulse');
   function toggle(value){
     preferences.setAutoRage(value);
     setting.checked=value;
+    automatic.setAttribute('aria-pressed',String(value));
     changed();
   }
   setting.checked=preferences.autoRage;
+  automatic.setAttribute('aria-pressed',String(preferences.autoRage));
   setting.addEventListener('change',()=>toggle(setting.checked));
+  automatic.addEventListener('click',()=>toggle(!preferences.autoRage));
+  burst.addEventListener('click',activate);
   let previous='';
-  return rage=>{
+  return (rage,allowed)=>{
     host.hidden=!rage;
     if(!rage)return;
     const seconds=Math.ceil(rage.remaining/1000);
-    const key=[rage.value,seconds,rage.ready,rage.form?.name].join('/');
+    const ready=rage.ready&&allowed&&!preferences.autoRage;
+    const key=[rage.value,seconds,rage.ready,ready,preferences.autoRage,rage.form?.name].join('/');
     if(key===previous)return;
     previous=key;
     meter.value=rage.value;
+    burst.disabled=!ready;
+    burst.title=seconds?rage.form.name+' · '+seconds+'秒':preferences.autoRage?'已啟用滿怒自動變身':'狂暴值滿時可手動爆發';
     host.toggleAttribute('data-full',rage.ready);
     host.toggleAttribute('data-awake',Boolean(seconds));
     const announcement=seconds?rage.form.name+' 已覺醒':rage.ready?'狂暴值已滿，可施放變身。':'';

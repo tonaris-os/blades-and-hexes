@@ -22,26 +22,59 @@ export function styleSound(role,style=''){
   return classStyles[role]?.[style]??styleTests.find(([pattern])=>pattern.test(style))?.[1]??bladeRole[role]??'greatblade';
 }
 
+const lootChords={rare:[72,79],epic:[74,81],legendary:[69,78],mythic:[67,76],lootBook:[76,83],lootScroll:[71,78]};
+const weapons={
+  greatblade:{weight:1.15,sweep:.185,edge:2500},iai:{weight:.86,sweep:.124,edge:4800},
+  shield:{weight:1.18,sweep:.147,edge:2070},hammer:{weight:1.34,sweep:.173,edge:1780},
+  kunai:{weight:.69,sweep:.104,edge:3540},
+};
+
+function weaponFoley(synth,bus,time,weapon,impact,critical,random){
+  const {weight,sweep,edge}=weapon;
+  const pitch=.82+.36*random();
+  const air=(offset,duration,level,from,to,q,type='bandpass',layer=0)=>
+    synth.air(bus,time+offset,duration,level,{from:from*pitch,to:to*pitch,q,type,attack:.004,layer});
+  const tone=(offset,hz,duration,level,to=hz)=>
+    synth.tone(bus,time+offset,hz*pitch,duration,level,{to:to*pitch,attack:.003});
+  if(!impact){
+    air(0,sweep,.22,edge*.28,edge*1.22,.86);
+    air(sweep*.22,sweep*.76,.10,edge*1.40,edge*.44,1.45,'bandpass',1);
+    air(sweep*.07,sweep*.86,.088*weight,510,240,1.06,'bandpass',2);
+    return;
+  }
+  tone(0,65,.21,.26*weight,22);
+  air(0,.125,.24*weight,1180,175,.79,'lowpass',3);
+  air(.004,.072,.105,edge,edge*.53,2.5);
+  tone(.006,edge*.62,.078,.064,edge*.55);
+  if(critical){
+    air(.004,.09,.17,7500,3760,2.8,'bandpass',4);
+    tone(.010,1570,.169,.095);
+    tone(.015,2829,.114,.048);
+  }
+}
+
+function lootChime(synth,bus,time,notes){
+  notes.forEach((pitch,i)=>{
+    const start=time+i*.053,hz=midi(pitch),level=i===0?.11:.079;
+    synth.tone(bus,start,hz,.70,level,{wave:'gut',cutoff:2220,attack:.009});
+    synth.tone(bus,start,hz*2.008,.37,level*.25,{attack:.005});
+    synth.tone(bus,start+.009,hz*2.76,.20,level*.12,{attack:.009});
+  });
+}
+
 const rewards={
-  rare:[82,89],epic:[75,82,87],legendary:[72,79,84,89],mythic:[67,74,79,83,88],
   success:[60,64,67,72,76],escort:[60,65,69,72],quest:[65,69,72,77],
   level:[55,62,67,71,74],protected:[69,65],downgraded:[64,59,55],
 };
-export function playEffect(synth,bus,time,id,{impact=false,critical=false,melee=false}={}){
+export function playEffect(synth,bus,time,id,{impact=false,critical=false,melee=false,random=Math.random}={}){
   const note=(hz,dur,level,options,start=time)=>synth.tone(bus,start,hz,dur,level,options);
   const noise=(dur,level,options,start=time)=>synth.air(bus,start,dur,level,options);
   const chime=(hz,level,decay,start=time)=>bell(synth,bus,start,hz,level,decay);
-  if(impact&&melee){
-    note(105,.13,.20,{to:42,attack:.003});
-    noise(.115,.20,{type:'lowpass',from:1380,to:235,q:.74,attack:.003,layer:2});
-    if(critical){
-      chime(1760,.14,.43,time+.008);
-      note(2797,.19,.092,{wave:'triangle',attack:.002},time+.014);
-      noise(.079,.15,{from:8130,to:3560,q:2.7,attack:.002},time+.006);
-    }
-  }
-  if(rewards[id]){
-    const longer=id==='mythic'||id==='legendary'||id==='success'||id==='level';
+  if(Object.hasOwn(weapons,id))return weaponFoley(synth,bus,time,weapons[id],impact,critical,random);
+  if(melee)weaponFoley(synth,bus,time,weapons.greatblade,impact,critical,random);
+  if(Object.hasOwn(lootChords,id))return lootChime(synth,bus,time,lootChords[id]);
+  if(Object.hasOwn(rewards,id)){
+    const longer=id==='success'||id==='level';
     rewards[id].forEach((number,index)=>{
       const when=time+.062*index, hz=midi(number);
       if(id==='level'||id==='quest')note(hz,.32,.070,{wave:'organ',cutoff:1700,attack:.026},when);
@@ -57,14 +90,6 @@ export function playEffect(synth,bus,time,id,{impact=false,critical=false,melee=
       }
       break;
     case 'click':note(490,.066,.058,{to:325,wave:'triangle'});break;
-    case 'lootBook':
-    case 'lootScroll': {
-      const pitch=id==='lootBook'?1480:1320;
-      chime(pitch,.15,.56);
-      chime(pitch*1.5,.084,.42,time+.037);
-      note(pitch*2.62,.16,.052,{wave:'sine',attack:.002});
-      break;
-    }
     case 'coins':
       for(let i=0;i<4;i++)chime(1250+i*227,.072-i*.010,.155+i*.015,time+i*.024);
       break;
@@ -75,29 +100,9 @@ export function playEffect(synth,bus,time,id,{impact=false,critical=false,melee=
       noise(.43,.26,{from:5600,to:1250,q:1.25});
       for(let i=0;i<7;i++)note(1800+i*328,.10,.052,{to:950+i*160,wave:'triangle'},time+i*.032);
       break;
-    case 'greatblade':
-      noise(impact?.135:.24,impact?.21:.17,{from:impact?2050:740,to:impact?940:3800,q:1.9});
-      note(impact?131:217,.18,impact?.18:.05,{wave:'triangle',to:impact?55:95});
-      if(impact)chime(811,.073,.19);
-      break;
-    case 'iai':
-      noise(impact?.088:.16,.19,{from:impact?6500:2250,to:impact?3200:7200,q:2.7});
-      chime(impact?1637:2186,impact?.111:.090,.19,time+.012);
-      break;
-    case 'shield':
-      note(150,.16,.14,{wave:'triangle',to:57});
-      noise(.15,.15,{from:impact?1700:700,to:impact?870:1900,q:1.5});
-      if(impact)chime(784,.071,.25);
-      break;
-    case 'hammer':
-      note(impact?116:210,impact?.33:.19,.22,{wave:'triangle',to:impact?35:69});
-      noise(.21,.18,{from:470,to:149,q:1.3});
-      if(impact)noise(.12,.09,{from:3600,to:1700},time+.014);
-      break;
-    case 'kunai':
     case 'arrow':
-      noise(.12,.13,{from:id==='arrow'?5100:2900,to:550,q:2.5});
-      note(id==='arrow'?275:736,.12,.11,{wave:'triangle',to:135});
+      noise(.12,.13,{from:5100,to:550,q:2.5});
+      noise(.055,.064,{from:1730,to:926,q:1.15,layer:2});
       break;
     case 'ice':
       noise(impact?.28:.15,.22,{from:6100,to:2170,q:1.7});

@@ -407,10 +407,10 @@ function activateManualRage(){
   const now=performance.now(),at=displayedPlayer(now);
   if(huntPreferences.autoRage||!rageAllowed(at))return;
   combat.awaken(at,now);
-  refreshCombatPanel(now);
+  updateRageHud(rageGauge.view(now,heroRole.id),true);
   requestFrame();
 }
-const updateRageHud=mountRageHud({preferences:huntPreferences,
+const updateRageHud=mountRageHud({preferences:huntPreferences,activate:activateManualRage,
   changed(){flushCharacter();requestFrame();},
 });
 const autoEngageBosses=byId('auto-engage-bosses');
@@ -495,7 +495,7 @@ const portraitHud=mountPortraitHud(scene.closest('.game'),{useSupply:usePortrait
   modeChanged(){if(region){combatPanelKey='';updateCameraScale();requestFrame();}}});
 const syncSkillBar=mountSkillBar(slot=>castSkill(slot),toggleAutoSkill,{
   start:startGroundAim,move:moveGroundAim,end:releaseGroundAim,cancel:clearGroundAim,
-},portraitHud,()=>skillBook.open(null,{tactical:true}),activateManualRage);
+},portraitHud,()=>skillBook.open(null,{tactical:true}));
 let portraitWorker = null;
 const workerSpeech=byId('worker-speech');
 let speakingWorker=null,workerSpeechTimer;
@@ -2621,7 +2621,8 @@ function tick(now) {
   if(!carriage.onBoard)lootPane.tick(now,region.id,displayedPlayer(now),(combat?.player.hp??townVitals?.hp)>0&&!deathDialog?.open);
   drawScene(now);
   if(!combat)rageGauge.advance(now);
-  updateRageHud(rageGauge.view(now,heroRole.id));
+  const rage=rageGauge.view(now,heroRole.id);
+  updateRageHud(rage,rage.ready&&rageAllowed(displayedPlayer(now)));
   if(powerIdle.active){
     powerIdle.update(now);
     requestFrame();
@@ -2787,8 +2788,7 @@ function refreshCombatPanel(now) {
       (inSafety&&(skill.kind!=='self'||skill.summon||skill.retreat))};
   });
   const labels=target?combat.skills.labels(target,now):[];
-  const manualRage=!huntPreferences.autoRage&&rageGauge.view(now,heroRole.id).ready;
-  syncSkillBar(loadout,readiness,manualRage?{allowed:rageAllowed(displayedPlayer(now))}:null);
+  syncSkillBar(loadout,readiness);
   syncQuickPotions(now);
   syncPortraitSupplies(loadout.slice(0,tacticalSkillIndex),readiness,now);
   const key = [heroRole.id, hero.hp, hero.resting, hero.potions, hero.profile.xp, hero.profile.remaining, overloaded, Boolean(manualFoe), target?.id, target?.hp, target?.phase, combat.status, inSafety,locked,staggerLocked,

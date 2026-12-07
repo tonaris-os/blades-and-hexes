@@ -250,7 +250,13 @@
             <button type="button" id="combat-deck-page" aria-controls="combat-deck" aria-label="切換戰鬥快捷列頁面">1/2</button>
             <button type="button" id="combat-deck-collapse" aria-controls="combat-deck" aria-expanded="true" aria-label="收合技能格">›</button>
           </div>
-          <div id="manual-tactical-slot" aria-label="手動戰術快捷格"></div>
+          <div class="tactical-head">
+            <div id="rage-controls" role="group" aria-label="狂暴覺醒控制">
+              <button id="rage-pulse" type="button" aria-label="狂暴覺醒" disabled>爆發</button>
+              <button id="rage-auto-toggle" type="button" aria-label="滿怒自動變身" aria-pressed="true">自動</button>
+            </div>
+            <div id="manual-tactical-slot" aria-label="手動戰術快捷格"></div>
+          </div>
           <div id="combat-deck" data-page="skills">
           <section id="hero-skill-bar" aria-label="職業技能"></section>
           <div class="combat-primary">
@@ -301,7 +307,7 @@
       <p id="territory-beacon" popover="manual" role="alert" hidden></p>
       <div id="rare-loot-flash" aria-hidden="true"></div>
       <div class="game-bottom">
-        <div class="field-messages"><div id="rare-loot-log" role="log" aria-label="戰利品廣播"></div><p id="field-quest" aria-label="任務追蹤" hidden></p><p class="hint" id="hint"></p><p id="combat-log"></p></div>
+        <div class="field-messages"><div id="loot-pickup-feed" role="log" aria-label="自動拾取戰利品"></div><div id="rare-loot-log" role="log" aria-label="戰利品廣播"></div><p id="field-quest" aria-label="任務追蹤" hidden></p><p class="hint" id="hint"></p><p id="combat-log"></p></div>
         <p id="boss-status" class="sr-only"></p>
         <p id="grand-status" class="sr-only" hidden></p>
         <p id="world-status" class="sr-only" hidden></p>
@@ -456,9 +462,9 @@
     </select>
     <fieldset class="audio-settings">
       <legend>聲音</legend>
-      <div><label for="audio-bgm">BGM 音量 <output id="audio-bgm-value">46%</output></label>
-        <input id="audio-bgm" type="range" min="0" max="100" value="46"><label><input id="audio-bgm-mute" type="checkbox"> BGM 靜音</label></div>
-      <div><label for="audio-sfx">音效音量 <output id="audio-sfx-value">73%</output></label>
+      <div><label for="audio-bgm">背景音樂音量 <output id="audio-bgm-value">35%</output></label>
+        <input id="audio-bgm" type="range" min="0" max="100" value="35"><label><input id="audio-bgm-mute" type="checkbox"> 背景音樂靜音</label></div>
+      <div><label for="audio-sfx">戰鬥音效音量 <output id="audio-sfx-value">73%</output></label>
         <input id="audio-sfx" type="range" min="0" max="100" value="73"><label><input id="audio-sfx-mute" type="checkbox"> 音效靜音</label></div>
       <p id="audio-settings-status" role="status"></p>
     </fieldset>

@@ -18,6 +18,9 @@ export class SynthVoices {
       pluck:this.wave([1,.61,.30,.22,.12,.07,.04]),
       organ:this.wave([1,.21,.46,.12,.23,.08]),
       string:this.wave([1,.65,.40,.31,.20,.14,.10,.07,.06]),
+      cello:this.wave([.88,1,.42,.31,.21,.11,.07]),
+      horn:this.wave([1,.31,.52,.11,.09]),
+      gut:this.wave([1,.48,.18,.09,.034]),
     };
   }
 
@@ -25,12 +28,13 @@ export class SynthVoices {
     return this.context.createPeriodicWave(new Float32Array(partials.length+1),new Float32Array([0,...partials]));
   }
 
-  voice(source,out,start,duration,gain,attack,filter){
+  voice(source,out,start,duration,gain,attack,filter,sustain=0){
     const c=this.context;
     const guard=c.createGain();
     const end=start+duration;
     guard.gain.setValueAtTime(floor,start);
     guard.gain.exponentialRampToValueAtTime(Math.max(floor,gain),start+Math.min(attack,duration*.5));
+    if(sustain>0)guard.gain.exponentialRampToValueAtTime(Math.max(floor,gain*sustain),start+duration*.71);
     guard.gain.exponentialRampToValueAtTime(floor,end);
     if(filter){source.connect(filter);filter.connect(guard);}else source.connect(guard);
     guard.connect(out);
@@ -43,7 +47,7 @@ export class SynthVoices {
     return voice;
   }
 
-  tone(out,start,freq,duration,amplitude,{wave='sine',to=freq,attack=.008,cutoff=0,q=.55,detune=0}={}){
+  tone(out,start,freq,duration,amplitude,{wave='sine',to=freq,attack=.008,cutoff=0,q=.55,detune=0,sustain=0}={}){
     if(this.voices.size>=72)return;
     const c=this.context,source=c.createOscillator();
     if(this.waves[wave])source.setPeriodicWave(this.waves[wave]);else source.type=wave;
@@ -52,7 +56,7 @@ export class SynthVoices {
     if(detune)source.detune.value=detune;
     let filter;
     if(cutoff){filter=c.createBiquadFilter();filter.type='lowpass';filter.frequency.value=cutoff;filter.Q.value=q;}
-    this.voice(source,out,start,duration,amplitude,attack,filter);
+    this.voice(source,out,start,duration,amplitude,attack,filter,sustain);
     source.start(start);source.stop(start+duration+.006);
   }
 

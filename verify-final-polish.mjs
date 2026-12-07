@@ -15,6 +15,34 @@ import {MonsterTier} from './map-monster-tiers.js';
 import {VFXManager} from './map-vfx-manager.js';
 import {combatAutoSlots} from './map-auto-combat.js';
 import {createSkillLoadouts} from './map-skill-loadout.js';
+import {cleanAudioSettings} from './map-audio-settings.js';
+import {audioScoreFor,beatScore,musicLowpassHz} from './map-audio-score.js';
+import {playEffect} from './map-audio-sfx.js';
+
+assert.equal(cleanAudioSettings().bgm,.35);
+assert.equal(cleanAudioSettings({bgm:.46}).bgm,.46);
+assert.ok(musicLowpassHz<450);
+const instrumentCues=(play)=>{
+  const tone=[],air=[];
+  play({tone:(_bus,...args)=>tone.push(args),air:(_bus,...args)=>air.push(args)});
+  return {tone,air};
+};
+for(const biome of ['harbor','bamboo','crypt','lava','abyss']){
+  const score=audioScoreFor({core:{dress:biome}});
+  const phrase=instrumentCues(voices=>{for(let i=0;i<32;i++)beatScore(voices,null,score,i,i*score.beat);});
+  assert.ok(phrase.tone.some(row=>row[4]?.wave==='cello')&&phrase.tone.some(row=>row[4]?.wave==='horn'));
+  assert.ok(phrase.tone.some(row=>row[4]?.wave==='gut')&&phrase.air.length>=4);
+  assert.ok(phrase.tone.every(([at,,length])=>at+length<30*score.beat));
+}
+const steel=(options,random)=>instrumentCues(synth=>playEffect(synth,null,1,'iai',{...options,random}));
+assert.ok(steel({},()=>0).air.every(row=>row[3].type==='bandpass'));
+for(const [random,ratio] of [[()=>0,.82],[()=>.5,1],[()=>1,1.18]]){
+  const {tone}=steel({impact:true},random);
+  assert.ok(Math.abs(tone[0][1]-65*ratio)<1e-9);
+  assert.ok(Math.abs(tone[0][4].to-22*ratio)<1e-9);
+}
+assert.ok(steel({impact:true,critical:true},()=>.5).tone.length>steel({impact:true},()=>.5).tone.length);
+assert.equal(instrumentCues(synth=>playEffect(synth,null,1,'lootBook')).tone.filter(row=>row[4].wave==='gut').length,2);
 
 let wall=1_800_000_000_000,roll=0;
 const files=new Map(),storage={getItem:key=>files.get(key)??null,setItem:(key,value)=>files.set(key,value),removeItem:key=>files.delete(key)};

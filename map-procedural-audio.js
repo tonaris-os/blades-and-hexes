@@ -1,7 +1,7 @@
 import { SynthVoices } from './map-audio-voices.js';
-import { audioScoreFor,beatScore } from './map-audio-score.js';
+import { audioScoreFor,beatScore,musicLowpassHz } from './map-audio-score.js';
 import { playEffect,styleSound } from './map-audio-sfx.js';
-import { isMeleeWeaponImpact } from './map-hit-feedback.js';
+import { isMeleeWeaponImpact,isMeleeWeaponStyle } from './map-hit-feedback.js';
 
 import { cleanAudioSettings } from './map-audio-settings.js';
 
@@ -52,7 +52,13 @@ export class ProceduralAudioManager {
         this.#music=c.createGain();this.#effects=c.createGain();
         this.#music.gain.value=this.settings.bgmMuted?0:this.settings.bgm;
         this.#effects.gain.value=this.settings.sfxMuted?0:this.settings.sfx;
-        this.#music.connect(this.#master);this.#effects.connect(this.#master);this.#master.connect(c.destination);
+        // A dedicated music bus keeps the score warm without muffling blade or loot transients.
+        let filteredMusic=this.#music;
+        for(let stage=0;stage<2;stage++){
+          const lowpass=c.createBiquadFilter();lowpass.type='lowpass';lowpass.frequency.value=musicLowpassHz;lowpass.Q.value=.707;
+          filteredMusic.connect(lowpass);filteredMusic=lowpass;
+        }
+        filteredMusic.connect(this.#master);this.#effects.connect(this.#master);this.#master.connect(c.destination);
       }
       this.#resuming=true;
       if(this.#context.state!=='running')await this.#context.resume();
@@ -176,7 +182,8 @@ export class ProceduralAudioManager {
     }
     for(const cast of combat.skills.visuals){
       if(!('release' in cast)||cast.ends<cast.release||now<cast.release||now-cast.release>180||this.#started.has(cast))continue;
-      this.#started.add(cast);this.play(styleSound(cast.role,cast.style),75);
+      this.#started.add(cast);
+      this.play(styleSound(cast.role,cast.style),68,{melee:Boolean(cast.power&&isMeleeWeaponStyle(cast.strikeType,cast.style))});
     }
     for(const effect of combat.skills.supportEffects){
       if(now-effect.time>165||now<effect.time||this.#started.has(effect))continue;
@@ -187,7 +194,8 @@ export class ProceduralAudioManager {
     for(const hit of combat.impacts){
       if(!hit.confirmed||now-hit.time>155||now<hit.time||this.#landed.has(hit))continue;
       this.#landed.add(hit);
-      this.play(styleSound(hit.role,hit.style),74,{impact:true,critical:hit.critical,melee:isMeleeWeaponImpact(hit)});
+      const melee=isMeleeWeaponImpact(hit);
+      this.play(styleSound(hit.role,hit.style),melee?38:74,{impact:true,critical:hit.critical,melee});
     }
     for(const cast of combat.casts){
       if(cast.cancelled||!cast.hit||now-cast.hitAt>165||this.#landed.has(cast))continue;

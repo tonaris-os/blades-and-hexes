@@ -35,10 +35,11 @@ const gravity=.00118;
 const spread=35*Math.PI/180;
 const inView=(x,y,view,padding)=>!view||(x>=-padding&&x<=view.width+padding&&y>=-padding&&y<=view.height+padding);
 
+export const isMeleeWeaponStyle=(type,style)=>meleeStrikes.has(type)&&!rangedStyles.has(style);
 export function isMeleeWeaponImpact(hit){
   return hit.confirmed&&Number.isFinite(hit.actualAmount??hit.amount)&&(hit.actualAmount??hit.amount)>0&&
     Boolean(hit.origin)&&!hit.condition&&!hit.magic&&!hit.sourceUnit&&!hit.tomeReflection&&
-    meleeStrikes.has(hit.strikeType)&&!rangedStyles.has(hit.style)&&(hit.actor!==false||hit.style==='rush'||hit.style==='dragons');
+    isMeleeWeaponStyle(hit.strikeType,hit.style)&&(hit.actor!==false||hit.style==='rush'||hit.style==='dragons');
 }
 
 export function impactMaterial(target){

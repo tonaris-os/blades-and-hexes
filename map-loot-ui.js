@@ -1,6 +1,5 @@
 import { mountStorageExpansion } from './map-storage-ui.js';
-import { currencyId,lootItems,lootOrigins,rarityInfo } from './map-loot-catalog.js';
-import { lootStackLimit,lootStackSlots } from './map-loot-catalog.js';
+import { currencyId,lootItems,lootOrigins,rarityInfo,lootDropCue,lootStackLimit,lootStackSlots } from './map-loot-catalog.js';
 import { LootTableRegistry, lootQuantities, lootRankNames, lootRarities, lootStackKey } from './map-loot.js';
 import { lootTiers } from './map-loot-table-registry.js';
 import { potionFamily } from './map-auto-combat.js';
@@ -130,7 +129,7 @@ export function mountLootPane({
   const grid = byId('loot-inventory-grid'), detail = byId('loot-detail');
   const feedback = byId('loot-bag-feedback');
   const wallet=byId('loot-wallet'),walletDialog=byId('loot-wallet-dialog'),notice=byId('loot-notice');
-  const fullWarning=byId('loot-full-warning'),migration=byId('loot-migration-note');
+  const fullWarning=byId('loot-full-warning'),migration=byId('loot-migration-note'),pickupFeed=byId('loot-pickup-feed');
   const expansion=mountStorageExpansion(byId('bag-expansion'),loot,'bag',()=>{showBag();refreshScene();});
   const filters=byId('loot-filters'), minGrade=filters.querySelector('[data-filter=minRarity]');
   const weightWarning=byId('hero-weight-warning');
@@ -144,10 +143,26 @@ export function mountLootPane({
     toastUntil = performance.now() + 3000;
   }
 
-  function readout(items) {
-    const results = new Map();
-    for (const item of items) results.set(item.id, (results.get(item.id) ?? 0) + item.quantity);
-    return [...results].map(([id, count]) => lootItems[id].name + ' +' + count).join('、');
+  function showPickup(items,time){
+    const found=new Map();
+    for(const item of items){
+      const rare=lootRarities.indexOf(item.rarity)>=lootRarities.indexOf('rare')||Boolean(lootDropCue(item));
+      const name=gearLabel(item,roleAt())??lootItems[item.id].name;
+      const entry=found.get(name)??{quantity:0,rare:false,coin:item.id===currencyId};
+      entry.quantity+=item.quantity;entry.rare||=rare;found.set(name,entry);
+    }
+    const rows=[...found].sort(([,a],[,b])=>Number(b.rare)-Number(a.rare)||Number(b.coin)-Number(a.coin));
+    const limit=4;
+    if(rows.length>limit)rows.splice(limit-1,rows.length,['其他戰利品',{quantity:rows.slice(limit-1).reduce((n,[,row])=>n+row.quantity,0)}]);
+    while(pickupFeed.childElementCount+rows.length>limit)pickupFeed.firstElementChild.remove();
+    for(const [name,{quantity,rare}] of rows){
+      const line=document.createElement('p');
+      line.textContent='+ '+name+' ×'+quantity.toLocaleString('zh-TW');
+      line.title=line.textContent;
+      line.dataset.expires=String(time+2800);
+      line.toggleAttribute('data-rare',Boolean(rare));
+      pickupFeed.append(line);
+    }
   }
 
   function showRates() {
@@ -449,14 +464,14 @@ export function mountLootPane({
     if (region !== previousMap) {
       const first=!previousMap;
       previousMap=region;nextPickup=fullUntil=nextFullWarning=0;
-      notice.hidden=true;
+      notice.hidden=true;pickupFeed.replaceChildren();
       if(first&&loot.migrationWarehouse.length)toast('舊版背包多出的道具已移至沈萬三・金庫的遷移暫存。');
     }
     if(time>=nextPickup||seenRevision!==loot.revision){
       nextPickup=time+120;
       if(alive){
         const {items,flights,full}=loot.collect(region,hero);
-        if(items.length){toast('拾取 '+readout(items));onPickup(items,flights);refreshScene();}
+        if(items.length){showPickup(items,time);onPickup(items,flights);refreshScene();}
         if(full&&time>=nextFullWarning){
           fullUntil=time+3000;nextFullWarning=time+6500;
           if(fullWarning)fullWarning.textContent='背包空間已滿！請用回城卷軸存倉或分解裝備';
@@ -470,6 +485,7 @@ export function mountLootPane({
       }
     }
     if(fullWarning)fullWarning.hidden=time>=fullUntil;
+    while(pickupFeed.firstElementChild&&time>=Number(pickupFeed.firstElementChild.dataset.expires))pickupFeed.firstElementChild.remove();
     if (time >= toastUntil) notice.hidden = true;
     if (seenRevision === loot.revision) return;
     seenRevision = loot.revision;

@@ -1,7 +1,7 @@
 export const audioSettingsKey='xuanchao-audio-v1';
 const volume=(value,fallback)=>typeof value==='number'&&Number.isFinite(value)?Math.min(1,Math.max(0,value)):fallback;
 export function cleanAudioSettings(raw){
-  return {bgm:volume(raw?.bgm,.46),sfx:volume(raw?.sfx,.73),bgmMuted:raw?.bgmMuted===true,sfxMuted:raw?.sfxMuted===true};
+  return {bgm:volume(raw?.bgm,.35),sfx:volume(raw?.sfx,.73),bgmMuted:raw?.bgmMuted===true,sfxMuted:raw?.sfxMuted===true};
 }
 export function loadAudioSettings(storage){
   try{return cleanAudioSettings(JSON.parse(storage?.getItem(audioSettingsKey)??'null'));}
