@@ -42,9 +42,9 @@ export function isMeleeWeaponImpact(hit){
 }
 
 export function impactMaterial(target){
-  if(target.trainingDummy)return 'sparks';
   const configured=target.impactMaterial??target.type?.impactMaterial;
   if(configured)return configured;
+  if(target.trainingDummy)return 'sparks';
   if(undeadElements.has(target.element)||/殭屍|骸骨|碎骨|遊魂|怨靈|幽靈|屍煞|遺骸|葬犬/.test(target.name??''))return 'undead';
   if(/熔岩|石像|守像|岩靈|砂旋靈|炎魔/.test(target.name??'')||target.family==='sentinel'&&target.element==='岩')return 'mineral';
   return 'flesh';
@@ -164,12 +164,11 @@ class MeleeSplatter {
   }
 }
 
-export function mountRareLootFeedback({log,flash,sound}){
+export function mountRareLootFeedback({log,flash}){
   let activeFlash,clearTimer;
   const grades=['rare','epic','legendary','mythic'];
   return (source,rewards)=>{
     const top=rewards.reduce((best,item)=>grades.indexOf(item.rarity)>grades.indexOf(best.rarity)?item:best);
-    sound(top.rarity);
     for(const reward of rewards){
       const line=document.createElement('p');
       line.textContent='[戰利品] 擊敗 '+source+'，掉落《'+reward.name+'》！';

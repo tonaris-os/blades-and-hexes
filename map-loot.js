@@ -1,7 +1,7 @@
 import { researchHourglass,ResearchQueueManager } from './map-research.js';
 import { baseBagSlots,maxBagSlots,baseWarehouseSlots,maxWarehouseSlots,cleanCapacity,storageExpansion } from './map-storage-capacity.js';
 import { MonsterTierConfig,monsterTier,tierConfig } from './map-monster-tiers.js';
-import { currencyId, consumablePool, familyMaterial, isBossManuscript,lootItems, materialRarityWeights, rarityInfo,rareDropStyle } from './map-loot-catalog.js';
+import { currencyId, consumablePool, familyMaterial, isBossManuscript,lootItems, materialRarityWeights, rarityInfo,rareDropStyle,lootDropCue,occupiedLootSlots,roomForLoot } from './map-loot-catalog.js';
 
 import { LootTableRegistry,baseCoinFactors,classBookDropPool,forgeLootPool,rollClassBook,rollEquipmentDrops,
   rollForgingMaterials,rollTomeDrop } from './map-loot-table-registry.js';
@@ -56,11 +56,11 @@ export const lootLandingMs=600;
 const pickupRange = 12;
 const isPotion=id=>Boolean(lootItems[id]?.effect)&&id!=='ward_scroll';
 registerLootWeights(lootItems);
-const defaultFilters={coins:true,materials:true,supplies:true,gear:true,minRarity:'common'};
+const defaultFilters={coins:true,materials:true,supplies:true,gear:true,offClassBooks:true,minRarity:'common'};
 const validRarity=value=>Object.hasOwn(rarityInfo,value);
 function cleanFilters(raw){
   const filters={...defaultFilters};
-  for(const key of ['coins','materials','supplies','gear'])if(typeof raw?.[key]==='boolean')filters[key]=raw[key];
+  for(const key of ['coins','materials','supplies','gear','offClassBooks'])if(typeof raw?.[key]==='boolean')filters[key]=raw[key];
   if(['common','uncommon','rare'].includes(raw?.minRarity))filters.minRarity=raw.minRarity;
   else if(validRarity(raw?.minRarity))filters.minRarity='rare';
   if(['common','uncommon'].includes(raw?.salvage))filters.salvage=raw.salvage;
@@ -300,11 +300,16 @@ export function normalizeLootSave(saved, now=Date.now(),levelAt=()=>Infinity) {
   hardRules.braveUntil=Math.max(0,Math.min(now+405_000,Number(saved?.hardRules?.braveUntil)||0));
   const bagCapacity=cleanCapacity(saved?.bagCapacity,baseBagSlots,maxBagSlots);
   const inventory=settleTomeCopies(bag,library.unlockedTomes);
-  if(inventory.length>bagCapacity){
+  if(occupiedLootSlots(inventory)>bagCapacity){
     const worn=equippedIds(equipped),held=inventory.filter(item=>worn.has(item.uid));
-    const carry=new Set([...held,...inventory.filter(item=>!worn.has(item.uid))].slice(0,bagCapacity));
-    migrationWarehouse.push(...inventory.filter(item=>!carry.has(item)));
-    inventory.splice(0,inventory.length,...inventory.filter(item=>carry.has(item)));
+    const carry=[...held];
+    for(const stack of inventory){
+      if(worn.has(stack.uid))continue;
+      const quantity=Math.min(stack.quantity,roomForLoot(carry,stack,null,bagCapacity));
+      if(quantity)carry.push({...stack,quantity});
+      if(quantity<stack.quantity)migrationWarehouse.push({...stack,quantity:stack.quantity-quantity});
+    }
+    inventory.splice(0,inventory.length,...carry);
   }
   return { ...library,universalPassives:cleanUniversalPassives(saved?.universalPassives),universalMercyUntil:Number.isFinite(saved?.universalMercyUntil)?Math.max(0,Math.min(now+120000,saved.universalMercyUntil)):0,hardRules,bounties,questState:saved?.questState??null,worldReceipts:Array.isArray(saved?.worldReceipts)?saved.worldReceipts.filter(validWorldReceipt).slice(-128):[],
     unlockedStations:cleanStations(saved?.unlockedStations),
@@ -318,7 +323,7 @@ export function normalizeLootSave(saved, now=Date.now(),levelAt=()=>Infinity) {
       .map(([key,count])=>[key,Math.min(pityRules[key.split(':')[1]].guaranteed-1,count)])) };
 }
 
-export function createLootStore(storage, { now = Date.now, random = Math.random, storageKey = bagKey, initialWallet = 0, initialBag = [], capacityAt=()=>Infinity, gearLevelAt=()=>1, canApplyEquipmentPreset=()=>true, accountVault=null, onRareDrop=()=>{},onGuideEvent=()=>{},questPickup=()=>false,universalPresetAt=()=>'hunt',researchAt=()=>({}),huntingAt=()=>false,tomeContextAt=()=>({level:1,safe:false}),forgeContextAt=()=>false,questContextAt=()=>null } = {}) {
+export function createLootStore(storage, { now = Date.now, random = Math.random, storageKey = bagKey, initialWallet = 0, initialBag = [], roleAt=()=>null, capacityAt=()=>Infinity, gearLevelAt=()=>1, canApplyEquipmentPreset=()=>true, accountVault=null, onRareDrop=()=>{},onDropSound=()=>{},onGuideEvent=()=>{},questPickup=()=>false,universalPresetAt=()=>'hunt',researchAt=()=>({}),huntingAt=()=>false,tomeContextAt=()=>({level:1,safe:false}),forgeContextAt=()=>false,questContextAt=()=>null } = {}) {
   function fetch() {
     try {
       const raw = storage?.getItem(storageKey);
@@ -346,7 +351,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
   }
 
   const slotLimit=()=>state.bagCapacity;
-  const fitsBag=next=>next.bag.length<=(next.bagCapacity??slotLimit());
+  const fitsBag=next=>occupiedLootSlots(next.bag)<=(next.bagCapacity??slotLimit());
   function commit(next,shared=null,write=null) {
     next={...next,questState:latestQuest(next),bag:settleTomeCopies(next.bag,next.unlockedTomes)};
     if(!fitsBag(next))return false;
@@ -479,7 +484,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       });
     },
     get researchBonuses(){return researchAt();},
-    get bagSlots(){return {used:state.bag.length,limit:slotLimit()};},
+    get bagSlots(){return {used:occupiedLootSlots(state.bag),limit:slotLimit()};},
     researchTransaction(action,id,method,expectedLevel){
       if(!accountVault?.commitResearch)return {status:'storage'};
       try{
@@ -1004,8 +1009,8 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
           draft.wallet=Math.min(maxCoinBalance,draft.wallet+rewards.gold);
           draft.npcProgress={...draft.npcProgress,xp:Math.min(Number.MAX_SAFE_INTEGER,draft.npcProgress.xp+rewards.xp)};
           const id='enchant_dust', capacity=Math.max(0,capacityAt()-bagWeight(draft.bag));
-          rewards.material=draft.bag.some(row=>row.id===id)||draft.bag.length<slotLimit()?
-            Math.min(rewards.material,Math.floor(capacity/itemWeight(id))):0;
+          const dust=draft.bag.find(row=>row.id===id&&row.level===1&&row.rarity==='common');
+          rewards.material=Math.min(rewards.material,Math.floor(capacity/itemWeight(id)),roomForLoot(draft.bag,{id},dust,slotLimit()));
           if(rewards.material)grantItem(draft.bag,id,rewards.material);
           draft.hardRules=incrementAchievement(draft.hardRules,'offlineClaims');
         }
@@ -1150,6 +1155,9 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         from:{x:point.x,y:point.y},items:[item]});
       state={...state,ground,pity:pityCounters};
       save();
+      const cues=items.map(lootDropCue);
+      const sound=['mythic','legendary','lootBook','lootScroll','epic','rare'].find(cue=>cues.includes(cue));
+      if(sound)onDropSound(sound);
       const rare=items.filter(rareDropStyle);
       if(rare.length)onRareDrop({source:mob.name,items:rare});
       return fall;
@@ -1164,31 +1172,39 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       if(!state.ground.some(drop=>nearby(drop,region,hero,stamp)))return {items:collected,flights,full};
       let room=Math.max(0,capacityAt()-bagWeight(state.bag));
       const draft=marketDraft(state),research=researchAt(),salvageGrade=state.filters.salvage;
-      const slotCap=slotLimit();
+      const slotCap=slotLimit(),role=roleAt();
       draft.ground=state.ground.flatMap(drop=>{
         if(!nearby(drop,region,hero,stamp))return [drop];
         const remaining=[];
         for(const item of drop.items){
           const rarity=lootRarities.indexOf(item.rarity);
-          const allowed=matchesFilter(item,state.filters)||questPickup(item,region);
+          const info=lootItems[item.id];
+          const filteredBook=!state.filters.offClassBooks&&role&&info.role&&info.role!==role&&Boolean(info.bookTier);
+          const recoverPages=filteredBook&&['starter','basic'].includes(info.bookTier);
+          const allowed=filteredBook||matchesFilter(item,state.filters)||questPickup(item,region);
           const salvage=Boolean(!allowed&&salvageGrade&&equipmentItems[item.id]&&item.uid&&!item.enchant&&!item.favoriteLocked&&
             (rarity===0||rarity===1&&salvageGrade==='uncommon'));
           if(!salvage&&!allowed){remaining.push(item);continue;}
           const weight=itemWeight(item.id);
-          const quantity=salvage?1:isPotion(item.id)?Math.min(Math.floor((room+1e-9)/weight),item.quantity):item.quantity;
+          let quantity=salvage?1:isPotion(item.id)?Math.min(Math.floor((room+1e-9)/weight),item.quantity):item.quantity;
           if(!quantity){remaining.push(item);continue;}
           const picked=salvage?{id:'enchant_dust',rarity:'common',level:1,
             quantity:salvagePowder(item,rarity,(research.salvage??0)+(research.autoSalvage ? .25 : 0))}:
+            recoverPages?{id:'universal_skill_page',rarity:'common',level:1,quantity}:
             duplicateTomePages({...item,quantity},draft.unlockedTomes);
           if(picked.id===currencyId)draft.wallet=Math.min(maxCoinBalance,draft.wallet+picked.quantity);
           else{
             const stack=draft.bag.find(entry=>lootStackKey(entry)===lootStackKey(picked));
             const merges=stack&&!picked.uid;
-            if(!merges&&draft.bag.length>=slotCap){full=true;remaining.push(item);continue;}
-            if(merges&&stack.quantity>maxCoinBalance-picked.quantity){remaining.push(item);continue;}
-            if(salvage&&itemWeight(picked.id)*picked.quantity>room+1e-9){remaining.push(item);continue;}
+            const space=Math.min(roomForLoot(draft.bag,picked,merges?stack:null,slotCap),maxCoinBalance-(stack?.quantity??0));
+            if(space<picked.quantity){
+              full=true;
+              if(!space||salvage){remaining.push(item);continue;}
+              picked.quantity=quantity=space;
+            }
+            if((salvage||recoverPages)&&itemWeight(picked.id)*picked.quantity>room+1e-9){remaining.push(item);continue;}
             if(merges)stack.quantity+=picked.quantity;
-            else if(!stack)draft.bag.push(picked);
+            else if(!stack)draft.bag.push({...picked});
           }
           collected.push(picked);
           flights.push({x:drop.x,y:drop.y,rarity:item.rarity});

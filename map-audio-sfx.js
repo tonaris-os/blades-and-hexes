@@ -27,10 +27,19 @@ const rewards={
   success:[60,64,67,72,76],escort:[60,65,69,72],quest:[65,69,72,77],
   level:[55,62,67,71,74],protected:[69,65],downgraded:[64,59,55],
 };
-export function playEffect(synth,bus,time,id,{impact=false}={}){
+export function playEffect(synth,bus,time,id,{impact=false,critical=false,melee=false}={}){
   const note=(hz,dur,level,options,start=time)=>synth.tone(bus,start,hz,dur,level,options);
   const noise=(dur,level,options,start=time)=>synth.air(bus,start,dur,level,options);
   const chime=(hz,level,decay,start=time)=>bell(synth,bus,start,hz,level,decay);
+  if(impact&&melee){
+    note(105,.13,.20,{to:42,attack:.003});
+    noise(.115,.20,{type:'lowpass',from:1380,to:235,q:.74,attack:.003,layer:2});
+    if(critical){
+      chime(1760,.14,.43,time+.008);
+      note(2797,.19,.092,{wave:'triangle',attack:.002},time+.014);
+      noise(.079,.15,{from:8130,to:3560,q:2.7,attack:.002},time+.006);
+    }
+  }
   if(rewards[id]){
     const longer=id==='mythic'||id==='legendary'||id==='success'||id==='level';
     rewards[id].forEach((number,index)=>{
@@ -48,6 +57,14 @@ export function playEffect(synth,bus,time,id,{impact=false}={}){
       }
       break;
     case 'click':note(490,.066,.058,{to:325,wave:'triangle'});break;
+    case 'lootBook':
+    case 'lootScroll': {
+      const pitch=id==='lootBook'?1480:1320;
+      chime(pitch,.15,.56);
+      chime(pitch*1.5,.084,.42,time+.037);
+      note(pitch*2.62,.16,.052,{wave:'sine',attack:.002});
+      break;
+    }
     case 'coins':
       for(let i=0;i<4;i++)chime(1250+i*227,.072-i*.010,.155+i*.015,time+i*.024);
       break;

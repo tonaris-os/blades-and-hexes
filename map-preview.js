@@ -309,9 +309,9 @@ const impactSettings=mountImpactSettings(byId('combat-impact-mode'),localSave,mo
   combat?.feedback.setImpactMode(mode);
   requestFrame();
 });
-const announceRareLoot=mountRareLootFeedback({log:byId('rare-loot-log'),flash:byId('rare-loot-flash'),sound:economySound});
+const announceRareLoot=mountRareLootFeedback({log:byId('rare-loot-log'),flash:byId('rare-loot-flash')});
 let villageQuestBoard=false;
-const loot = createLootStore(localSave,{questContextAt:()=>slotSession&&!sandbox?{
+const loot = createLootStore(localSave,{roleAt:()=>heroRole.id,onDropSound:economySound,questContextAt:()=>slotSession&&!sandbox?{
   role:heroRole.id,level:progression.level(heroRole),zone:region?.id,
   board:villageQuestBoard||Boolean(layout?.npcs.some(npc=>npc.id==='quest_board'&&canTalkTo(npc,2))),
   village:slotSession.data.villageRTS,ancient:slotSession.ancient,passiveIds:passivesFor(heroRole).map(skill=>skill.id),
@@ -403,8 +403,14 @@ function syncPlayerHud(role,profile,...vitals){
 }
 const huntPreferences=loadHuntPreferences(localSave);
 const rageAllowed=at=>Boolean(combat?.player.hp&&!layout.isSafeArea(at.x,at.y)&&!carriage.onBoard&&!regionTransit&&!returnChannel.channel);
+function activateManualRage(){
+  const now=performance.now(),at=displayedPlayer(now);
+  if(huntPreferences.autoRage||!rageAllowed(at))return;
+  combat.awaken(at,now);
+  refreshCombatPanel(now);
+  requestFrame();
+}
 const updateRageHud=mountRageHud({preferences:huntPreferences,
-  activate(){const now=performance.now(),at=displayedPlayer(now);if(rageAllowed(at))combat.awaken(at,now);requestFrame();},
   changed(){flushCharacter();requestFrame();},
 });
 const autoEngageBosses=byId('auto-engage-bosses');
@@ -489,7 +495,7 @@ const portraitHud=mountPortraitHud(scene.closest('.game'),{useSupply:usePortrait
   modeChanged(){if(region){combatPanelKey='';updateCameraScale();requestFrame();}}});
 const syncSkillBar=mountSkillBar(slot=>castSkill(slot),toggleAutoSkill,{
   start:startGroundAim,move:moveGroundAim,end:releaseGroundAim,cancel:clearGroundAim,
-},portraitHud,()=>skillBook.open(null,{tactical:true}));
+},portraitHud,()=>skillBook.open(null,{tactical:true}),activateManualRage);
 let portraitWorker = null;
 const workerSpeech=byId('worker-speech');
 let speakingWorker=null,workerSpeechTimer;
@@ -2615,7 +2621,7 @@ function tick(now) {
   if(!carriage.onBoard)lootPane.tick(now,region.id,displayedPlayer(now),(combat?.player.hp??townVitals?.hp)>0&&!deathDialog?.open);
   drawScene(now);
   if(!combat)rageGauge.advance(now);
-  updateRageHud(rageGauge.view(now,heroRole.id),combat?rageAllowed(displayedPlayer(now)):false);
+  updateRageHud(rageGauge.view(now,heroRole.id));
   if(powerIdle.active){
     powerIdle.update(now);
     requestFrame();
@@ -2781,7 +2787,8 @@ function refreshCombatPanel(now) {
       (inSafety&&(skill.kind!=='self'||skill.summon||skill.retreat))};
   });
   const labels=target?combat.skills.labels(target,now):[];
-  syncSkillBar(loadout,readiness);
+  const manualRage=!huntPreferences.autoRage&&rageGauge.view(now,heroRole.id).ready;
+  syncSkillBar(loadout,readiness,manualRage?{allowed:rageAllowed(displayedPlayer(now))}:null);
   syncQuickPotions(now);
   syncPortraitSupplies(loadout.slice(0,tacticalSkillIndex),readiness,now);
   const key = [heroRole.id, hero.hp, hero.resting, hero.potions, hero.profile.xp, hero.profile.remaining, overloaded, Boolean(manualFoe), target?.id, target?.hp, target?.phase, combat.status, inSafety,locked,staggerLocked,

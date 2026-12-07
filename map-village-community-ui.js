@@ -1,5 +1,5 @@
 import { activeVillageSiege,cleanVillageNetwork,commodityName,defensiveVillageSiege,joinedVillageSiege,relations,
-  villageCommodities,villageMarketOffers,villageRelation } from './map-village-network.js';
+  siegeRegistrationOpen,villageCommodities,villageMarketOffers,villageRelation } from './map-village-network.js';
 import { academyCost,academyMaterials,militaryTechnology } from './map-village-economy.js';
 import { hasVillageBuilding,villageMilitaryPower,villageMorale,villageResearchQuote,villageSiegeProtection,villageUnitStats } from './map-village-rts.js';
 import { accountKey } from './map-save.js';
@@ -17,6 +17,7 @@ const truceText=v=>'休戰保護至 '+new Intl.DateTimeFormat('zh-TW',{timeZone:
 const labels={gate:'請在對手所屬地圖的入口守衛處宣戰；雙方須為敵對且目前可開戰。',army:'請先在領地訓練至少一名軍隊單位。',
   materials:'素材不足。',coins:'潮紋幣不足。',capacity:'背包或庫存空間不足。',locked:'領地目前正在備戰或攻城。',
   market:'請使用已完工市場，並確認庫存及數量。',invalid:'目前無法執行。',
+  'night-truce':'夜間休戰中。入口守衛於台北時間 12:00～24:00 受理宣戰。',
   truce:'入口守衛已拒絕宣戰：對方的神聖休戰保護仍有效。',novice:'入口守衛已拒絕宣戰：對方仍受黑暗時代新手庇護。'};
 
 export function mountVillageCommunity({session,loot,roleAt,stats,announce,sound,bridge}){
@@ -97,6 +98,13 @@ export function mountVillageCommunity({session,loot,roleAt,stats,announce,sound,
     for(const id of ['village-siege-clock','territory-siege-hud']){
       const label=byId(id);
       if(label){label.hidden=!visible;label.textContent=text;}
+    }
+    const declaration=byId('village-declare');
+    if(declaration){
+      const closed=!siegeRegistrationOpen(now);
+      declaration.disabled=closed||declaration.dataset.preconditions==='blocked';
+      const notice=byId('village-siege-registration-hours');
+      if(notice)notice.textContent=closed?labels['night-truce']:'宣戰登記開放中（台北時間 12:00～24:00）。';
     }
     return Boolean(current||guest);
   }
@@ -196,11 +204,18 @@ export function mountVillageCommunity({session,loot,roleAt,stats,announce,sound,
     const details=protection==='truce'?truceText(host.village):protection==='novice'?'黑暗時代新手庇護。升至封建時代後開放宣戰。':
       '請在 '+titleFor(host.zone)+' 號守衛處登記，備戰 30 秒後開啟結界。'+
         (own?.truceUntil>seconds(Date.now())?' 成功宣戰會解除自己的休戰保護。':'');
-    row('正式攻城登記',details,
-      command('登記宣戰',()=>{
-        if(run({kind:'declare',to:host.id})){view='war';bridge.reset();}
-        bridge.render();
-      },{id:'village-declare',disabled:gateZone!==host.zone||relation(host.id)!=='hostile'||Boolean(war()||protection||activeVillageSiege(directory.network,host.id))}));
+    const blocked=gateZone!==host.zone||relation(host.id)!=='hostile'||Boolean(war()||protection||activeVillageSiege(directory.network,host.id));
+    const open=siegeRegistrationOpen(Date.now());
+    const declaration=command('登記宣戰',()=>{
+      if(run({kind:'declare',to:host.id})){view='war';bridge.reset();}
+      bridge.render();
+    },{id:'village-declare',disabled:blocked||!open});
+    declaration.dataset.preconditions=blocked?'blocked':'ready';
+    row('正式攻城登記',details,declaration);
+    const hours=document.createElement('p');
+    hours.id='village-siege-registration-hours';
+    hours.textContent=open?'宣戰登記開放中（台北時間 12:00～24:00）。':labels['night-truce'];
+    builds.append(hours);
   }
   function visitPane(context){
     const {row,command}=context,host=actor(guest?.id);

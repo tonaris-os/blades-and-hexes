@@ -70,6 +70,9 @@ try{
   },assets);
   assert.equal(outcome.length,110);
   assert.deepEqual(outcome.filter(({result})=>!result||/無法|不足|沒有|尚未/u.test(result)),[]);
+  for(const id of ['mage-cast-3','archer-cast-3','greatsword-cast-3'])
+    assert.match(outcome.find(entry=>entry.id===id).result,/命中木樁 4／4/,id);
+  assert.match(outcome.find(({id})=>id==='samurai-cast-1').result,/直接命中 9 次.*命中木樁 1／4/);
   assert.match(outcome.find(({id})=>id==='samurai-cast-10').result,/淨化/);
   assert.match(outcome.find(({id})=>id==='knight-cast-4').result,/嘲諷/);
   assert.match(outcome.find(({id})=>id==='knight-cast-9').result,/虛弱/);

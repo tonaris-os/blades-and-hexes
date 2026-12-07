@@ -29,6 +29,8 @@ export const lootItems = {
   ...tomeLootItems,
   ...universalPassiveItems,
   ...riftScrolls,
+  universal_skill_page:{id:'universal_skill_page',name:'通用技能殘頁',kind:'material',level:1,rarity:'common',icon:22,
+    weight:.05,description:'分解非本職初階技能書所得，可存倉或交易。'},
   insight_page:{id:'insight_page',name:'素質研習殘頁',kind:'material',level:1,rarity:'rare',icon:22,
     description:'舊版收藏素材。單一素質技能書現由三階以上首領掉落。'},
   swift_draught:{id:'swift_draught',name:'加速術藥水',kind:'consumable',effect:'swiftness',level:1,rarity:'uncommon',icon:1,
@@ -135,6 +137,28 @@ export const materialRarityWeights = {
   normal:[8600,1350,50,0,0],elite:[5900,3500,570,30,0],
   small:[3000,4400,2230,350,20],grand:[1200,3400,4100,1150,150],world:[0,2000,4200,3200,600],
 };
+
+export function lootStackLimit(id){
+  const item=lootItems[id];
+  return ['material','manual','tome','tomePage'].includes(item?.kind)||item?.travel||id.endsWith('_scroll')?99:Infinity;
+}
+export function lootStackSlots(stack){
+  return Math.max(1,Math.ceil(stack.quantity/lootStackLimit(stack.id)));
+}
+export const occupiedLootSlots=bag=>bag.reduce((used,stack)=>used+lootStackSlots(stack),0);
+export function roomForLoot(bag,item,existing,limit){
+  const slots=limit-occupiedLootSlots(bag);
+  if(slots<0)return 0;
+  const perSlot=lootStackLimit(item.id);
+  if(perSlot===Infinity)return existing||slots>0?Infinity:0;
+  return (slots+(existing?lootStackSlots(existing):0))*perSlot-(existing?.quantity??0);
+}
+
+export function lootDropCue(stack){
+  if(stack.id==='enchant_blessed'||/^enchant_(weapon|armor)(?:_(blessed|cursed))?$/.test(stack.id))return 'lootScroll';
+  if(lootItems[stack.id]?.kind==='manual')return 'lootBook';
+  return rareDropStyle(stack)?.rarity??null;
+}
 
 export function rareDropStyle(stack){
   const item=lootItems[stack.id];

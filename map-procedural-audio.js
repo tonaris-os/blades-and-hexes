@@ -1,6 +1,7 @@
 import { SynthVoices } from './map-audio-voices.js';
 import { audioScoreFor,beatScore } from './map-audio-score.js';
 import { playEffect,styleSound } from './map-audio-sfx.js';
+import { isMeleeWeaponImpact } from './map-hit-feedback.js';
 
 import { cleanAudioSettings } from './map-audio-settings.js';
 
@@ -141,7 +142,7 @@ export class ProceduralAudioManager {
   play(id,cooldown=45,options={}){
     const c=this.#context;
     if(!c||c.state!=='running'||this.#paused||this.settings.sfxMuted||!this.settings.sfx)return;
-    const now=c.currentTime,key=options.impact?id+':impact':id;
+    const now=c.currentTime,key=options.impact?id+(options.critical?':critical':':impact'):id;
     const last=this.#lastPlayed.get(key)??-Infinity;
     if(now-last<cooldown/1000||this.#synth.voices.size>=57)return;
     this.#lastPlayed.set(key,now);
@@ -186,7 +187,7 @@ export class ProceduralAudioManager {
     for(const hit of combat.impacts){
       if(!hit.confirmed||now-hit.time>155||now<hit.time||this.#landed.has(hit))continue;
       this.#landed.add(hit);
-      this.play(styleSound(hit.role,hit.style),74,{impact:true});
+      this.play(styleSound(hit.role,hit.style),74,{impact:true,critical:hit.critical,melee:isMeleeWeaponImpact(hit)});
     }
     for(const cast of combat.casts){
       if(cast.cancelled||!cast.hit||now-cast.hitAt>165||this.#landed.has(cast))continue;

@@ -150,6 +150,7 @@ session.commitVillage(territory);
 assert.equal(loot.questAction('accept','weekly/siege',weekly().current.weekly.at).status,'success');
 const rival=session.villageDirectory().actors.find(actor=>actor.id==='caravan-1');
 zone=rival.zone;
+now+=4*3600_000;
 assert.equal(session.villageNetworkCommand({kind:'relation',to:rival.id,relation:'hostile'}).status,'success');
 const declaration=session.villageNetworkCommand({kind:'declare',to:rival.id});
 assert.equal(declaration.status,'success');

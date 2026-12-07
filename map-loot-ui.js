@@ -1,5 +1,6 @@
 import { mountStorageExpansion } from './map-storage-ui.js';
 import { currencyId,lootItems,lootOrigins,rarityInfo } from './map-loot-catalog.js';
+import { lootStackLimit,lootStackSlots } from './map-loot-catalog.js';
 import { LootTableRegistry, lootQuantities, lootRankNames, lootRarities, lootStackKey } from './map-loot.js';
 import { lootTiers } from './map-loot-table-registry.js';
 import { potionFamily } from './map-auto-combat.js';
@@ -178,7 +179,7 @@ export function mountLootPane({
     container.replaceChildren(...fragments);
   }
 
-  let compareSlot=null;
+  let compareSlot=null, selectedPile=0;
   function showItem() {
     const stack = loot.bag.find(entry => lootStackKey(entry) === selected);
     if (!stack) {
@@ -189,7 +190,10 @@ export function mountLootPane({
     const item = lootItems[stack.id], rarity = rarityInfo[stack.rarity];
     detail.hidden = false;
     const title = document.createElement('strong');
-    title.textContent=(gearLabel(stack,roleAt())??item.name)+'　'+rarity.name+'　×'+stack.quantity;
+    const slotLimit=lootStackLimit(stack.id);
+    selectedPile=Math.min(selectedPile,lootStackSlots(stack)-1);
+    const slotQuantity=selectedPile?stack.quantity-slotLimit*selectedPile:stack.quantity;
+    title.textContent=(gearLabel(stack,roleAt())??item.name)+'　'+rarity.name+'　×'+Math.min(slotLimit,slotQuantity);
     title.style.color = scrollTint(stack.id)??rarity.color;
     const description = document.createElement('p');
     description.textContent = item.description;
@@ -262,17 +266,21 @@ export function mountLootPane({
     const category={equipment:0,tome:1,manual:2,consumable:3,material:4,tomePage:5};
     const ordered = [...loot.bag].sort((a, b) => category[lootItems[a.id].kind] - category[lootItems[b.id].kind] ||
       lootRarities.indexOf(b.rarity) - lootRarities.indexOf(a.rarity) || a.id.localeCompare(b.id));
-    const cards = ordered.map(stack => {
+    const stacks=ordered.flatMap(stack=>Array.from({length:lootStackSlots(stack)},(_,pile)=>({stack,pile})));
+    const cards = stacks.map(({stack,pile}) => {
       const item = lootItems[stack.id], key = lootStackKey(stack);
       const card = document.createElement('button'), labels = document.createElement('span');
       const name = document.createElement('strong'), subtype = document.createElement('small');
       card.type = 'button';
       card.className = 'loot-card';
       card.dataset.item = key;
-      card.setAttribute('aria-pressed', String(selected === key));
+      card.dataset.pile=String(pile);
+      card.setAttribute('aria-pressed', String(selected===key&&selectedPile===pile));
       card.style.setProperty('--loot-rarity', scrollTint(stack.id)??rarityInfo[stack.rarity].color);
       name.textContent=gearLabel(stack,role)??item.name;
-      subtype.textContent = rarityInfo[stack.rarity].name + ' · ' + kindLabels[item.kind] + ' ×' + stack.quantity;
+      const slotLimit=lootStackLimit(stack.id);
+      const quantity=Math.min(slotLimit,pile?stack.quantity-pile*slotLimit:stack.quantity);
+      subtype.textContent = rarityInfo[stack.rarity].name + ' · ' + kindLabels[item.kind] + ' ×' + quantity;
       labels.append(name, subtype);
       card.append(lootIcon(item.id,stack), labels);
       if(!stack.uid)return card;
@@ -336,6 +344,7 @@ export function mountLootPane({
     const button = event.target.closest('button[data-item]');
     if (!button) return;
     selected = button.dataset.item;
+    selectedPile=Number(button.dataset.pile)||0;
     compareSlot=null;
     feedback.textContent = '';
     for (const card of grid.querySelectorAll('button[data-item]'))

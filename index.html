@@ -246,10 +246,6 @@
           </aside>
         </div>
         <div class="combat-actions">
-          <div id="rage-controls" hidden>
-            <button id="rage-pulse" type="button" title="施放狂暴變身" disabled>爆發</button>
-            <button id="rage-auto-toggle" type="button" aria-label="滿怒自動施放狂暴變身" aria-pressed="true" title="滿怒自動施放狂暴變身">自動</button>
-          </div>
           <div class="portrait-only" id="combat-deck-controls">
             <button type="button" id="combat-deck-page" aria-controls="combat-deck" aria-label="切換戰鬥快捷列頁面">1/2</button>
             <button type="button" id="combat-deck-collapse" aria-controls="combat-deck" aria-expanded="true" aria-label="收合技能格">›</button>
@@ -725,6 +721,7 @@
           <label><input type="checkbox" data-filter="coins"> 金幣</label>
           <label><input type="checkbox" data-filter="materials"> 素材與卷軸</label>
           <label><input type="checkbox" data-filter="supplies"> 補給、技能書與典籍</label>
+          <label><input type="checkbox" data-filter="offClassBooks" checked> 拾取非本職業技能書</label>
           <label><input type="checkbox" data-filter="gear"> 裝備</label>
           <label>分解過濾掉的裝備 <select data-filter="salvage" aria-label="自動分解過濾掉的裝備"><option value="off">關閉</option><option value="common">白裝</option><option value="uncommon">白裝與綠裝</option></select></label>
           <label>最低裝備品質 <select data-filter="minRarity" aria-label="最低裝備品質"></select></label>

@@ -3,11 +3,13 @@ import { hasVillageBuilding,createVillage,villageUnitStats,consumeVillageRations
 import { academyMaterials,isVillageResource,territoryGateMap,territoryHomeMap,villageDay } from './map-village-economy.js';
 import { resourceNames,villageBuildings,villageUnits } from './map-village-rts-data.js';
 import { forgeCores,forgeMaterialIds,mitigateMythicPvp,pvpRetaliation } from './map-equipment-system.js';
-import { lootItems } from './map-loot-catalog.js';
+import { lootItems,roomForLoot } from './map-loot-catalog.js';
 import { spendItems } from './map-economy.js';
 import { cleanSoldierHonor,changeSoldierLoyalty,earnSoldierMerit,tickSoldierLoyalty,soldierDeserts } from './map-village-honor.js';
 
 export const siegeDuration=1800, siegePreparation=30;
+const siegeClock=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Taipei',hour:'2-digit',hourCycle:'h23'});
+export const siegeRegistrationOpen=now=>Number(siegeClock.format(now))>=12;
 export const relations={ally:'同盟',neutral:'中立',hostile:'敵對'};
 const names=['銀楓商隊','鳴砂戍團','玄羽寨主'];
 const peerIds=[...names.map((_,i)=>'caravan-'+(i+1)),'estate-caravan'];
@@ -89,12 +91,12 @@ function changeItem(actor,id,count){
   }
   const grade=forgeCores[id]?(forgeCores[id].tier==='world'?'legendary':'epic'):'common';
   const stack=actor.bag.find(row=>row.id===id&&row.rarity===grade&&row.level===1);
+  if(count>roomForLoot(actor.bag,{id},stack,actor.bagCapacity??200))return false;
   if(stack){
     if(!Number.isSafeInteger(stack.quantity+count))return false;
     stack.quantity+=count;
     if(!stack.quantity)actor.bag.splice(actor.bag.indexOf(stack),1);
   }else{
-    if(actor.bag.length>=(actor.bagCapacity??200))return false;
     actor.bag.push({...item(id,count),rarity:grade});
   }
   return true;
@@ -387,6 +389,7 @@ export function applyVillageNetwork(network,actors,self,action,now,zone){
     const protection=villageSiegeProtection(foe.village,stamp);
     if(protection)return fail(protection);
     if(!military(me.village).length)return fail('army');
+    if(!siegeRegistrationOpen(now))return fail('night-truce');
     const war={id:++network.seq,attacker:self,defender:foe.id,at:stamp+siegePreparation,end:stamp+siegePreparation+siegeDuration,
       tick:stamp,result:null,settled:false,allies:{},sides:{attack:makeSide(me),defend:makeSide(foe)}};
     war.sides.attack.hero.x=47;war.sides.defend.hero.x=66;

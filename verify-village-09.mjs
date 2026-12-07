@@ -8,7 +8,7 @@ import { academyCost,academyMaterials,academyDrop,militaryBlueprintDrop,military
   territoryHomeMap,villageDay } from './map-village-economy.js';
 import { advanceVillage,createVillage,truceSeconds,villageCenterLevel,villageOrder,villageReserve,villageSquads,villageUnitStats } from './map-village-rts.js';
 import { resourceNodes,villageBuildings,villageUnits } from './map-village-rts-data.js';
-import { activeVillageSiege,advanceVillageWar,villageRelation,cleanVillageNetwork,applyVillageNetwork,joinedVillageSiege } from './map-village-network.js';
+import { activeVillageSiege,advanceVillageWar,villageRelation,cleanVillageNetwork,applyVillageNetwork,joinedVillageSiege,siegeRegistrationOpen } from './map-village-network.js';
 import { createLayout } from './map-layout.js';
 import { getRegion } from './map-world.js';
 import { worldMapId } from './map-world-regions.js';
@@ -17,6 +17,11 @@ import { playEffect } from './map-audio-sfx.js';
 
 const stamp=Date.UTC(2027,0,15),oneDay=86400_000,lootKey='xuanchao-adventure-loot-v1';
 assert.equal(villageDay(stamp/1000)-villageDay(stamp/1000-1),1);
+for(const [hour,open] of [[4,true],[16,false]]){
+  const border=stamp+hour*3600_000;
+  assert.equal(siegeRegistrationOpen(border-1),!open);
+  assert.equal(siegeRegistrationOpen(border),open);
+}
 const dawn=createVillage(stamp-1000,()=>.20);
 dawn.deposits.woods=0;dawn.units[0].job='wood';
 advanceVillage(dawn,stamp);
@@ -189,6 +194,9 @@ const patrolHp=patrolUnit.hp;
 assert.equal(networkCommand(invader,{kind:'visit',to:host.id,move:'attack',target:patrolUnit.id}).status,'success');
 assert.ok(patrolUnit.hp<patrolHp&&Number.isInteger(patrolUnit.hp));
 assert.ok(scrimmage.notices.some(row=>row.target===host.id&&row.text.includes('闖入')));
+host.village.age=1;
+assert.equal(networkCommand(invader,{kind:'declare',to:host.id},14399).status,'night-truce');
+assert.equal(networkCommand(invader,{kind:'declare',to:host.id},57600).status,'night-truce');
 host.village.age=0;
 assert.equal(networkCommand(invader,{kind:'declare',to:host.id}).status,'novice');
 invader.village.truceUntil=host.village.truceUntil=scrimmageTime+43200;

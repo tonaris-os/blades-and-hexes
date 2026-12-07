@@ -480,12 +480,26 @@ try{
   assert.ok(await portrait.locator('[data-tactical-skill]').isHidden());
   await portrait.locator('#combat-deck-collapse').tap();
   await portrait.locator('#combat-deck:not([data-collapsed])').waitFor();
-  const rageToggle=portrait.locator('#rage-auto-toggle');
-  await rageToggle.waitFor({state:'visible'});
-  assert.equal(await rageToggle.getAttribute('aria-pressed'),'false');
+  assert.equal(await portrait.locator('#rage-pulse, #rage-auto-toggle').count(),0);
   assert.equal((await portrait.locator('#hero-rage-meter').boundingBox()).height,4);
-  await rageToggle.tap();
-  assert.equal(await rageToggle.getAttribute('aria-pressed'),'true');
+  const offeredTactic=await portrait.locator('[data-tactical-skill]').getAttribute('aria-label');
+  await portrait.evaluate(async assets=>{
+    const {RageGauge}=await import(assets+'map-rage-awakening.js');
+    const view=RageGauge.prototype.view;
+    RageGauge.prototype.view=function(time,role){
+      RageGauge.prototype.view=view;
+      this.value=100;this.lastContact=this.updatedAt=time;
+      return view.call(this,time,role);
+    };
+  },region);
+  const rageTactic=portrait.getByRole('button',{name:'狂暴覺醒',exact:true});
+  await rageTactic.tap();
+  await portrait.locator('#hero-rage-hud[data-awake]').waitFor();
+  assert.equal(await portrait.locator('[data-tactical-skill]').getAttribute('aria-label'),offeredTactic);
+  await portrait.locator('#hud-drawer-toggle').tap();
+  await portrait.locator('#hud-settings-open').tap();
+  await autoRage.check();
+  await settingsDialog.getByRole('button',{name:'關閉戰鬥設定'}).tap();
   await portrait.setViewportSize({width:430,height:932});
   await portraitDimensions(portrait);
   if(process.env.XUANCHAO_HUD_SCREENSHOT)

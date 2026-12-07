@@ -13,6 +13,25 @@ import { ProceduralActionAnimator } from './map-procedural-action-animator.js';
 import { basicDamage,buildBasicStrike } from './map-basic-strike.js';
 import { createHeroProgression } from './map-hero-progression.js';
 
+function paintTrialDummy(ctx,dummy,x,y,hit){
+  ctx.fillStyle='#0f1511af';ctx.beginPath();ctx.ellipse(x,y+2,16*dummy.scale,5*dummy.scale,0,0,Math.PI*2);ctx.fill();
+  ctx.save();ctx.translate(x+(hit?.x??0),y+(hit?.y??0));ctx.scale(dummy.scale,dummy.scale);
+  if(hit?.flash)ctx.filter='brightness(0) invert(1)';
+  const oak=ctx.createLinearGradient(-8,0,9,0);
+  oak.addColorStop(0,'#4c3025');oak.addColorStop(.38,'#ac8054');oak.addColorStop(1,'#64402c');
+  ctx.fillStyle=oak;ctx.fillRect(-7,-44,14,42);ctx.fillRect(-18,-34,36,6);
+  ctx.fillStyle='#49342a';ctx.fillRect(-10,-6,20,5);
+  ctx.fillStyle='#bc9b6b';ctx.fillRect(-6,-43,2,36);
+  ctx.fillStyle='#633c32';ctx.beginPath();ctx.arc(0,-28,10,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle=dummy.scale===1?'#e5cf9a':'#ad9465';ctx.lineWidth=1.5;
+  for(const r of [9,5]){ctx.beginPath();ctx.arc(0,-28,r,0,Math.PI*2);ctx.stroke();}
+  ctx.restore();
+  if(dummy.hp===dummy.maxHp)return;
+  const width=28*dummy.scale;
+  ctx.fillStyle='#24150e';ctx.fillRect(x-width/2,y-49*dummy.scale,width,3);
+  ctx.fillStyle='#d59d55';ctx.fillRect(x-width/2,y-49*dummy.scale,width*dummy.hp/dummy.maxHp,3);
+}
+
 export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 'full'}={}) {
   const canvas=panel.querySelector('canvas'), ctx=canvas.getContext('2d');
   const label=panel.querySelector('h3'), progress=panel.querySelector('[role="status"]');
@@ -48,25 +67,33 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
     chosen=[role,skill,rank];cancelAnimationFrame(frame);
     panel.hidden=false;
     label.textContent=skill.name;progress.textContent='';
+    canvas.setAttribute('aria-label','試招舞台：中央主木樁與三隻陪練木樁');
     const hero={x:0,y:0};
     const distance=demoStrikeRange(role,skill);
-    const monster={x:distance*.64,y:distance*.77,name:'木樁',hp:100000,rank:'normal',attrs:{armor:16},family:'wisp',trainingDummy:true};
+    const dummies=[[0,0],[0,-.95],[1.08,.07],[.06,1.16]].map(([dx,dy],index)=>({
+      x:distance*.64+dx,y:distance*.77+dy,name:index?'陪練木樁 '+index:'主木樁',
+      scale:index?.73:1,hp:1500,maxHp:1500,rank:'normal',attrs:{armor:16},family:'wisp',trainingDummy:true,
+      impactMaterial:'flesh',recoverAt:0,
+    }));
+    const [monster]=dummies;
     const player={hp:150,maxHp:280,level:24,profile:{maxMp:320,power:75,spellPower:80,manaRegen:8,support:1}};
-    const impacts=[], healing=[], visibleHits=[], seenConditions=new Set();
+    const impacts=[], healing=[], visibleHits=[], seenConditions=new Set(),hitDummies=new Set();
     const feedback=new HitFeedback({impactMode:impactMode()}), vfx=new VFXManager(), animator=new ProceduralActionAnimator();
     const skills=skillsFor(role);
     const isBasic=Boolean(skill.basic), markDemo=skill.id==='hexer-cast-4';
     const prerequisite=markDemo?skills.find(item=>item.id==='hexer-cast-1'):skills.find(item=>item.summon);
     const loadout=prerequisite?[skill,prerequisite]:[skill];
     function recordHit(target,damage,time,color,meta={}){
-      target.hp-=damage;
+      target.hp=Math.max(1,target.hp-damage);
+      target.recoverAt=time+800;
+      hitDummies.add(target);
       const presentation=strikeContact(meta.strikeType,meta);
-      const impact={x:target.x,y:target.y,height:27,family:'sentinel',time,damage,amount:damage,
+      const impact={x:target.x,y:target.y,height:27*target.scale,family:'sentinel',time,damage,amount:damage,
         color,role:role.id,confirmed:true,...meta,presentation};
       impacts.push(impact);visibleHits.push(impact);feedback.hit(target,impact);
     }
     const engine=createHeroSkills({
-      player,roleAt:()=>role,selectedAt:()=>monster,unitsAt:()=>[monster],
+      player,roleAt:()=>role,selectedAt:()=>monster,unitsAt:()=>dummies,
       loadoutAt:()=>loadout,rankAt:id=>id===skill.id?rank:1,initialMp:skill.mana?115:320,
       positionAt:mob=>mob,safe:()=>false,clear:()=>true,
       hurt:recordHit,
@@ -82,7 +109,8 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
       // Keep the summoned template in the preview, and start the chosen spell with a clean visual timeline.
       engine.visuals.length=0;
       engine.supportEffects.length=0;
-      impacts.length=0;visibleHits.length=0;
+      impacts.length=0;visibleHits.length=0;hitDummies.clear();
+      for(const dummy of dummies){dummy.hp=dummy.maxHp;dummy.recoverAt=0;}
       for(const pet of engine.summons)pet.ready=begin+4200;
     }
     const counter=counterFor(skill);
@@ -100,7 +128,7 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
       buildBasicStrike(role,basicProfile,hero,monster,begin+side*760,0,side)):[];
     const contacts=strikes.flatMap(strike=>strike.followHit?
       [{strike,at:strike.hitAt,weight:.39},{strike,at:strike.followHit,weight:.61,follow:true}]:[{strike,at:strike.hitAt,weight:1}]);
-    const duration=isBasic?strikes.at(-1).ends-begin+390:Math.min(8000,Math.max(1450,engine.visuals.at(-1).ends-begin+560,
+    const duration=isBasic?strikes.at(-1).ends-begin+850:Math.min(8000,Math.max(1450,engine.visuals.at(-1).ends-begin+900,
       dotSpan?dotSpan+cast.spec.windup+850:0,skillBacklash(skill)?(cast.spec.hits??1)*(engine.motion?.hitInterval??112)+cast.spec.windup+1800:0));
     let shake={x:0,y:0};
     const project=(x,y)=>[94+(x+y)*32+shake.x,147+(y-x)*16+shake.y];
@@ -117,6 +145,7 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
           if(t===1)travel=null;
         }
         engine.update(time,hero);
+        for(const dummy of dummies)if(dummy.recoverAt&&time>=dummy.recoverAt){dummy.hp=dummy.maxHp;dummy.recoverAt=0;}
         const move=engine.takeMove(time);
         if(move){
           if(move.mode==='run')travel={from:{...hero},to:move,at:time,duration:Math.max(115,Math.hypot(move.x-hero.x,move.y-hero.y)*50)};
@@ -142,14 +171,14 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
           showedGuard=prevented>0;
         }
       }
+      if(time>=begin+duration)for(const dummy of dummies){dummy.hp=dummy.maxHp;dummy.recoverAt=0;}
       shake=feedback.camera(time,reduced.matches);
       const auras=engine.supportState(time);
-      const marks=engine.supportMarks(monster,time);
+      const subjects=dummies.map(dummy=>({x:dummy.x,y:dummy.y,unit:dummy,height:45*dummy.scale,entries:engine.supportMarks(dummy,time)}));
       const self=engine.selfCondition(time);
-      for(const [type] of marks)seenConditions.add(conditions[type].name);
+      for(const subject of subjects)for(const [type] of subject.entries)seenConditions.add(conditions[type].name);
       if(self)seenConditions.add('自身過載');
       const petBoon=auras.find(entry=>entry.type==='summonPower');
-      const subjects=[{...monster,unit:monster,height:45,entries:marks}];
       const current=engine.afflictions.active(time);
       if(self)current.push([self.type,self]);
       if(current.length)subjects.push({...hero,unit:player,height:52,entries:current});
@@ -166,17 +195,10 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
       if(!reduced.matches)vfx.paintAfterimages(ctx,project,time,paintHero);
       paintSupportGround(ctx,engine.supportEffects,auras,project,hero,time);
       paintPhysicalGround(ctx,secondaryImpacts,project,time,()=> 'stone');
-      const [tx,ty]=project(monster.x,monster.y);
-      ctx.fillStyle='#0f1511aa';ctx.beginPath();ctx.ellipse(tx,ty+2,16,5,0,0,Math.PI*2);ctx.fill();
-      const hit=feedback.pose(monster,time,reduced.matches);
-      ctx.save();ctx.translate(hit?.x??0,hit?.y??0);
-      if(hit?.flash)ctx.filter='brightness(0) invert(1)';
-      ctx.fillStyle='#8c694a';ctx.fillRect(tx-7,ty-43,14,42);
-      ctx.fillStyle='#c39a69';ctx.fillRect(tx-18,ty-35,36,6);
-      ctx.strokeStyle='#593b2c';ctx.lineWidth=2;ctx.strokeRect(tx-7,ty-43,14,42);
-      ctx.strokeStyle='#e2d5b2';ctx.beginPath();ctx.arc(tx,ty-27,9,0,Math.PI*2);ctx.stroke();
-      ctx.strokeStyle='#bd6b51';ctx.beginPath();ctx.arc(tx,ty-27,5,0,Math.PI*2);ctx.stroke();
-      ctx.restore();
+      const drawDummy=dummy=>paintTrialDummy(ctx,dummy,...project(dummy.x,dummy.y),feedback.pose(dummy,time,reduced.matches));
+      const byDepth=dummies.slice().sort((a,b)=>(a.y-a.x)-(b.y-b.x));
+      const heroDepth=hero.y-hero.x;
+      for(const dummy of byDepth)if(dummy.y-dummy.x<heroDepth)drawDummy(dummy);
       const motion=engine.motion;
       const poseTime=feedback.actorTime(time,motion?.time??strike?.time,reduced.matches);
       for(const pet of engine.summons){
@@ -191,6 +213,7 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
       const active=action==='skill'?motion:action==='attack'?strike:null;
       const spriteFrame=active?heroMotionFrame(action,poseTime-active.time,(active.lock??active.ends)-active.time):0;
       paintHero(ctx,role,...project(hero.x,hero.y),{facing:heroHeadingOf(monster.x-hero.x,monster.y-hero.y,direction),scale:.94,marker:false,action,pose,frame:spriteFrame,opacity});
+      for(const dummy of byDepth)if(dummy.y-dummy.x>=heroDepth)drawDummy(dummy);
       vfx.paintSustained(ctx,auras,...project(hero.x,hero.y),direction,time);
       vfx.paintLights(ctx,true);
       paintSkillEffects(ctx,engine.visuals,project,time,hero,true);
@@ -209,6 +232,7 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
         const summary=[];
         const ticks=impacts.filter(impact=>impact.condition).length;
         if(impacts.length>ticks)summary.push('直接命中 '+(impacts.length-ticks)+' 次');
+        if(hitDummies.size)summary.push('命中木樁 '+hitDummies.size+'／4');
         if(ticks)summary.push('持續傷害 '+ticks+' 次');
         if(seenConditions.size)summary.push([...seenConditions].join('、'));
         if(markDemo)summary.push('已引爆預先施加的骨印');

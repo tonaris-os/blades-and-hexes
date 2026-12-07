@@ -193,7 +193,7 @@ export function paintIcon(canvas,skill){
   c.lineWidth=.9;c.strokeStyle='#fff7db';c.stroke(symbol);
   c.restore();
 }
-export function mountSkillBar(cast,toggleAuto,aim,deck={},configureTactical=()=>{}) {
+export function mountSkillBar(cast,toggleAuto,aim,deck={},configureTactical=()=>{},activateRage=()=>{}) {
   const bar=document.getElementById('hero-skill-bar');
   const tacticalSlot=document.getElementById('manual-tactical-slot');
   const gestureCleanup=[];
@@ -207,6 +207,11 @@ export function mountSkillBar(cast,toggleAuto,aim,deck={},configureTactical=()=>
     const time=document.createElement('span');time.className='skill-time';time.setAttribute('aria-hidden','true');
     const mp=document.createElement('span');mp.className='skill-mp';mp.setAttribute('aria-hidden','true');
     button.append(icon,progress,time,mp);cell.append(button);
+    let rageLabel;
+    if(manual){
+      rageLabel=document.createElement('span');rageLabel.className='tactical-rage-label';rageLabel.hidden=true;
+      rageLabel.textContent='🔥 狂暴覺醒';button.append(rageLabel);
+    }
     let lock;
     if(!manual){
       lock=document.createElement('button');lock.className='skill-auto-lock';lock.type='button';lock.dataset.autoSlot=String(slot+1);
@@ -229,8 +234,9 @@ export function mountSkillBar(cast,toggleAuto,aim,deck={},configureTactical=()=>
       clearGesture();
     });
     button.addEventListener('pointerdown',event=>{
-      if(event.button!==0||gesture||button.disabled||manual&&!button.dataset.skillId)return;
+      if(event.button!==0||gesture||button.disabled)return;
       suppressClick=false;
+      if(manual&&(!button.dataset.skillId||button.hasAttribute('data-rage-ready')))return;
       const next={id:event.pointerId,startX:event.clientX,startY:event.clientY,x:event.clientX,y:event.clientY};
       gesture=next;
       button.setPointerCapture(event.pointerId);
@@ -280,18 +286,40 @@ export function mountSkillBar(cast,toggleAuto,aim,deck={},configureTactical=()=>
     });
     button.addEventListener('click',event=>{
       if(!suppressClick||event.detail===0){
-        if(manual&&!button.dataset.skillId)configureTactical();else cast(slot);
+        if(button.hasAttribute('data-rage-ready'))activateRage();
+        else if(manual&&!button.dataset.skillId)configureTactical();else cast(slot);
       }
       suppressClick=false;
     });
-    return {button,lock,icon,time,mp,manual};
+    return {button,lock,icon,time,mp,manual,rageLabel};
   });
   const cancelGestures=()=>gestureCleanup.forEach(cancel=>cancel());
   document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelGestures();});
   addEventListener('pagehide',cancelGestures);
-  return (loadout,readiness)=>{
-    for(const [i,{button,lock,icon,time,mp,manual}] of buttons.entries()){
+  return (loadout,readiness,manualRage)=>{
+    for(const [i,{button,lock,icon,time,mp,manual,rageLabel}] of buttons.entries()){
       const skill=loadout[i], state=readiness[i];
+      if(manual){
+        const wasRage=button.hasAttribute('data-rage-ready');
+        if(manualRage){
+          if(!wasRage){
+            gestureCleanup[i]();
+            button.setAttribute('data-rage-ready','');
+            button.removeAttribute('aria-description');
+            button.setAttribute('aria-label','狂暴覺醒');
+            delete button.dataset.skillId;
+            rageLabel.hidden=false;
+          }
+          button.disabled=!manualRage.allowed;
+          button.title=manualRage.allowed?'施放狂暴覺醒':'離開安全區後可施放狂暴覺醒';
+          continue;
+        }
+        if(wasRage){
+          button.removeAttribute('data-rage-ready');
+          icon.getContext('2d').clearRect(0,0,32,32);
+          rageLabel.hidden=true;
+        }
+      }
       button.disabled=!skill&&!manual;
       if(lock){lock.disabled=!skill;lock.tabIndex=deck.matches?-1:0;}
       if(!skill){

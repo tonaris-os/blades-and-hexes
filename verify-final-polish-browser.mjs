@@ -163,15 +163,17 @@ try{
     }));
     const sfx=[];
     for(const id of ['greatblade','iai','shield','hammer','kunai','arrow','talisman','curse','flask','ice','holy','fire','thunder',
-      'corpse','coins','epic','legendary','mythic','anvil','success','shattered','hoof','click','quest','level'])
+      'corpse','coins','epic','legendary','mythic','anvil','success','shattered','hoof','click','quest','level','lootBook','lootScroll'])
       sfx.push(await render((voices,bus)=>playEffect(voices,bus,.01,id,{impact:true})));
+    for(const options of [{impact:false},{impact:true,melee:true},{impact:true,melee:true,critical:true}])
+      sfx.push(await render((voices,bus)=>playEffect(voices,bus,.01,'iai',options)));
     return {bgm,sfx};
   });
   for(const list of Object.values(signals)){
     assert.ok(list.every(({rms,peak})=>Number.isFinite(rms)&&rms>.0001&&peak<1));
     assert.equal(new Set(list.map(({hash})=>hash)).size,list.length);
   }
-  console.log('All 11 class choices, fresh touch onboarding through first combat, sound settings reload, four mobile viewports, five scrolling dialogs, boss HUD, and 30 unique native audio renders passed.');
+  console.log('All 11 class choices, fresh touch onboarding through first combat, sound settings reload, four mobile viewports, five scrolling dialogs, boss HUD, and 35 unique native audio renders passed.');
 
   const lifecycle=await page.evaluate(async()=>{
     const {gameAudio}=await import('@xuanchao/map-procedural-audio.js');
