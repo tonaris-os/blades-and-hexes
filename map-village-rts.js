@@ -1,4 +1,5 @@
 import { findPath,traceWalkable } from './map-path.js';
+import { blacksmithAgeByLevel,blacksmithUpgradeCost } from './map-equipment-system.js';
 import { militaryResearchCost,militaryTechCap,militaryTechnology,villageDay,wagePerVillager } from './map-village-economy.js';
 import { resourceNames,resourceNodes,villageAges,villageBuildings,villageCampaigns,villageCaps,
   villageCenter,villageFlag,villageOfflineHours,villageRaidInterval,villageSize,villageUnits } from './map-village-rts-data.js';
@@ -82,7 +83,7 @@ export function cleanVillage(raw,now=Date.now()){
     .slice(0,villageCaps.buildings).map(b=>{
       const point=tile(pos(b)),def=villageBuildings[b.kind];
       const entry=makeBuilding(b.id,b.kind,point.x,point.y,int(b.hp,1,buildingLimit),int(b.work,0,def.seconds));
-      if(b.level)entry.level=int(b.level,1,3);
+      if(b.level)entry.level=int(b.level,1,b.kind==='blacksmith'?5:3);
       entry.queue=(Array.isArray(b.queue)?b.queue:[]).filter(q=>
         q&&((own(villageUnits,q.kind)&&villageUnits[q.kind].building===b.kind)||
         (b.kind==='center'&&q.kind==='age'&&q.age===data.age+1&&q.age<4))).slice(0,8)
@@ -181,6 +182,7 @@ function boundsCells(kind,x,y){
 export function canPlaceVillageBuilding(state,kind,x,y){
   if(!own(villageBuildings,kind)||kind==='center'||!Number.isInteger(x)||!Number.isInteger(y)||
     state.buildings.length>=villageCaps.buildings||dist(villageCenter,{x,y})>47||villageBuildings[kind].age>state.age)return false;
+  if(kind==='blacksmith'&&state.buildings.some(b=>b.kind===kind&&b.hp>0))return false;
   const occupied=new Set(state.buildings.flatMap(b=>boundsCells(b.kind,b.x,b.y).map(c=>key(c.x,c.y))));
   return boundsCells(kind,x,y).every(p=>villageTerrain(p.x,p.y)==='land'&&!occupied.has(key(p.x,p.y))&&
     !resourceNodes.some(resource=>dist(resource,p)<2)&&dist(villageFlag,p)>.5&&
@@ -227,6 +229,14 @@ export function villageOrder(state,order){
     return 'success';
   }
   if(type==='reinforce'){
+    if(urban?.kind==='blacksmith'){
+      const level=urban.level??1,cost=blacksmithUpgradeCost(level);
+      if(!ready(urban)||!cost||state.age<blacksmithAgeByLevel[level+1])return 'locked';
+      if(!spend(state,cost))return 'funds';
+      const before=villageBuildingMax(urban,state.age);
+      urban.level=level+1;urban.hp+=villageBuildingMax(urban,state.age)-before;
+      return 'success';
+    }
     if(!urban||!ready(urban)||(urban.level??1)>=3||state.age<1)return 'locked';
     const recipe=villageBuildings[urban.kind].cost;
     const cost={wood:(recipe.wood??30)*2,stone:(recipe.stone??20)*2};

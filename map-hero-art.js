@@ -1,5 +1,6 @@
 import { paintEnchantEdge } from './map-economy-fx.js';
 import { drawSprite } from './map-vfx-drawing.js';
+import { paintMythicAura } from './map-hit-feedback.js';
 
 let original, summoned;
 const fullTurn = Math.PI * 2;
@@ -93,7 +94,7 @@ function paintPaperdoll(ctx,appearance,facing,size,pass,action,frame,role){
   ctx.restore();
 }
 
-export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame = 0, scale = 1, fallen = false, marker = true, shadow = true, pose, hit, emerge=1, gait, opacity=1, weaponGlow, appearance } = {}) {
+export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame = 0, scale = 1, fallen = false, marker = true, shadow = true, pose, hit, emerge=1, gait, opacity=1, weaponGlow, appearance, time=0, reduced=false } = {}) {
   const pet = role.id === 'jiangshi';
   const sheet=pet?summoned:original;
   if(!sheet)return;
@@ -104,6 +105,7 @@ export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame 
   const width=pet?104:144, height=pet?96:112;
   const anchor=pet?81:100;
   const size = (pet ? 1.44 : .93) * scale;
+  if(!pet&&!fallen&&appearance?.aura)paintMythicAura(ctx,x,y,scale,appearance.aura,time,reduced);
   ctx.save();
   ctx.translate(x, y);
   if(shadow){

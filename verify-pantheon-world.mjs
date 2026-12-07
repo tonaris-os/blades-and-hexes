@@ -173,7 +173,8 @@ assert.ok(!gearDrops(dropsAt(getRegion(worldMapId(179)))));
 assert.equal(dropsAt(highRisk).find(item=>item.id==='tide_coin').quantity,
   dropsAt(getRegion(worldMapId(179))).find(item=>item.id==='tide_coin').quantity);
 const sword=EquipmentGenerator.generate('gear_weapon_knight',1,'common',{role:'knight',random:()=>.9});
-const smith=createLootStore(null,{initialWallet:300,initialBag:[sword,{id:'moonlit_silver_ore',quantity:6,rarity:'common',level:1}]});
+const smith=createLootStore(null,{initialWallet:300,initialBag:[sword,{id:'moonlit_silver_ore',quantity:6,rarity:'common',level:1}],
+  forgeContextAt:()=>true,accountVault:{villageForgeState:()=>({age:0,buildings:[{kind:'blacksmith',hp:180,work:0}]})}});
 assert.equal(smith.equip('knight',sword.uid).status,'success');
 assert.equal(smith.forgeSilverWeapon('knight').status,'success');
 assert.equal(smith.wallet,180);

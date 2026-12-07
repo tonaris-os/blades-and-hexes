@@ -69,8 +69,10 @@ export function enchantOutcome(stack,quote,protectedAttempt,random){
 
 export function gearLabel(stack){
   const item=equipmentItems[stack.id];
-  return item?((stack.enchant?'+'+stack.enchant+' ':'')+tierOf(stack).name+'・'+(weaponMaterials[stack.weaponMaterial]?.name??'')+item.name):null;
+  return item?((stack.enchant?'+'+stack.enchant+' ':'')+(item.setId?'':tierOf(stack).name+'・')+
+    (weaponMaterials[stack.weaponMaterial]?.name??'')+item.name):null;
 }
+export const repairCost=stack=>Math.ceil((100-(stack.durability??100))*(tierOf(stack).tier+1)/2);
 
 export function enchantGlow(level){
   if(level>=15)return {tier:3,color:'#ffe398',highlight:'#f0abff',gain:.92};

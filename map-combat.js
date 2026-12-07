@@ -16,7 +16,7 @@ import { HitFeedback } from './map-hit-feedback.js';
 import { heroBodyRadius, impactForce, lowHealthMultiplier, monsterBodyRadius, poiseLimit, swingImpactScale } from './map-combat-mechanics.js';
 
 import { potionResearch,researchDamage } from './map-research.js';
-import { weaponMonsterBonus } from './map-equipment-system.js';
+import { mitigateMythicPvp,mythicDefenseBypass,pvpRetaliation,weaponMonsterBonus } from './map-equipment-system.js';
 import { aggression,playerKillPenalty } from './map-dev08.js';
 import { tomeDamageBonus } from './map-universal-tomes.js';
 import { attackRate,movementLoad } from './map-hero-movement.js';
@@ -613,7 +613,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     const resistance=(role.resistance??1)*(1-(player.profile.passives.resist??0))*(1+(skills.selfCondition(time)?.value??0)+skills.afflictions.value('exposed',time));
     const adjusted=power-defense*.61;
     const elemental=cast.move.elemental?1-player.profile.elementalResistance:1-(player.profile.physicalMitigation??0);
-    const damage=Math.max(2,Math.round(adjusted*ward*resistance*elemental*(1-(player.profile.gear?.mitigation??0))));
+    let damage=Math.max(2,Math.round(adjusted*ward*resistance*elemental*(1-(player.profile.gear?.mitigation??0))));
+    if(mob.localRival)damage=mitigateMythicPvp(player,player.profile.gear,time,damage);
     keepFighting(time);
     if(skillGuard>itemGuard)skills.guardContact(hero,cast.origin,time,Math.max(2,Math.round(adjusted*(1-itemGuard)*resistance))-damage);
     const before=player.hp;
@@ -639,7 +640,9 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     const windingUp=skills.casting&&time<(skills.motion?.releaseAt??0);
     const authored=cast.move.afflictions??attackAfflictions(cast.kind);
     const stagger=authored.find(effect=>effect.type==='stagger');
-    const statusRoll={sourceSpi:monsterStat(mob,'wis'),source};
+    const statusRoll={sourceSpi:monsterStat(mob,'wis'),source,
+      controlResist:mob.localRival?player.profile.gear?.pvpControl??0:0,
+      controlDuration:mob.localRival?player.profile.gear?.pvpDuration??0:0};
     for(const effect of authored){
       if(effect!==stagger)skills.afflict(effect,time,hero,damage,statusRoll);
     }
@@ -878,7 +881,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       return;
     }
     const power=(1+skills.buff('power',time))*(1-skills.afflictions.value('weaken',time))*lowHealthMultiplier(role,player)-1;
-    const defense=player.profile.attackType==='magic'?(mob.attrs.magicArmor??mob.attrs.armor):mob.attrs.armor;
+    const defense=(player.profile.attackType==='magic'?(mob.attrs.magicArmor??mob.attrs.armor):mob.attrs.armor)*
+      (1-mythicDefenseBypass(player.profile.gear,mob,monsterTier(mob)!==MonsterTier.NORMAL));
     const {loss:base,critical,magic}=basicDamage(player.profile,defense,{crit:skills.buff('crit',time),throwing:role.id==='alchemist',
       fracture:skills.status(mob,'fracture',time),exposed:skills.status(mob,'exposed',time),power,random});
     const bonus=tomeDamageBonus(player.profile.tomes,{basic:true,
@@ -909,13 +913,19 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       loot?.settlePlayerConduct?.(rules=>aggression(rules,mob,loot.now()));
     }
     const research=externalHit?effect.sourceUnit.profile?.research:player.profile.research;
+    const gearBonus=externalHit?effect.sourceUnit.profile?.gear:player.profile.gear;
+    const advanced=!mob.localRival&&monsterTier(mob)!==MonsterTier.NORMAL;
     if(!externalHit&&!effect.condition&&!effect.sourceUnit&&!effect.tomeReflection&&!effect.magic){
       const gear=loot?.gear?.(role.id), material=weaponMonsterBonus(gear,role.id,region,mob);
       const arrowBonus=weaponMonsterBonus(gear,role.id,region,mob,true);
       const silver=arrowBonus>material&&role.id==='archer'&&loot?.spendSilverArrow?.();
       loss=Math.round(loss*(1+(silver?arrowBonus:material)));
     }
-    loss=Math.max(1,Math.round(loss*researchDamage(research,mob)));
+    if(mob.localRival&&!externalHit){
+      loss*=1+pvpRetaliation(gearBonus,player,time);
+      loss+=(player.profile.power+player.profile.spellPower)*.5*(gearBonus?.pvpTrueDamage??0)/(effect.total??1);
+    }
+    loss=Math.max(1,Math.round(loss*researchDamage(research,mob)*(advanced?1+(gearBonus?.bossDamage??0):1)));
     if(mob.poiseBrokenUntil>time)loss=Math.max(1,Math.round(loss*poiseBreakDamage));
     if(mob.solarShield>0){
       const absorbed=Math.min(mob.solarShield,Math.floor(loss*.75));
@@ -930,7 +940,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     mob.hp = Math.max(0, mob.hp - loss);
     const heavy=effect.heavy||effect.critical||effect.strikeType==='hammer'||effect.strikeType==='earth';
     if(mob.hp&&mob.poise>0&&(heavy||effect.armorBreak)){
-      mob.poise=Math.max(0,mob.poise-(heavy?22:0)-(effect.armorBreak?30:0)-Math.min(38,Math.floor(actualAmount*.10)));
+      const poiseLoss=(heavy?22:0)+(effect.armorBreak?30:0)+Math.min(38,Math.floor(actualAmount*.10));
+      mob.poise=Math.max(0,mob.poise-Math.round(poiseLoss*(1+(gearBonus?.bossPoise??0))));
       if(!mob.poise){
         mob.poiseBrokenUntil=time+poiseBreakMs;
         mob.ai.interrupt(time);mob.ai.stopStep(hitPoint,time);
@@ -938,8 +949,11 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       }
     }
     mob.lastHit = time;
-    const lifeSteal=player.profile.tomes?.lifeSteal??0;
-    if(lifeSteal&&effect.magic===false&&!effect.condition&&!effect.sourceUnit&&lastHero&&player.hp<player.maxHp){
+    const pveDrain=advanced?gearBonus?.bossLifeSteal??0:0;
+    const lifeSteal=(effect.magic===false?player.profile.tomes?.lifeSteal??0:0)+pveDrain;
+    if(advanced&&!effect.condition&&!effect.sourceUnit&&lastHero&&gearBonus?.bossManaLeech)
+      skills.restoreTomeMana(lastHero,time,actualAmount*gearBonus.bossManaLeech);
+    if(lifeSteal&&!effect.condition&&!effect.sourceUnit&&lastHero&&player.hp<player.maxHp){
       lifeStealCarry+=actualAmount*lifeSteal;
       const restored=Math.floor(lifeStealCarry);
       lifeStealCarry-=restored;

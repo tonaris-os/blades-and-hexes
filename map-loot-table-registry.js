@@ -1,5 +1,5 @@
 import { MonsterTierConfig } from './map-monster-tiers.js';
-import { armorClasses,equipStatus,equipmentItems,forgeCores } from './map-equipment-system.js';
+import { armorClasses,equipStatus,equipmentItems,forgeCores,legacyEquipment } from './map-equipment-system.js';
 import { worldBlocks,worldNumber } from './map-world-regions.js';
 import { secretRarity,tomeDropRates,universalSecrets,universalTomes } from './map-universal-tomes.js';
 import { manualList } from './map-skill-manuals.js';
@@ -37,8 +37,8 @@ export const LootTableRegistry={
   },
 };
 
-const generic=Object.values(equipmentItems).filter(item=>item.slot!=='weapon');
-const weapons=Object.values(equipmentItems).filter(item=>item.slot==='weapon');
+const generic=legacyEquipment.filter(item=>item.slot!=='weapon');
+const weapons=legacyEquipment.filter(item=>item.slot==='weapon');
 const equipmentRarity=['common','uncommon','rare','epic','legendary','mythic'];
 const pick=(list,roll)=>list[Math.min(list.length-1,Math.floor(roll*list.length))];
 const amount=(min,max,roll)=>min+Math.min(max-min,Math.floor(roll*(max-min+1)));

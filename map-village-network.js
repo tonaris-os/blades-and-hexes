@@ -1,6 +1,9 @@
 import { hasVillageBuilding,createVillage,villageUnitStats } from './map-village-rts.js';
-import { academyMaterials,isAcademyMaterial,isVillageResource,territoryGateMap,territoryHomeMap,villageDay } from './map-village-economy.js';
+import { academyMaterials,isVillageResource,territoryGateMap,territoryHomeMap,villageDay } from './map-village-economy.js';
 import { resourceNames,villageBuildings,villageUnits } from './map-village-rts-data.js';
+import { forgeCores,forgeMaterialIds,mitigateMythicPvp,pvpRetaliation } from './map-equipment-system.js';
+import { lootItems } from './map-loot-catalog.js';
+import { spendItems } from './map-economy.js';
 
 export const siegeDuration=1800, siegePreparation=30;
 export const relations={ally:'同盟',neutral:'中立',hostile:'敵對'};
@@ -12,9 +15,10 @@ const validOwner=id=>typeof id==='string'&&/^[a-z0-9-]{1,80}$/.test(id);
 const textId=(a,b)=>[a,b].sort().join(':');
 const item=(id,quantity)=>({id,quantity,level:1,rarity:'common'});
 const validAmount=(n,max=1e9)=>Number.isSafeInteger(n)&&n>0&&n<=max;
-const knownCommodity=id=>isAcademyMaterial(id)||isVillageResource(id);
+export const villageCommodities=[...Object.keys(academyMaterials),...Object.keys(resourceNames).filter(isVillageResource),...forgeMaterialIds];
+const knownCommodity=id=>villageCommodities.includes(id);
 const seconds=stamp=>Math.floor(stamp/1000);
-export const commodityName=id=>academyMaterials[id]?.name??resourceNames[id];
+export const commodityName=id=>resourceNames[id]??lootItems[id]?.name;
 export const villageRelation=(network,a,b)=>a===b?'ally':network.relations[textId(a,b)]??'neutral';
 
 export function cleanVillageNetwork(raw={}){
@@ -66,15 +70,22 @@ function changeItem(actor,id,count){
     if(!actor.village||actor.village.resources[id]+count<0||actor.village.resources[id]+count>1e9)return false;
     actor.village.resources[id]+=count;return true;
   }
-  const stack=actor.bag.find(row=>row.id===id&&row.rarity==='common'&&row.level===1);
-  if(count<0&&(!stack||stack.quantity<-count))return false;
+  if(count<0){
+    const available=actor.bag.reduce((n,row)=>n+(row.id===id?row.quantity:0),0);
+    if(available<-count)return false;
+    spendItems(actor.bag,key=>key===id,-count);
+    actor.bag=actor.bag.filter(stack=>stack.quantity>0);
+    return true;
+  }
+  const grade=forgeCores[id]?(forgeCores[id].tier==='world'?'legendary':'epic'):'common';
+  const stack=actor.bag.find(row=>row.id===id&&row.rarity===grade&&row.level===1);
   if(stack){
     if(!Number.isSafeInteger(stack.quantity+count))return false;
     stack.quantity+=count;
     if(!stack.quantity)actor.bag.splice(actor.bag.indexOf(stack),1);
   }else{
     if(actor.bag.length>=(actor.bagCapacity??200))return false;
-    actor.bag.push(item(id,count));
+    actor.bag.push({...item(id,count),rarity:grade});
   }
   return true;
 }
@@ -95,6 +106,7 @@ function makeSide(actor){
   const level=actor.level??1;
   return {army:military(village).map(({id,hp,kind,level})=>({id,hp,kind,level})),age:village.age,
     hero:{hp:Math.max(240,260+level*18),max:Math.max(240,260+level*18),power:10+level*1.9,
+      gear:actor.gear,appearance:actor.appearance,
       mp:80+level*3,ready:0,role:actor.role,skillRanks:learned,x:60,y:61},
     gate:defenses('gate')+Math.floor(defenses('wall')*.28),tower:defenses('tower'),
     center:village.buildings.find(b=>b.kind==='center').hp,last:0,target:'army'};
@@ -122,12 +134,22 @@ const armyDps=(side,other)=>{
 const siegeDps=side=>side.army.reduce((p,u)=>u.hp>0?p+(villageUnits[u.kind].buildingPower??0)*villageUnitStats(u).attack:p,0);
 const sideOf=(war,id)=>war.attacker===id?'attack':'defend';
 function walkSiegeHero(hero,side,gate){
-  if(hero.hp<=0||!hero.to)return;
+  if(hero.hp<=0||!hero.to||hero.staggerUntil>hero.clock)return;
   const x=side==='attack'&&gate>0?Math.min(62,hero.to.x):hero.to.x;
   const dx=x-hero.x,dy=hero.to.y-hero.y;
   const travel=Math.hypot(dx,dy);
   if(travel<=2.7){hero.x=x;hero.y=hero.to.y;}
   else{hero.x+=dx/travel*2.7;hero.y+=dy/travel*2.7;}
+}
+function strikeSiegeHero(source,target,damage,second,control=false){
+  if(source.hp<=0||target.hp<=0)return;
+  const time=second*1000,gear=source.gear;
+  const pressure=damage*(1+pvpRetaliation(gear,source,time));
+  const armor=target.gear?.siegeArmor??0;
+  const adjusted=pressure/(1+armor*(1-(gear?.pvpPierce??0))*.005);
+  target.hp=Math.max(0,target.hp-mitigateMythicPvp(target,target.gear,time,adjusted,pressure*(gear?.pvpTrueDamage??0)));
+  if(control&&((second*37)%100)/100>=(target.gear?.pvpControl??0))
+    target.staggerUntil=second+2*(1-(target.gear?.pvpDuration??0));
 }
 export function advanceVillageWar(war,now){
   const until=Math.min(war.end,seconds(now));
@@ -136,6 +158,7 @@ export function advanceVillageWar(war,now){
   while(war.tick<until&&!war.result){
     war.tick++;
     if(war.tick<=war.at)continue;
+    attack.hero.clock=defend.hero.clock=war.tick;
     walkSiegeHero(attack.hero,'attack',defend.gate);
     walkSiegeHero(defend.hero,'defend',defend.gate);
     const pressure=armyDps(attack,defend),response=armyDps(defend,attack);
@@ -147,6 +170,10 @@ export function advanceVillageWar(war,now){
     }
     damageArmy(attack,defend,(pressure+heroPower(attack)*.6)*(defend.gate>0?.018:.06)*(attack.target==='army'?1:.48),war.tick);
     damageArmy(defend,attack,(response+heroPower(defend)*.7+Math.min(90,defend.tower*.12))*(defend.gate>0?.056:.062),war.tick);
+    if(defend.gate<=0&&Math.hypot(attack.hero.x-defend.hero.x,attack.hero.y-defend.hero.y)<=5){
+      strikeSiegeHero(attack.hero,defend.hero,heroPower(attack)*.34,war.tick);
+      strikeSiegeHero(defend.hero,attack.hero,heroPower(defend)*.34,war.tick);
+    }
     if(defend.center<=0)war.result='attack';
     else if(!attack.army.some(u=>u.hp>0)||war.tick>=war.end)war.result='defend';
   }
@@ -225,7 +252,13 @@ export function applyVillageNetwork(network,actors,self,action,now,zone){
         unit.hero.mp-=mana;unit.hero.ready=stamp+6;unit.hero.cast=stamp;
         const enemy=war.sides[side==='attack'?'defend':'attack'];
         if(action.support)unit.hero.hp=Math.min(unit.hero.max,unit.hero.hp+unit.hero.power*2.1);
-        else damageArmy(unit,enemy,unit.hero.power*(2.1+Math.min(1,(unit.hero.skillRanks[action.skill]?.rank??0)*.10)),stamp);
+        else{
+          const rank=(unit.hero.skillRanks[action.skill]?.rank??0)+(unit.hero.gear?.skillRanks?.[action.skill]??0);
+          const power=unit.hero.power*(2.1+Math.min(1.5,rank*.10));
+          if(Math.hypot(unit.hero.x-enemy.hero.x,unit.hero.y-enemy.hero.y)<=8)
+            strikeSiegeHero(unit.hero,enemy.hero,power,stamp,action.control);
+          else damageArmy(unit,enemy,power,stamp);
+        }
       }
     }
     settleWar(network,actors,war,now,changed);

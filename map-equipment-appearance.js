@@ -1,4 +1,4 @@
-import { gearTemplate,tierOf } from './map-equipment-system.js';
+import { equipmentSetProgress,gearTemplate,tierOf } from './map-equipment-system.js';
 import { enchantGlow } from './map-equipment-rules.js';
 
 const grades={
@@ -15,10 +15,18 @@ function appearance(stack){
 }
 export function equipmentAppearance(gear={}){
   const main=appearance(gear.weapon),offhand=appearance(gear.offhand);
+  const mythic=Object.values(gear).filter(stack=>stack?.rarity==='mythic'&&stack.durability!==0);
+  const dominant=equipmentSetProgress(gear).filter(set=>set.route).sort((a,b)=>b.count-a.count)[0];
+  const aura=mythic.length?{route:dominant?.route??'ancient',count:dominant?.count??1}:null;
+  if(main&&aura){
+    const route=gearTemplate(gear.weapon.id)?.route??(dominant?.count>=2?dominant.route:undefined);
+    if(route==='pve')main.glow={color:'#ffbf50',highlight:'#fff4c3',gain:.82,tier:3};
+    if(route==='pvp')main.glow={color:'#f259a6',highlight:'#e0baff',gain:.82,tier:3};
+  }
   if(offhand){
     const role=gearTemplate(gear.offhand.id)?.role;
     offhand.kind=role==='knight'?'shield':role==='taoist'?'mirror':role==='alchemist'?'crossbow':undefined;
   }
-  return {main,offhand,body:appearance(gear.body),head:appearance(gear.head),feet:appearance(gear.feet)};
+  return {main,offhand,body:appearance(gear.body),head:appearance(gear.head),feet:appearance(gear.feet),aura};
 }
 

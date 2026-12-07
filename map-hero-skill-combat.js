@@ -11,6 +11,7 @@ import { castMotionOf } from './map-hero-cast-motion.js';
 import { accumulateStatus, actionTiming, lowHealthMultiplier, monsterBodyRadius, preferStatus, skillManaCost, spiritualAffinity, statusDiminishing, statusFamily, statusHitChance } from './map-combat-mechanics.js';
 
 import { tomeDamageBonus } from './map-universal-tomes.js';
+import { mythicDefenseBypass } from './map-equipment-system.js';
 import { attackRate,hasteStages } from './map-hero-movement.js';
 
 const gap = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
@@ -445,7 +446,8 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
         const power=(skill.throwable?profile?.thrownPower:profile?.spellPower)??role.power+player.level*1.38;
         const shell=magic?.41:.55;
         const penetration=(passives().penetration??0)+(passives().skillPenetration??0)+(magic?profile?.tomes?.magicPenetration??0:0);
-        const defense=magic?(mob.attrs.magicArmor??mob.attrs.armor):mob.attrs.armor;
+        const defense=(magic?(mob.attrs.magicArmor??mob.attrs.armor):mob.attrs.armor)*
+          (1-mythicDefenseBypass(profile?.gear,mob,monsterTier(mob)!==MonsterTier.NORMAL));
         const armor=Math.max(0,defense*(1-status(mob,'fracture',time))-(magic?0:profile?.armorBreak??0));
         const swing=Math.max(5,power-armor*shell*(skill.armor??1)*(1-Math.min(.8,penetration)));
         const execute=skill.execute&&mob.rank==='normal'&&mob.hp<=.16*mob.attrs.hp;
@@ -457,8 +459,10 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
           tomeDamageBonus(profile?.tomes,{marked:Boolean(status(mob,'exposed',time)||status(mob,'fracture',time)),
             distance:gap(origin,positionAt(mob,time)),hpRatio:player.hp/player.maxHp});
         const strength=(1+buff('power',time))*(1-afflictions.value('weaken',time));
+        const spread=!mob.localRival&&skill.kind!=='self'&&skill.kind!=='target'?
+          1+(profile?.gear?.areaDamage??0):1;
         const amount=execute?mob.hp:Math.max(1,Math.round(swing*skill.power*bonus*multiplier*(1+(profile?.gear?.skills?.[skill.id]??0))*(1+status(mob,'exposed',time))*
-          strength/(skill.hits??1)));
+          strength*spread/(skill.hits??1)));
         if(execute)notify(positionAt(mob,time),time,'居合處決','#fff0aa');
         const health=mob.hp;
         hurt(mob,amount,time,skill.color,{
@@ -643,7 +647,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     if(!item)return null;
     const rank=rankAt(item.id);
     if(rank<1)return null;
-    const scaled=scaleCast(item,rank);
+    const scaled=scaleCast(item,rank+(player.profile?.gear?.skillRanks?.[item.id]??0));
     if(!scaled)return null;
     const clip=castMotionOf(role,scaled), {windup,recovery}=actionTiming(scaled,clip,player.profile);
     const aura=scaled.aura?player.profile?.auraPower??0:0;

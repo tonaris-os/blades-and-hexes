@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import {
   EquipmentRegistry,EquipmentGenerator,EquipmentSlots,EquipmentRarity,armorClasses,
-  tierFor,itemEquipmentStats,equipStatus,handLocked,normalizeEquipmentStack,
+  tierFor,itemEquipmentStats,equipStatus,handLocked,normalizeEquipmentStack,legacyEquipment,
+  equipmentSets,equipmentBonus,equipmentSetProgress,mitigateMythicPvp,pvpRetaliation,
 } from './map-equipment-system.js';
 import { createLootStore } from './map-loot.js';
 import { SaveManager } from './map-save.js';
@@ -23,12 +24,49 @@ const memory=()=>{
 const sword='gear_weapon_knight', ring='gear_tide_ring', chest='gear_warden_armor';
 assert.equal(new Set(Object.values(EquipmentSlots)).size,8);
 assert.equal(heroRoles.length,11);
-assert.equal(Object.values(EquipmentRegistry).filter(item=>item.slot==='weapon').length,11);
+assert.equal(legacyEquipment.filter(item=>item.slot==='weapon').length,11);
+assert.deepEqual([1,2,3,4,5,6].map(tier=>equipmentSets.filter(set=>set.tier===tier).length),[3,6,9,11,11,22]);
+for(const role of heroRoles){
+  const sets=equipmentSets.filter(set=>set.role===role.id);
+  assert.equal(sets.length,4);
+  for(const set of sets.filter(set=>set.route)){
+    const worn={};
+    for(const slot of ['weapon','head','body','feet','neck','ring1']){
+      const id=set.parts.find(id=>EquipmentRegistry[id].slot===slot);
+      worn[slot]=make(id,1,'common',role.id);
+      assert.equal(worn[slot].rarity,'mythic');
+      assert.equal(worn[slot].tier,6);
+      assert.equal(equipStatus(EquipmentRegistry[id],worn[slot],role.id,worn[slot].requiredLevel-1),'level');
+    }
+    assert.equal(equipmentSetProgress({...worn,ring2:worn.ring1})[0].count,6);
+    const {neck,...five}=worn;
+    assert.equal(equipmentSetProgress({...five,ring2:worn.ring1})[0].count,5);
+    const bonus=equipmentBonus(worn);
+    const two=equipmentBonus({head:worn.head,body:worn.body});
+    const four=equipmentBonus({head:worn.head,body:worn.body,feet:worn.feet,neck:worn.neck});
+    assert.equal(equipmentAppearance(worn).aura.route,set.route);
+    if(set.route==='pve'){
+      assert.equal(two.bossDamage,.20);
+      assert.equal(four.bossPoise,.35);
+      assert.equal(bonus.bossDamage,.35);
+    }else{
+      assert.equal(two.pvpMitigation,.25);
+      assert.equal(four.pvpDuration,.25);
+      const target={hp:35,max:100};
+      assert.equal(mitigateMythicPvp(target,bonus,1,20),0);
+      assert.equal(pvpRetaliation(bonus,target,1),.25);
+      assert.equal(mitigateMythicPvp(target,bonus,9000,20),15);
+    }
+  }
+  const legendary=sets.find(set=>set.tier===5);
+  const item=make(legendary.parts[0],40,'legendary',role.id);
+  assert.equal(equipmentBonus({weapon:item}).skillRanks[item.skillEnhancement.skillId],1);
+}
 for(const role of heroRoles){
   const weapon=make('gear_weapon_'+role.id);
   assert.equal(equipStatus(EquipmentRegistry[weapon.id],weapon,role.id,1),'success');
   assert.ok(heroRoles.filter(entry=>entry.id!==role.id).every(entry=>equipStatus(EquipmentRegistry[weapon.id],weapon,entry.id,60)==='class'));
-  const bodies=Object.values(EquipmentRegistry).filter(item=>item.slot==='body');
+  const bodies=legacyEquipment.filter(item=>item.slot==='body');
   assert.equal(bodies.filter(template=>equipStatus(template,make(template.id),role.id,60)==='success').length,1);
   assert.ok(armorClasses[role.id]);
 }

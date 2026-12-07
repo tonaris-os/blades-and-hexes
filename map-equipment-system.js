@@ -1,5 +1,6 @@
 import { skillsFor } from './map-hero-skills.js';
 import { worldNumber } from './map-world-regions.js';
+import { getHeroRole } from './map-hero-roles.js';
 
 export const EquipmentSlots=Object.freeze({
   MAIN_HAND:'weapon',OFF_HAND:'offhand',HEAD:'head',BODY:'body',FEET:'feet',NECK:'neck',RING_1:'ring1',RING_2:'ring2',
@@ -68,8 +69,46 @@ const accessories=[
   gear('gear_reef_pendant','回音墜飾','neck',14,.6,{armor:2.5,magicArmor:3.2,hp:10}),
   gear('gear_tide_ring','潮印戒','ring1',14,.3,{attack:1.8,magicAttack:1.8,magicArmor:1.8},{slots:['ring1','ring2']}),
 ];
-export const EquipmentRegistry=Object.freeze(Object.fromEntries([...weapons,...armors,...accessories].map(item=>[item.id,item])));
+const tierSetNames=[
+  {HEAVY:['鑄鐵衛'],LIGHT:['掠潮客'],ROBE:['靈紋行者']},
+  {HEAVY:['銅壁衛','裂波軍'],LIGHT:['追風巡','定潮眼'],ROBE:['奧潮術','白潮禱']},
+  {HEAVY:['鎮幽重衛','破陣鐵鋒','不移山'],LIGHT:['無影巡風','精鋼鷹眼','幽跡刺客'],ROBE:['幽冥星軌','安靈祝典','靈鋼契印']},
+];
+const specialties=[
+  {HEAVY:[{vit:1}],LIGHT:[{agi:1}],ROBE:[{spi:1}]},
+  {HEAVY:[{vit:2},{str:2}],LIGHT:[{agi:2},{dex:2}],ROBE:[{int:2},{spi:2}]},
+  {HEAVY:[{vit:3},{str:3},{poise:5}],LIGHT:[{agi:3},{dex:3},{critical:.012}],ROBE:[{int:3},{spi:3},{statusChance:.018}]},
+];
+const roles=Object.keys(armorClasses);
+const grades=['common','uncommon','rare','epic','legendary','mythic'];
+const mythicWear={weapon:50,offhand:50,head:52,body:55,feet:50,neck:58,ring1:60};
+const sharedSets=tierSetNames.flatMap((types,index)=>Object.entries(types).flatMap(([armorClass,names])=>
+  names.map((name,variant)=>({id:'t'+(index+1)+'_'+armorClass.toLowerCase()+'_'+(variant+1),name,tier:index+1,armorClass,
+    specialty:specialties[index][armorClass][variant]}))));
+const classSets=[4,5,6].flatMap(tier=>roles.flatMap(role=>(tier===6?['pve','pvp']:[null]).map(route=>({
+  id:'t'+tier+'_'+role+(route?'_'+route:''),tier,role,route,armorClass:armorClasses[role],
+  name:getHeroRole(role).name+'・'+({4:'黑曜秘銀',5:'深淵龍骨'}[tier]??(route==='pve'?'獵神史詩':'萬神霸主')),
+}))));
+const setParts=new Map();
+export const equipmentSets=Object.freeze([...sharedSets,...classSets].map(set=>{
+  const allowed=role=>set.role?role===set.role:armorClasses[role]===set.armorClass;
+  const bases=[...weapons.filter(item=>allowed(item.role)),...armors.filter(item=>item.armorClass===set.armorClass),...accessories];
+  const parts=bases.map(item=>{
+    const id='gear_'+set.id+'_'+item.id.slice(5);
+    const base={...item.base};
+    for(const [key,value] of Object.entries(set.specialty??{}))base[key]=(base[key]??0)+value;
+    const piece={...item,id,base,role:item.role??set.role,name:set.name+'・'+item.name.split('・').at(-1),
+      setId:set.id,setTier:set.tier,route:set.route,rarity:grades[set.tier-1],
+      requiredLevel:set.tier===6?mythicWear[item.slot]:equipmentTiers[set.tier-1].requiredLevel};
+    setParts.set(id,Object.freeze(piece));
+    return id;
+  });
+  return Object.freeze({...set,rarity:grades[set.tier-1],parts:Object.freeze(parts)});
+}));
+export const equipmentSet=id=>equipmentSets.find(set=>set.id===id);
+export const EquipmentRegistry=Object.freeze(Object.fromEntries([...weapons,...armors,...accessories,...setParts.values()].map(item=>[item.id,item])));
 export const equipmentItems=EquipmentRegistry;
+export const legacyEquipment=Object.freeze([...weapons,...armors,...accessories]);
 export const forgeCores=Object.freeze({
   forge_sun_core:{name:'瑪雅大祭司核心魂石',map:120,tier:'small',source:'120 瑪雅曆刻大祭司'},
   forge_feather_core:{name:'羽蛇炎龍核心魂石',map:150,tier:'grand',source:'150 焚天羽蛇炎龍・魁札爾科亞特爾'},
@@ -84,29 +123,36 @@ const blueprints=[
   [15000,{tempered_sand:10,solar_gold_sand:6,forge_feather_core:1}],
   [48000,{abyssal_dragon_bone:12,primordial_mithril:8,mythic_crystal:4,forge_gate_core:1,forge_pantheon_core:1}],
 ];
+export const forgeMaterialIds=Object.freeze([...new Set(blueprints.flatMap(([,materials])=>Object.keys(materials)))]);
+export const blacksmithAgeByLevel=[0,0,1,2,3,3];
+export function blacksmithUpgradeCost(level){
+  return level>=1&&level<5?{wood:level*95,stone:level*70}:null;
+}
+export const forgeTierRequirements=Object.freeze([
+  {age:0,level:1},{age:0,level:1},{age:1,level:2},{age:2,level:3},{age:3,level:4},{age:3,level:5},
+]);
 export function equipmentBlueprint(id,tier){
   const item=gearTemplate(id),rank=equipmentTiers[tier-1],blueprint=blueprints[tier-1];
-  if(!item||!rank||!blueprint)return null;
+  if(!item?.setId||item.setTier!==tier||!rank||!blueprint)return null;
   const [baseFee,items]=blueprint;
   const scale={weapon:1.25,body:1.15,neck:.85,ring1:.75}[item.slot]??1;
-  return {item,rank,fee:Math.round(baseFee*scale),
-    materials:Object.entries(items).map(([id,count])=>({id,count:id.startsWith('forge_')?count:Math.ceil(count*scale)}))};
+  const routeItems=item.route==='pvp'?{forge_gate_core:2,mythic_shard:22}:item.route==='pve'?{mythic_shard:18}:{};
+  return {item,rank,requiredLevel:item.requiredLevel,rarity:item.rarity,set:equipmentSet(item.setId),forge:forgeTierRequirements[tier-1],fee:Math.round(baseFee*scale),
+    materials:Object.entries({...items,...routeItems}).map(([id,count])=>({id,count:id.startsWith('forge_')?count:Math.ceil(count*scale)}))};
 }
-export function forgeRarity(roll){
-  if(roll<.005)return 'legendary';
-  if(roll<.10)return 'epic';
-  if(roll<.45)return 'rare';
-  return 'uncommon';
+export function eligibleVillageForge(village,recipe){
+  return Boolean(recipe&&village&&village.age>=recipe.forge.age&&village.buildings.some(
+    b=>b.kind==='blacksmith'&&b.hp>0&&!b.work&&(b.level??1)>=recipe.forge.level));
 }
 export function gearTemplate(id){return Object.hasOwn(EquipmentRegistry,id)?EquipmentRegistry[id]:null;}
 export function slotsFor(item){return item?.slots??(item?[item.slot]:[]);}
 export function armorTemplate(armorClass,slot){return armors.find(item=>item.armorClass===armorClass&&item.slot===slot);}
 export function tierFor(level){return equipmentTiers.findLast(tier=>level>=tier.requiredLevel)??equipmentTiers[0];}
-export function tierOf(stack){return equipmentTiers[stack?.tier-1]??tierFor(stack?.level??1);}
+export function tierOf(stack){return equipmentTiers[(gearTemplate(stack?.id)?.setTier??stack?.tier)-1]??tierFor(stack?.level??1);}
 export function equipStatus(item,stack,role,level){
   if(!item||!Object.hasOwn(armorClasses,role))return 'class';
   if(item.role&&item.role!==role||item.armorClass&&item.armorClass!==armorClasses[role])return 'class';
-  return level<(stack.requiredLevel??tierOf(stack).requiredLevel)?'level':'success';
+  return level<(item.requiredLevel??tierOf(stack).requiredLevel)?'level':'success';
 }
 export const handLocked=gear=>Boolean(gearTemplate(gear?.weapon?.id)?.twoHanded);
 
@@ -188,9 +234,10 @@ function skillBonus(template,role,random,existing){
   const compatible=Object.keys(armorClasses).filter(id=>equipStatus(template,{},id,Infinity)==='success');
   const chosen=template.role??(compatible.includes(role)?role:pick(compatible,random));
   const valid=(classId,id)=>compatible.includes(classId)&&skillsFor(classId).some(skill=>skill.id===id&&(skill.power||skill.heal||skill.renew));
-  if(valid(existing?.classId,existing?.skillId))return {classId:existing.classId,skillId:existing.skillId,amount:.10};
+  const value=template.setTier===5?{ranks:1}:{amount:.10};
+  if(valid(existing?.classId,existing?.skillId))return {classId:existing.classId,skillId:existing.skillId,...value};
   const skill=pick(skillsFor(chosen).filter(skill=>skill.power||skill.heal||skill.renew),random);
-  return skill?{classId:chosen,skillId:skill.id,amount:.10}:null;
+  return skill?{classId:chosen,skillId:skill.id,...value}:null;
 }
 
 export const weaponMaterials=Object.freeze({silver:{name:'銀質',bonus:.15},holy:{name:'神聖',bonus:.20},orichalcum:{name:'奧里哈魯根',bonus:.30}});
@@ -201,12 +248,14 @@ export function weaponMonsterBonus(gear,role,region,monster,silverArrows=false){
   const eligible=monster?.element==='亡靈'||ids.some(id=>/^(wreck-wraith|white-jiangshi|crypt-ghoul|sea-general|ghost-admiral|abyss-fiend|cerberus|leviathan)(-|$)/.test(id))||
     /亡靈|幽靈|骸骨|殭屍|惡魔|深淵邪靈/.test(monster?.name??'');
   if(!eligible)return 0;
-  const bonus=weaponMaterials[gear?.weapon?.weaponMaterial]?.bonus??0;
+  const bonus=gear?.weapon?.durability===0?0:weaponMaterials[gear?.weapon?.weaponMaterial]?.bonus??0;
   return Math.min(.30,bonus+(role==='archer'&&silverArrows?.15:0));
 }
-function assemble(template,level,rarity,tier,identity,random,{enchant=0,affixes,skillEnhancement,role,favoriteLocked=false,weaponMaterial}={}){
+function assemble(template,level,rarity,tier,identity,random,{enchant=0,affixes,skillEnhancement,role,favoriteLocked=false,weaponMaterial,durability=100}={}){
+  if(template.setTier){tier=equipmentTiers[template.setTier-1];rarity=template.rarity;level=Math.max(level,tier.requiredLevel);}
   return {id:template.id,templateId:template.id,uid:identity.uid,uuid:identity.uuid,rarity,level,tier:tier.tier,
-    requiredLevel:tier.requiredLevel,quantity:1,enchant,...(template.slot==='weapon'&&Object.hasOwn(weaponMaterials,weaponMaterial)?{weaponMaterial}:{}),affixes:rollAffixes(tier.tier,rarity,random,affixes),
+    ...(template.setId?{setId:template.setId}:{}),durability:Math.min(100,Math.max(0,Number.isFinite(durability)?Math.floor(durability):100)),
+    requiredLevel:template.requiredLevel??tier.requiredLevel,quantity:1,enchant,...(template.slot==='weapon'&&Object.hasOwn(weaponMaterials,weaponMaterial)?{weaponMaterial}:{}),affixes:rollAffixes(tier.tier,rarity,random,affixes),
     skillEnhancement:rarity==='legendary'?skillBonus(template,role,random,skillEnhancement):null,
     mythicEffect:rarity==='mythic'?template.slot:null,...(favoriteLocked===true?{favoriteLocked:true}:{})};
 }
@@ -247,34 +296,88 @@ export function inherentBootSpeed(stack){
 
 export function itemEquipmentStats(stack){
   const template=gearTemplate(stack?.id);
-  if(!template)return {};
+  if(!template||stack.durability===0)return {};
   const scale=tierOf(stack).scale*(EquipmentRarity[stack.rarity]?.multiplier??1)*(1+(stack.enchant??0)*.065);
   const values=Object.fromEntries(Object.entries(template.base).map(([key,value])=>[key,round(scale*value)]));
   for(const {id,amount} of cleanAffixes(stack.affixes))values[id]=round((values[id]??0)+amount);
   if(template.armorClass==='HEAVY'||template.towerShield){
     values.moveSpeed=-(template.towerShield ? .03 : heavyPenalty[template.slot]);
     values.poise=(values.poise??0)+(template.towerShield?4:platePoise[template.slot]);
+    values.physicalMitigation=template.slot==='body'?.028:.012;
   }else if(template.armorClass==='ROBE'){
     const weight=robePenalty[template.slot];
     values.moveSpeed=-weight;
     values.castHaste=(values.castHaste??0)+weight*2;
     values.manaRegenRate=weight*4;
+    values.elementalMitigation=weight*2;
   }else{
     const speed=inherentBootSpeed(stack);
     if(speed)values.moveSpeed=speed;
+    if(template.armorClass==='LIGHT')values.physicalMitigation=.006;
   }
   const bonus=stack.rarity==='mythic'?mythicEffect(template.slot):null;
   if(bonus)for(const [key,value] of Object.entries(bonus))if(typeof value==='number')values[key]=(values[key]??0)+value;
   return values;
 }
 export function equipmentBonus(gear={}){
-  const result={attack:0,magicAttack:0,armor:0,magicArmor:0,hp:0,enchant:gear.weapon?.enchant??0,skills:{}};
+  const result={attack:0,magicAttack:0,armor:0,magicArmor:0,hp:0,enchant:gear.weapon?.enchant??0,skills:{},skillRanks:{}};
   for(const stack of Object.values(gear)){
     for(const [key,value] of Object.entries(itemEquipmentStats(stack)))result[key]=(result[key]??0)+value;
     const bonus=stack.skillEnhancement;
-    if(bonus)result.skills[bonus.skillId]=(result.skills[bonus.skillId]??0)+bonus.amount;
+    if(bonus?.ranks&&stack.durability!==0)result.skillRanks[bonus.skillId]=(result.skillRanks[bonus.skillId]??0)+bonus.ranks;
+    if(bonus?.amount&&stack.durability!==0)result.skills[bonus.skillId]=(result.skills[bonus.skillId]??0)+bonus.amount;
+  }
+  result.sets=equipmentSetProgress(gear);
+  for(const set of result.sets)for(const [threshold,stats] of Object.entries(mythicSetEffects[set.route]??{})){
+    if(set.count<Number(threshold))continue;
+    for(const [key,value] of Object.entries(stats))result[key]=(result[key]??0)+value;
   }
   return result;
+}
+
+export const mythicSetEffects={
+  pve:{2:{bossDamage:.20,bossPenetration:.10},4:{bossPoise:.35,cooldown:.10,bossLifeSteal:.025},6:{bossDamage:.15,areaDamage:.18,bossManaLeech:.012}},
+  pvp:{2:{pvpMitigation:.25,pvpControl:.22},4:{pvpPierce:.20,pvpTrueDamage:.12,pvpDuration:.25},6:{pvpShield:.20,pvpRetaliation:.25}},
+};
+export const mythicSetText={
+  pve:{2:'對精英與首領傷害 +20%，忽略 10% 防禦',4:'破韌效率 +35%，冷卻 −10%，對精英與首領吸血 2.5%',
+    6:'對精英與首領總增傷 +35%，範圍技 +18%，對精英與首領傷害的 1.2% 轉為魔力'},
+  pvp:{2:'玩家傷害減免 25%，控制命中率額外降低 22 個百分點',4:'忽略玩家防禦 20%，追加 12% 真實傷害，受控時間 −25%',
+    6:'生命低於 30% 時觸發 20% 最大生命護盾與 +25% 對玩家傷害，冷卻 60 秒'},
+};
+export function equipmentSetProgress(gear={}){
+  const counts=new Map();
+  for(const stack of Object.values(gear)){
+    const template=gearTemplate(stack?.id);
+    if(!template?.setId||stack.durability===0)continue;
+    const pieces=counts.get(template.setId)??new Set();
+    pieces.add(template.slot);counts.set(template.setId,pieces);
+  }
+  return [...counts].map(([id,pieces])=>{
+    const {name,tier,route}=equipmentSet(id);
+    return {id,name,tier,route,count:pieces.size};
+  });
+}
+
+export function mythicDefenseBypass(gear,mob,eliteOrBoss){
+  return mob.localRival?gear?.pvpPierce??0:eliteOrBoss?gear?.bossPenetration??0:0;
+}
+export function pvpRetaliation(gear,state,time){
+  return (state.mythicShieldUntil??0)>time?gear?.pvpRetaliation??0:0;
+}
+export function mitigateMythicPvp(target,gear,time,damage,trueDamage=0){
+  let loss=damage*(1-(gear?.pvpMitigation??0))+trueDamage;
+  const max=target.maxHp??target.max;
+  if(gear?.pvpShield&&target.hp>0&&target.hp-loss<=max*.30&&time>=(target.mythicShieldReady??0)){
+    target.mythicShieldReady=time+60_000;
+    target.mythicShieldUntil=time+8000;
+    target.mythicShield=max*gear.pvpShield;
+  }
+  if((target.mythicShieldUntil??0)>time){
+    const absorbed=Math.min(target.mythicShield??0,loss);
+    target.mythicShield-=absorbed;loss-=absorbed;
+  }
+  return Math.max(0,Math.round(loss));
 }
 
 export function validEquipped(saved,bag,levelAt=()=>Infinity){

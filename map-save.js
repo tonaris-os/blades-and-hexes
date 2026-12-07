@@ -8,6 +8,9 @@ import { heroProfile, heroStatKeys, startingAttributes, legacyStartAttribute, st
   migrateHeroStats, migrateHeroXp } from './map-hero-progression.js';
 import { createSkillLoadouts } from './map-skill-loadout.js';
 import { skillsFor } from './map-hero-skills.js';
+import { skillConditions } from './map-skill-conditions.js';
+import { equipmentBonus } from './map-equipment-system.js';
+import { equipmentAppearance } from './map-equipment-appearance.js';
 import { masteryState,skillLearningVersion,knowsSkill } from './map-skill-mastery.js';
 import { loadHuntPreferences } from './map-hunt-settings.js';
 import { normalizeLootSave } from './map-loot.js';
@@ -370,7 +373,13 @@ export class SaveManager {
     function villageActors(network,includeVillage){
       const ready=thisManager.list().filter(entry=>entry.state==='ready').map(({slot:rowSlot,data:row})=>{
         const loot=JSON.parse(row.modules[lootKey]);
+        const items=new Map(loot.bag.filter(item=>item.uid).map(item=>[item.uid,item]));
+        const worn=Object.fromEntries(Object.entries(loot.equipped[row.classId]??{}).map(([slot,uid])=>[slot,items.get(uid)]).filter(([,item])=>item));
+        const stats=equipmentBonus(worn);
         return {slot:rowSlot,id:row.tradeIdentity,name:row.characterName,zone:territoryHomeMap(rowSlot),role:row.classId,
+          gear:{pvpMitigation:stats.pvpMitigation,pvpControl:stats.pvpControl,pvpDuration:stats.pvpDuration,pvpPierce:stats.pvpPierce,
+            pvpTrueDamage:stats.pvpTrueDamage,pvpRetaliation:stats.pvpRetaliation,pvpShield:stats.pvpShield,siegeArmor:stats.armor,skillRanks:stats.skillRanks},
+          appearance:equipmentAppearance(worn),
           level:row.level,learned:row.learnedSkills,village:rowSlot===slot&&includeVillage!==undefined?structuredClone(includeVillage):row.villageRTS,
           wallet:loot.wallet,bag:loot.bag,bagCapacity:loot.bagCapacity,row,loot,expected:thisManager.raw(rowSlot)};
       });
@@ -385,6 +394,9 @@ export class SaveManager {
       get research(){return thisManager.settleResearch();},
       commitResearch(next,research,revision){return commit({...data.modules,[lootKey]:JSON.stringify(next)},{},{research,revision});},
       commitVillage(villageRTS){return commit(data.modules,{villageRTS});},
+      villageForgeState(){
+        return activeVillageSiege(thisManager.account().villageNetwork,data.tradeIdentity)?null:data.villageRTS;
+      },
       researchVillageMilitary(family){
         const village=structuredClone(data.villageRTS);
         if(!village||activeVillageSiege(thisManager.account().villageNetwork,data.tradeIdentity))return {status:'locked'};
@@ -429,7 +441,8 @@ export class SaveManager {
         if(action.kind==='cast'){
           const spec=skillsFor(data.classId).find(skill=>skill.id===action.skill);
           if(!spec||!data.learnedSkills[spec.id]?.rank)return {status:'invalid'};
-          action={...action,support:spec.category!=='attack',mana:Math.min(90,Math.max(1,Math.ceil(spec.mana??12)))};
+          action={...action,support:spec.category!=='attack',mana:Math.min(90,Math.max(1,Math.ceil(spec.mana??12))),
+            control:skillConditions(spec).some(effect=>['stagger','root','petrify','fear','silence','disarm'].includes(effect.type))};
         }
         const account=thisManager.account(),network=account.villageNetwork,actors=villageActors(network,villageRTS);
         const self=actors.get(data.tradeIdentity);

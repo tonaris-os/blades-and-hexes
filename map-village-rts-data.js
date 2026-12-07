@@ -29,6 +29,7 @@ const rawVillageBuildings={
   gate:build('城門',1,2,1,260,10,{wood:15,stone:28}),
   mint:build('鑄幣廠',1,3,2,150,24,{wood:70,stone:45}),
   academy:build('研究院',1,3,3,195,25,{wood:90,stone:55}),
+  blacksmith:build('村莊鐵匠舖',0,3,3,180,23,{wood:78,stone:45}),
   market:build('村莊市場',1,3,3,180,24,{wood:80,stone:40}),
 };
 export const villageBuildings=Object.fromEntries(Object.entries(rawVillageBuildings).map(([id,def])=>{

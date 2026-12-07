@@ -447,19 +447,22 @@ try{
   forgePhone.on('pageerror',error=>forgeErrors.push(error.message));
   await forgePhone.goto(origin+'/');
   await forgePhone.evaluate(async assets=>{
-    const [{SaveManager},{createLayout},{mainTown},{equipmentBlueprint,EquipmentGenerator}]=await Promise.all(
-      ['map-save.js','map-layout.js','map-world.js','map-equipment-system.js'].map(file=>import(assets+file)));
+    const [{SaveManager},{createLayout},{mainTown},{equipmentBlueprint,EquipmentGenerator},{createVillage}]=await Promise.all(
+      ['map-save.js','map-layout.js','map-world.js','map-equipment-system.js','map-village-rts.js'].map(file=>import(assets+file)));
     const manager=new SaveManager(localStorage);
     manager.create(1,'knight','鍛造實測');
     const session=manager.open(1),smith=createLayout(mainTown).npcs.find(npc=>npc.id==='smith');
     session.bind(()=>({currentZoneId:mainTown.id,gridX:smith.approach.x,gridY:smith.approach.y}));
-    const recipe=equipmentBlueprint('gear_weapon_knight',1);
+    const recipe=equipmentBlueprint('gear_t1_heavy_1_weapon_knight',1);
     const bag=recipe.materials.map(({id,count})=>({id,quantity:count,level:1,rarity:'common'}));
     bag.push(...Array.from({length:24},()=>EquipmentGenerator.generate('gear_weapon_knight',1,'common')));
     const ground=[{id:'full-bag-demo',region:mainTown.id,x:smith.approach.x,y:smith.approach.y,fellAt:Date.now()-700,
       items:[{id:'tide_coin',level:1,rarity:'common',quantity:13},{id:'red_potion',level:1,rarity:'common',quantity:1}]}];
     session.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:20000,bag,ground}));
     session.dismissTutorial();
+    const land=createVillage();
+    land.buildings.push({id:++land.seq,kind:'blacksmith',x:54,y:58,hp:180,work:0,queue:[]});
+    session.commitVillage(land);
   },region);
   await forgePhone.goto(origin+'/play/forge#play-1');
   await forgePhone.locator('#loot-full-warning').waitFor({state:'visible'});
@@ -471,7 +474,7 @@ try{
     await forgePhone.locator('.hud-navigation summary').tap();
     await forgePhone.locator('#exit-select').selectOption('npc-'+id);
     await forgePhone.locator('#route-exit').tap();
-    await forgePhone.locator('#npc-dialog').waitFor({state:'visible',timeout:24000});
+    await forgePhone.locator(id==='steward'?'#village-rts':'#npc-dialog').waitFor({state:'visible',timeout:24000});
   };
   await forgePhone.locator('#loot-open').tap();
   assert.equal(await forgePhone.locator('#loot-pickup,[data-loot-pane=craft]').count(),0);
@@ -483,13 +486,21 @@ try{
   await forgePhone.getByRole('button',{name:'關閉戰利品'}).tap();
   await navigateNpc('smith');
   assert.match(await forgePhone.locator('#npc-name').textContent(),/赫菲斯托斯/);
-  await forgePhone.locator('#forge-tier').selectOption('4');
-  assert.match(await forgePhone.locator('#forge-materials').textContent(),/瑪雅大祭司核心魂石/);
-  assert.equal(await forgePhone.locator('#forge-submit').isDisabled(),true);
-  await forgePhone.locator('#forge-tier').selectOption('1');
-  await forgePhone.locator('#forge-submit').tap();
-  assert.match(await forgePhone.locator('#npc-economy [role=status]').textContent(),/已鍛造/);
+  assert.equal(await forgePhone.locator('#npc-economy [data-mode=craft]').count(),0);
+  assert.equal(await forgePhone.locator('#npc-economy [data-mode=repair]').count(),1);
   await forgePhone.locator('#npc-close').tap();
+  await navigateNpc('steward');
+  await forgePhone.locator('[data-village-tab=forge]').tap();
+  await forgePhone.locator('#village-forge-tier').selectOption('4');
+  assert.match(await forgePhone.locator('#village-forge-materials').textContent(),/瑪雅大祭司核心魂石/);
+  assert.equal(await forgePhone.locator('#village-forge-submit').isDisabled(),true);
+  await forgePhone.locator('#village-forge-tier').selectOption('6');
+  await forgePhone.locator('#village-forge-set').selectOption('t6_knight_pvp');
+  assert.match(await forgePhone.locator('#village-forge-materials').textContent(),/刻耳柏洛斯核心魂石/);
+  await forgePhone.locator('#village-forge-tier').selectOption('1');
+  await forgePhone.locator('#village-forge-submit').tap();
+  assert.match(await forgePhone.locator('#village-notice').textContent(),/已鍛造/);
+  await forgePhone.locator('#village-leave').tap();
   await navigateNpc('warehouse');
   assert.match(await forgePhone.locator('#warehouse-slots').textContent(),/100 格/);
   await forgePhone.locator('#warehouse-expansion summary').tap();
@@ -503,6 +514,39 @@ try{
   assert.match(await forgePhone.locator('#warehouse-status').textContent(),/已領取暫存/);
   assert.deepEqual(forgeErrors,[]);
   await forgePhone.close();
+
+  const mythicPhone=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const mythicErrors=[];
+  mythicPhone.on('pageerror',error=>mythicErrors.push(error.message));
+  await mythicPhone.goto(origin+'/');
+  await mythicPhone.evaluate(async assets=>{
+    const [{SaveManager},{heroXpAt,statLayoutVersion,xpCurveVersion},{EquipmentGenerator,equipmentSets,gearTemplate}]=await Promise.all(
+      ['map-save.js','map-hero-progression.js','map-equipment-system.js'].map(file=>import(assets+file)));
+    const saves=new SaveManager(localStorage);
+    for(const [slot,route] of [[1,'pve'],[2,'pvp']]){
+      saves.create(slot,'knight','神話'+route);
+      const session=saves.open(slot);
+      const set=equipmentSets.find(row=>row.id==='t6_knight_'+route);
+      const slots=['weapon','head','body','feet','neck','ring1'];
+      const bag=slots.map(kind=>EquipmentGenerator.generate(set.parts.find(id=>gearTemplate(id).slot===kind),60,'mythic'));
+      session.storage.setItem('xuanchao-role-progress-v1-knight',JSON.stringify({xp:heroXpAt(60),statVersion:statLayoutVersion,xpCurveVersion,spent:[]}));
+      session.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({bag,equipped:{knight:Object.fromEntries(
+        slots.map((kind,index)=>[kind,bag[index].uid]))}}));
+      session.dismissTutorial();
+    }
+  },region);
+  for(const [slot,word] of [[1,'獵神史詩'],[2,'萬神霸主']]){
+    await mythicPhone.goto(origin+'/play/mythic?slot='+slot+'#play-'+slot);
+    await mythicPhone.locator('#hud-drawer-toggle').tap();
+    await mythicPhone.locator('#gear-open').tap();
+    const detail=mythicPhone.locator('#gear-paper-detail');
+    await detail.getByText(new RegExp(word+' · 6 件')).waitFor();
+    assert.match(await detail.textContent(),/已啟用 6 件/);
+    await mythicPhone.waitForFunction(()=>document.querySelector('#gear-paper-canvas').getContext('2d')
+      .getImageData(12,12,200,220).data.some((value,i)=>i%4===3&&value>150));
+  }
+  assert.deepEqual(mythicErrors,[]);
+  await mythicPhone.close();
 
   const rts=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   const rtsErrors=[];

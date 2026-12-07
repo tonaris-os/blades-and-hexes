@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createLootStore,lootStackKey,normalizeLootSave } from './map-loot.js';
-import { EquipmentGenerator,equipmentBlueprint,equipmentItems,forgeCores,forgeRarity } from './map-equipment-system.js';
+import { EquipmentGenerator,equipmentBlueprint,equipmentSets,equipmentItems,forgeCores } from './map-equipment-system.js';
+import { createVillage,villageOrder } from './map-village-rts.js';
 import { rollForgingMaterials } from './map-loot-table-registry.js';
 import { storageExpansion } from './map-storage-capacity.js';
 import { lootItems } from './map-loot-catalog.js';
@@ -77,28 +78,56 @@ for(const zone of [mainTown,...worldBlocks.map(block=>getRegion(worldMapId(block
   for(const npc of layout.npcs)assert.ok(shopOffers(npc,zone).every(({item})=>item.kind!=='material'||item.id==='expedition_pass'));
 }
 const smith=createLayout(mainTown).npcs.find(isEquipmentSmith);
-for(const tier of [1,2,3,4,5,6])for(const gear of Object.values(equipmentItems)){
-  const recipe=equipmentBlueprint(gear.id,tier);
+for(const set of equipmentSets)for(const id of set.parts){
+  const recipe=equipmentBlueprint(id,set.tier);
   assert.ok(recipe.fee>0&&recipe.materials.every(({id})=>lootItems[id]));
-  assert.equal(recipe.materials.some(({id})=>Object.hasOwn(forgeCores,id)),tier>=4);
+  assert.equal(recipe.materials.some(({id})=>Object.hasOwn(forgeCores,id)),set.tier>=4);
 }
 for(const [id,core] of Object.entries(forgeCores)){
   assert.ok(rollForgingMaterials(worldMapId(core.map),core.tier,50,()=>0).some(item=>item.id===id));
   assert.ok(!rollForgingMaterials(worldMapId(core.map),'normal',50,()=>0).some(item=>item.id===id));
   assert.ok(!rollForgingMaterials(worldMapId(core.map-1),core.tier,50,()=>0).some(item=>item.id===id));
 }
-assert.deepEqual([0,.02,.2,.8].map(forgeRarity),['legendary','epic','rare','uncommon']);
-const recipe=equipmentBlueprint('gear_weapon_knight',1);
-const foundry=createLootStore(memory(),{now:clock,initialWallet:1000,initialBag:recipe.materials.map(({id,count})=>stack(id,count)),random:()=>0});
-assert.equal(foundry.forgeEquipment(recipe.item.id,1).status,'invalid');
-assert.equal(foundry.forgeEquipment(recipe.item.id,1,{npc:smith,region:getRegion('core-bamboo')}).status,'invalid');
+const recipe=equipmentBlueprint('gear_t1_heavy_1_weapon_knight',1);
+manager.create(3,'knight','村莊鐵匠');
+const third=manager.open(3),land=createVillage(wall,()=>.4);
+const workshop={id:3,kind:'blacksmith',x:53,y:59,hp:180,work:0,queue:[]};
+land.buildings.push(workshop);
+land.resources.wood=10000;land.resources.stone=10000;
+third.commitVillage(land);
+third.storage.setItem(lootKey,JSON.stringify({wallet:1000,bag:recipe.materials.map(({id,count})=>stack(id,count))}));
+let inside=false;
+const foundry=createLootStore(third.storage,{now:clock,accountVault:third,forgeContextAt:()=>inside,random:()=>0});
+assert.equal(foundry.forgeEquipment(recipe.item.id,1,{npc:smith,region:mainTown}).status,'forge');
+assert.equal(villageOrder(land,{type:'reinforce',id:3}),'locked');
+inside=true;
+assert.equal(foundry.forgeEquipment('gear_t6_knight_pve_weapon_knight',6).status,'forge');
 assert.equal(foundry.purchase({item:lootItems.bronze_ore,unitPrice:1},1),'invalid');
-const forged=foundry.forgeEquipment(recipe.item.id,1,{npc:smith,region:mainTown});
-assert.equal(forged.gear.rarity,'legendary');
-assert.equal(forged.gear.affixes.length,4);
+const forged=foundry.forgeEquipment(recipe.item.id,1);
+assert.equal(forged.gear.rarity,'common');
+assert.equal(forged.gear.affixes.length,0);
 assert.equal(foundry.wallet,1000-recipe.fee);
 assert.equal(foundry.bag.length,1);
-assert.equal(foundry.forgeEquipment(recipe.item.id,1,{npc:smith,region:mainTown}).status,'materials');
+assert.equal(foundry.forgeEquipment(recipe.item.id,1).status,'materials');
+land.age=3;
+for(let level=2;level<=5;level++){
+  assert.equal(villageOrder(land,{type:'reinforce',id:3}),'success');
+  assert.equal(workshop.level,level);
+}
+third.commitVillage(land);
+const endgame=equipmentBlueprint('gear_t6_knight_pvp_weapon_knight',6);
+third.storage.setItem(lootKey,JSON.stringify({wallet:endgame.fee+500,bag:endgame.materials.map(({id,count})=>stack(id,count))}));
+const crafted=foundry.forgeEquipment(endgame.item.id,6);
+assert.equal(crafted.gear.setId,'t6_knight_pvp');
+assert.equal(crafted.gear.rarity,'mythic');
+assert.equal(manager.open(3).data.villageRTS.buildings.find(b=>b.kind==='blacksmith').level,5);
+assert.equal(manager.open(3).data.inventoryItems[0].setId,'t6_knight_pvp');
+const service=createLootStore(null,{initialWallet:500,initialBag:[{...equipment(),durability:0}]});
+const worn=service.bag[0];
+assert.equal(service.repairGear(worn.uid,{id:'merchant'}).status,'invalid');
+assert.equal(service.repairGear(worn.uid,smith).status,'success');
+assert.equal(service.bag[0].durability,100);
+assert.equal(service.wallet,400);
 
 const field='core-bamboo',point={x:10,y:10},t0=wall;
 const drop=(id,x,items)=>({id,region:field,x,y:10,fellAt:t0,items});

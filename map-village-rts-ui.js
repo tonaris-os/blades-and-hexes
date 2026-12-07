@@ -2,6 +2,10 @@ import { canAffordVillage,canPlaceVillageBuilding,createVillage,advanceVillage,h
   villagePopulation,villageSquads,villageUnitStats } from './map-village-rts.js';
 import { VillageScene } from './map-village-rts-art.js';
 import { mountVillageCommunity } from './map-village-community-ui.js';
+import { armorClasses,armorLabels,blacksmithAgeByLevel,blacksmithUpgradeCost,eligibleVillageForge,equipmentBlueprint,
+  equipmentSets,equipmentSlots,equipmentTiers,equipStatus,forgeCores,gearTemplate,mythicSetText } from './map-equipment-system.js';
+import { gearLabel } from './map-equipment-rules.js';
+import { lootItems,rarityInfo } from './map-loot-catalog.js';
 import { resourceNames,resourceNodes,villageAges,villageBuildings,villageCampaigns,villageCaps,
   villageCenter,villageOfflineHours,villageUnits } from './map-village-rts-data.js';
 
@@ -18,7 +22,7 @@ const emptySelection=()=>({building:1,units:new Set(),worker:null});
 
 export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,stats,statsChanged}){
   const dialog=byId('rts');
-  if(!session||!dialog)return {open:()=>false,openBorder:()=>false,background(){},worldClock(){}};
+  if(!session||!dialog)return {open:()=>false,openBorder:()=>false,canForge:()=>false,background(){},worldClock(){}};
   const canvas=byId('field'), scene=new VillageScene(canvas,byId('radar'));
   const builds=byId('contents'),summary=byId('selection'),notice=byId('notice'),drawer=byId('drawer');
   const collapseAlert=byId('defeat'),tabs=[...dialog.querySelectorAll('[data-village-tab]')];
@@ -30,6 +34,8 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
   const homeArmy=()=>village.units.filter(military);
   const chosen=()=>homeArmy().filter(unit=>chosenArmy.has(unit.id));
   let savePending=false,catchingUp=false,catchupTimer=0,wageCharges=0;
+  let forgeTier=1,forgeSet='',forgePart='';
+  const canForge=()=>dialog.open&&community.view==='own'&&!community.war()&&!enemy;
   const community=mountVillageCommunity({session,loot,roleAt,stats,announce,bridge:{
     beforeNetwork:()=>!wageCharges||persist(),
     state:()=>village,reload:()=>{village=session.data.villageRTS;savePending=false;wageCharges=0;},
@@ -168,7 +174,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
   }
   function buildingPane(){
     const structure=village.buildings.find(b=>b.id===selected.building&&!b.work);
-    if(structure&&village.age>=1&&(structure.level??1)<3){
+    if(structure&&structure.kind!=='blacksmith'&&village.age>=1&&(structure.level??1)<3){
       const cost=villageBuildings[structure.kind].cost;
       row('升級 '+villageBuildings[structure.kind].name,names({wood:(cost.wood??30)*2,stone:(cost.stone??20)*2}),
         command('強化耐久',()=>issue({type:'reinforce',id:structure.id})));
@@ -179,7 +185,8 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
         command(placement?.kind===kind?'放置中':'選擇地點',()=>{
           enemy=false;goal=false;placement={kind,point:null};tradeMessage='點選綠色空地放置'+def.name+'。';
           drawer.dataset.collapsed='true';byId('collapse').setAttribute('aria-expanded','false');render();
-        },{id:'village-build-'+kind,pressed:placement?.kind===kind,disabled:locked||!canAffordVillage(village,def.cost)}));
+        },{id:'village-build-'+kind,pressed:placement?.kind===kind,disabled:locked||!canAffordVillage(village,def.cost)||
+          kind==='blacksmith'&&village.buildings.some(b=>b.kind===kind)}));
     }
     const unfinished=village.buildings.find(b=>b.id===selected.building&&b.work);
     if(unfinished)row('未完工 · '+villageBuildings[unfinished.kind].name,'剩餘 '+elapsed(unfinished.work),
@@ -302,9 +309,71 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
         render();
       },{id:'village-mint-'+quantity,disabled:village.resources.gold<quantity*10||Boolean(community.war())}));
   }
+  function forgePane(){
+    const smith=village.buildings.find(b=>b.kind==='blacksmith'&&!b.work&&b.hp>0),level=smith?(smith.level??1):0;
+    row(level===5?'神匠熔爐 · Lv.5':level?'村莊鐵匠舖 · Lv.'+level:'村莊鐵匠舖',
+      level?'套裝鍛造使用怪物掉落的素材。':'請在「建造」選擇村莊鐵匠舖，派村民施工。');
+    const upgrade=blacksmithUpgradeCost(level);
+    if(upgrade){
+      const age=blacksmithAgeByLevel[level+1];
+      row('升級鐵匠舖',villageAges[age].name+' · '+names(upgrade),
+        command('升至 Lv.'+(level+1),()=>issue({type:'reinforce',id:smith.id}),
+          {id:'village-forge-upgrade',disabled:village.age<age||!canAffordVillage(village,upgrade)}));
+    }
+    const role=roleAt().id;
+    const sets=equipmentSets.filter(set=>set.tier===forgeTier&&(!set.role||set.role===role)&&set.armorClass===armorClasses[role]);
+    const set=sets.find(item=>item.id===forgeSet)??sets[0];
+    const parts=set.parts.map(gearTemplate).filter(item=>equipStatus(item,{},role,Infinity)==='success');
+    const part=parts.find(item=>item.id===forgePart)??parts[0];
+    function choice(id,label,options,selected,change){
+      const field=document.createElement('select');
+      field.id=id;field.setAttribute('aria-label',label);
+      field.append(...options.map(([key,name])=>new Option(name,key)));
+      field.value=String(selected);
+      field.addEventListener('change',()=>{change(field.value);render();});
+      row(label,'',field);
+    }
+    choice('village-forge-tier','裝備階級',equipmentTiers.map(t=>[t.tier,'T'+t.tier+' · '+t.name]),forgeTier,id=>{forgeTier=Number(id);forgeSet=forgePart='';});
+    choice('village-forge-set','套裝',sets.map(s=>[s.id,s.name]),set.id,id=>{forgeSet=id;forgePart='';});
+    choice('village-forge-part','部位',parts.map(item=>[item.id,equipmentSlots[item.slot]+' · '+item.name]),part.id,id=>{forgePart=id;});
+    const recipe=equipmentBlueprint(part.id,forgeTier);
+    row(part.name,set.id+' · '+armorLabels[set.armorClass]+' · '+rarityInfo[recipe.rarity].name+' · Lv.'+recipe.requiredLevel+' 穿戴');
+    if(set.route)for(const [amount,description] of Object.entries(mythicSetText[set.route]))row(amount+' 件共鳴',description);
+    const list=element('ul');list.id='village-forge-materials';
+    for(const {id,count} of recipe.materials)list.append(element('li',lootItems[id].name+' '+number(loot.countItem(id))+'／'+count+
+      (forgeCores[id]?' · '+forgeCores[id].source:'')));
+    builds.append(list);
+    const valid=eligibleVillageForge(village,recipe);
+    row('鍛造 · '+number(recipe.fee)+' 潮紋幣',valid?'背包須有足夠空間與負重。':
+      '需要'+villageAges[recipe.forge.age].name+' · 鐵匠舖 Lv.'+recipe.forge.level,
+    command('鍛造裝備',()=>{
+      if(!canForge()||!persist())return;
+      const result=loot.forgeEquipment(part.id,forgeTier);
+      tradeMessage=result.status==='success'?'已鍛造 '+gearLabel(result.gear)+'。':
+        {funds:'潮紋幣不足。',materials:'鍛造素材不足。',capacity:'背包格數不足。',weight:'背包負重不足。'}[result.status]??'鍛造未完成。';
+      if(result.status==='success')sound?.('click');
+      render();
+    },{id:'village-forge-submit',disabled:!valid||!canForge()||loot.wallet<recipe.fee||recipe.materials.some(m=>loot.countItem(m.id)<m.count)}));
+    if(level){
+      row('銀質改造','月光銀礦 ×6 · 潮紋幣 120',command('改造主手武器',()=>{
+        const result=loot.forgeSilverWeapon(role);
+        tradeMessage=result.status==='success'?'已改造為銀質武器。':'請確認已裝備可改造的主手武器與所需素材。';
+        if(result.status==='success')statsChanged();
+        render();
+      },{disabled:!canForge()||loot.wallet<120||loot.countItem('moonlit_silver_ore')<6}));
+    }
+    if(level===5)for(const item of loot.bag.filter(stack=>stack.uid&&!stack.setId&&stack.rarity==='legendary'&&stack.enchant>=15)){
+      row('覺醒 '+gearLabel(item),'神話覺醒碎片 ×100',command('覺醒',()=>{
+        const result=loot.awaken(item.uid,item.enchant);
+        tradeMessage=result.status==='awakened'?'已覺醒為 +0 神話裝備。':'覺醒未完成。';
+        if(result.status==='awakened')statsChanged();
+        render();
+      },{disabled:!canForge()||loot.countItem('mythic_shard')<100}));
+    }
+  }
   const context=()=>({row,command,builds});
   const panes={workers:resourcesPane,build:buildingPane,train:trainingPane,army:ordersPane,war:campaignPane,rewards:rewardsPane,
-    diplomacy:()=>community.roster(context()),market:()=>community.market(context()),academy:()=>community.academy(context()),finance:financePane};
+    diplomacy:()=>community.roster(context()),market:()=>community.market(context()),academy:()=>community.academy(context()),finance:financePane,forge:forgePane};
 
   function render(){
     if(!village||!dialog.open)return;
@@ -368,7 +437,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
       }
       selected.building=hit.object.id;
       if(!hit.object.work)selected.worker=null;
-      setTab(hit.object.kind==='center'?'workers':hit.object.kind==='academy'?'academy':
+      setTab(hit.object.kind==='center'?'workers':hit.object.kind==='blacksmith'?'forge':hit.object.kind==='academy'?'academy':
         ['barracks','range','stable','workshop'].includes(hit.object.kind)?'train':'build');
     }
   }
@@ -432,6 +501,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
     frame=requestAnimationFrame(loop);
   }
   return {
+    canForge,
     open(){
       if(dialog.open)return true;
       if(!village){village=createVillage();if(!persist()){village=null;return false;}}

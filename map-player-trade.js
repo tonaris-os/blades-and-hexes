@@ -1,5 +1,5 @@
 import { isBossManuscript,lootItems,rarityInfo } from './map-loot-catalog.js';
-import { armorClasses,EquipmentGenerator,gearTemplate,EquipmentRegistry,normalizeEquipmentStack } from './map-equipment-system.js';
+import { armorClasses,EquipmentGenerator,gearTemplate,legacyEquipment,normalizeEquipmentStack } from './map-equipment-system.js';
 import { equipmentValue } from './map-equipment-rules.js';
 import { bagWeight,equippedIds } from './map-economy.js';
 import { heroRoles } from './map-hero-roles.js';
@@ -160,7 +160,7 @@ export class SimulatedMarketEngine {
       }else{
         const missingCategory=['weapon','armor','accessory'].find(category=>
           !market.offers.some(row=>row.sim&&tradeCategory(row.item)===category));
-        const gear=pick(Object.values(EquipmentRegistry).filter(row=>
+        const gear=pick(legacyEquipment.filter(row=>
           (!row.role||row.role===seller.role)&&(!row.armorClass||row.armorClass===armorClasses[seller.role])&&
           (!missingCategory||tradeCategory(row)===missingCategory)),this.random);
         item=EquipmentGenerator.generate(gear.id,level,['uncommon','rare','epic','legendary'][(cycle+index)%4],{random:this.random,role:seller.role});

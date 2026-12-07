@@ -64,10 +64,10 @@ assert.deepEqual([6,7,10,15].map(n=>enchantGlow(n)?.tier??0),[0,1,2,3]);
   assert.equal(stored.equip('knight','a').status,'success');
   const cap=stored.combatGear('knight');
   assert.equal(cap.glow.tier,3);
-  assert.equal(stored.awaken('a',15).status,'awakened');
-  assert.equal(stored.gear('knight').weapon.rarity,'mythic');
-  assert.equal(stored.gear('knight').weapon.enchant,0);
-  check(stored,'mythic_shard',0);
+  assert.equal(stored.awaken('a',15).status,'forge');
+  assert.equal(stored.gear('knight').weapon.rarity,'legendary');
+  assert.equal(stored.gear('knight').weapon.enchant,15);
+  check(stored,'mythic_shard',100);
   assert.equal(stored.inherit('b','rare',9).status,'slot');
   assert.equal(stored.inherit('b','c',9).level,8);
   assert.equal(stored.bag.find(item=>item.uid==='b').enchant,0);
@@ -86,10 +86,10 @@ assert.deepEqual([6,7,10,15].map(n=>enchantGlow(n)?.tier??0),[0,1,2,3]);
   assert.equal(reloaded.bag.find(item=>item.uid==='c').enchant,8);
   const before=reloaded.wallet;
   storageFailure=true;
-  assert.equal(reloaded.inherit('c','a',8).status,'storage');
+  assert.equal(reloaded.inherit('a','c',15).status,'storage');
   storageFailure=false;
   assert.equal(reloaded.wallet,before);
-  assert.equal(reloaded.gear('knight').weapon.enchant,0);
+  assert.equal(reloaded.gear('knight').weapon.enchant,15);
   assert.equal(reloaded.bag.find(item=>item.uid==='c').enchant,8);
 }
 

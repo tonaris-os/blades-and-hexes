@@ -17,6 +17,42 @@ const direction=(origin,target)=>{
 const magnitudeAt=(event,now)=>event.strength*(1-unit((now-event.time)/shakeMs))**2;
 
 export const impactLimits=Object.freeze({airborne:96,decals:120});
+const mythicPalette={
+  pve:['#f5a74e','#ffe391','#fff4cf'],
+  pvp:['#a43bff','#f25886','#efb5ff'],
+  ancient:['#54d8ba','#fbc778','#a0a2ff'],
+};
+export function paintMythicAura(ctx,x,y,scale,aura,time,reduced=false){
+  const colors=mythicPalette[aura.route]??mythicPalette.ancient;
+  const spin=reduced?0:time/900, radius=18+Math.min(6,aura.count)*1.8;
+  ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);ctx.globalCompositeOperation='lighter';
+  ctx.save();ctx.scale(1,groundScale);ctx.rotate(spin*.65);
+  ctx.lineWidth=1.1;ctx.globalAlpha=.32+aura.count*.045;
+  for(let i=0;i<3;i++){
+    ctx.strokeStyle=colors[i];ctx.beginPath();
+    ctx.arc(0,0,radius,i*TAU/3,i*TAU/3+1.82);ctx.stroke();
+  }
+  ctx.strokeStyle=colors[1];ctx.beginPath();
+  for(let i=0;i<8;i++){
+    const a=i*TAU/8;
+    const inner=radius-4,outer=radius+2;
+    ctx.moveTo(Math.cos(a-.10)*inner,Math.sin(a-.10)*inner);
+    ctx.lineTo(Math.cos(a)*outer,Math.sin(a)*outer);
+    ctx.lineTo(Math.cos(a+.10)*inner,Math.sin(a+.10)*inner);
+  }
+  ctx.stroke();ctx.restore();
+  if(!reduced)for(let i=0;i<Math.min(16,5+aura.count*2);i++){
+    const age=(time/1700+i*.137)%1,angle=i*2.399+spin;
+    const px=Math.cos(angle)*(radius*.52+age*6),py=Math.sin(angle)*4-age*(29+aura.count*3);
+    ctx.globalAlpha=(1-age)*(.3+aura.count*.05);ctx.fillStyle=colors[i%3];
+    ctx.fillRect(px,py,1.3+(i%3)*.42,2.3+(i%4));
+    if(aura.route==='pvp'&&aura.count>=2&&i%5===0&&age<.4){
+      ctx.strokeStyle=colors[2];ctx.beginPath();ctx.moveTo(px-4,py+6);ctx.lineTo(px+2,py+2);
+      ctx.lineTo(px-1,py);ctx.lineTo(px+4,py-5);ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
 const drawCaps=[28,54,impactLimits.airborne];
 const meleeStrikes=new Set(['blade','iai','shield','hammer','twin','earth']);
 const rangedStyles=new Set(['boomerang','chains','holyNova','waves','hammerReturn','thunder','shuriken']);

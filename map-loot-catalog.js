@@ -58,7 +58,7 @@ export const lootItems = {
   salvaged_iron:{id:'salvaged_iron',name:'回收鐵屑',kind:'material',icon:20,weight:.12,description:'從裝備分解取得，可販售給商人。'},
   ...Object.fromEntries(Object.entries(gatheringMaterials).map(([id,name])=>[id,{id,name,kind:'material',
     icon:id.endsWith('ore')||id.endsWith('sand')?20:21,weight:.16,
-    description:id==='moonlit_silver_ore'?'歐洲板塊怪物掉落。六份可交給鐵匠把普通武器鍛成銀質。':'由對應文明板塊的怪物掉落，可交給鐵匠鍛造。'}])),
+    description:id==='moonlit_silver_ore'?'歐洲板塊怪物掉落。六份可在村莊鐵匠舖把普通武器改造為銀質。':'由對應文明板塊的怪物掉落，可在村莊鐵匠舖鍛造。'}])),
   tide_coin: { id: 'tide_coin', name: '潮紋幣', kind: 'currency', icon: 0, description: '群島通行的金屬貨幣。' },
   red_potion: { id: 'red_potion', name: '赤露藥水', kind: 'consumable', icon: 1, effect: 'heal', description: '恢復 45% 生命。' },
   blue_potion: { id: 'blue_potion', name: '碧泉藥水', kind: 'consumable', icon: 2, effect: 'mana', description: '回復 35% 最大法力，並重置普攻和翻滾的基礎冷卻。' },

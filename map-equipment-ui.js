@@ -1,7 +1,8 @@
 import { rarityInfo } from './map-loot-catalog.js';
 import { lootIcon } from './map-loot-art.js';
 import { gearLabel } from './map-equipment-rules.js';
-import { equipmentSlots,gearTemplate,armorLabels,tierOf,itemEquipmentStats,affixLabels,printAffix,mythicEffect,handLocked,inherentBootSpeed } from './map-equipment-system.js';
+import { equipmentSlots,gearTemplate,armorLabels,tierOf,itemEquipmentStats,affixLabels,printAffix,mythicEffect,handLocked,inherentBootSpeed,
+  equipmentSet, equipmentSetProgress,mythicSetText } from './map-equipment-system.js';
 import { skillsFor } from './map-hero-skills.js';
 import { paintHero } from './map-hero-art.js';
 import { HeroGait } from './map-class-gait.js';
@@ -12,9 +13,11 @@ import { baseWalkTiles } from './map-hero-movement.js';
 const byId=id=>document.getElementById(id);
 const number=new Intl.NumberFormat('zh-TW',{maximumFractionDigits:2});
 const percent=new Intl.NumberFormat('zh-TW',{style:'percent',maximumFractionDigits:1});
-const percentStats=new Set(['critical','criticalDamage','attackSpeed','castHaste','statusChance','dotDamage','mitigation','basicDamage','cooldown','moveSpeed','manaRegenRate']);
+const percentStats=new Set(['critical','criticalDamage','attackSpeed','castHaste','statusChance','dotDamage','mitigation','basicDamage','cooldown','moveSpeed',
+  'manaRegenRate','physicalMitigation','elementalMitigation']);
 const names={...affixLabels,attack:'物理攻擊',magicAttack:'魔法攻擊',hp:'最大生命',basicDamage:'普攻傷害',
-  mitigation:'減傷',cooldown:'技能冷卻縮短',moveSpeed:'移動速度',karmaLimit:'反噬抵抗',manaRegenRate:'自然回魔倍率'};
+  mitigation:'減傷',cooldown:'技能冷卻縮短',moveSpeed:'移動速度',karmaLimit:'反噬抵抗',manaRegenRate:'自然回魔倍率',
+  physicalMitigation:'物理減傷',elementalMitigation:'元素減傷'};
 const baseStats=['attack','magicAttack','armor','magicArmor','hp'];
 
 function node(tag,text,className){
@@ -38,19 +41,23 @@ function itemHeading(stack,side){
   section.style.setProperty('--gear-grade',rarity.color);
   const header=node('div',undefined,'gear-compare-name');
   header.append(lootIcon(stack.id,stack),node('strong',gearLabel(stack)));
-  section.append(header,node('p',rarity.name+' · T'+tier.tier+' · 需求 Lv.'+tier.requiredLevel));
+  section.append(header,node('p',rarity.name+' · T'+tier.tier+' · 需求 Lv.'+(stack.requiredLevel??tier.requiredLevel)));
   return section;
 }
 
 export function equipmentNotes(stack){
   const entries=[];
+  entries.push(node('p','耐久 '+(stack.durability??100)+'／100'+(stack.durability===0?' · 已破損，裝備效果暫停':''),
+    stack.durability===0?'gear-mythic':undefined));
+  const set=equipmentSet(stack.setId);
+  if(set)entries.push(node('p',set.name+' · '+set.id,'gear-perk'));
   const bootSpeed=inherentBootSpeed(stack);
   if(bootSpeed)entries.push(node('p','固有詞綴 · 移動速度 +'+percent.format(bootSpeed),'gear-perk'));
   if(stack.affixes.length)entries.push(node('p',stack.affixes.map(printAffix).join(' · ')));
   const skill=stack.skillEnhancement;
   if(skill){
     const name=skillsFor(skill.classId).find(entry=>entry.id===skill.skillId)?.name??skill.skillId;
-    entries.push(node('p',name+' 威力／治療量 +'+percent.format(skill.amount),'gear-perk'));
+    entries.push(node('p',name+(skill.ranks?' 技能等級 +'+skill.ranks:' 威力／治療量 +'+percent.format(skill.amount)),'gear-perk'));
   }
   const mythic=mythicEffect(stack.mythicEffect);
   if(mythic)entries.push(node('p',mythic.name+' · '+mythic.text,'gear-mythic'));
@@ -87,7 +94,7 @@ export function equipmentComparison(stack,worn,selectedSlot,sourceLabel='背包�
 export function equipmentRequirements(stack){
   const item=gearTemplate(stack.id);
   return [item.towerShield?'塔盾':item.armorClass?armorLabels[item.armorClass]:null,item.twoHanded?'雙手武器':null,
-    '需求 Lv.'+tierOf(stack).requiredLevel].filter(Boolean).join(' · ');
+    '需求 Lv.'+(stack.requiredLevel??tierOf(stack).requiredLevel)].filter(Boolean).join(' · ');
 }
 
 export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,openBag,movement=profile=>({factor:profile.moveSpeed})}){
@@ -154,6 +161,13 @@ export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,
       details.replaceChildren(strip);
     }else details.replaceChildren(node('p',selected==='offhand'&&locked?'雙手武器使用中，此欄位已鎖定。':
       equipmentSlots[selected]+'尚未穿戴裝備。'));
+    for(const set of equipmentSetProgress(gear).filter(row=>row.route)){
+      const group=node('section',undefined,'gear-mythic');
+      group.append(node('strong',set.name+' · '+set.count+' 件'));
+      for(const [threshold,description] of Object.entries(mythicSetText[set.route]))
+        group.append(node('p',(set.count>=Number(threshold)?'已啟用 ':'未啟用 ')+threshold+' 件 · '+description));
+      details.append(group);
+    }
     renderStats(profileAt());
   }
 
@@ -168,7 +182,7 @@ export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,
     ctx.strokeStyle='#87c5c17e';ctx.beginPath();ctx.arc(feet.x,feet.y,43,0,Math.PI*2);ctx.stroke();
     ctx.restore();
     const gait=portrait.advance(role,now,{heading:facing,reduced:reduced.matches});
-    paintHero(ctx,role,feet.x,feet.y,{facing,scale:1.49,gait,appearance,marker:false});
+    paintHero(ctx,role,feet.x,feet.y,{facing,scale:1.49,gait,appearance,marker:false,time:now,reduced:reduced.matches});
     frame=requestAnimationFrame(animate);
   }
 

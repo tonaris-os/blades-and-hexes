@@ -5,8 +5,9 @@ import { currencyId, consumablePool, familyMaterial, isBossManuscript,lootItems,
 
 import { LootTableRegistry,baseCoinFactors,rollClassBook,rollEquipmentDrops,rollForgingMaterials,rollTomeDrop } from './map-loot-table-registry.js';
 export { LootTableRegistry };
-import { enchantGlow } from './map-equipment-rules.js';
-import { EquipmentGenerator,equipmentBlueprint,forgeRarity,equipmentItems,equipmentBonus,equipStatus,EquipmentRarity,normalizeEquipmentStack,normalizeLegacyArmor,validEquipped } from './map-equipment-system.js';
+import { enchantGlow,repairCost } from './map-equipment-rules.js';
+import { EquipmentGenerator,equipmentBlueprint,eligibleVillageForge,equipmentItems,equipmentBonus,equipStatus,EquipmentRarity,
+  forgeTierRequirements,legacyEquipment,normalizeEquipmentStack,normalizeLegacyArmor,validEquipped } from './map-equipment-system.js';
 import { awakenGear,bagWeight,bulkGear,encumbrance,equipGear,equippedIds,exchangeMaterials,inheritGear,itemWeight,marketDraft,monsterIngredient,registerLootWeights,spendItems,grantItem,scatterDrop,strengthen,salvagePowder } from './map-economy.js';
 import { potionFamily } from './map-auto-combat.js';
 import { getHeroRole } from './map-hero-roles.js';
@@ -283,7 +284,7 @@ export function normalizeLootSave(saved, now=Date.now(),levelAt=()=>Infinity) {
       .map(([key,count])=>[key,Math.min(pityRules[key.split(':')[1]].guaranteed-1,count)])) };
 }
 
-export function createLootStore(storage, { now = Date.now, random = Math.random, storageKey = bagKey, initialWallet = 0, initialBag = [], capacityAt=()=>Infinity, gearLevelAt=()=>1, accountVault=null, onRareDrop=()=>{},researchAt=()=>({}),huntingAt=()=>false,tomeContextAt=()=>({level:1,safe:false}) } = {}) {
+export function createLootStore(storage, { now = Date.now, random = Math.random, storageKey = bagKey, initialWallet = 0, initialBag = [], capacityAt=()=>Infinity, gearLevelAt=()=>1, accountVault=null, onRareDrop=()=>{},researchAt=()=>({}),huntingAt=()=>false,tomeContextAt=()=>({level:1,safe:false}),forgeContextAt=()=>false } = {}) {
   function fetch() {
     try {
       const raw = storage?.getItem(storageKey);
@@ -357,7 +358,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
     if(!getHeroRole(role))return {status:'class'};
     return changeMarket(draft=>{
       if(!spendItems(draft.bag,key=>key===id,1))return {status:'missing'};
-      const level=gearLevelAt(role),candidates=Object.values(equipmentItems).filter(item=>equipStatus(item,{},role,level)==='success');
+      const level=gearLevelAt(role),candidates=legacyEquipment.filter(item=>equipStatus(item,{},role,level)==='success');
       const gear=EquipmentGenerator.generate(pick(candidates,random).id,level,rarity,{random,role});
       if(bagWeight(draft.bag)+itemWeight(gear.id)>Math.max(capacityAt(),bagWeight(state.bag))+1e-9)return {status:'weight'};
       draft.bag.push(gear);
@@ -445,7 +446,22 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
     equip(role,uid,wear=true,slot){return getHeroRole(role)?changeMarket(draft=>equipGear(draft,role,uid,wear,gearLevelAt(role),slot)):{status:'class'};},
     enchant(uid,scroll,protect,expected){return ['standard','blessed','cursed','legacyBlessed'].includes(scroll)?
       changeMarket(draft=>strengthen(draft,uid,scroll,protect,expected,random,researchAt().enchant)):{status:'invalid'};},
-    awaken(uid,expected){return changeMarket(draft=>awakenGear(draft,uid,expected,random));},
+    awaken(uid,expected){
+      if(!eligibleVillageForge(forgeContextAt()&&accountVault?.villageForgeState?.(),{forge:forgeTierRequirements[5]}))return {status:'forge'};
+      return changeMarket(draft=>draft.bag.find(stack=>stack.uid===uid)?.setId?{status:'invalid'}:awakenGear(draft,uid,expected,random));
+    },
+    repairGear(uid,npc){
+      if(!isEquipmentSmith(npc))return {status:'invalid'};
+      return changeMarket(draft=>{
+        const stack=draft.bag.find(item=>item.uid===uid&&equipmentItems[item.id]);
+        if(!stack)return {status:'missing'};
+        const cost=repairCost(stack);
+        if(!cost)return {status:'full'};
+        if(draft.wallet<cost)return {status:'funds'};
+        stack.durability=100;draft.wallet-=cost;
+        return {status:'success',cost};
+      });
+    },
     inherit(source,target,expected){return changeMarket(draft=>inheritGear(draft,source,target,expected));},
     bulkGear(mode,maxRarity='common',includeEnhanced=false){return changeMarket(draft=>bulkGear(draft,mode,lootRarities,maxRarity,includeEnhanced,researchAt().salvage));},
     exchange(id){return changeMarket(draft=>exchangeMaterials(draft,id));},
@@ -853,6 +869,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       });
     },
     forgeSilverWeapon(roleId){
+      if(!eligibleVillageForge(forgeContextAt()&&accountVault?.villageForgeState?.(),{forge:forgeTierRequirements[0]}))return {status:'forge'};
       return changeMarket(draft=>{
         const uid=draft.equipped[roleId]?.weapon;
         const item=uid&&draft.bag.find(stack=>stack.uid===uid);
@@ -901,6 +918,8 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       return changeMarket(draft=>{
         const rules=deathConsequence(draft.hardRules.alignment);
         draft.hardRules=incrementAchievement(draft.hardRules,'deaths');
+        const worn=equippedIds(draft.equipped);
+        for(const stack of draft.bag)if(worn.has(stack.uid))stack.durability=Math.max(0,(stack.durability??100)-12);
         if(random()>=rules.dropChance)return {status:'success',count:0,drops:[]};
         const available=draft.bag.filter(row=>!row.favoriteLocked&&!soulbound(row)&&!isBossManuscript(row.id)&&
           (rules.materialOnly?lootItems[row.id]?.kind==='material':Boolean(lootItems[row.id])));
@@ -1007,15 +1026,16 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       });
       return collected.length&&!commit(draft)?{items:[],flights:[],full}: {items:collected,flights,full};
     },
-    forgeEquipment(id,tier,{npc,region}={}){
+    forgeEquipment(id,tier){
       const recipe=equipmentBlueprint(id,tier);
-      if(!recipe||!isEquipmentSmith(npc)||npc.forging&&npc.zoneId!==region?.id||
-          npc.harbor&&region?.id!=='core-harbor')return {status:'invalid'};
+      if(!recipe||!accountVault)return {status:'invalid'};
+      if(!eligibleVillageForge(forgeContextAt()&&accountVault.villageForgeState?.(),recipe))return {status:'forge'};
+      if(equipStatus(recipe.item,{},accountVault.data.classId,Infinity)!=='success')return {status:'class'};
       return changeMarket(draft=>{
         if(draft.wallet<recipe.fee)return {status:'funds'};
         for(const material of recipe.materials)
           if(!spendItems(draft.bag,id=>id===material.id,material.count))return {status:'materials'};
-        const gear=EquipmentGenerator.generate(id,recipe.rank.requiredLevel,forgeRarity(random()),{random,role:recipe.item.role});
+        const gear=EquipmentGenerator.generate(id,recipe.requiredLevel,recipe.rarity,{random,role:accountVault.data.classId});
         if(!gear)return {status:'invalid'};
         draft.bag.push(gear);draft.wallet-=recipe.fee;
         if(bagWeight(draft.bag)>Math.max(capacityAt(),bagWeight(state.bag))+1e-9)return {status:'weight'};

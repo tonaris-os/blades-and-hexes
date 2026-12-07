@@ -62,7 +62,7 @@ function building(village,kind,x,y){
 function seed(strong){
   const village=createVillage(now,()=>.4);village.age=3;
   village.resources={food:83,wood:92,gold:40,stone:35};
-  if(!strong)village.militaryTech.infantry=6;
+  if(!strong){village.militaryTech.infantry=6;building(village,'blacksmith',51,65);village.buildings.at(-1).level=5;}
   for(const [kind,x,y] of [['market',53,63],['academy',53,58],['mint',62,66],['gate',65,62],['tower',67,56]])
     building(village,kind,x,y);
   for(let i=0;i<(strong?50:2);i++){
@@ -129,6 +129,7 @@ for(const id of Object.keys(expectedLoot))assert.equal(saves.inspect(1).data.vil
 const loser=saves.inspect(2).data;
 assert.equal(loser.villageRTS.age,0);
 assert.equal(loser.villageRTS.buildings.length,1);
+assert.ok(!loser.villageRTS.buildings.some(b=>b.kind==='blacksmith'));
 assert.equal(loser.villageRTS.units.length,0);
 assert.deepEqual(loser.villageRTS.militaryTech,{infantry:0,ranged:0,cavalry:0,siege:0});
 assert.equal(loser.gold,806);

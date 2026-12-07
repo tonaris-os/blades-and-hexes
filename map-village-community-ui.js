@@ -1,5 +1,5 @@
-import { activeVillageSiege,cleanVillageNetwork,commodityName,relations,villageMarketOffers,villageRelation } from './map-village-network.js';
-import { academyCost,academyMaterials,marketVillageResources,militaryTechnology } from './map-village-economy.js';
+import { activeVillageSiege,cleanVillageNetwork,commodityName,relations,villageCommodities,villageMarketOffers,villageRelation } from './map-village-network.js';
+import { academyCost,academyMaterials,militaryTechnology } from './map-village-economy.js';
 import { hasVillageBuilding,villageResearchQuote,villageUnitStats } from './map-village-rts.js';
 import { lootItems } from './map-loot-catalog.js';
 import { passivesFor,skillsFor } from './map-hero-skills.js';
@@ -94,7 +94,7 @@ export function mountVillageCommunity({session,loot,roleAt,stats,announce,bridge
     if(!host?.village)return;
     selectedHeroX=65;selectedHeroY=64;
     const profile=stats();
-    guest={id:host.id,hp:profile?.maxHp??450,max:profile?.maxHp??450};lastGuest=0;
+    guest={id:host.id,hp:profile?.maxHp??450,max:profile?.maxHp??450,appearance:actor(home())?.appearance};lastGuest=0;
     view='visit';bridge.reset();bridge.message('已進入 '+host.name+' 的領地。');
     pulse(Date.now());bridge.render();
   }
@@ -120,8 +120,7 @@ export function mountVillageCommunity({session,loot,roleAt,stats,announce,bridge
     const form=document.createElement('div');form.className='village-quick';
     form.append(amountField('交易數量',count,n=>count=n,1000));
     if(canList&&view!=='visit'){
-      const goods=[...Object.keys(academyMaterials),...marketVillageResources];
-      form.append(rowOptions(goods.map(id=>[id,commodityName(id)]),commodity,id=>commodity=id,'寄售品項'),
+      form.append(rowOptions(villageCommodities.map(id=>[id,commodityName(id)]),commodity,id=>commodity=id,'寄售品項'),
         amountField('每份潮紋幣',price,n=>price=n,1e6),
         command('上架寄售',()=>{run({kind:'list',item:commodity,count,price});bridge.render();}));
     }

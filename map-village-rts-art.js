@@ -1,4 +1,4 @@
-import { footprint,siegeStructures,villageReserve,villageTerrain,villageUnitStats } from './map-village-rts.js';
+import { footprint,siegeStructures,villageBuildingMax,villageReserve,villageTerrain,villageUnitStats } from './map-village-rts.js';
 import { resourceNodes,villageBuildings,villageCampaigns,villageCenter,villageFlag,villageSize,villageUnits } from './map-village-rts-data.js';
 import { getHeroRole } from './map-hero-roles.js';
 import { paintHero } from './map-hero-art.js';
@@ -97,6 +97,11 @@ function house(c,x,y,kind,palette,scale,time,active=true){
     c.globalAlpha=glint;oval(c,w*.52,2-h*.56,3,4,'#edca86');c.globalAlpha=1;
   }
   if(kind==='center'||kind==='barracks')flag(c,1,-h-4,false,time);
+  if(kind==='blacksmith'){
+    poly(c,[[6,3],[8,-11],[20,-15],[25,-7],[23,4]],'#39353a','#17151b');
+    oval(c,17,-4,5.5,4.3,'#f28843');oval(c,17,-4,2.8,2.7,'#ffd383');
+    for(let i=0;i<4;i++){const age=(time/900+i*.29)%1;oval(c,17+Math.sin(i+age*3)*6,-7-age*18,1,1,'#efaf62');}
+  }
   c.restore();
 }
 function person(c,x,y,unit,enemy,selected,time,moving){
@@ -223,8 +228,9 @@ export class VillageScene{
       for(const b of state.buildings)plot(b,(x,y)=>{
         if(selected.building===b.id)oval(c,x,y,25,9,'#d8bc7e99');
         house(c,x,y,b.kind,palette,1,time,!b.work);
-        if(b.work||b.hp<villageBuildings[b.kind].hp)life(c,x,y-(b.kind==='tower'?64:48),
-          b.work?villageBuildings[b.kind].seconds-b.work:b.hp,b.work?villageBuildings[b.kind].seconds:villageBuildings[b.kind].hp,38);
+        const max=villageBuildingMax(b,state.age);
+        if(b.work||b.hp<max)life(c,x,y-(b.kind==='tower'?64:48),
+          b.work?villageBuildings[b.kind].seconds-b.work:b.hp,b.work?villageBuildings[b.kind].seconds:max,38);
       },{type:'building',object:b,radius:21});
     }else if(campaign){
       const site=villageCampaigns[campaign.site];
@@ -261,7 +267,7 @@ export class VillageScene{
     for(const avatar of state.avatars??[])plot(avatar,(x,y)=>{
       oval(c,x,y+2,17,6,avatar.enemy?'#cf6260aa':'#e3c77ebb');
       const casting=avatar.cast>=state.time-1;
-      paintHero(c,getHeroRole(avatar.role),x,y,{scale:.78,action:casting?'attack':'idle',
+      paintHero(c,getHeroRole(avatar.role),x,y,{scale:.78,action:casting?'attack':'idle',time,reduced,appearance:avatar.appearance,
         frame:casting?Math.floor(time/85)%4:0,marker:false,fallen:avatar.hp<=0});
       life(c,x,y-66,avatar.hp,avatar.max??avatar.hp,43);
     });

@@ -23,7 +23,7 @@ import { loadValleyHouseArt, loadWorldHouseArt, loadTownCenterArt, paintValleyHo
 import { loadCapitalArt } from './map-capital-art.js';
 import { townNpcDialogue } from './map-town-npcs.js';
 import { paintTownNpc,paintNpcMarker } from './map-town-npc-art.js';
-import { harborServices,blackMarketProfile,harborQuest,isEquipmentSmith,roamingMarket,fieldEventSchedule,createFieldNPC,npcQuestStatus,withinNpcReach,npcApproaches } from './map-npc-system.js';
+import { harborServices,blackMarketProfile,harborQuest,roamingMarket,fieldEventSchedule,createFieldNPC,npcQuestStatus,withinNpcReach,npcApproaches } from './map-npc-system.js';
 import { mountPlayerTrade } from './map-player-trade-ui.js';
 import { mountNpcEvents } from './map-npc-event-ui.js';
 import { loadTownWorkerArt, paintTownWorker } from './map-town-worker-art.js';
@@ -291,6 +291,7 @@ const loot = createLootStore(localSave,{onRareDrop({source,items}){
   announceRareLoot(source,items.map(item=>({...rareDropStyle(item),name:lootItems[item.id].name})));
 },capacityAt:()=>progression.profile(heroRole).weaponLoadLimit,
   gearLevelAt:id=>progression.level(getHeroRole(id)),accountVault:slotSession,researchAt:()=>activeResearch,huntingAt:()=>Boolean(huntAnchor),
+  forgeContextAt:()=>village.canForge(),
   tomeContextAt:()=>({level:sandbox?Math.max(35,progression.profile(heroRole).level):progression.profile(heroRole).level,safe:tomeSafety()}),
   initialBag,...(trialSaveKey?{storageKey:trialSaveKey,initialWallet:scrollTrial||bookmarkTrial?60:teleportTrial?100:40}:{})});
 hardStats=()=>loot.hardRules;
@@ -1487,7 +1488,8 @@ function drawScene(now) {
         ctx.setLineDash([7,4]);ctx.beginPath();ctx.arc(0,0,19,0,Math.PI*2);ctx.stroke();
         ctx.restore();
       }
-      paintHero(ctx,heroRole,node.sx,node.sy,{facing:heroFacing,action,frame,pose,hit,gait,opacity,appearance,fallen:(combat?.player.hp??townVitals?.hp)===0});
+      paintHero(ctx,heroRole,node.sx,node.sy,{facing:heroFacing,action,frame,pose,hit,gait,opacity,appearance,
+        time:now,reduced:reducedMotion.matches,fallen:(combat?.player.hp??townVitals?.hp)===0});
       if(combat?.player.hp)vfx?.paintSustained(ctx,supportState,node.sx,node.sy,heroFacing,now);
       if(combat?.skills.afflictions.protectedBy(now).length)paintProtection(ctx,node.sx,node.sy,now);
       continue;
@@ -2671,19 +2673,6 @@ function showTownNpc(npc) {
       requestFrame();
     });
     actions.append(donate,pray);
-  }
-  if(isEquipmentSmith(npc)){
-    const forge=document.createElement('button');
-    forge.type='button';forge.textContent='銀質鍛造 · 6 月光銀礦＋120 潮紋幣';
-    forge.addEventListener('click',()=>{
-      if(!canTalkTo(npc,2))return;
-      const {status}=loot.forgeSilverWeapon(heroRole.id);
-      byId('npc-reply').textContent=({success:'已將主手武器鍛成銀質。',materials:'需要六份月光銀礦。',
-        funds:'需要 120 潮紋幣。',weapon:'請裝備可鍛造的普通材質武器。'})[status]??'目前無法儲存銀質鍛造結果。';
-      if(status==='success'){combat?.refreshStats();flushCharacter();}
-      requestFrame();
-    });
-    actions.append(forge);
   }
   if (npc.id === 'guide') {
     for (const exit of region.portals) {
