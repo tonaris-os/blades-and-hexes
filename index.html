@@ -183,6 +183,10 @@
             <p id="combat-mana" class="sr-only"></p>
             <progress id="combat-mana-bar" aria-label="角色法力" max="1" value="1"></progress><span aria-hidden="true"></span>
           </div>
+          <div id="hero-rage-hud" hidden>
+            <progress id="hero-rage-meter" aria-label="狂暴值" max="100" value="0"></progress>
+            <span id="hero-rage-status" class="sr-only" role="status"></span>
+          </div>
           <p id="hero-hud-effects" hidden></p>
           <small id="hardcore-hud" hidden></small>
         </div>
@@ -234,6 +238,10 @@
           </aside>
         </div>
         <div class="combat-actions">
+          <div id="rage-controls" hidden>
+            <button id="rage-pulse" type="button" title="施放狂暴變身" disabled>爆發</button>
+            <button id="rage-auto-toggle" type="button" aria-label="滿怒自動施放狂暴變身" aria-pressed="true" title="滿怒自動施放狂暴變身">自動</button>
+          </div>
           <div class="portrait-only" id="combat-deck-controls">
             <button type="button" id="combat-deck-page" aria-controls="combat-deck" aria-label="切換戰鬥快捷列頁面">1/2</button>
             <button type="button" id="combat-deck-collapse" aria-controls="combat-deck" aria-expanded="true" aria-label="收合技能格">›</button>
@@ -408,6 +416,7 @@
     </select>
     <p>從啟動位置往外搜尋。點技能格上的鎖頭，控制掛機時可施放的技能。接近首領會暫停，再點 AUTO 即可迎戰。</p>
     <label class="hunt-avoid"><input id="auto-avoid-major" type="checkbox"> 自動避開地區首領與世界首領</label>
+    <label class="hunt-avoid"><input id="auto-rage-setting" type="checkbox" checked> 滿怒自動施放狂暴變身</label>
     <label class="hunt-avoid"><input id="auto-engage-bosses" type="checkbox"> 自動迎戰首領（不暫停）</label>
     <label for="combat-impact-mode">戰鬥噴血與戰場血漬特效</label>
     <select id="combat-impact-mode">

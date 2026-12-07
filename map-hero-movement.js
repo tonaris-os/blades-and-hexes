@@ -22,10 +22,10 @@ export function attackRate(profile,stages=0){
     (1+hasteBonus((profile.hasteStages??0)|stages))/(1+hasteBonus(profile.hasteStages??0));
 }
 
-export function movementFactor(profile,load='normal',slow=0,stages=0){
+export function movementFactor(profile,load='normal',slow=0,stages=0,battleSpeed=0){
   const speed=profile.baseMovementFactor??profile.moveSpeed??1;
   const haste=profile.baseMovementFactor!==undefined?1+hasteBonus((profile.hasteStages??0)|stages):1+hasteBonus(stages);
-  const velocity=speed*haste*(movementLoad[load]?.speed??1)*(1-Math.max(0,Math.min(1,slow)));
+  const velocity=speed*haste*(1+battleSpeed)*(movementLoad[load]?.speed??1)*(1-Math.max(0,Math.min(1,slow)));
   return Math.min(1.65,Math.max(.55,velocity));
 }
 

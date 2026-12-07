@@ -1675,6 +1675,26 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
 [data-portrait] #hero-weight-warning {top:calc(var(--hud-top) + 110px);font-size:10px;padding:3px 5px;}
 
 [data-portrait] .combat-actions {display:block;width:85px;height:169px;right:var(--hud-right);bottom:87px;}
+#hero-rage-hud {height:4px;position:relative;min-width:0;background:#291a13;border-radius:2px;isolation:isolate;}
+#hero-rage-meter {display:block;width:100%;height:100%;appearance:none;border:0;border-radius:2px;background:transparent;}
+#hero-rage-meter::-webkit-progress-bar {background:transparent;}
+#hero-rage-meter::-webkit-progress-value {background:linear-gradient(90deg,#8e2820,#ef6d23,#ffe5a0);border-radius:2px;}
+#hero-rage-meter::-moz-progress-bar {background:linear-gradient(90deg,#8e2820,#ef6d23,#ffe5a0);border-radius:2px;}
+#hero-rage-hud[data-full] {box-shadow:0 0 5px #fb782c;}
+#hero-rage-hud[data-full]::after {content:'';position:absolute;inset:-4px 0 0;background:
+  radial-gradient(ellipse at 10% 100%,#ff974ecc 0%,transparent 63%) 0 0 / 13px 100%;
+  animation:rage-embers .68s alternate infinite;pointer-events:none;}
+#hero-rage-hud[data-awake] {background:linear-gradient(90deg,#834028,#ffbc63);box-shadow:0 0 6px #fca755;}
+@keyframes rage-embers {from {opacity:.4;transform:translateY(1px)} to {opacity:1;transform:translateY(-1px)}}
+#rage-controls:not([hidden]) {display:flex;gap:2px;position:absolute;right:0;bottom:100%;z-index:2;}
+#rage-controls button {min-width:38px;min-height:24px;padding:0 3px;font-size:11px;border:1px solid #795431;
+  border-radius:3px;background:#20130ef0;color:#ffe0a4;touch-action:manipulation;}
+#rage-controls button[aria-pressed=true] {box-shadow:inset 0 -2px #b87c42;}
+#rage-controls #rage-pulse:enabled {background:#673324;box-shadow:0 0 6px #fc744f;}
+[data-portrait] #rage-controls {bottom:calc(100% + 26px);}
+[data-portrait] .combat-actions:has(#combat-deck[data-collapsed]) #rage-controls {bottom:26px;}
+[data-portrait] .hero-hud-readouts:has(#hero-rage-hud:not([hidden])) {gap:1px;}
+@media (prefers-reduced-motion:reduce) {#hero-rage-hud[data-full]::after {animation:none;}}
 .game[data-portrait] #combat-deck-controls {
   position:absolute;right:0;bottom:100%;height:26px;display:flex;gap:2px;align-items:center;justify-content:flex-end;
 }

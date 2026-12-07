@@ -61,7 +61,9 @@ import { monsterArenaRadius } from './map-monster-ai.js';
 import { clampAim,groundTargetable,paintGroundTarget,paintTargetLock } from './map-ground-target.js';
 import { mountHeroJoystick } from './map-hero-joystick.js';
 import { heroHeadingOf, heroMotionFrame, loadHeroArt, loadSummonArt, paintHero, paintHeroPortrait } from './map-hero-art.js';
-import { installHudGlyphs, mountPlayerHud, startTaipeiClock } from './map-hud.js';
+import { installHudGlyphs, mountPlayerHud, mountRageHud, startTaipeiClock } from './map-hud.js';
+import { RageGauge } from './map-rage-awakening.js';
+import { loadRageArt,paintRageGround,paintRageAdornment,paintRageEvents } from './map-rage-art.js';
 import { huntRanges, huntRadius, loadHuntPreferences } from './map-hunt-settings.js';
 import { loadPixelBattle, paintPixelBasic, paintPixelHits } from './map-pixel-battle.js';
 import { paintPhysicalGround, paintPhysicalHits, paintPhysicalSwing } from './map-strike-effects.js';
@@ -161,6 +163,7 @@ let visibleNpcs=[], visibleMonsters=[], pickupFlights=[];
 let regionTransit=null,townVitals=null;
 let fieldNpcs=[],fieldEventKey='',lastMarket='',broadcastTimer,worldNavigation=null;
 let combat = null, combatPanelKey = '';
+const rageGauge=new RageGauge();
 const allies = {id:'jiangshi',color:'#e8bf6d'};
 const combatPanel = byId('combat-panel');
 const combatTarget = byId('combat-target');
@@ -243,6 +246,7 @@ const heroRoster = mountHeroRoster({
     const name=[...enteredName.normalize('NFC').replace(/[\p{Cc}\p{Cf}]/gu,'').trim()].slice(0,20).join('');
     characterNames.set(role.id,name);
     try{localSave?.setItem(nameKey(role),name);}catch{ /* Keep the name for this session. */ }
+    if(heroRole.id!==role.id)rageGauge.clear();
     heroRole = role;
     refreshNameplate();
     combat?.setRole(role);
@@ -384,6 +388,11 @@ function syncPlayerHud(role,profile,...vitals){
   updatePowerWarnings(atlasResults,power);
 }
 const huntPreferences=loadHuntPreferences(localSave);
+const rageAllowed=at=>Boolean(combat?.player.hp&&!layout.isSafeArea(at.x,at.y)&&!carriage.onBoard&&!regionTransit&&!returnChannel.channel);
+const updateRageHud=mountRageHud({preferences:huntPreferences,
+  activate(){const now=performance.now(),at=displayedPlayer(now);if(rageAllowed(at))combat.awaken(at,now);requestFrame();},
+  changed(){flushCharacter();requestFrame();},
+});
 const avoidMajor=byId('auto-avoid-major');
 const autoEngageBosses=byId('auto-engage-bosses');
 avoidMajor.checked=huntPreferences.avoidMajorBosses;
@@ -976,7 +985,7 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   updateCameraScale();
   const entering=performance.now(), profile=progression.profile(heroRole);
   combat=next.kind==='settlement'?null:createCombat(region,layout,entering,sandbox?null:bossRegistry,loot,heroRole,progression,skillLoadouts.get,
-    {strainByRole,zoneManager,impactMode:powerIdle.active?'off':impactSettings.value,participantId:loot.tradeOwner??'local-player',onBossRespawn:mob=>{
+    {strainByRole,zoneManager,rage:rageGauge,autoRage:()=>rageAllowed(displayedPlayer(performance.now()))&&huntPreferences.autoRage,impactMode:powerIdle.active?'off':impactSettings.value,participantId:loot.tradeOwner??'local-player',onBossRespawn:mob=>{
       if(mob.coreSlot)announceBoss(mob.coreSlot);
       else showBossAnnouncement(mob.name+' 已在 '+next.name+' 重生',mob.tier===MonsterTier.WORLD_BOSS);
     },
@@ -1153,7 +1162,7 @@ function displayMovement(profile,now=performance.now()){
   const load=loot.load.state;
   const slow=combat?.skills.afflictions.value('slow',now)??0;
   const stages=combat?.skills.speedStages(now)??0;
-  return {factor:movementFactor(profile,load,slow,stages),recovery:movementLoad[load].recovery};
+  return {factor:movementFactor(profile,load,slow,stages,combat?.battleTempo(now).move),recovery:movementLoad[load].recovery};
 }
 
 function drawGateway(node,now) {
@@ -1412,6 +1421,9 @@ function drawScene(now) {
     }
   }
   const battleProject=projectBattle;
+  const rageState=combat?.rageView(now);
+  const rage=rageState?.form;
+  const rageStrength=rage?Math.max(0,Math.min(1,rageState.remaining/380,(now-rageState.startedAt)/230)):0;
   const battleViewport={width:w,height:h,quality:renderBudget.quality};
   if(core&&visualTime&&!region.transit){
     atmosphere.track(riding?'carriage':'hero',explorer,layout,now,envView,riding?.66:.46);
@@ -1486,6 +1498,11 @@ function drawScene(now) {
         const tile=sceneLayout.getCell(Math.round(x),Math.round(y));
         return tile.shallow?'shallow-water':tile.terrain;
       });
+    }
+    if(rage&&!quiet){
+      ctx.save();ctx.globalAlpha*=rageStrength;
+      paintRageGround(ctx,rage,...battleProject(explorer.x,explorer.y),now,reducedMotion.matches);
+      ctx.restore();
     }
     paintMonsterWarnings(ctx,combat.casts,battleProject,now,combat.hazards);
     if(combat.selected&&!combat.selected.ai?.returning)paintTargetLock(ctx,battleProject,positionAt(combat.selected,now));
@@ -1575,8 +1592,18 @@ function drawScene(now) {
         ctx.setLineDash([7,4]);ctx.beginPath();ctx.arc(0,0,19,0,Math.PI*2);ctx.stroke();
         ctx.restore();
       }
+      if(rage&&!quiet){
+        ctx.save();ctx.globalAlpha*=rageStrength;
+        paintRageAdornment(ctx,rage,node.sx,node.sy,now,{facing:heroFacing,reduced:reducedMotion.matches,layer:'back'});
+        ctx.restore();
+      }
       paintHero(ctx,heroRole,node.sx,node.sy,{facing:heroFacing,action,frame,pose,hit,gait,opacity,appearance,
-        time:now,reduced:reducedMotion.matches,fallen:(combat?.player.hp??townVitals?.hp)===0});
+        rage:quiet?null:rage,rageStrength,time:now,reduced:reducedMotion.matches,fallen:(combat?.player.hp??townVitals?.hp)===0});
+      if(rage&&!quiet){
+        ctx.save();ctx.globalAlpha*=rageStrength;
+        paintRageAdornment(ctx,rage,node.sx,node.sy,now,{facing:heroFacing,reduced:reducedMotion.matches,layer:'front'});
+        ctx.restore();
+      }
       if(combat?.player.hp)vfx?.paintSustained(ctx,supportState,node.sx,node.sy,heroFacing,now);
       if(combat?.skills.afflictions.protectedBy(now).length)paintProtection(ctx,node.sx,node.sy,now);
       continue;
@@ -1696,6 +1723,7 @@ function drawScene(now) {
   if(returnChannel.channel)paintReturnLight(ctx,sx,sy,returnChannel.progress(now),now);
   if(regionTransit?.ritual&&!regionTransit.switched)paintReturnLight(ctx,sx,sy,Math.min(1,(now-regionTransit.start)/650),now);
   if(vfx){
+    paintRageEvents(ctx,combat.talentEvents,battleProject,now,reducedMotion.matches);
     combat.feedback.paintImpactAir(ctx,battleProject,now,battleViewport);
     vfx.paintAir(ctx,combat.skills.visuals,subjects,battleProject,explorer,now,battleViewport);
     vfx.paintBasic(ctx,combat.heroStrike,battleProject,now,battleViewport.quality);
@@ -2221,6 +2249,8 @@ function tick(now) {
     heading:heroFacing,reduced:reducedMotion.matches});
   if(!carriage.onBoard)lootPane.tick(now,region.id,displayedPlayer(now),(combat?.player.hp??townVitals?.hp)>0&&!deathDialog?.open);
   drawScene(now);
+  if(!combat)rageGauge.advance(now);
+  updateRageHud(rageGauge.view(now,heroRole.id),combat?rageAllowed(displayedPlayer(now)):false);
   if(powerIdle.active){
     powerIdle.update(now);
     requestFrame();
@@ -3669,6 +3699,7 @@ if(saveManager&&!slotSession)await heroArtReady;
 else await Promise.all([heroArtReady,
   loadLootArt(document.body.dataset.lootArt ?? './loot-icons-shop.webp'),
   loadSceneSprites(document.body.dataset.sceneArt ?? './world-scene-atlas.webp'),
+  loadRageArt(document.body.dataset.rageRelicsArt ?? './world-rage-relics.webp'),
   loadGearIconArt(document.body.dataset.itemRelicArt ?? './item-relic-atlas.webp'),
   loadVillageUnitArt(document.body.dataset.villageUnitsArt,document.body.dataset.villageFieldArt),
   loadValleyTreeArt(document.body.dataset.treeArt ?? './valley-trees.png'),

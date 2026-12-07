@@ -1,11 +1,11 @@
 import { defenseReduction,dodgeFromAgility } from './map-combat-mechanics.js';
 import { basicStrikeType } from './map-strike-effects.js';
 
-export function buildBasicStrike(role,profile,origin,target,time,haste=0,side=0){
+export function buildBasicStrike(role,profile,origin,target,time,haste=0,side=0,instant=false){
   const [windup,recovery,speed]=role.strike??[155,195,0];
   const pace=1/(1+(profile.passives.haste??0)+(profile.attackSpeed??0)+haste);
   const flight=Math.round(Math.hypot(origin.x-target.x,origin.y-target.y)*speed);
-  const releaseAt=time+windup*pace, hitAt=releaseAt+flight;
+  const releaseAt=instant?time:time+windup*pace, hitAt=releaseAt+flight;
   return {origin:{...origin},target:{x:target.x,y:target.y},time,releaseAt,hitAt,
     ends:Math.max(hitAt+95,releaseAt+recovery*pace),flight,role:role.id,fx:role.fx,
     color:role.color,strikeType:basicStrikeType(role.id),basic:true,side};

@@ -43,19 +43,19 @@ function originalFrame(facing, action, frame) {
   return { column: (back ? 3 : 0) + (swing ? 2 : walking ? 1 : 0), mirror };
 }
 
-function paintMythicTrail(ctx,role,appearance,route,facing,frame,size,scale){
+function paintMythicTrail(ctx,role,appearance,route,facing,frame,size,scale,rage=null,opacity=1){
   const angle=facing*fullTurn/heroDirections, dx=Math.cos(angle),dy=Math.sin(angle);
   ctx.save();
   ctx.globalCompositeOperation='lighter';
   const alpha=ctx.globalAlpha;
   for(let step=2;step>=1;step--){
     const {column,mirror}=originalFrame(facing,'walk',(frame+cycles.walk-step)%cycles.walk);
-    const sprite=getHeroPaletteCel(original,role,column,appearance,route);
+    const sprite=getHeroPaletteCel(original,role,column,appearance,route,rage);
     if(!sprite)continue;
     ctx.save();
     ctx.translate(-dx*step*8*scale,-dy*step*8*scale);
     if(mirror)ctx.scale(-1,1);
-    ctx.globalAlpha=alpha*(step===1 ? .24 : .11);
+    ctx.globalAlpha=alpha*opacity*(step===1 ? .24 : .11);
     paintHeroRim(ctx,sprite.rim,size,0,true);
     ctx.drawImage(sprite.image,-72*size,-100*size,144*size,112*size);
     ctx.restore();
@@ -63,7 +63,7 @@ function paintMythicTrail(ctx,role,appearance,route,facing,frame,size,scale){
   ctx.restore();
 }
 
-export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame = 0, scale = 1, fallen = false, marker = true, shadow = true, pose, hit, emerge=1, gait, opacity=1, appearance, time=0, reduced=false } = {}) {
+export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame = 0, scale = 1, fallen = false, marker = true, shadow = true, pose, hit, emerge=1, gait, opacity=1, appearance, rage=null, rageStrength=1, time=0, reduced=false } = {}) {
   const pet = role.id === 'jiangshi';
   const sheet=pet?summoned:original;
   if(!sheet)return;
@@ -102,14 +102,29 @@ export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame 
   }
   const bob=fallen?0:(gait?.bob??0)*scale;
   ctx.translate((pose?.offsetX??0)+(hit?.x??0),(pose?.offsetY??0)+(hit?.y??0)-bob);
+  const intensity=!pet&&!fallen&&rage?Math.max(0,Math.min(1,rageStrength)):0;
+  if(intensity&&role.id==='knight')ctx.translate(0,-14*scale*intensity);
+  if(intensity&&role.id==='mage')ctx.translate(0,-(3+(reduced?0:Math.sin(time/450)*1.5))*scale*intensity);
   ctx.globalAlpha*=opacity;
-  if(route&&action==='walk'&&!reduced)paintMythicTrail(ctx,role,appearance,route,facing,frame,size,scale);
+  if(!reduced&&(route&&action==='walk'||intensity&&role.id==='ninja'&&(action==='walk'||action==='attack'||action==='skill')))
+    paintMythicTrail(ctx,role,appearance,route,facing,frame,size,scale,intensity&&role.id==='ninja'?rage:null,intensity&&role.id==='ninja'?intensity:1);
   if(source.mirror)ctx.scale(-1,1);
   ctx.imageSmoothingEnabled=true;
   const palette=pet?null:getHeroPaletteCel(sheet,role,source.column,appearance,route);
-  if(palette?.rim)paintHeroRim(ctx,palette.rim,size,time,reduced);
-  drawSprite(ctx,palette?.image??sheet,hit?.flash,palette?.image?0:source.column*width,palette?.image?0:row*height,width,height,
-    -width*size/2,-anchor*size,width*size,height*size);
+  const awakened=intensity?getHeroPaletteCel(sheet,role,source.column,appearance,route,rage):null;
+  if(palette?.rim&&intensity<1){ctx.save();ctx.globalAlpha*=1-intensity;paintHeroRim(ctx,palette.rim,size,time,reduced);ctx.restore();}
+  if(awakened?.rim){ctx.save();ctx.globalAlpha*=intensity;paintHeroRim(ctx,awakened.rim,size,time,reduced);ctx.restore();}
+  const dest=[-width*size/2,-anchor*size,width*size,height*size];
+  if(intensity<1){
+    ctx.save();ctx.globalAlpha*=1-intensity;
+    drawSprite(ctx,palette?.image??sheet,hit?.flash,palette?.image?0:source.column*width,palette?.image?0:row*height,width,height,...dest);
+    ctx.restore();
+  }
+  if(awakened){
+    ctx.save();ctx.globalAlpha*=intensity*(role.id==='ninja'?.76:1);
+    drawSprite(ctx,awakened.image,hit?.flash,0,0,width,height,...dest);
+    ctx.restore();
+  }
   ctx.restore();
 }
 

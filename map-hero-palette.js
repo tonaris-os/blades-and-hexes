@@ -113,17 +113,17 @@ function glowFor(cel,tone){
   return image;
 }
 
-export function getHeroPaletteCel(atlas,role,column,appearance,route){
+export function getHeroPaletteCel(atlas,role,column,appearance,route,rage=null){
   if(!anchors[role.id]||!appearance||typeof document==='undefined')return null;
   const {head,body,feet,main}=appearance;
   const tiers=[head,body,feet,main].map(part=>palettes[part?.tier]?part.tier:0);
-  if(!route&&!tiers.some(Boolean))return null;
+  if(!route&&!rage&&!tiers.some(Boolean))return null;
   let cache=atlasCache.get(atlas);
   if(!cache){
     cache={original:new Map(),colored:new Map(),reader:offscreenSurface(width,height).getContext('2d',{willReadFrequently:true})};
     atlasCache.set(atlas,cache);
   }
-  const cacheKey=[role.id,column,route??tiers.join('.')].join('/');
+  const cacheKey=[role.id,column,route??tiers.join('.'),rage?.style??''].join('/');
   if(cache.colored.has(cacheKey)){
     const entry=cache.colored.get(cacheKey);
     cache.colored.delete(cacheKey);cache.colored.set(cacheKey,entry);
@@ -172,8 +172,23 @@ export function getHeroPaletteCel(atlas,role,column,appearance,route){
       pixels.data[i+channel]=Math.round(mix(pixels.data[i+channel],tinted,strength));
     }
   }
+  if(rage?.palette){
+    const ramps=rage.palette;
+    for(let i=0;i<pixels.data.length;i+=4){
+      if(!pixels.data[i+3])continue;
+      const level=(pixels.data[i]*.2126+pixels.data[i+1]*.7152+pixels.data[i+2]*.0722)/255;
+      const band=level<.46?0:1;
+      const progress=band?(level-.46)/.54:level/.46;
+      // Preserve the underlying gear palette while adding the class awakening colors.
+      for(let channel=0;channel<3;channel++){
+        const tint=mix(ramps[band][channel],ramps[band+1][channel],progress);
+        pixels.data[i+channel]=Math.round(mix(pixels.data[i+channel],tint,.72));
+      }
+    }
+  }
   context.putImageData(pixels,0,0);
-  const entry={image,rim:mythic?glowFor(cel,mythic):null};
+  const rimTone=rage?.palette?{halo:rage.palette[1],edge:rage.palette[2]}:mythic;
+  const entry={image,rim:rimTone?glowFor(cel,rimTone):null};
   cache.colored.set(cacheKey,entry);
   if(cache.colored.size>coloredLimit)cache.colored.delete(cache.colored.keys().next().value);
   return entry;

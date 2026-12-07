@@ -314,6 +314,9 @@ try{
   await portrait.getByRole('button',{name:'關閉任務日誌'}).tap();
   await portrait.locator('#hud-drawer-toggle').tap();
   await portrait.locator('#hud-settings-open').tap();
+  const autoRage=portrait.locator('#auto-rage-setting');
+  assert.ok(await autoRage.isChecked());
+  await autoRage.uncheck();
   const impactMode=portrait.getByLabel('戰鬥噴血與戰場血漬特效');
   const settingsDialog=portrait.locator('#hud-settings');
   assert.equal(await impactMode.inputValue(),'full');
@@ -325,6 +328,7 @@ try{
   await portrait.locator('#hud-drawer-toggle').tap();
   await portrait.locator('#hud-settings-open').tap();
   assert.equal(await impactMode.inputValue(),'sparks');
+  assert.equal(await autoRage.isChecked(),false);
   await impactMode.selectOption('full');
   await settingsDialog.getByRole('button',{name:'關閉戰鬥設定'}).tap();
   const projection=await portrait.locator('#scene').evaluate(canvas=>canvas.getContext('2d').getTransform().a/(canvas.width/canvas.clientWidth));
@@ -392,6 +396,12 @@ try{
   await portrait.locator('#combat-deck[data-collapsed]').waitFor({state:'hidden'});
   await portrait.locator('#combat-deck-collapse').tap();
   await portrait.locator('#combat-deck:not([data-collapsed])').waitFor();
+  const rageToggle=portrait.locator('#rage-auto-toggle');
+  await rageToggle.waitFor({state:'visible'});
+  assert.equal(await rageToggle.getAttribute('aria-pressed'),'false');
+  assert.equal((await portrait.locator('#hero-rage-meter').boundingBox()).height,4);
+  await rageToggle.tap();
+  assert.equal(await rageToggle.getAttribute('aria-pressed'),'true');
   await portrait.setViewportSize({width:430,height:932});
   await portraitDimensions(portrait);
   if(process.env.XUANCHAO_HUD_SCREENSHOT)

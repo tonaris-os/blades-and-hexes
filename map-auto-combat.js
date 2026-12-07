@@ -65,16 +65,19 @@ export function loadHuntPreferences(storage){
   let range=Object.hasOwn(huntRanges,saved?.range)?saved.range:saved?.range==='half'?'small':'hold';
   let avoidMajorBosses=saved?.avoidMajorBosses!==false;
   let autoEngageBosses=saved?.autoEngageBosses===true;
+  let autoRage=saved?.autoRage!==false;
   const skills=new Set(Array.isArray(saved?.skills)?saved.skills.filter(id=>typeof id==='string'):[]);
   let potions={hp:threshold(saved?.potions?.hp,60),mp:threshold(saved?.potions?.mp,25),
     empty:saved?.potions?.empty===true,weight:saved?.potions?.weight!==false};
-  function save(){try{storage?.setItem(preferenceKey,JSON.stringify({range,avoidMajorBosses,autoEngageBosses,skills:[...skills],potions}));}catch{ /* Keep settings for this session. */ }}
+  function save(){try{storage?.setItem(preferenceKey,JSON.stringify({range,avoidMajorBosses,autoEngageBosses,autoRage,skills:[...skills],potions}));}catch{ /* Keep settings for this session. */ }}
   return {
     get range(){return range;},
     get avoidMajorBosses(){return avoidMajorBosses;},
     setAvoidMajorBosses(value){avoidMajorBosses=Boolean(value);save();},
     get autoEngageBosses(){return autoEngageBosses;},
     setAutoEngageBosses(value){autoEngageBosses=Boolean(value);save();},
+    get autoRage(){return autoRage;},
+    setAutoRage(value){autoRage=Boolean(value);save();},
     setRange(next){if(Object.hasOwn(huntRanges,next)){range=next;save();}},
     enabled(id){return skills.has(id);},
     toggleSkill(id){if(skills.has(id))skills.delete(id);else skills.add(id);save();return skills.has(id);},

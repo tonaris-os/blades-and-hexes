@@ -34,7 +34,7 @@ function duel(role,build,loadout,archetype,rank){
   const attrs=monsterAttributes('sentinel',level,rank,{archetype});
   const spec={x:hero.x+1,y:hero.y,id:'pacing-target',name:'同級測試怪',family:'sentinel',rank,level,attrs,aggro:true};
   const game=createCombat(region,layout,0,null,null,role,{profile:()=>build.profile},()=>loadout,
-    {random:balanceRandom(304917+role.row*93),sandbox:{targets:[spec],rules:{invincible:true}}});
+    {random:balanceRandom(304917+role.row*93),autoRage:()=>false,sandbox:{targets:[spec],rules:{invincible:true}}});
   game.update(0,hero);
   const target=game.units.find(unit=>unit.id===spec.id);
   game.select(target);

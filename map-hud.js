@@ -89,6 +89,40 @@ export function mountPlayerHud(paintPortrait) {
   };
 }
 
+export function mountRageHud({preferences,activate,changed}) {
+  const byId=id=>document.getElementById(id);
+  const host=byId('hero-rage-hud'),meter=byId('hero-rage-meter'),status=byId('hero-rage-status');
+  const controls=byId('rage-controls'),burst=byId('rage-pulse'),automatic=byId('rage-auto-toggle'),setting=byId('auto-rage-setting');
+  function toggle(value){
+    preferences.setAutoRage(value);
+    automatic.setAttribute('aria-pressed',String(value));
+    setting.checked=value;
+    changed();
+  }
+  setting.checked=preferences.autoRage;
+  automatic.setAttribute('aria-pressed',String(preferences.autoRage));
+  setting.addEventListener('change',()=>toggle(setting.checked));
+  automatic.addEventListener('click',()=>toggle(!preferences.autoRage));
+  burst.addEventListener('click',activate);
+  let previous='';
+  return (rage,allowed=false)=>{
+    host.hidden=controls.hidden=!rage;
+    if(!rage)return;
+    const seconds=Math.ceil(rage.remaining/1000);
+    const key=[rage.value,seconds,rage.ready,allowed,rage.form?.name].join('/');
+    if(key===previous)return;
+    previous=key;
+    meter.value=rage.value;
+    host.toggleAttribute('data-full',rage.ready);
+    host.toggleAttribute('data-awake',Boolean(seconds));
+    burst.disabled=!rage.ready||!allowed;
+    burst.textContent=seconds?seconds+' 秒':'爆發';
+    burst.title=seconds?rage.form.name+' · '+seconds+' 秒':'施放狂暴變身';
+    const announcement=seconds?rage.form.name+' 已覺醒':rage.ready?'狂暴值已滿，可施放變身。':'';
+    if(status.textContent!==announcement)status.textContent=announcement;
+  };
+}
+
 export function startTaipeiClock(node) {
   const zone=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   const update=()=>{

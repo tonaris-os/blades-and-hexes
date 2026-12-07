@@ -75,12 +75,27 @@ const kits = {
   ],
 };
 
+export const battlePassiveDescriptions=Object.freeze({
+  samurai:[['嗜血刀意','普攻與主動技造成傷害時吸取 8%～15% 生命。'],['心眼反擊','受到近戰物理攻擊時有 18%～28% 機率格擋並必暴反擊。']],
+  ninja:[['影襲瞬殺','煙幕或潛形中攻擊，有 25%～40% 機率傳至背後造成 3.5 倍暴擊。可斬殺低於 45% HP 的一般怪。']],
+  taoist:[['雷符御靈','符籙有 25% 起跳機率引雷。殭屍命中替主人回魔並降低反噬。']],
+  berserker:[['浴血碎甲','每損失 10% HP，攻速與暴率各增加 5%。重擊有機率破甲。']],
+  greatsword:[['重鋒連斬','普攻有 25% 起跳機率追加一斬，對首領破韌效率增加 30%。']],
+  knight:[['聖盾反震','持盾時有 22% 起跳機率格擋物理攻擊，並反震及回血。']],
+  archer:[['疾風獵手','五格外暴傷增加 35%，暴擊後短暫提升攻速與移速。']],
+  hexer:[['蠱咒蔓延','每層異常提高 12% 持續傷害。受咒目標死亡時引爆並傳染詛咒。']],
+  alchemist:[['元素爆轟','命中異常目標有機率濺射。受到可能致命的攻擊時生成保命護盾。']],
+  mage:[['元素共鳴','交替冰、火、雷法術可追加元素打擊。耗魔時獲得魔力護盾。']],
+  priest:[['聖恩追擊','治療或增益有機率淨化及加盾，對不死與惡魔追加 25% 神聖傷害。']],
+});
+
 const catalog=Object.fromEntries(Object.entries(kits).map(([role,base])=>{
   const casts=[...base,...extraSkills[role]].map((item,index)=>Object.freeze({
     ...item,id:role+'-cast-'+(index+1),category:item.power>0?'attack':'support',
   }));
   const passive=passiveSkills[role].map((item,index)=>Object.freeze({
     ...item,id:role+'-passive-'+(index+1),category:'passive',
+    ...(battlePassiveDescriptions[role]?.[index]?{description:item.description+' '+battlePassiveDescriptions[role][index].join(' · ')}:{}),
   }));
   return [role,{casts:Object.freeze(casts),passive:Object.freeze(passive)}];
 }));
