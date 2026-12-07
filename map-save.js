@@ -142,22 +142,25 @@ function saveRecord(input, slot, now){
     if(entry?.rank)learnedSkills[skillId]={rank:entry.rank,practice:entry.practice};
   }
 
-  const storedLoadout=parse(read(hk))??source.hotbarSlots??null;
+  const storedLoadout=parse(read(hk))??{
+    active:'hunt',bars:{hunt:source.hotbarSlots},tactical:{hunt:source.manualTacticalSkill},
+  };
   const loadouts=createSkillLoadouts({getItem:()=>JSON.stringify(storedLoadout)},(_role,skillId)=>knowsSkill(id,skillId,training[skillId]));
   const active=loadouts.preset(role);
   const slotSkills=()=>loadouts.get(role).map(skill=>skill?.id??null);
   const hotbarSlots=slotSkills(), bars={[active]:hotbarSlots};
+  const manualTacticalSkill=loadouts.tactical(role)?.id??null,tactical={[active]:manualTacticalSkill};
   const other=active==='hunt'?'boss':'hunt';
   loadouts.setPreset(role,other);
-  bars[other]=slotSkills();
+  bars[other]=slotSkills();tactical[other]=loadouts.tactical(role)?.id??null;
 
   const tutorialStep=cleanTutorialStep(source.tutorialStep,source.tutorialSeen);
   const audioSettings=cleanAudioSettings(parse(read(audioSettingsKey))??source.audioSettings);
   const impactMode=cleanImpactMode(read(impactSettingsKey)??source.impactMode);
   const hunt=parse(read(huntKey))??record(source.autoCombatSettings);
   const settings=loadHuntPreferences({getItem:()=>JSON.stringify(hunt)});
-  const autoCombatSettings={range:settings.range,avoidMajorBosses:settings.avoidMajorBosses,autoEngageBosses:settings.autoEngageBosses,autoRage:settings.autoRage,potions:settings.potions,skills:skillsFor(role)
-    .map(skill=>skill.id).filter(skillId=>settings.enabled(skillId))};
+  const autoCombatSettings={range:settings.range,avoidMajorBosses:settings.avoidMajorBosses,autoEngageBosses:settings.autoEngageBosses,autoRage:settings.autoRage,potions:settings.potions,disabledSkills:skillsFor(role)
+    .map(skill=>skill.id).filter(skillId=>!settings.enabled(skillId))};
   const savedZoneId=source.currentZoneId??source.zoneId;
   const savedZone=getRegion(savedZoneId);
   const zone=savedZone??mainTown;
@@ -175,7 +178,7 @@ function saveRecord(input, slot, now){
     outlawRespawnPoint:canonicalOutlawPoint(source.outlawRespawnPoint??source.respawnPoint,getRegion),
     deathReport:source.currentHP===0?cleanDeathReport(source.deathReport):null,
     soulWeaknessUntil:weaknessUntil>now?Math.min(weaknessUntil,now+resurrectionSicknessMs):0,
-    learnedSkills,hotbarSlots,autoCombatSettings,audioSettings,impactMode,equippedItems,equipmentPresets:savedLoot.equipmentPresets,
+    learnedSkills,hotbarSlots,manualTacticalSkill,autoCombatSettings,audioSettings,impactMode,equippedItems,equipmentPresets:savedLoot.equipmentPresets,
     unlockedTomes:savedLoot.unlockedTomes,equippedTomeSlots:savedLoot.equippedTomeSlots,npcProgress:savedLoot.npcProgress,
     universalPassives:savedLoot.universalPassives,universalMercyUntil:savedLoot.universalMercyUntil,
     questState:savedLoot.questState,
@@ -190,7 +193,7 @@ function saveRecord(input, slot, now){
     revision:uint(source.revision),
     modules:{...modules,[activeHeroKey]:id,[nk]:characterName,[pk]:JSON.stringify(progress),
       [lootKey]:JSON.stringify(savedLoot),[audioSettingsKey]:JSON.stringify(audioSettings),[impactSettingsKey]:impactMode,
-      [hk]:JSON.stringify({active,bars}),[huntKey]:JSON.stringify(autoCombatSettings)},
+      [hk]:JSON.stringify({active,bars,tactical}),[huntKey]:JSON.stringify(autoCombatSettings)},
   };
 }
 

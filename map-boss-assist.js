@@ -2,6 +2,7 @@ import { monsterPulseStrike,strikeCovers } from './map-combat.js';
 import { immovableMonster } from './map-monster-tiers.js';
 import { canStep } from './map-path.js';
 import { skillConditions } from './map-skill-conditions.js';
+import { skillSlotCount } from './map-skill-loadout.js';
 
 export const bossAssistTarget=mob=>Boolean(mob?.hp&&!mob.ai?.returning&&!mob.trainingDummy&&immovableMonster(mob));
 export const bossNoticeRange=11;
@@ -86,13 +87,19 @@ export function bossDodgeRoute({layout,origin,start,now,speed,radius,windows,bos
   return escape;
 }
 
+export function bossInterruptTiming(skills,slot,skill,hero,boss,now){
+  const cast=boss?.cast;
+  if(!skill||cast?.bar!=='spell'||cast.hit||cast.cancelled||cast.hitAt<=now||
+    !skillConditions(skill).some(effect=>effect.type==='silence'))return null;
+  const timing=skills.assistTiming(slot,hero,boss,now);
+  return timing&&now+timing.contact+65<cast.hitAt?timing:null;
+}
+
 export function bossInterruptSlots(skills,loadout,enabled,hero,boss,now){
-  const cast=boss.cast;
-  if(cast?.bar!=='spell'||cast.hit||cast.cancelled||cast.hitAt<=now)return [];
-  return loadout.flatMap((skill,slot)=>{
-    if(!skill||!enabled(skill.id)||!skillConditions(skill).some(effect=>effect.type==='silence'))return [];
-    const timing=skills.assistTiming(slot,hero,boss,now);
-    return timing&&now+timing.contact+65<cast.hitAt?[{slot,contact:timing.contact}]:[];
+  return loadout.slice(0,skillSlotCount).flatMap((skill,slot)=>{
+    if(!skill||!enabled(skill.id))return [];
+    const timing=bossInterruptTiming(skills,slot,skill,hero,boss,now);
+    return timing?[{slot,contact:timing.contact}]:[];
   }).sort((a,b)=>a.contact-b.contact).map(option=>option.slot);
 }
 

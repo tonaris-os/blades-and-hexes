@@ -4,6 +4,7 @@ import { clampAim,groundTargetable } from './map-ground-target.js';
 import { skillTravelPoint } from './map-action-timeline-runner.js';
 import { skillsFor } from './map-hero-skills.js';
 import { scaleCast } from './map-skill-mastery.js';
+import { buffRefreshWindowMs,maintainedBuff } from './map-auto-combat.js';
 import { skillStrikeType } from './map-strike-effects.js';
 import { attackCritical, attackCritMultiplier, physicalHitChance, universalWeakness } from './map-basic-strike.js';
 import { isUnholyMonster,monsterFrostWeakness } from './map-monster-stats.js';
@@ -779,13 +780,17 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       const nearby=alliesInRange(hero,spec.partyRange);
       const canCleanse=afflictions.wouldCleanse(counter?.cleanse,time)||
         nearby.some(ally=>ally.skills?.afflictions?.wouldCleanse(counter?.cleanse,time));
+      const renewsBuff=maintainedBuff(spec);
+      const buffUntil=Math.max(buffs.get(spec.id)?.until??0,buffs.get(spec.id+'-swift-step')?.until??0);
+      if(renewsBuff&&spec.kind==='self'&&!canCleanse&&(!auto.fighting||buffUntil-time>buffRefreshWindowMs))
+        return {error:'增益仍有效或尚未交戰。'};
       if(spec.kind==='self'&&!canCleanse) {
         const hpRatio=Math.min(player.hp/player.maxHp,...nearby.map(ally=>ally.player.hp/ally.player.maxHp));
-        if((spec.heal||spec.renew)&&!spec.mana&&hpRatio>.70) return {error:'生命充足。'};
+        if(!renewsBuff&&(spec.heal||spec.renew)&&!spec.mana&&hpRatio>.70) return {error:'生命充足。'};
         if(spec.mana&&mp/maxMp()>.63&&(!spec.heal||hpRatio>.70)) return {error:'法力充足。'};
-        if(spec.buff&&(!auto.fighting||(buffs.get(spec.id)?.until??0)>time)) return {error:'增益仍有效或尚未交戰。'};
+        if(!renewsBuff&&spec.buff&&(!auto.fighting||(buffs.get(spec.id)?.until??0)>time)) return {error:'增益仍有效或尚未交戰。'};
         if(spec.summon&&(!auto.fighting||summons.filter(pet=>pet.hp&&pet.expires>time).length>=(role.id==='taoist'?2:1))) return {error:'召喚物仍在場或尚未交戰。'};
-        if(spec.retreat&&(!auto.fighting||hpRatio>.40)) return {error:'暫無撤退需要。'};
+        if(!renewsBuff&&spec.retreat&&(!auto.fighting||hpRatio>.40)) return {error:'暫無撤退需要。'};
       }
     }
     const selected=selectedAt();

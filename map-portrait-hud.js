@@ -178,6 +178,8 @@ export function mountPortraitHud(game,{useSupply,modeChanged,paintSkill,changed}
     collapse.textContent=closed?'‹':'›';
     collapse.setAttribute('aria-expanded',String(!closed));
     collapse.setAttribute('aria-label',closed?'展開技能格':'收合技能格');
+    const tactical=byId('manual-tactical-slot');
+    if(tactical)tactical.hidden=closed;
     page.hidden=closed;
     changed();
   }
@@ -200,7 +202,7 @@ export function mountPortraitHud(game,{useSupply,modeChanged,paintSkill,changed}
   deck.addEventListener('pointerdown',event=>{
     if(!media.matches||event.button!==0||gesture)return;
     suppressClick=false;
-    if(event.target.closest('[data-skill-slot]:enabled'))return;
+    if(event.target.closest('[data-skill-slot]:enabled,[data-tactical-skill]'))return;
     const pressed=event.target.closest('button');
     const start={id:event.pointerId,x:event.clientX,y:event.clientY};
     gesture=start;

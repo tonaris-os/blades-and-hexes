@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { bossAssistTarget,bossBurstScore,bossDangerWindows,bossDodgeRoute,bossInterruptSlots,nextBossHitDamage,threatenedOnRoute } from './map-boss-assist.js';
+import { bossAssistTarget,bossBurstScore,bossDangerWindows,bossDodgeRoute,bossInterruptSlots,bossInterruptTiming,nextBossHitDamage,threatenedOnRoute } from './map-boss-assist.js';
 import { autoRotation,loadHuntPreferences } from './map-auto-combat.js';
 import { balanceArena,makeSandboxBuild } from './map-balance-sandbox.js';
 import { createCombat,monsterMoves,strikeCovers } from './map-combat.js';
@@ -78,6 +78,9 @@ interrupt.hitAt=time+1700;interrupt.ends=time+2400;
 game.player.attackLockedUntil=time+900;
 assert.deepEqual(bossInterruptSlots(game.skills,loadout,id=>id!==loadout[1].id,hero,boss,time+45),[]);
 assert.deepEqual(bossInterruptSlots(game.skills,loadout,()=>true,hero,boss,time+45),[1]);
+const tacticalBar=Array(7).fill(null).concat(loadout[1]);
+assert.deepEqual(bossInterruptSlots(game.skills,tacticalBar,()=>true,hero,boss,time+45),[]);
+assert.ok(bossInterruptTiming(game.skills,1,loadout[1],hero,boss,time+45));
 assert.ok(game.castSkill(0,hero,time+45,{permit,fighting:true,interrupt}).error);
 const counter=game.castSkill(1,hero,time+45,{permit,fighting:true,interrupt});
 assert.equal(counter.spec.id,loadout[1].id);

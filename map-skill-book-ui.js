@@ -1,7 +1,7 @@
 import { academyOnly,academyGate,academyAdvanced,passivesFor,skillsFor } from './map-hero-skills.js';
 import { describeCondition, skillBacklash, skillConditions, skillLuckyCondition } from './map-skill-conditions.js';
 import { counterDescription, counterFor } from './map-hero-afflictions.js';
-import { loadoutPresets } from './map-skill-loadout.js';
+import { loadoutPresets,tacticalSkillIndex } from './map-skill-loadout.js';
 import { paintIcon } from './map-skill-ui.js';
 import { manualList,paintManualBook } from './map-skill-manuals.js';
 import { mountSkillPreview } from './map-skill-preview.js';
@@ -29,6 +29,8 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
   const dialog=byId('hero-skill-book'),title=byId('skill-book-title');
   const slots=byId('skill-book-slots'),list=byId('skill-book-list'),tabs=byId('skill-book-tabs');
   const feedback=byId('skill-book-feedback'), presets=byId('skill-presets');
+  const tacticalControls=make('div');tacticalControls.className='skill-book-tactical';
+  slots.after(tacticalControls);
   for(const [id,name] of Object.entries(loadoutPresets)){
     const control=make('button',name);control.type='button';control.dataset.preset=id;presets.append(control);
   }
@@ -84,13 +86,15 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
       }
       const profile=profileFor(role), {windup,recovery}=actionTiming(item,castMotionOf(role,item),profile);
       text.append(make('small',skillManaCost(item,profile)+' MP　冷卻 '+(item.cooldown/1000)+' 秒　前搖 '+(windup/1000)+' 秒　收勢 '+(recovery/1000)+' 秒'));
-      const index=bar.indexOf(item);
-      const button=make('button',index>=0?'第 '+(index+1)+' 格':'裝到第 '+(slot+1)+' 格');
+      const index=bar.indexOf(item),manual=loadouts.tactical(role)===item;
+      const label=slot===tacticalSkillIndex?(manual?'手動格已配置':'裝到手動格'):
+        index>=0?'第 '+(index+1)+' 格':'裝到第 '+(slot+1)+' 格';
+      const button=make('button',label);
       button.type='button';button.dataset.assignSkill=item.id;
       button.draggable=Boolean(progress.rank);
       button.addEventListener('dragstart',event=>event.dataTransfer.setData('text/plain',item.id));
       button.setAttribute('aria-label','裝備 '+item.name);
-      button.disabled=!progress.rank||index===slot;
+      button.disabled=!progress.rank||(slot===tacticalSkillIndex?manual:index===slot);
       const demo=make('button','試招');
       demo.type='button';demo.dataset.previewSkill=item.id;
       demo.setAttribute('aria-label','試招 '+item.name);
@@ -115,6 +119,8 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
     title.textContent=role.name+'技能冊';
     for(const control of presets.querySelectorAll('button'))
       control.setAttribute('aria-pressed',String(control.dataset.preset===loadouts.preset(role)));
+    tacticalControls.hidden=category==='passive';
+    if(!tacticalControls.hidden)showTacticalControls(role);
     slots.toggleAttribute('data-universal-slots',category==='passive');
     slots.setAttribute('aria-label',category==='passive'?'四格通用被動':'七個快捷格');
     if(category==='passive'){
@@ -150,11 +156,28 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
       passivesFor(role).length+' 職業被動'+(bookPassives.length?' · '+bookPassives.length+' 素質心法':'');
   }
 
-  function open(skillId){
+  function showTacticalControls(role){
+    const chosen=loadouts.tactical(role);
+    const pick=make('button',chosen?'手動戰術格 · '+chosen.name:'配置手動戰術格');
+    pick.type='button';pick.dataset.configureTactical='';
+    pick.setAttribute('aria-pressed',String(slot===tacticalSkillIndex));
+    tacticalControls.replaceChildren(pick);
+    if(chosen){
+      const clear=make('button','卸下');clear.type='button';clear.dataset.clearTactical='';
+      clear.setAttribute('aria-label','卸下手動戰術技能');tacticalControls.append(clear);
+    }else{
+      const known=skillsFor(role).filter(skill=>loot.knowsSkill(role.id,skill.id));
+      const suggested=known.find(skill=>skillConditions(skill).some(effect=>effect.type==='silence'))??
+        known.find(skill=>skill.heal||skill.buff?.type==='guard')??known.find(skill=>skill.execute)??known.find(skill=>skill.power);
+      tacticalControls.append(make('small',suggested?'推薦 '+suggested.name+' · 僅手動施放':'可配置已習得的打斷、保命或爆發技能'));
+    }
+  }
+  function open(skillId,{tactical=false}={}){
     beforeOpen();
     const role=current(),skill=skillId&&skillsFor(role).find(entry=>entry.id===skillId);
     const empty=loadouts.get(role).findIndex(entry=>!entry);
-    slot=skill&&empty>=0?empty:0;category=skill?.category??'attack';feedback.textContent='';
+    slot=tactical?tacticalSkillIndex:skill&&empty>=0?empty:0;
+    category=skill?.category??(tactical?loadouts.tactical(role)?.category:null)??'attack';feedback.textContent='';
     show();
     if(!dialog.open)dialog.showModal();
     if(skill)list.querySelector('[data-skill-id="'+skill.id+'"]')?.scrollIntoView({block:'nearest'});
@@ -162,8 +185,10 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
   byId('hero-skill-open').addEventListener('click',()=>open());
   function assign(id){
     const role=current();
-    if(loadouts.set(role,slot,id)){
-      feedback.textContent='快捷格 '+(slot+1)+' 已換成 '+loadouts.get(role)[slot].name+'。';
+    const manual=slot===tacticalSkillIndex;
+    if(manual?loadouts.setTactical(role,id):loadouts.set(role,slot,id)){
+      const skill=manual?loadouts.tactical(role):loadouts.get(role)[slot];
+      feedback.textContent=(manual?'手動戰術格':'快捷格 '+(slot+1))+' 已換成 '+skill.name+'。';
       refresh();
     }
   }
@@ -194,6 +219,11 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
       if(loadouts.setPreset(current(),button.dataset.preset)){
         feedback.textContent='已切換至 '+loadoutPresets[button.dataset.preset]+'。';refresh();
       }
+    }else if(button.hasAttribute('data-configure-tactical')){
+      slot=tacticalSkillIndex;feedback.textContent='選擇要保留手動施放的技能。';
+    }else if(button.hasAttribute('data-clear-tactical')){
+      if(loadouts.setTactical(current(),null))refresh();
+      feedback.textContent='已卸下手動戰術技能。';
     }else if(button.dataset.configureSlot!==undefined){
       slot=Number(button.dataset.configureSlot)-1;
       if(category==='passive')category='attack';

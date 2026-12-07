@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createSkillLoadouts } from './map-skill-loadout.js';
+import { createSkillLoadouts,tacticalSkillIndex } from './map-skill-loadout.js';
 import { getHeroRole } from './map-hero-roles.js';
 import { skillsFor } from './map-hero-skills.js';
 import { createHeroSkills } from './map-hero-skill-combat.js';
@@ -8,7 +8,7 @@ import { createLootStore } from './map-loot.js';
 import { getRegion } from './map-world.js';
 import { createLayout } from './map-layout.js';
 import { createMonsterPopulation } from './map-monsters.js';
-import { AutoPotionManager,autoRotation,huntRadius,loadHuntPreferences } from './map-auto-combat.js';
+import { AutoPotionManager,autoRotation,combatAutoSlots,huntRadius,loadHuntPreferences } from './map-auto-combat.js';
 import { joystickVector } from './map-hero-joystick.js';
 import { clampAim } from './map-ground-target.js';
 import { deckGesture,portraitBattleZoom,portraitBattleText } from './map-portrait-hud.js';
@@ -40,6 +40,20 @@ const restored=createSkillLoadouts(storage);
 restored.setPreset(mage,'boss');
 assert.equal(restored.get(mage)[0].name,'星象結界・奧術護盾');
 assert.equal(restored.preset(knight),'hunt');
+const manual=restored.get(mage)[1];
+assert.ok(restored.setTactical(mage,manual.id));
+assert.ok(!restored.get(mage).includes(manual));
+assert.equal(restored.combatBar(mage)[tacticalSkillIndex],manual);
+const loadedTactical=createSkillLoadouts(storage);
+assert.equal(loadedTactical.tactical(mage),manual);
+loadedTactical.setPreset(mage,'hunt');
+assert.equal(loadedTactical.tactical(mage),null);
+assert.ok(loadedTactical.get(mage).includes(manual));
+const legacyAuto=new Map([['xuanchao-hunting-v1',JSON.stringify({skills:[]})]]);
+const legacyStore={getItem:key=>legacyAuto.get(key),setItem:(key,value)=>legacyAuto.set(key,value)};
+assert.equal(loadHuntPreferences(legacyStore).enabled(manual.id),true);
+assert.equal(loadHuntPreferences(legacyStore).toggleSkill(manual.id),false);
+assert.equal(loadHuntPreferences(legacyStore).enabled(manual.id),false);
 
 const auto={enabled:()=>true,hp:.2,mp:.1,fighting:true,castingLocked:false,restrained:false,
   canCleanse:()=>false,activeBuff:()=>false,liveSummons:1,marked:false,role:'mage'};
@@ -53,6 +67,30 @@ assert.deepEqual(autoRotation(taoBar,{...auto,role:'taoist',liveSummons:2}),[1])
 const hexBar=['血祭引爆・萬咒噬魂','南洋降頭・白骨死印'].map(name=>byName(hexer,name));
 assert.deepEqual(autoRotation(hexBar,{...auto,role:'hexer'}),[1]);
 assert.deepEqual(autoRotation(hexBar,{...auto,role:'hexer',marked:true}),[0,1]);
+assert.deepEqual(autoRotation(Array(7).fill(null).concat(mageBar[0]),auto),[]);
+
+{
+  const guard=mageBar[1], attack=mageBar[0], loadout=[attack,guard];
+  const at={x:2,y:2}, target={x:3,y:3,hp:900,attrs:{hp:900,armor:0}};
+  const player={hp:100,maxHp:100,level:10,profile:{maxMp:180}};
+  const skills=createHeroSkills({player,roleAt:()=>mage,selectedAt:()=>target,unitsAt:()=>[target],
+    positionAt:unit=>unit,safe:()=>false,clear:()=>true,hurt(){},notify(){},loadoutAt:()=>loadout,
+    sandboxRules:{noCooldown:true}});
+  const rotation=(atTime,enabled,options)=>combatAutoSlots({player,skills},loadout,mage,atTime,target,true,enabled,options);
+  assert.equal(rotation(0)[0],1);
+  const first=skills.cast(1,at,0,{fighting:true});
+  assert.ok(first.spec);
+  skills.update(first.spec.windup,at);
+  const until=skills.boons(first.spec.windup).find(entry=>entry.id===guard.id).until;
+  const refreshAt=until-1000;
+  assert.ok(!rotation(refreshAt-1).includes(1));
+  assert.equal(rotation(refreshAt,undefined,{bossFight:true,burstScore:()=>20})[0],1);
+  assert.ok(!rotation(refreshAt,id=>id!==guard.id).includes(1));
+  assert.ok(skills.cast(1,at,refreshAt-1,{fighting:true}).error);
+  assert.ok(skills.cast(1,at,refreshAt,{fighting:true}).spec);
+  skills.update(refreshAt+first.spec.windup,at);
+  assert.ok(skills.boons(refreshAt+first.spec.windup).find(entry=>entry.id===guard.id).until>until);
+}
 
 {
   const player={hp:80,maxHp:100,level:1}, events=[];
@@ -159,8 +197,7 @@ if(process.argv.includes('--mobile')){
     const spell=page.locator('[data-skill-slot="1"]'), lock=page.locator('[data-auto-slot="1"]');
     assert.equal(await page.locator('[data-skill-slot]').count(),7);
     await page.waitForFunction(()=>document.querySelector('#combat-mp-potion-count').textContent==='×2');
-    await lock.tap();
-    await page.waitForFunction(()=>document.querySelector('[data-auto-slot="1"]').getAttribute('aria-pressed')==='true',null,{timeout:5000});
+    assert.equal(await lock.getAttribute('aria-pressed'),'true');
     await page.locator('#combat-target-switch').tap();
     await page.waitForFunction(()=>window.combatStrokes.target);
     const client=await page.context().newCDPSession(page);
@@ -211,6 +248,55 @@ if(process.argv.includes('--mobile')){
     await fallback.close();
     assert.deepEqual(errors,[]);
     console.log('Mobile browser: 7 slots, auto toggles, target lock, 200 ms touch aim, valid and cancelled casts, MP potion consumption, and safety return channel compatible with attack interruption.');
+  }finally{await browser.close();}
+}
+
+if(process.argv.includes('--production-auto')){
+  const {productionBrowser}=await import('./qa-production-browser.mjs');
+  const {browser,page,assets,origin,errors}=await productionBrowser({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  try{
+    await page.goto(origin);
+    await page.evaluate(async assets=>{
+      const {SaveManager}=await import(assets+'map-save.js');
+      const {getRegion}=await import(assets+'map-world.js');
+      const {createLayout}=await import(assets+'map-layout.js');
+      const {createMonsterPopulation}=await import(assets+'map-monsters.js');
+      const {traceWalkable}=await import(assets+'map-path.js');
+      const zone=getRegion('core-bamboo'),layout=createLayout(zone);
+      const pop=createMonsterPopulation(zone,layout);
+      let point;
+      for(const monster of pop.entry){
+        if(monster.rank!=='normal')continue;
+        point=[[2,0],[-2,0],[0,2],[0,-2]].map(([dx,dy])=>({x:monster.x+dx,y:monster.y+dy}))
+          .find(p=>!layout.getCell(p.x,p.y).blocked&&!layout.isSafeArea(p.x,p.y)&&traceWalkable(layout,p,monster));
+        if(point)break;
+      }
+      if(!point)throw Error('Missing walkable encounter for AUTO acceptance.');
+      const saves=new SaveManager(localStorage);
+      saves.create(1,'knight','戰術驗收');
+      const session=saves.open(1);
+      session.bind(()=>({currentZoneId:zone.id,gridX:point.x,gridY:point.y}));
+      session.storage.setItem('xuanchao-hunting-v1',JSON.stringify({range:'small',skills:[]}));
+      session.dismissTutorial();
+    },assets);
+    await page.goto(origin+'/play/tactical#play-1');
+    const ranged=page.locator('[data-skill-slot="1"]'), tactical=page.locator('[data-tactical-skill]');
+    await page.getByRole('button',{name:'配置手動戰術格',exact:true}).tap();
+    const book=page.locator('#hero-skill-book');
+    await book.locator('[data-skill-category=support]').tap();
+    await book.locator('[data-assign-skill=knight-cast-2]').tap();
+    await book.getByRole('button',{name:'關閉技能冊'}).tap();
+    await page.locator('[data-tactical-skill][data-skill-id=knight-cast-2]').waitFor();
+    assert.equal(await ranged.getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('#hero-skill-bar [data-skill-id=knight-cast-2]').count(),0);
+    await page.locator('#combat-auto').tap();
+    await page.waitForFunction(()=>Number(document.querySelector('[data-skill-slot="1"] .skill-time')?.textContent)>0);
+    assert.equal(await tactical.locator('.skill-time').textContent(),'');
+    await page.locator('#combat-auto').tap();
+    await page.locator('[data-tactical-skill][data-ready=true]').tap();
+    await page.waitForFunction(()=>Number(document.querySelector('[data-tactical-skill] .skill-time')?.textContent)>0);
+    assert.deepEqual(errors,[]);
+    console.log('Production AUTO cast an enabled skill with no opt-in and left the tactical guard unused until a player tap.');
   }finally{await browser.close();}
 }
 

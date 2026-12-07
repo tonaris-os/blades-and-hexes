@@ -55,7 +55,7 @@ import { mountBalanceConsole } from './map-balance-console.js';
 import { autoBossRetreatHpRatio,AutoPotionManager,combatAutoSlots,questApproaches,questArrivalRadius } from './map-auto-combat.js';
 import { mountPowerIdle,powerIdleFrameMs } from './map-power-idle.js';
 import { bossAssistTarget,bossBurstScore,bossConfirmRange,bossDangerWindows,bossDodgeRoute,bossInterruptSlots,
-  bossNoticeRange,nextBossHitDamage,threatenedOnRoute } from './map-boss-assist.js';
+  bossNoticeRange,bossInterruptTiming,nextBossHitDamage,threatenedOnRoute } from './map-boss-assist.js';
 import { heroBodyRadius } from './map-combat-mechanics.js';
 import { monsterArenaRadius } from './map-monster-ai.js';
 import { clampAim,groundTargetable,paintGroundTarget,paintTargetLock } from './map-ground-target.js';
@@ -68,7 +68,7 @@ import { loadRageArt,paintRageGround,paintRageAdornment,paintRageEvents } from '
 import { huntRanges, huntRadius, loadHuntPreferences } from './map-hunt-settings.js';
 import { loadPixelBattle, paintPixelBasic, paintPixelHits } from './map-pixel-battle.js';
 import { paintPhysicalGround, paintPhysicalHits, paintPhysicalSwing } from './map-strike-effects.js';
-import { createSkillLoadouts } from './map-skill-loadout.js';
+import { createSkillLoadouts,tacticalSkillIndex } from './map-skill-loadout.js';
 import { mountSkillBook } from './map-skill-book-ui.js';
 import { mountSkillBar,paintIcon } from './map-skill-ui.js';
 import { mountPortraitHud,mountTargetBar,portraitBattleZoom,portraitBattleText } from './map-portrait-hud.js';
@@ -497,7 +497,7 @@ const portraitHud=mountPortraitHud(scene.closest('.game'),{useSupply:usePortrait
   modeChanged(){if(region){combatPanelKey='';updateCameraScale();requestFrame();}}});
 const syncSkillBar=mountSkillBar(slot=>castSkill(slot),toggleAutoSkill,{
   start:startGroundAim,move:moveGroundAim,end:releaseGroundAim,cancel:clearGroundAim,
-},portraitHud);
+},portraitHud,()=>skillBook.open(null,{tactical:true}));
 let portraitWorker = null;
 const held = new Set();
 const joystick=mountHeroJoystick(byId('hero-joystick'),{surface:scene,changed:requestFrame,start(){
@@ -1015,7 +1015,7 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   capitalOverview.textContent = '城防全景';
   updateCameraScale();
   const entering=performance.now(), profile=progression.profile(heroRole);
-  combat=next.kind==='settlement'?null:createCombat(region,layout,entering,sandbox?null:bossRegistry,loot,heroRole,progression,skillLoadouts.get,
+  combat=next.kind==='settlement'?null:createCombat(region,layout,entering,sandbox?null:bossRegistry,loot,heroRole,progression,skillLoadouts.combatBar,
     {strainByRole,zoneManager,rage:rageGauge,autoRage:()=>rageAllowed(displayedPlayer(performance.now()))&&huntPreferences.autoRage,impactMode:powerIdle.active?'off':impactSettings.value,participantId:loot.tradeOwner??'local-player',onBossRespawn:mob=>{
       if(mob.coreSlot)announceBoss(mob.coreSlot);
       else showBossAnnouncement(mob.name+' 已在 '+next.name+' 重生',mob.tier===MonsterTier.WORLD_BOSS);
@@ -2095,7 +2095,7 @@ function guideObjective(state){
   const {used,limit}=loot.bagSlots,load=loot.load;
   if(Math.ceil(limit*.88)<=used||load.used>load.limit*.75)
     return {id:region===mainTown?'bag':'supplies',text:'背包即將滿載，點此整理或擴充'};
-  if(state.book&&state.book!=='done'&&!skillLoadouts.get(heroRole).some(skill=>skill?.id===state.book)){
+  if(state.book&&state.book!=='done'&&!skillLoadouts.combatBar(heroRole).some(skill=>skill?.id===state.book)){
     if(loot.knowsSkill(heroRole.id,state.book))return {id:'equip',text:'把學會的新招裝到快捷格'};
     if(loot.bookCount(state.book))return {id:'learn',text:'打開技能冊，學習剛買到的新招'};
   }
@@ -2740,7 +2740,7 @@ function refreshCombatPanel(now) {
     { rank: '世界首領', trail: combat.worldTarget, seconds: combat.worldSeconds, engaged: combat.worldEngaged,
       option: worldOption, status: worldStatus },
   ];
-  const loadout=skillLoadouts.get(heroRole), locked=combat.skills.casting||now<(combat.skills.motion?.lock??0);
+  const loadout=skillLoadouts.combatBar(heroRole), locked=combat.skills.casting||now<(combat.skills.motion?.lock??0);
   const staggerLocked=now<hero.staggerUntil;
   const attackLocked=now<(hero.attackLockedUntil??0);
   const boons=combat.skills.boons(now).map(entry=>entry.name);
@@ -2760,13 +2760,15 @@ function refreshCombatPanel(now) {
     const counter=counterFor(skill), restrained=!afflictions.can('skill',now);
     const emergency=counter?.emergency&&afflictions.wouldCleanse('control',now);
     const lowMp=!combat.skills.canPayMana(spec.mp);
-    return {seconds,fraction,rank,lowMp,mp:spec.mp,auto:huntPreferences.enabled(skill.id),disabled:overloaded||!hero.hp||!emergency&&(restrained||locked||attackLocked)||seconds>0||needsPet||lowMp||
+    const manual=slot===tacticalSkillIndex;
+    const interrupt=manual&&bossAssistTarget(target)&&bossInterruptTiming(combat.skills,slot,spec,at,target,now);
+    return {seconds,fraction,rank,lowMp,mp:spec.mp,auto:!manual&&huntPreferences.enabled(skill.id),disabled:overloaded||!hero.hp||!emergency&&!interrupt&&(restrained||locked||attackLocked)||seconds>0||needsPet||lowMp||
       (inSafety&&(skill.kind!=='self'||skill.summon||skill.retreat))};
   });
   const labels=target?combat.skills.labels(target,now):[];
   syncSkillBar(loadout,readiness);
   syncQuickPotions(now);
-  syncPortraitSupplies(loadout,readiness,now);
+  syncPortraitSupplies(loadout.slice(0,tacticalSkillIndex),readiness,now);
   const key = [heroRole.id, hero.hp, hero.resting, hero.potions, hero.profile.xp, hero.profile.remaining, overloaded, Boolean(manualFoe), target?.id, target?.hp, target?.phase, combat.status, inSafety,locked,staggerLocked,
     combat.skills.mp,combat.skills.summons.length,...playerStates,...boons,...labels,...loadout.map(item=>item?.id),
     ...readiness.flatMap(item=>item?[item.seconds,item.disabled,item.rank,item.auto]:[]),
@@ -3082,10 +3084,14 @@ function retreatFromHunt(reason){
 
 
 function castSkill(slot,auto,now=performance.now(),aimPoint){
-  if(!combat||carriage.onBoard||regionTransit||returnChannel.channel||document.querySelector('dialog[open]')||atlas.dataset.open==='true')return false;
+  if(!combat||carriage.onBoard||regionTransit||returnChannel.channel||document.querySelector('dialog[open]')||atlas.dataset.open==='true'||
+    auto&&slot===tacticalSkillIndex)return false;
   const at=displayedPlayer(now),spec=combat.skills.specAt(slot);
   if(!auto&&!aimPoint&&spec?.kind!=='self'&&!combat.selected)combat.select(visibleTargets(at,now)[0]??null);
-  const result=combat.castSkill(slot,at,now,auto,aimPoint);
+  const enemy=combat.selected;
+  const interrupt=slot===tacticalSkillIndex&&!aimPoint&&spec&&bossAssistTarget(enemy)&&bossInterruptTiming(combat.skills,slot,spec,at,enemy,now);
+  const options=interrupt?{permit:unit=>unit===enemy,fighting:true,interrupt:enemy.cast}:auto;
+  const result=combat.castSkill(slot,at,now,options,aimPoint);
   if(!result.error){
     const {origin,target}=result;
     heroFacing=heroHeadingOf(target.x-origin.x,target.y-origin.y,heroFacing);
@@ -3190,7 +3196,7 @@ function toggleAutoSkill(slot) {
   const running=huntPreferences.toggleSkill(skill.id);
   setStatus(skill.name+(running?' · 自動施放開啟':' · 自動施放關閉'));
   combatPanelKey='';
-  requestFrame();
+  flushCharacter();requestFrame();
 }
 
 function bossDetourAllows(origin,x,y){
@@ -4025,7 +4031,7 @@ addEventListener('keydown', event => {
     event.preventDefault();openVillageShortcut();return;
   }
   if ((key===' '&&event.target.closest('button'))||(key==='shift'&&event.target.closest('#hero-skill-bar'))) return;
-  if(combat && /^[1-7]$/.test(key) && !event.repeat) {
+  if(combat && /^[1-8]$/.test(key) && !event.repeat) {
     event.preventDefault();castSkill(Number(key)-1);return;
   }
   if (combat && [' ', 'shift', 'r'].includes(key)) {

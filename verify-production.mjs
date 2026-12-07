@@ -44,17 +44,18 @@ async function portraitDimensions(page){
       return {x,y,width,height};
     };
     return {viewport:innerWidth,hero:measure('.hero-hud'),map:measure('.location'),
-      deck:measure('#combat-deck'),footer:measure('.game-shortcuts'),xp:measure('#combat-xp-bar'),
+      deck:measure('#combat-deck'),tactical:measure('[data-tactical-skill]'),footer:measure('.game-shortcuts'),xp:measure('#combat-xp-bar'),
       cells:[...document.querySelectorAll('#hero-skill-bar [data-skill-slot], #combat-attack')]
         .map(button=>[button.offsetWidth,button.offsetHeight]),
       supply:['#combat-potion','#combat-mp-potion','#combat-auto','#power-idle-open'].map(measure)};
   });
-  const {viewport,hero,map,deck,footer,xp,cells,supply}=dimensions;
+  const {viewport,hero,map,deck,tactical,footer,xp,cells,supply}=dimensions;
   assert.equal(hero.height,68);
   assert.equal(map.height,68);
   assert.ok(hero.x+hero.width<=map.x);
   assert.deepEqual([deck.width,deck.height,viewport-deck.x-deck.width],[85,169,6]);
   assert.deepEqual(cells,Array.from({length:8},()=>[42,42]));
+  assert.deepEqual([tactical.width,tactical.height,deck.y-tactical.y-tactical.height,deck.x+deck.width-tactical.x-tactical.width],[42,42,6,0]);
   assert.equal(footer.height,38);
   assert.equal(xp.height,4);
   assert.ok(supply.every(({y,width,height})=>y===supply[0].y&&width===36&&height===36));
@@ -443,7 +444,6 @@ try{
   assert.ok(await portrait.locator('#combat-target-details').isHidden());
 
   const skill=portrait.locator('[data-skill-slot="1"]'), start=await center('[data-skill-slot="1"]');
-  await gesture(start,{x:start.x,y:start.y-32});
   await portrait.locator('[data-skill-slot="1"][aria-pressed=true]').waitFor();
   await gesture(start,null,620);
   await portrait.locator('[data-skill-slot="1"][aria-pressed=false]').waitFor();
@@ -458,6 +458,7 @@ try{
   await gesture(start,{x:start.x-36,y:start.y});
   await portrait.locator('#combat-deck[data-page=supplies]').waitFor();
   assert.equal(await portrait.locator('[data-combat-supply]:visible').count(),8);
+  assert.ok(await portrait.locator('[data-tactical-skill]').isVisible());
   await portrait.locator('[data-combat-supply=buff]').getByText('鐵壁盾陣・龜甲防禦',{exact:true}).waitFor();
   const pot=await center('[data-combat-supply=hp]');
   await gesture({x:pot.x-12,y:pot.y},{x:pot.x+26,y:pot.y});
@@ -465,6 +466,7 @@ try{
   await portrait.locator('#combat-deck-collapse').tap();
   await portrait.locator('#combat-deck-collapse[aria-expanded=false]').waitFor();
   await portrait.locator('#combat-deck[data-collapsed]').waitFor({state:'hidden'});
+  assert.ok(await portrait.locator('[data-tactical-skill]').isHidden());
   await portrait.locator('#combat-deck-collapse').tap();
   await portrait.locator('#combat-deck:not([data-collapsed])').waitFor();
   const rageToggle=portrait.locator('#rage-auto-toggle');
