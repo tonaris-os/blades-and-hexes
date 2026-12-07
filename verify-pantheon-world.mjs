@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { regions,mainTown,getRegion,explorationMaps } from './map-world.js';
+import { regions,mainTown,getRegion,explorationMaps,mapDanger,recommendedGrindingSpots } from './map-world.js';
 import { capitalSpawn,worldMapId,worldBlocks,worldStationIds,worldBossMapId } from './map-world-regions.js';
 import { ZoneSpawnRegistry,pantheonWorldBosses,bossMapIds } from './map-zone-spawn-registry.js';
 import { MonsterTier,MonsterTierConfig,WorldBossContributions } from './map-monster-tiers.js';
 import { createLayout } from './map-layout.js';
 import { createMonsterPopulation } from './map-monsters.js';
-import { routeThroughPortals,ZoneManager } from './map-zone-manager.js';
+import { routeThroughPortals,ZoneManager,zoneCombatPower } from './map-zone-manager.js';
 import { planCarriageRoute } from './map-carriage-system.js';
 import { findPath } from './map-path.js';
 import { createBossRegistry,placeWorldBoss } from './map-bosses.js';
@@ -41,6 +41,19 @@ for(const block of worldBlocks){
   assert.equal(maps.at(-1).core.levels[1],block.max);
 }
 const service=new ZoneManager(storage);
+assert.equal(service.toggleFavorite(worldMapId(12)),true);
+assert.equal(service.toggleFavorite('removed-map'),false);
+assert.deepEqual([...new ZoneManager(storage).favorites],[worldMapId(12)]);
+assert.equal(service.toggleFavorite(worldMapId(12)),false);
+const starter=getRegion(worldMapId(1)),cp=zoneCombatPower(starter).field;
+assert.equal(mapDanger(mainTown,{level:1,power:0}),'safe');
+assert.equal(mapDanger(starter,{level:1,power:cp},cp),'suitable');
+assert.equal(mapDanger(starter,{level:1,power:cp*.8},cp),'challenge');
+assert.equal(mapDanger(getRegion(worldMapId(180)),{level:60,power:1e6},1),'danger');
+const recommendations=recommendedGrindingSpots({level:1,power:cp,blocks:new Set(['east']),current:mainTown,
+  powerFor:map=>zoneCombatPower(map).field,experienceFor:()=>1});
+assert.equal(recommendations.length,2);
+assert.ok(recommendations.every(map=>map.block==='east'&&map.core.levels[0]<=3));
 const {rollForgingMaterials}=await import('./map-loot-table-registry.js');
 for(const map of explorationMaps){
   const layout=layoutAt(map),spec=ZoneSpawnRegistry[map.id];

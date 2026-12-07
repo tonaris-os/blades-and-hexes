@@ -84,7 +84,7 @@ export function monsterPulseStrike(cast,index){
 const lineClear=traceWalkable;
 
 export function createCombat(region, layout, now = 0, registry = null, loot = null, heroRole = defaultCombatRole,
-  progression=createHeroProgression(),loadoutFor=null,{random=()=>Math.random(),strainByRole=new Map(),alliesAt=()=>[],ancientField,zoneManager=null,initialHp,initialMp,onLevel=()=>{},onDeath=()=>{},onBossRespawn=()=>{},onWorldSettlement=()=>{},participantId='local-player',sandbox=null,impactMode,rage=new RageGauge(),autoRage=()=>true}={}) {
+  progression=createHeroProgression(),loadoutFor=null,{random=()=>Math.random(),strainByRole=new Map(),alliesAt=()=>[],ancientField,zoneManager=null,allowHostileTarget=()=>true,initialHp,initialMp,onLevel=()=>{},onDeath=()=>{},onBossRespawn=()=>{},onWorldSettlement=()=>{},participantId='local-player',sandbox=null,impactMode,rage=new RageGauge(),autoRage=()=>true}={}) {
   const population=sandbox?{entry:sandbox.targets??[],targets:[],chunk:()=>[]}:createMonsterPopulation(region,layout);
   const telemetry=sandbox?.telemetry;
   let role = heroRole;
@@ -250,6 +250,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   }
 
   function skillThreat(kind,target,time,amount){
+    if(kind!=='heal'&&!allowHostileTarget(target))return;
     if(kind==='taunt'){
       if(target.ai.returning)return;
       const fresh=target.ai.taunt(playerId,time);
@@ -302,7 +303,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   }
 
   function talentTarget(mob,time,origin){
-    if(!mob.hp||mob.ai.returning)return false;
+    if(!mob.hp||mob.ai.returning||!allowHostileTarget(mob))return false;
     const target=positionAt(mob,time);
     return !safe(target)&&!safe(origin)&&lineClear(layout,origin,target);
   }
@@ -336,7 +337,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   }
 
   const skills = createHeroSkills({player, roleAt:()=>role, selectedAt:()=>selected, unitsAt:()=>active,
-    positionAt,safe,clear:(a,b)=>lineClear(layout,a,b),hurt,notify,random,initialMp,talents,
+    positionAt,safe,clear:(a,b)=>lineClear(layout,a,b),canTarget:allowHostileTarget,hurt,notify,random,initialMp,talents,
     onHeavy:(mob,time,actionStart)=>feedback.promote(mob,time,actionStart),
     onRelease:(effect,time)=>feedback.cast(effect,time),
     onThreat:skillThreat,onControl:counterMonster,onStrainHit:(_hero,time)=>keepFighting(time),strainByRole,alliesAt,
@@ -987,7 +988,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   const attackRange=()=>isCloseCombat(role)?1.42:role.range+(role.range>=5?player.profile.tomes?.range??0:0);
 
   function canAttackFrom(hero, mob) {
-    return !mob.ai.returning && !safe(hero) && !safe(mob) && distance(hero, mob) <= attackRange()+monsterBodyRadius(mob) && lineClear(layout, hero, mob);
+    return allowHostileTarget(mob) && !mob.ai.returning && !safe(hero) && !safe(mob) && distance(hero, mob) <= attackRange()+monsterBodyRadius(mob) && lineClear(layout, hero, mob);
   }
 
   function nearestBoss(hero,time,range,permit=()=>true) {
@@ -1096,7 +1097,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   }
 
   function hurt(mob, loss, time, color, effect={}) {
-    if(!mob.hp||mob.ai.returning)return;
+    if(!mob.hp||mob.ai.returning||!allowHostileTarget(mob))return;
     if(effect.ancient&&(!ancientCanFight(mob)||ancientActor?.waiting))return;
     if(mob.localRival&&(sheltered(lastHero)||sheltered(positionAt(mob,time))))return;
     if(distance(positionAt(mob,time),mob.home)>monsterArenaRadius){beginReturn(mob,time);return;}

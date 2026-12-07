@@ -93,6 +93,7 @@ try{
     if(index===0){
       await page.locator('#hud-drawer-toggle').tap();
       await page.locator('#atlas-toggle').tap();
+      await page.locator('[data-atlas-tab=all]').tap();
       assert.equal(await page.locator('#atlas-results [data-region]').count(),201);
       await page.locator('#atlas-close').tap();
       async function brightness(mode){

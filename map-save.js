@@ -159,7 +159,7 @@ function saveRecord(input, slot, now){
   const impactMode=cleanImpactMode(read(impactSettingsKey)??source.impactMode);
   const hunt=parse(read(huntKey))??record(source.autoCombatSettings);
   const settings=loadHuntPreferences({getItem:()=>JSON.stringify(hunt)});
-  const autoCombatSettings={range:settings.range,avoidMajorBosses:settings.avoidMajorBosses,autoEngageBosses:settings.autoEngageBosses,autoRage:settings.autoRage,potions:settings.potions,disabledSkills:skillsFor(role)
+  const autoCombatSettings={autoAttackBosses:settings.autoAttackBosses,autoRage:settings.autoRage,potions:settings.potions,disabledSkills:skillsFor(role)
     .map(skill=>skill.id).filter(skillId=>!settings.enabled(skillId))};
   const savedZoneId=source.currentZoneId??source.zoneId;
   const savedZone=getRegion(savedZoneId);

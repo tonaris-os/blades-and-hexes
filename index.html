@@ -346,11 +346,15 @@
         </div>
         <button class="atlas-close" id="atlas-close" type="button" aria-label="關閉世界地圖">×</button>
       </div>
+      <button type="button" id="atlas-recommend">🧭 推薦適合我的練功地圖</button>
+      <nav class="atlas-tabs" aria-label="世界地圖篩選">
+        <button type="button" data-atlas-tab="recommended" aria-pressed="true">推薦練功</button>
+        <button type="button" data-atlas-tab="favorites" aria-pressed="false">★ 我的收藏</button>
+        <button type="button" data-atlas-tab="bosses" aria-pressed="false">首領刷新點</button>
+        <button type="button" data-atlas-tab="all" aria-pressed="false">全部 200 區</button>
+      </nav>
       <label class="sr-only" for="atlas-search">搜尋地圖、編號或首領</label>
       <input id="atlas-search" type="search" placeholder="搜尋地圖、首領、編號或 Lv. 等級" autocomplete="off">
-      <label class="sr-only" for="atlas-district">地區</label>
-      <select id="atlas-district"></select>
-      <label class="atlas-boss-filter"><input id="atlas-boss-only" type="checkbox"> 只顯示首領地圖</label>
       <details id="atlas-civilizations" class="civilization-atlas">
         <summary>萬國文明圖鑑</summary>
         <label class="sr-only" for="atlas-culture">文明洲別</label>
@@ -382,7 +386,11 @@
     </div>
   </footer>
   <dialog id="region-map" aria-labelledby="region-map-title">
-    <header class="loot-heading"><h2 id="region-map-title"></h2><form method="dialog"><button aria-label="關閉區域地圖">×</button></form></header>
+    <header class="loot-heading">
+      <div><h2 id="region-map-title"></h2><span id="region-map-danger" class="map-danger"></span></div>
+      <button type="button" id="region-map-favorite" class="map-favorite" aria-pressed="false" aria-label="收藏地圖">☆</button>
+      <form method="dialog"><button aria-label="關閉區域地圖">×</button></form>
+    </header>
     <p id="region-map-rule"></p>
     <p id="region-map-cp" hidden></p>
     <details class="npc-navigation"><summary>主城 NPC 快速導航</summary><div id="radar-npc-navigation"></div></details>
@@ -442,14 +450,9 @@
       <form method="dialog"><button type="submit" aria-label="關閉戰鬥設定">×</button></form>
     </header>
     <button type="button" id="power-idle-setting">省電掛機</button>
-    <label for="hunt-range">自動攻擊搜尋範圍</label>
-    <select id="hunt-range">
-      <option value="hold">4格原地</option><option value="small">8格小範圍</option><option value="full">全圖巡邏</option>
-    </select>
-    <p>從啟動位置往外搜尋。點技能格上的鎖頭，控制掛機時可施放的技能。接近首領會暫停，再點 AUTO 即可迎戰。</p>
-    <label class="hunt-avoid"><input id="auto-avoid-major" type="checkbox"> 自動避開地區首領與世界首領</label>
+    <p>AUTO 會巡邏當前地圖。世界首領須手動確認才會開戰。</p>
+    <label class="hunt-avoid"><input id="auto-engage-bosses" type="checkbox" checked> 自動攻擊地圖首領與地區首領（五階世界首領除外）</label>
     <label class="hunt-avoid"><input id="auto-rage-setting" type="checkbox" checked> 滿怒自動施放狂暴變身</label>
-    <label class="hunt-avoid"><input id="auto-engage-bosses" type="checkbox"> 自動迎戰首領（不暫停）</label>
     <label for="combat-impact-mode">戰鬥噴血與戰場血漬特效</label>
     <select id="combat-impact-mode">
       <option value="full">開啟</option><option value="sparks">僅火花模式</option><option value="off">關閉</option>

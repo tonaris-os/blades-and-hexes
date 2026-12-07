@@ -7,6 +7,16 @@ const palette={grass:'#476441',meadow:'#58724e',forest:'#395946',plaza:'#827e65'
   water:'#244a5b','shallow-water':'#3b6371',dirt:'#655342',basalt:'#4d4750',lava:'#b44823',
   gravel:'#696151',road:'#89765b',ruins:'#665a69',rockmass:'#313039',timber:'#926845',snow:'#a3a9b2'};
 
+const dangerLabels={
+  safe:'🟢 安全區',suitable:'🟢 適合練功',challenge:'🟡 略有挑戰',danger:'🔴 極度危險',
+};
+
+export function updateMapDangerBadge(badge,danger){
+  if(badge.dataset.danger===danger)return;
+  badge.dataset.danger=danger;
+  badge.textContent=dangerLabels[danger];
+}
+
 export function radarCamera(canvas,region,center,overview){
   const iso=new IsometricTilemap({width:overview?Math.min((canvas.width-25)/(region.width+region.height)*2,
     (canvas.height-25)/(region.width+region.height)*4):6});

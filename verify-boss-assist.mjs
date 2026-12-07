@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { bossAssistTarget,bossBurstScore,bossDangerWindows,bossDodgeRoute,bossInterruptSlots,bossInterruptTiming,nextBossHitDamage,threatenedOnRoute } from './map-boss-assist.js';
+import { autoHuntBoss,bossAssistTarget,bossBurstScore,bossDangerWindows,bossDodgeRoute,bossInterruptSlots,bossInterruptTiming,nextBossHitDamage,threatenedOnRoute } from './map-boss-assist.js';
 import { autoRotation,loadHuntPreferences } from './map-auto-combat.js';
 import { balanceArena,makeSandboxBuild } from './map-balance-sandbox.js';
 import { createCombat,monsterMoves,strikeCovers } from './map-combat.js';
@@ -11,6 +11,10 @@ import { canStep } from './map-path.js';
 
 const mob={hp:100,tier:'MAP_BOSS'};
 assert.ok(bossAssistTarget(mob));
+for(const tier of ['NORMAL','ELITE','MAP_BOSS','REGION_BOSS','WORLD_BOSS']){
+  assert.equal(autoHuntBoss({...mob,tier},true),['MAP_BOSS','REGION_BOSS'].includes(tier),tier);
+  assert.equal(autoHuntBoss({...mob,tier},false),false,tier);
+}
 assert.ok(!bossAssistTarget({...mob,ai:{returning:true}}));
 assert.ok(!bossAssistTarget({...mob,tier:'ELITE'}));
 const tiles={getCell:(x,y)=>({blocked:x===3&&y===1})};
@@ -48,9 +52,9 @@ assert.deepEqual(bossDangerWindows([pulses,{...casts[1],cancelled:true}],[],900)
 
 const store=new Map(), storage={getItem:key=>store.get(key),setItem:(key,value)=>store.set(key,value)};
 const preferences=loadHuntPreferences(storage);
-assert.equal(preferences.autoEngageBosses,false);
-preferences.setAutoEngageBosses(true);
-assert.equal(loadHuntPreferences(storage).autoEngageBosses,true);
+assert.equal(preferences.autoAttackBosses,true);
+preferences.setAutoAttackBosses(false);
+assert.equal(loadHuntPreferences(storage).autoAttackBosses,false);
 
 const {region,layout}=balanceArena(),hero=region.spawn;
 const role=getHeroRole('mage'),build=makeSandboxBuild(role,35,{rarity:'uncommon',enchant:0,tomeRank:0});
@@ -136,8 +140,30 @@ if(process.argv.includes('--browser')){
       session.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({bag:[
         {id:'return_scroll',rarity:'common',level:1,quantity:1},
       ]}));
-      session.storage.setItem('xuanchao-hunting-v1',JSON.stringify({range:'full',autoEngageBosses:true,potions:{hp:0,mp:0,weight:true}}));
+      session.storage.setItem('xuanchao-hunting-v1',JSON.stringify({potions:{hp:0,mp:0,weight:true}}));
       session.dismissTutorial();
+      manager.create(2,'knight','巡邏迴避驗收');
+      const bypass=manager.open(2);
+      bypass.bind(()=>({currentZoneId:zone.id,gridX:point.x,gridY:point.y}));
+      bypass.storage.setItem('xuanchao-hunting-v1',JSON.stringify({autoAttackBosses:false}));
+      bypass.dismissTutorial();
+      manager.create(3,'knight','世界首領驗收');
+      const worldSession=manager.open(3),altar=getRegion(worldMapId(200)),altarLayout=createLayout(altar);
+      const altarPopulation=createMonsterPopulation(altar,altarLayout);
+      const worldLedger=createBossRegistry(worldSession.storage,{worldRegions:regions});
+      const slots=worldLedger.coreSlots(altar.id);
+      worldLedger.defeatCore(slots.find(slot=>slot.tier==='MAP_BOSS'),altar.spawn);
+      const worldBoss=placeWorldBoss(altar,altarLayout,slots.find(slot=>slot.tier==='WORLD_BOSS'),altarPopulation.entry);
+      let worldPoint;
+      for(let y=worldBoss.y-6;y<=worldBoss.y+6&&!worldPoint;y++)for(let x=worldBoss.x-6;x<=worldBoss.x+6;x++){
+        const distance=Math.hypot(x-worldBoss.x,y-worldBoss.y);
+        if(distance<4||distance>6||altarLayout.getCell(x,y).blocked||altarLayout.isSafeArea(x,y)||
+          !traceWalkable(altarLayout,{x,y},worldBoss))continue;
+        worldPoint={x,y};break;
+      }
+      if(!worldPoint)throw Error('Missing approach for the world boss.');
+      worldSession.bind(()=>({currentZoneId:altar.id,gridX:worldPoint.x,gridY:worldPoint.y}));
+      worldSession.dismissTutorial();
       return church;
     },assets);
     await page.goto(origin+'/play/retreat#play-1');
@@ -149,7 +175,34 @@ if(process.argv.includes('--browser')){
     assert.equal(saved.currentZoneId,church.zoneId);
     assert.deepEqual([saved.gridX,saved.gridY],[church.x,church.y]);
     assert.equal(saved.inventoryItems.some(item=>item.id==='return_scroll'),false);
+    const auto=page.locator('#combat-auto');
+    await page.goto(origin+'/play/bypass#play-2');
+    const startingTile=await page.locator('#coordinates').textContent();
+    await auto.tap();
+    await page.waitForFunction(tile=>document.getElementById('coordinates').textContent!==tile,startingTile,{timeout:5000});
+    assert.equal(await auto.getAttribute('data-boss-assist'),'false');
+    assert.equal(await auto.getAttribute('aria-pressed'),'true');
+
+    await page.goto(origin+'/play/world#play-3');
+    await auto.tap();
+    assert.equal(await auto.getAttribute('data-boss-assist'),'false');
+    assert.equal(await auto.getAttribute('aria-pressed'),'true');
+    await auto.tap();
+    await page.locator('#hud-drawer-toggle').tap();
+    await page.locator('#atlas-toggle').tap();
+    await page.locator('[data-atlas-tab=bosses]').tap();
+    const countdown=page.locator('[data-atlas-boss-map="pantheon-200"][data-boss-tier="MAP_BOSS"]');
+    const before=await countdown.textContent();
+    assert.match(before,/距重生還有 \d+:\d+/);
+    await page.waitForFunction(text=>document.querySelector('[data-atlas-boss-map="pantheon-200"][data-boss-tier="MAP_BOSS"]').textContent!==text,
+      before,{timeout:3500});
+    await page.locator('.atlas-row[data-region="pantheon-200"]').tap();
+    const confirm=page.locator('#quest-boss-confirm');
+    await confirm.waitFor({timeout:12000});
+    assert.equal(await auto.getAttribute('aria-pressed'),'false');
+    await confirm.locator('[value=engage]').tap();
+    await page.waitForFunction(()=>document.getElementById('combat-auto').dataset.bossAssist==='true');
     assert.deepEqual(errors,[]);
-    console.log('Live low-HP boss retreat spent one scroll and landed at the bound church.');
+    console.log('Browser verified boss emergency return, bypass without pausing, live respawn countdown, and explicit world-boss consent.');
   }finally{await browser.close();}
 }

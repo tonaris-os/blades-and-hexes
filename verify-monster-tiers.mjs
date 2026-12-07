@@ -196,8 +196,8 @@ function encounter(id){
   const saved=createLootStore(store);
   assert.equal(saved.claimBounty(NORMAL).status,'success');
   assert.equal(saved.claimBounty(NORMAL).status,'missing');
-  const options=loadHuntPreferences(store);assert.equal(options.avoidMajorBosses,true);
-  options.setAvoidMajorBosses(false);assert.equal(loadHuntPreferences(store).avoidMajorBosses,false);
+  const options=loadHuntPreferences(store);assert.equal(options.autoAttackBosses,true);
+  options.setAutoAttackBosses(false);assert.equal(loadHuntPreferences(store).autoAttackBosses,false);
 }
 console.log('Five spawn pools and draw scales, tier loot, persisted boss clocks, region poise, world phases and personal damage/healing settlement, bounties and hunt preferences verified.');
 

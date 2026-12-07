@@ -59,6 +59,38 @@ for(const [blockIndex,block] of worldBlocks.entries()){
   connect(mainTown,grid[0],block.direction,'landbridge');
 }
 export const explorationMaps=regions.slice(1);
+
+export function mapDanger(map,{level,power},recommendedPower){
+  if(map.core?.zone==='SAFE_ZONE')return 'safe';
+  const levelGap=(map.core?.levels?.[0]??level)-level;
+  if(map.core?.zone==='PVP_BOSS_ZONE'||levelGap>5||power<recommendedPower*.75)return 'danger';
+  return power>=recommendedPower&&levelGap<=2?'suitable':'challenge';
+}
+
+function grindingTravelSteps(current,map){
+  const from=current?.block===map.block?(current.number-1)%50:0;
+  const to=(map.number-1)%50;
+  return Math.abs(from%10-to%10)+Math.abs(Math.floor(from/10)-Math.floor(to/10));
+}
+
+export function recommendedGrindingSpots({level,power,blocks,current,powerFor,experienceFor}){
+  const candidates=[];
+  for(const map of explorationMaps){
+    if(!blocks.has(map.block))continue;
+    const targetPower=powerFor(map);
+    const danger=mapDanger(map,{level,power},targetPower);
+    if(danger==='danger')continue;
+    const middleLevel=Math.round((map.core.levels[0]+map.core.levels[1])/2);
+    const xp=experienceFor(middleLevel);
+    if(!xp)continue;
+    const pressure=Math.min(1,targetPower/Math.max(1,power));
+    const levelFit=1+Math.abs(level-middleLevel)*.07+Math.max(0,middleLevel-level)*.06;
+    const travel=1+grindingTravelSteps(current,map)*.09;
+    const score=xp/(levelFit*travel*(1+pressure*.30))*(map.block===current?.block?1.06:1)*(danger==='suitable'?1:.72);
+    candidates.push({map,score,danger});
+  }
+  return candidates.sort((a,b)=>b.score-a.score||a.map.number-b.map.number).slice(0,2).map(({map})=>map);
+}
 export const getRegion=id=>byId.get(id)??getTransportStop(id);
 export const returnTownFor=()=>mainTown;
 export const townTravelRoutes=()=>[];

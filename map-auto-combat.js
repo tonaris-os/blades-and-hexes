@@ -3,8 +3,6 @@ import { skillConditions } from './map-skill-conditions.js';
 import { skillSlotCount } from './map-skill-loadout.js';
 
 const setupStatuses=new Set(['weaken','slow','root','poison','burn','fracture','exposed','antiheal','blind']);
-export const huntRanges={hold:'4格原地',small:'8格小範圍',full:'全圖巡邏'};
-export const huntRadius=(_map,mode)=>mode==='full'?Infinity:mode==='small'||mode==='half'?8:4;
 
 export const questArrivalRadius=3;
 
@@ -89,24 +87,18 @@ const threshold=(value,fallback)=>Number.isFinite(value)?Math.max(0,Math.min(90,
 export function loadHuntPreferences(storage){
   let saved;
   try{saved=JSON.parse(storage?.getItem(preferenceKey)??'null');}catch{ /* Use defaults. */ }
-  let range=Object.hasOwn(huntRanges,saved?.range)?saved.range:saved?.range==='half'?'small':'hold';
-  let avoidMajorBosses=saved?.avoidMajorBosses!==false;
-  let autoEngageBosses=saved?.autoEngageBosses===true;
+  let autoAttackBosses=saved?.autoAttackBosses!==false;
   let autoRage=saved?.autoRage!==false;
   // Older saves used an opt-in list. Only explicit opt-outs made under the new rules are migrated.
   const disabled=new Set(Array.isArray(saved?.disabledSkills)?saved.disabledSkills.filter(id=>typeof id==='string'):[]);
   let potions={hp:threshold(saved?.potions?.hp,60),mp:threshold(saved?.potions?.mp,25),
     empty:saved?.potions?.empty===true,weight:saved?.potions?.weight!==false};
-  function save(){try{storage?.setItem(preferenceKey,JSON.stringify({range,avoidMajorBosses,autoEngageBosses,autoRage,disabledSkills:[...disabled],potions}));}catch{ /* Keep settings for this session. */ }}
+  function save(){try{storage?.setItem(preferenceKey,JSON.stringify({autoAttackBosses,autoRage,disabledSkills:[...disabled],potions}));}catch{ /* Keep settings for this session. */ }}
   return {
-    get range(){return range;},
-    get avoidMajorBosses(){return avoidMajorBosses;},
-    setAvoidMajorBosses(value){avoidMajorBosses=Boolean(value);save();},
-    get autoEngageBosses(){return autoEngageBosses;},
-    setAutoEngageBosses(value){autoEngageBosses=Boolean(value);save();},
+    get autoAttackBosses(){return autoAttackBosses;},
+    setAutoAttackBosses(value){autoAttackBosses=Boolean(value);save();},
     get autoRage(){return autoRage;},
     setAutoRage(value){autoRage=Boolean(value);save();},
-    setRange(next){if(Object.hasOwn(huntRanges,next)){range=next;save();}},
     enabled(id){return !disabled.has(id);},
     toggleSkill(id){if(disabled.has(id))disabled.delete(id);else disabled.add(id);save();return !disabled.has(id);},
     get potions(){return {...potions};},

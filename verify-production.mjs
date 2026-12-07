@@ -208,7 +208,16 @@ try{
   assert.ok(await page.locator('#hud-drawer #hud-settings-open').isVisible());
   assert.equal(await page.locator('#hud-drawer #balance-version').count(),1);
   await page.locator('#atlas-toggle').tap();
+  const recommended=page.locator('#atlas-results [data-grind]');
+  assert.ok([1,2].includes(await recommended.count()),'A new Lv.1 hero gets a short list of recommendations');
+  await page.locator('[data-atlas-tab=all]').tap();
   assert.equal(await page.locator('#atlas-results [data-region]').count(),201);
+  await page.locator('[data-favorite-map="core-bamboo"]').tap();
+  await page.locator('[data-atlas-tab=favorites]').tap();
+  assert.equal(await page.locator('#atlas-results [data-grind][data-region="core-bamboo"]').count(),1);
+  await page.locator('[data-atlas-tab=bosses]').tap();
+  assert.match(await page.locator('[data-atlas-boss-map="pantheon-200"][data-boss-tier="WORLD_BOSS"]').textContent(),/首領存活中/);
+  await page.locator('[data-atlas-tab=all]').tap();
   assert.equal(await page.locator('#atlas').getAttribute('data-relic-civilization'),'capital');
   const marks=new Set();
   for(const [zone,block] of [['core-bamboo','east'],['core-crypt','europe'],['core-lava','america'],['core-abyss','abyss']]){
@@ -229,6 +238,7 @@ try{
   assert.equal(await page.locator('#region-map').getAttribute('data-relic-civilization'),'abyss');
   assert.equal(await page.locator('#region-map-title').textContent(),'200 萬神終焉祭壇');
   assert.match(await page.locator('#radar-boss-roster').textContent(),/奧西里斯/);
+  assert.match(await page.locator('#region-map-danger').textContent(),/極度危險/);
   await page.getByRole('button',{name:'關閉區域地圖'}).tap();
   await page.locator('#atlas-search').fill('002');
   const walkStarted=Date.now();
@@ -363,6 +373,7 @@ try{
   await portrait.getByRole('button',{name:'關閉角色素質'}).tap();
   await portrait.locator('#hud-drawer-toggle').tap();
   await portrait.locator('#atlas-toggle').tap();
+  await portrait.locator('[data-atlas-tab=all]').tap();
   await portrait.locator('#atlas-search').fill('萬神終焉祭壇');
   const ratingRow=portrait.locator('.atlas-travel-row').filter({hasText:'萬神終焉祭壇'});
   assert.equal(await ratingRow.locator('.map-cp-rating.power-warning').count(),2);

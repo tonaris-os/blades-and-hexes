@@ -125,8 +125,15 @@ export class ZoneManager {
     try{raw=JSON.parse(storage?.getItem(zoneKey)??'null');}catch{ /* Use defaults. */ }
     this.visited=new Set([mainTownId,coreZoneIds[1],...(Array.isArray(raw?.visited)?raw.visited.filter(id=>id===mainTownId||worldNumber(id)!==null):[])]);
     this.elites=Object.fromEntries(Object.entries(raw?.elites??{}).filter(([id,time])=>eliteIds.has(id)&&Number.isFinite(time)&&time>0));
+    this.favorites=new Set(Array.isArray(raw?.favorites)?raw.favorites.filter(id=>id===mainTownId||worldNumber(id)!==null):[]);
   }
-  save(){try{this.storage?.setItem(zoneKey,JSON.stringify({visited:[...this.visited],elites:this.elites}));}catch{ /* Keep progress in this session. */ }}
+  save(){try{this.storage?.setItem(zoneKey,JSON.stringify({visited:[...this.visited],elites:this.elites,favorites:[...this.favorites]}));}catch{ /* Keep progress in this session. */ }}
+  toggleFavorite(id){
+    if(id!==mainTownId&&worldNumber(id)===null)return false;
+    if(!this.favorites.delete(id))this.favorites.add(id);
+    this.save();
+    return this.favorites.has(id);
+  }
   enter(region){
     if(!region.core||this.visited.has(region.id))return;
     this.visited.add(region.id);this.save();

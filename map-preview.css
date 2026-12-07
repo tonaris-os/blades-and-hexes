@@ -46,8 +46,20 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
 .atlas-close { display: none; width: 40px; height: 40px; font-size: 24px; }
 .atlas input, .atlas select { width: 100%; padding: 9px 10px; font-size: 14px; border-radius: 6px; }
 .atlas input { background: #141d17; color: var(--ink); border: 1px solid var(--line); }
-.atlas-boss-filter {display:flex;align-items:center;gap:8px;font-size:13px;}
-.atlas .atlas-boss-filter input {width:17px;height:17px;accent-color:#d9bc82;}
+#atlas-recommend {min-height:36px;border-color:#ab8454;color:#ffe3ad;}
+.atlas-tabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;}
+.atlas-tabs button {min-height:32px;padding:3px 4px;font-size:12px;}
+.atlas-tabs button[aria-pressed="true"] {border-color:#ac8149;color:#ffdfa0;background:#412c18;}
+.map-danger {display:inline-block;width:max-content;max-width:100%;padding:1px 5px;border:1px solid currentColor;border-radius:3px;font:inherit;font-size:11px;line-height:1.45;}
+.map-danger[data-danger="safe"],.map-danger[data-danger="suitable"] {color:#a7dfad;}
+.map-danger[data-danger="challenge"] {color:#f5ce81;}
+.map-danger[data-danger="danger"] {color:#ffa29b;}
+.atlas .map-danger {margin-top:3px;}
+.map-favorite {min-width:35px;color:#f0d49a;padding:0 6px;}
+.map-favorite[aria-pressed="true"] {color:#ffd174;}
+.atlas-live-boss {display:block;color:#f4cf88;font-size:11px;margin-top:2px;}
+.atlas-live-boss[data-alive="true"] {color:#ffac7d;}
+.atlas-travel-row > .atlas-live-boss {grid-column:1/-1;margin:0 0 4px;padding:5px 8px;text-align:left;min-height:28px;}
 .atlas-results { overflow: auto; padding-inline-end: 3px; overscroll-behavior: contain; }
 .atlas-row { display: flex; width: 100%; justify-content: space-between; gap: 8px; align-items: center; padding: 10px 8px; margin-bottom: 4px; text-align: start; font-size: 14px; border-color: transparent; }
 .atlas-row[data-current="true"] { color: #f7d99c; border-color: #9a8452; background: #343521; }
@@ -624,7 +636,6 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
   border-color:#bdf4a9; color:#d1fbc2;
   box-shadow:0 0 0 3px #8bec8466, 0 0 16px #9cf7879e, inset 0 0 0 2px #c5f1a733;
 }
-#combat-auto[data-paused="true"] { border-color:#f3c379; box-shadow:0 0 0 2px #f2a94396; }
 #combat-auto[data-boss-assist="true"] { border-color:#ffb36c; box-shadow:0 0 0 2px #d477408a; }
 #combat-respawn { width:52px;height:52px; border-color:#c28579; }
 #hero-skill-bar {
@@ -1438,7 +1449,7 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
 .game[data-carriage="aboard"] :is(.combat-panel,#hero-joystick,#minimap-toggle,#atlas-toggle,#auction-open) {visibility:hidden;}
 #travel-progress {accent-color:#a7d7d7;}
 #travel-walk {margin-top:8px;}
-.atlas-travel-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;align-items:stretch;}
+.atlas-travel-row {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px;align-items:stretch;}
 .atlas-travel-row > [data-preview-map] {padding:0 8px;font-size:12px;}
 .atlas-soul-anchor:not([hidden]) {color:#ffe2a2;border-color:#84683f;margin:3px 0 6px;font-size:12px;padding:6px 9px;}
 .atlas-small-boss.sanctuary-label {color:#ffdc9b;}

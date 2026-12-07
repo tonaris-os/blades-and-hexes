@@ -33,7 +33,7 @@ export function createEnemyStatusState(){
   return {effects:new Map(),resistance:new WeakMap()};
 }
 
-export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,safe,clear,hurt,notify,
+export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,safe,clear,canTarget=()=>true,hurt,notify,
   loadoutAt=()=>skillsFor(roleAt()),rankAt=()=>1,initialMp,talents,onHeavy=()=>{},onRelease=()=>{},random=()=>Math.random(),
   onThreat=()=>{}, onControl=()=>false,onPractice=()=>{},onSupportPractice=()=>{}, onStrainHit=()=>{}, strainZone=()=>false, strainByRole=new Map(),
   sandboxRules,damageSelf=damage=>{player.hp=Math.max(0,player.hp-damage);return damage;},onManaSkill=()=>{},
@@ -269,7 +269,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     return true;
   }
   function canReach(origin,mob,range,time,body=true) {
-    if(mob.ai?.returning)return false;
+    if(mob.ai?.returning||!canTarget(mob))return false;
     const dest=positionAt(mob,time);
     return mob.hp && !safe(dest) && gap(origin,dest)<=range+(body?monsterBodyRadius(mob):0) && clear(origin,dest);
   }

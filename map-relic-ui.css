@@ -316,7 +316,6 @@
 }
 .game :is(.game-shortcuts, .combat-potions, .hud-tools) button:enabled:active canvas { transform: translateY(1px); }
 .game #combat-auto[aria-pressed="true"] { box-shadow: inset 0 0 0 1px #b2cc89, inset 0 0 10px #7ea76775; }
-.game #combat-auto[data-paused="true"] { box-shadow: inset 0 0 0 1px #f2bd70, inset 0 0 9px #d2955075; }
 .game #combat-auto[data-boss-assist="true"] { box-shadow: inset 0 0 0 1px #ff9d63, inset 0 0 10px #de714b80; }
 body .hero-xp-footer, body:has(.game[data-portrait]) .hero-xp-footer {
   background: var(--relic-cut);

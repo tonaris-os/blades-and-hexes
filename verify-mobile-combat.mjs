@@ -8,7 +8,7 @@ import { createLootStore } from './map-loot.js';
 import { getRegion } from './map-world.js';
 import { createLayout } from './map-layout.js';
 import { createMonsterPopulation } from './map-monsters.js';
-import { AutoPotionManager,autoRotation,combatAutoSlots,huntRadius,loadHuntPreferences } from './map-auto-combat.js';
+import { AutoPotionManager,autoRotation,combatAutoSlots,loadHuntPreferences } from './map-auto-combat.js';
 import { joystickVector } from './map-hero-joystick.js';
 import { clampAim } from './map-ground-target.js';
 import { deckGesture,portraitBattleZoom,portraitBattleText } from './map-portrait-hud.js';
@@ -26,7 +26,7 @@ assert.equal(deckGesture(26,-3),'page');
 assert.equal(deckGesture(5,-27),'auto');
 assert.equal(deckGesture(-25,-25),null);
 assert.equal(portraitBattleZoom*portraitBattleText,.8);
-for(const [key,radius] of [['hold',4],['small',8],['full',Infinity]])assert.equal(huntRadius({},key),radius);
+assert.equal(loadHuntPreferences(storage).autoAttackBosses,true);
 
 const loadouts=createSkillLoadouts(storage), base=loadouts.get(mage).map(item=>item?.id??null);
 assert.equal(base.length,7);
@@ -295,8 +295,39 @@ if(process.argv.includes('--production-auto')){
     await page.locator('#combat-auto').tap();
     await page.locator('[data-tactical-skill][data-ready=true]').tap();
     await page.waitForFunction(()=>Number(document.querySelector('[data-tactical-skill] .skill-time')?.textContent)>0);
+    await page.clock.setFixedTime(new Date('2026-12-08T12:00:00.000Z'));
+    await page.addInitScript(()=>{if(location.pathname==='/play/grinding')Math.random=()=>.5;});
+    await page.evaluate(async assets=>{
+      const {SaveManager}=await import(assets+'map-save.js');
+      const {mainTown}=await import(assets+'map-world.js');
+      const {createLayout}=await import(assets+'map-layout.js');
+      const pier=createLayout(mainTown).facilities.find(facility=>facility.kind==='ship');
+      const saves=new SaveManager(localStorage);
+      saves.create(2,'knight','推薦練功驗收');
+      const session=saves.open(2);
+      session.bind(()=>({currentZoneId:mainTown.id,gridX:pier.approach.x,gridY:pier.approach.y}));
+      session.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:300,bag:[]}));
+      session.dismissTutorial();
+    },assets);
+    await page.goto(origin+'/play/grinding#play-2');
+    await page.waitForFunction(()=>document.getElementById('region-name').textContent==='潮汐港鎮・萬國樞紐');
+    await page.locator('#hud-drawer-toggle').tap();
+    await page.locator('#atlas-toggle').tap();
+    const recommended=await page.locator('#atlas-results [data-grind]').first().getAttribute('data-region');
+    await page.locator('#atlas-recommend').tap();
+    await page.waitForFunction(()=>document.getElementById('region-name').textContent==='遠洋三桅帆船',null,{timeout:15000});
+    try{
+      await page.waitForFunction(id=>{
+        const save=JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:2'));
+        return save.currentZoneId===id&&document.getElementById('combat-auto').getAttribute('aria-pressed')==='true';
+      },recommended,{timeout:85000});
+    }catch(error){
+      const state=await page.evaluate(()=>Object.fromEntries(['region-name','coordinates','hint','combat-log','carriage-notice',
+        'newbie-nav-status','combat-auto'].map(id=>[id,document.getElementById(id)?.textContent])));
+      throw Error('Expected AUTO in '+recommended+' after scheduled travel. '+JSON.stringify({state,errors}),{cause:error});
+    }
     assert.deepEqual(errors,[]);
-    console.log('Production AUTO cast an enabled skill with no opt-in and left the tactical guard unused until a player tap.');
+    console.log('Production AUTO left the tactical slot manual and the recommendation boarded a ship, reached the chosen map and enabled hunting.');
   }finally{await browser.close();}
 }
 

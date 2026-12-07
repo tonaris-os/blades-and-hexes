@@ -10,10 +10,10 @@ import { paintCoreProp,corePropSize,paintFieldRune,paintReturnLight,paintCachedC
 import { loadSceneSprites,paintSceneShadow,paintSceneSprite } from './map-scene-sprites.js';
 import { loadGearIconArt } from './map-gear-icons.js';
 import { loadVillageUnitArt,paintVillageSprite } from './map-village-art-assets.js';
-import { paintRadar,radarCamera } from './map-region-radar.js';
-import { MonsterTier,MonsterTierConfig,avoidsTier,monsterTier } from './map-monster-tiers.js';
+import { paintRadar,radarCamera,updateMapDangerBadge } from './map-region-radar.js';
+import { MonsterTier,MonsterTierConfig,immovableMonster,monsterTier } from './map-monster-tiers.js';
 import { mountBountyBoard,mountEncounterHud,mountStrainHud } from './map-monster-ui.js';
-import { regions,getRegion,mainTown } from './map-world.js';
+import { regions,getRegion,mainTown,mapDanger,recommendedGrindingSpots } from './map-world.js';
 import { randomScrollLanding } from './map-travel-scrolls.js';
 import { canBookmarkTile } from './map-bookmarks.js';
 import { createLayout } from './map-layout.js';
@@ -54,7 +54,7 @@ import { BalanceSandboxManager,parseSandboxHash } from './map-balance-sandbox.js
 import { mountBalanceConsole } from './map-balance-console.js';
 import { autoBossRetreatHpRatio,AutoPotionManager,combatAutoSlots,questApproaches,questArrivalRadius } from './map-auto-combat.js';
 import { mountPowerIdle,powerIdleFrameMs } from './map-power-idle.js';
-import { bossAssistTarget,bossBurstScore,bossConfirmRange,bossDangerWindows,bossDodgeRoute,bossInterruptSlots,
+import { autoHuntBoss,bossAssistTarget,bossBurstScore,bossConfirmRange,bossDangerWindows,bossDodgeRoute,bossInterruptSlots,
   bossNoticeRange,bossInterruptTiming,nextBossHitDamage,threatenedOnRoute } from './map-boss-assist.js';
 import { heroBodyRadius } from './map-combat-mechanics.js';
 import { monsterArenaRadius } from './map-monster-ai.js';
@@ -65,7 +65,7 @@ import { installHudGlyphs, mountPlayerHud, mountRageHud, startTaipeiClock } from
 import { RageGauge } from './map-rage-awakening.js';
 import { paintMythicGround } from './map-mythic-art.js';
 import { loadRageArt,paintRageGround,paintRageAdornment,paintRageEvents } from './map-rage-art.js';
-import { huntRanges, huntRadius, loadHuntPreferences } from './map-hunt-settings.js';
+import { loadHuntPreferences } from './map-hunt-settings.js';
 import { loadPixelBattle, paintPixelBasic, paintPixelHits } from './map-pixel-battle.js';
 import { paintPhysicalGround, paintPhysicalHits, paintPhysicalSwing } from './map-strike-effects.js';
 import { createSkillLoadouts,tacticalSkillIndex } from './map-skill-loadout.js';
@@ -80,7 +80,7 @@ import { fallbackImpact, managedBasic, VFXManager } from './map-vfx-manager.js';
 import { ProceduralActionAnimator } from './map-procedural-action-animator.js';
 
 import { mountHeroRoster } from './map-hero-ui.js';
-import { createHeroProgression, heroExpReward } from './map-hero-progression.js';
+import { createHeroProgression,heroExpReward,maxHeroLevel } from './map-hero-progression.js';
 import { alignmentStatus,pantheonPrayer,penitence,vitalityCap } from './map-dev08.js';
 import { mountHeroStats } from './map-hero-stat-ui.js';
 import { passivesFor } from './map-hero-skills.js';
@@ -131,7 +131,8 @@ const ctx = scene.getContext('2d', { alpha: false });
 const mini = byId('minimap').getContext('2d', { alpha: false });
 const atlas = byId('atlas');
 const atlasSearch = byId('atlas-search');
-const atlasDistrict = byId('atlas-district');
+const atlasTabs=[...atlas.querySelectorAll('[data-atlas-tab]')];
+let atlasTab='recommended',atlasBossTimer;
 const atlasResults = byId('atlas-results');
 const exitSelect = byId('exit-select');
 const routeButton = byId('route-exit');
@@ -397,6 +398,7 @@ function syncPlayerHud(role,profile,...vitals){
   if(power===shownPower)return;
   shownPower=power;
   updatePowerWarnings(atlasResults,power);
+  if(atlas.dataset.open==='true')updateAtlasDanger();
 }
 const huntPreferences=loadHuntPreferences(localSave);
 const rageAllowed=at=>Boolean(combat?.player.hp&&!layout.isSafeArea(at.x,at.y)&&!carriage.onBoard&&!regionTransit&&!returnChannel.channel);
@@ -404,19 +406,17 @@ const updateRageHud=mountRageHud({preferences:huntPreferences,
   activate(){const now=performance.now(),at=displayedPlayer(now);if(rageAllowed(at))combat.awaken(at,now);requestFrame();},
   changed(){flushCharacter();requestFrame();},
 });
-const avoidMajor=byId('auto-avoid-major');
 const autoEngageBosses=byId('auto-engage-bosses');
-avoidMajor.checked=huntPreferences.avoidMajorBosses;
-autoEngageBosses.checked=huntPreferences.autoEngageBosses;
-avoidMajor.addEventListener('change',()=>{
-  huntPreferences.setAvoidMajorBosses(avoidMajor.checked);
-  if(huntAnchor&&!forceAutoBossTarget)stopHunt();
-  flushCharacter();
-});
+autoEngageBosses.checked=huntPreferences.autoAttackBosses;
 autoEngageBosses.addEventListener('change',()=>{
-  huntPreferences.setAutoEngageBosses(autoEngageBosses.checked);
-  if(autoEngageBosses.checked&&bossAssistTarget(huntPaused))beginBossAssist(huntPaused);
-  flushCharacter();
+  huntPreferences.setAutoAttackBosses(autoEngageBosses.checked);
+  if(!autoEngageBosses.checked&&patrolBoss&&forceAutoBossTarget){
+    startPatrol(displayedPlayer(performance.now()));
+  }else if(huntAnchor&&!forceAutoBossTarget){
+    clearHuntApproach();
+    huntNext=0;
+  }
+  flushCharacter();requestFrame();
 });
 const updateEncounterHud=mountEncounterHud();
 const updateStrainHud=mountStrainHud();
@@ -437,25 +437,16 @@ mountBountyBoard(loot,{canClaim:()=>region===mainTown&&!sandbox,onReward(claimed
 }});
 let lastWorldResult=[],announcementTimer,radarBossTimer;
 const announcedBosses=new Map();
-const hudSettings=byId('hud-settings'), huntRange=byId('hunt-range');
-huntRange.value=huntPreferences.range;
+const hudSettings=byId('hud-settings');
 byId('hud-settings-open').addEventListener('click',()=>{
   held.clear();
   hudSettings.showModal();
 });
-huntRange.addEventListener('change',()=>{
-  huntPreferences.setRange(huntRange.value);
-  if(!forceAutoBossTarget){
-    huntFoe=null;
-    if(autoPath){points=[];destination=null;autoPath=false;}
-  }
-  syncHuntButton();
-});
 installHudGlyphs();
 startTaipeiClock(byId('taipei-clock'));
 const strainByRole=new Map();
-let huntAnchor,huntFoe,huntPaused,huntNext=0,autoPath=false,huntObjective=null;
-let forceAutoBossTarget=null,bossWasEngaged=false,bossDodgeUntil=0,bossDodgeRetry=0;
+let huntAnchor,huntFoe,huntNext=0,autoPath=false,huntObjective=null,patrolIndex=0;
+let forceAutoBossTarget=null,confirmedWorldBoss=null,patrolBoss=false,bossWasEngaged=false,bossDodgeUntil=0,bossDodgeRetry=0;
 const missedHuntTargets=new Map();
 const rollButton = byId('combat-roll');
 const potionButton=byId('combat-potion'),mpPotionButton=byId('combat-mp-potion');
@@ -503,7 +494,7 @@ const held = new Set();
 const joystick=mountHeroJoystick(byId('hero-joystick'),{surface:scene,changed:requestFrame,start(){
   if(!region||carriage.onBoard||combat?.player.hp===0||document.querySelector('dialog[open]')||atlas.dataset.open==='true')return false;
   if(autoQuest||worldNavigation?.automatic)cancelAutoNavigation();
-  if(huntAnchor||huntPaused)stopHunt();
+  if(huntAnchor)stopHunt();
   stopManualAttack();
   held.clear();pathJob=null;points=[];destination=null;autoPath=false;
   return true;
@@ -951,7 +942,7 @@ function advanceCarriage(now){
       if(worldNavigation?.voyage&&result.region.id===worldNavigation.id&&ride.kind===worldNavigation.voyage)worldNavigation=null;
       if(['ship','airship'].includes(ride.kind)&&result.region!==mainTown){
         const church=sanctuarySite(result.region)?.respawnPoint;
-        if(!autoQuest&&church&&hardStats().alignment>=0&&smartGuide?.offer(church)&&worldNavigation?.automatic)
+        if(!autoQuest&&!worldNavigation?.grind&&church&&hardStats().alignment>=0&&smartGuide?.offer(church)&&worldNavigation?.automatic)
           worldNavigation.paused=true;
       }
     }
@@ -989,7 +980,7 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   const reported=resumeVitals??(combat?{hp:combat.player.hp,mp:combat.skills.mp}:townVitals);
   const vitals=revive?null:reported;
   clearReturnChannel();
-  pathJob=null;
+  pathJob=confirmedWorldBoss=null;
   zoneManager.enter(next);
   clearTimeout(streetTimer);
   streetTimer = undefined;
@@ -1016,7 +1007,7 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   updateCameraScale();
   const entering=performance.now(), profile=progression.profile(heroRole);
   combat=next.kind==='settlement'?null:createCombat(region,layout,entering,sandbox?null:bossRegistry,loot,heroRole,progression,skillLoadouts.combatBar,
-    {strainByRole,zoneManager,rage:rageGauge,autoRage:()=>rageAllowed(displayedPlayer(performance.now()))&&huntPreferences.autoRage,impactMode:powerIdle.active?'off':impactSettings.value,participantId:loot.tradeOwner??'local-player',onBossRespawn:mob=>{
+    {strainByRole,zoneManager,allowHostileTarget:huntAllowsBoss,rage:rageGauge,autoRage:()=>rageAllowed(displayedPlayer(performance.now()))&&huntPreferences.autoRage,impactMode:powerIdle.active?'off':impactSettings.value,participantId:loot.tradeOwner??'local-player',onBossRespawn:mob=>{
       if(mob.coreSlot)announceBoss(mob.coreSlot);
       else showBossAnnouncement(mob.name+' 已在 '+next.name+' 重生',mob.tier===MonsterTier.WORLD_BOSS);
     },
@@ -1929,6 +1920,8 @@ function drawRegionBossRadar(){
     }
   }
   if(readout)updatePowerWarnings(readout,shownPower);
+  updateMapDangerBadge(byId('region-map-danger'),dangerFor(data.region));
+  paintMapFavorite(byId('region-map-favorite'),data.region);
   const rows=byId('radar-boss-roster');
   rows.replaceChildren(...data.bossRoster.map(row=>{
     const line=document.createElement('p'),title=document.createElement('strong');
@@ -1961,18 +1954,18 @@ function bossApproach(tier){
   return tier===MonsterTier.WORLD_BOSS?combat?.worldTarget:tier===MonsterTier.REGION_BOSS?combat?.grandTarget:combat?.bossTarget;
 }
 
-function chooseCoreRoute(next,tier,point=null,walk=false,automatic=Boolean(tier)){
+function chooseCoreRoute(next,tier,point=null,walk=false,automatic=Boolean(tier),grind=false){
   if(!next||carriage.active||regionTransit)return;
   if(autoQuest)cancelAutoQuest();
   toggleAtlas(false);stopHunt();stopManualAttack();held.clear();joystick.cancel();
-  if(region===next&&!tier&&!point){worldNavigation=null;openRegionRadar();return;}
-  worldNavigation={id:next.id,tier,point,walk,automatic};
+  if(region===next&&!tier&&!point&&!grind){worldNavigation=null;openRegionRadar();return;}
+  worldNavigation={id:next.id,tier,point,walk,automatic,grind};
   followWorldNavigation();
 }
 
 function followWorldNavigation(){
   if(!worldNavigation||worldNavigation.paused||!region||regionTransit||carriage.active||combat?.player.hp===0)return;
-  const {id,tier,point,npcId,walk,quest,voyage,automatic}=worldNavigation;
+  const {id,tier,point,npcId,walk,quest,voyage,automatic,grind}=worldNavigation;
   if(automatic){
     const target=getRegion(id),trip=quest?.goal.route.trip;
     const goTo=trip?getRegion(trip.from):voyage?mainTown:target;
@@ -2005,6 +1998,7 @@ function followWorldNavigation(){
     }
     if(quest){completeQuestRoute(quest,worldNavigation);return;}
     finishAutoNavigation();
+    if(grind&&combat?.player.hp){startPatrol(displayedPlayer(performance.now()));return;}
     const npc=npcId&&layout.npcs.find(person=>person.id===npcId);
     if(npc){meetTownNpc(npc);return;}
     if(point)moveTo({...point,waypoint:true});
@@ -2163,7 +2157,6 @@ function finishArrivalGuide(point,bind){
     }})))){if(paused)resume();else finishAutoNavigation('目前無法走到教堂。');}
 }
 
-const questHuntRadius=()=>huntObjective?Math.hypot(region.width,region.height):huntRadius(region,huntPreferences.range);
 function questLandmarkReach(goal){
   const mark=region?.landmarks?.[0];
   return Boolean(mark&&goal.route.zone===region.id&&!step&&Math.hypot(player.x-mark.x,player.y-mark.y)<=3.5);
@@ -2375,7 +2368,10 @@ function beginQuestHunt(goal,entry,event=goal.event,approachFirst=false,navigati
   if(!combat?.player.hp){done();return;}
   const now=performance.now(), at=displayedPlayer(now);
   const target=combat.huntTarget(at,now,mob=>questMobMatches(goal,mob),at,Math.hypot(region.width,region.height));
-  if(!target){waitForQuestTarget('任務目標尚未出現，等待刷新。');return;}
+  if(!target){
+    if(!autoQuest&&navigation){finishAutoNavigation('首領尚未重生，可在區域雷達查看倒數。');openRegionRadar();return;}
+    waitForQuestTarget('任務目標尚未出現，等待刷新。');return;
+  }
   const confirmed=autoQuest;
   function fight(){
     if(confirmed&&autoQuest!==confirmed)return;
@@ -2383,7 +2379,7 @@ function beginQuestHunt(goal,entry,event=goal.event,approachFirst=false,navigati
     if(!target.hp){waitForQuestTarget('等待可討伐的任務目標。');return;}
     const boss=bossAssistTarget(target);
     if(boss){
-      if(!beginBossAssist(target,performance.now(),point)){cancelAutoQuest();return;}
+      if(!beginBossAssist(target,performance.now(),point,{confirmed:true})){cancelAutoQuest();return;}
     }else startPatrol(point,{goal,event,guide:goal.guide});
     combat.select(target);
     if(confirmed){confirmed.phase='fight';confirmed.boss=boss?target:null;navigationStatus(target.name);}
@@ -2395,12 +2391,13 @@ function beginQuestHunt(goal,entry,event=goal.event,approachFirst=false,navigati
       beginQuestHunt(goal,entry,event,true,navigation);return;
     }
     done();
-    if(!confirmed||!bossAssistTarget(target)||huntPreferences.autoEngageBosses){fight();return;}
-    combat.select(target);confirmed.phase='confirm';navigationStatus('等待確認討伐 '+target.name);
+    if(!bossAssistTarget(target)||autoHuntBoss(target,huntPreferences.autoAttackBosses)){fight();return;}
+    combat.select(target);
+    if(confirmed){confirmed.phase='confirm';navigationStatus('等待確認討伐 '+target.name);}
     if(!questJournal.confirmBoss(target.name,accepted=>{
       if(autoQuest!==confirmed)return;
-      if(accepted)fight();else cancelAutoNavigation();
-    }))cancelAutoQuest();
+      if(accepted)fight();else if(confirmed)cancelAutoNavigation();
+    })&&confirmed)cancelAutoQuest();
   }
   if(!layout.isSafeArea(at.x,at.y)&&(!approachFirst||Math.hypot(at.x-target.x,at.y-target.y)<=questArrivalRadius)){start();return;}
   const approach=questApproaches(layout,target,at,(x,y)=>!layout.isSafeArea(x,y)&&!gates.has(sortedKey(x,y))&&
@@ -2549,7 +2546,7 @@ function tick(now) {
       points = [];
       destination = null;
       held.clear();joystick.cancel();stopManualAttack();clearGroundAim();
-      if(huntAnchor||huntPaused)stopHunt();
+      if(huntAnchor)stopHunt();
     }else if(!carriage.onBoard&&!returnChannel.channel&&!regionTransit&&!checkHuntSafety(now)&&combat){
       const aimed=displayedPlayer(now);
       if(!groundAim){
@@ -2667,14 +2664,14 @@ function advancePath(nodes,deadline){
         if(crosses&&(x<Math.min(start.x,target.x)-80||x>Math.max(start.x,target.x)+80||
           y<Math.min(start.y,target.y)-80||y>Math.max(start.y,target.y)+80))return false;
         const gate=crosses?districtView.portalAt(districtView.owner(x,y),x,y):gates.get(sortedKey(x,y));
-        if(automatic)return !gate&&!layout.isSafeArea(x,y)&&(!huntAnchor||bossDetourAllows(start,x,y))&&(!huntAnchor||attackTarget===forceAutoBossTarget||
-          Math.hypot(x-huntAnchor.x,y-huntAnchor.y)<=questHuntRadius());
+        if(job.kind==='hunt')return !gate&&x>=0&&y>=0&&x<region.width&&y<region.height&&bossDetourAllows(start,x,y);
+        if(automatic)return !gate&&!layout.isSafeArea(x,y);
         return !gate||x===target.x&&y===target.y||crosses&&gate.mode==='road'&&
           districtView.owner(x,y)?.kind==='field'&&getRegion(gate.to).kind==='field';
       };
       job.target=target;
       job.cell=search.getCell(target.x,target.y);
-      job.search=createPathSearch(search,start,target,canEnter,automatic?4500:undefined);
+      job.search=createPathSearch(search,start,target,canEnter,automatic&&job.kind!=='hunt'?4500:undefined);
     }
     if(!job.search.advance(nodes,deadline))return true;
     const route=job.search.result;
@@ -2703,7 +2700,8 @@ function advancePath(nodes,deadline){
     }
     else worldNavigation=null;
   }else if(job.kind==='hunt'&&job.attackTarget===forceAutoBossTarget&&forceAutoBossTarget){
-    huntNext=performance.now()+650;
+    if(patrolBoss)resumeAfterPatrolBoss(forceAutoBossTarget,performance.now());
+    else huntNext=performance.now()+650;
   }else if(job.kind==='hunt'&&huntFoe){
     missedHuntTargets.set(huntFoe.id,performance.now()+8500);huntFoe=null;
   }else if(job.kind==='attack')stopManualAttack();
@@ -2900,7 +2898,7 @@ function toggleManualAttack(){
   if(manualFoe){stopManualAttack();requestFrame();return;}
   const now=performance.now(), candidates=visibleTargets(displayedPlayer(now),now);
   const target=candidates.includes(combat.selected)?combat.selected:candidates[0];
-  if(bossAssistTarget(target))beginBossAssist(target,now);
+  if(bossAssistTarget(target))requestBossAssist(target,now);
   else if(target)beginManualAttack(target);
   else {setStatus('視野內沒有可鎖定的敵人。');requestFrame();}
 }
@@ -2912,15 +2910,14 @@ function cycleTarget(){
   const order=[...candidates].sort((a,b)=>a.id.localeCompare(b.id));
   const previous=order.indexOf(combat.selected);
   const target=previous<0?candidates[0]:order[(previous+1)%order.length];
-  const inHuntRange=huntAnchor&&Math.hypot(target.x-huntAnchor.x,target.y-huntAnchor.y)<=questHuntRadius();
-  if(inHuntRange&&!forceAutoBossTarget&&target.rank!=='boss'){
+  if(huntAnchor&&!forceAutoBossTarget&&target.rank!=='boss'&&(!huntObjective||questMobMatches(huntObjective.goal,target))){
     huntFoe=target;missedHuntTargets.delete(target.id);
     if(autoPath){points=[];destination=null;autoPath=false;}
     combat.select(target);requestFrame();
   }else if(target===forceAutoBossTarget){combat.select(target);requestFrame();}
   else if(manualFoe&&target.rank!=='boss')beginManualAttack(target);
   else {
-    if(huntAnchor||huntPaused)stopHunt();
+    if(huntAnchor)stopHunt();
     stopManualAttack();combat.select(target);requestFrame();
   }
 }
@@ -3105,89 +3102,108 @@ function castSkill(slot,auto,now=performance.now(),aimPoint){
   return !result.error;
 }
 
+function approachAttackTarget(target,now,automatic){
+  const at=positionAt(target,now);
+  const adjacent=[[1,0],[-1,0],[0,1],[0,-1]]
+    .map(([dx,dy])=>({x:Math.round(at.x)+dx,y:Math.round(at.y)+dy}))
+    .filter(point=>!layout.getCell(point.x,point.y).blocked&&!layout.isSafeArea(point.x,point.y)&&!gates.has(sortedKey(point.x,point.y)))
+    .sort((a,b)=>Math.hypot(a.x-player.x,a.y-player.y)-Math.hypot(b.x-player.x,b.y-player.y));
+  const walking=moveToAny(adjacent,target,automatic);
+  if(automatic&&walking){
+    if(huntAnchor)autoPath=true;else if(manualFoe)manualPath=true;
+  }
+  return walking;
+}
+
 function attackNearby(automaticTarget,now=performance.now()) {
   if(!combat)return false;
-  const strikeBefore = combat.heroStrike;
-  const target = combat.attack(displayedPlayer(now), now, automaticTarget);
-  const strike = combat.heroStrike;
-  if (strike && strike !== strikeBefore) {
-    const toward = strike.target.x + strike.target.y - strike.origin.x - strike.origin.y;
-    if (toward) heading = Math.sign(toward);
-    heroFacing = heroHeadingOf(strike.target.x - strike.origin.x, strike.target.y - strike.origin.y, heroFacing);
+  const strikeBefore=combat.heroStrike;
+  const target=combat.attack(displayedPlayer(now),now,automaticTarget);
+  const strike=combat.heroStrike;
+  if(strike&&strike!==strikeBefore){
+    const toward=strike.target.x+strike.target.y-strike.origin.x-strike.origin.y;
+    if(toward)heading=Math.sign(toward);
+    heroFacing=heroHeadingOf(strike.target.x-strike.origin.x,strike.target.y-strike.origin.y,heroFacing);
   }
-  let walking=false;
-  if (target && !step && !points.length) {
-    const adjacent = [[1, 0], [-1, 0], [0, 1], [0, -1]]
-      .map(([dx, dy]) => ({ x: Math.round(target.x) + dx, y: Math.round(target.y) + dy }))
-      .filter(point => !layout.getCell(point.x, point.y).blocked && !layout.isSafeArea(point.x, point.y) &&
-        !gates.has(sortedKey(point.x, point.y)))
-      .sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y));
-    walking=moveToAny(adjacent,target,Boolean(automaticTarget));
-    if(automaticTarget&&walking){
-      if(huntAnchor)autoPath=true;else if(manualFoe)manualPath=true;
-    }
-  }
+  const walking=target&&!step&&!points.length&&approachAttackTarget(target,now,Boolean(automaticTarget));
   requestFrame();
-  return walking||Boolean(strike&&strike!==strikeBefore);
+  return Boolean(walking||strike&&strike!==strikeBefore);
 }
 
-function syncHuntButton() {
+function syncHuntButton(){
   huntButton.setAttribute('aria-pressed',String(Boolean(huntAnchor)));
-  huntButton.dataset.paused=String(Boolean(huntPaused));
   huntButton.dataset.bossAssist=String(Boolean(forceAutoBossTarget));
-  huntButton.title=forceAutoBossTarget?'AUTO 討伐 · '+forceAutoBossTarget.name:
-    huntPaused?'AUTO 確認迎戰 · '+huntPaused.name:'AUTO 掛機 · '+huntRanges[huntPreferences.range];
+  huntButton.title=forceAutoBossTarget?'AUTO 討伐 · '+forceAutoBossTarget.name:'AUTO 掛機 · 全圖巡邏';
 }
 
-function stopHunt(paused=null) {
+function clearHuntApproach(){
   if(pathJob?.kind==='hunt')pathJob=null;
-  huntAnchor=huntFoe=forceAutoBossTarget=null;
-  bossWasEngaged=false;bossDodgeUntil=bossDodgeRetry=0;
-  huntObjective=null;
-  huntPaused=paused;
   if(autoPath){points=[];destination=null;autoPath=false;}
+}
+
+function stopHunt(){
+  clearHuntApproach();
+  huntAnchor=huntFoe=forceAutoBossTarget=null;
+  patrolBoss=bossWasEngaged=false;bossDodgeUntil=bossDodgeRetry=0;
+  huntObjective=null;
   syncHuntButton();
 }
 
 function startPatrol(at,objective=null){
   stopManualAttack();stopHunt();
   combat.stand();
-  huntAnchor={...at};huntObjective=objective;huntNext=0;avoidAreas=[];
+  huntAnchor={...at};huntObjective=objective;huntNext=patrolIndex=0;avoidAreas=[];
   missedHuntTargets.clear();
   held.clear();points=[];destination=pathJob=null;
   syncHuntButton();
   persistAdventure();
-  setStatus('自動攻擊 · '+huntRanges[huntPreferences.range]);
+  setStatus('自動攻擊 · 全圖巡邏');
   requestFrame();
 }
 
-function beginBossAssist(boss,now=performance.now(),at=displayedPlayer(now)){
+function huntAllowsBoss(mob){
+  if(!immovableMonster(mob))return true;
+  if(huntAnchor)return mob.id===forceAutoBossTarget?.id;
+  return !slotSession||sandbox||monsterTier(mob)!==MonsterTier.WORLD_BOSS||
+    (confirmedWorldBoss?.id===mob.id&&mob.active);
+}
+
+function beginBossAssist(boss,now=performance.now(),at=displayedPlayer(now),{fromPatrol=false,confirmed=false}={}){
   if(!combat?.player.hp||!bossAssistTarget(boss)||returnChannel.channel||regionTransit)return false;
+  if(monsterTier(boss)===MonsterTier.WORLD_BOSS&&!confirmed)return false;
   if(layout.isSafeArea(at.x,at.y)){setStatus('離開安全區後可開始討伐首領。');return false;}
   if(forceAutoBossTarget===boss)return true;
   stopManualAttack();stopHunt();combat.stand();
   huntAnchor={...at};huntNext=0;
-  forceAutoBossTarget=huntFoe=boss;bossWasEngaged=Boolean(boss.active);
+  forceAutoBossTarget=huntFoe=boss;bossWasEngaged=Boolean(boss.active);patrolBoss=fromPatrol;
+  if(monsterTier(boss)===MonsterTier.WORLD_BOSS)confirmedWorldBoss=boss;
   avoidAreas=[];held.clear();points=[];destination=pathJob=null;
   combat.select(boss);
   syncHuntButton();persistAdventure();
-  setStatus('AUTO 討伐 '+boss.name+' · 再點 AUTO 可取消。');
+  setStatus('AUTO 討伐 '+boss.name+(fromPatrol?' · 討伐後繼續巡邏。':' · 再點 AUTO 可取消。'));
   requestFrame();
   return true;
 }
 
-function toggleHunt() {
+function requestBossAssist(boss,now=performance.now()){
+  if(monsterTier(boss)!==MonsterTier.WORLD_BOSS)return beginBossAssist(boss,now);
+  const battle=combat;
+  stopHunt();stopManualAttack();held.clear();points=[];pathJob=destination=null;
+  combat.select(boss);requestFrame();
+  return questJournal.confirmBoss(boss.name,accepted=>{
+    if(accepted&&combat===battle)beginBossAssist(boss,undefined,undefined,{confirmed:true});
+  });
+}
+
+function toggleHunt(){
   if(!combat?.player.hp||returnChannel.channel||regionTransit)return;
   if(huntAnchor){
     const boss=forceAutoBossTarget;
     if(autoQuest)cancelAutoQuest();
     stopHunt();persistAdventure();setStatus(boss?'已取消自動討伐。':'自動攻擊已停止。');return;
   }
-  const now=performance.now(),at=displayedPlayer(now);
-  if(layout.isSafeArea(at.x,at.y)){setStatus('離開安全區後可開始自動攻擊。');return;}
-  const selected=huntPaused;
-  if(bossAssistTarget(selected)&&combat.nearestBoss(at,now,bossConfirmRange,mob=>mob===selected))beginBossAssist(selected,now,at);
-  else startPatrol(at);
+  if(!combat.targets.length&&!combat.units.length){setStatus('前往練功地圖即可開啟 AUTO。');return;}
+  startPatrol(displayedPlayer(performance.now()));
 }
 
 function toggleAutoSkill(slot) {
@@ -3200,7 +3216,6 @@ function toggleAutoSkill(slot) {
 }
 
 function bossDetourAllows(origin,x,y){
-  if(!huntPreferences.avoidMajorBosses)return true;
   return avoidAreas.every(boss=>{
     const next=Math.hypot(x-boss.x,y-boss.y);
     return next>=10||next>=Math.hypot(origin.x-boss.x,origin.y-boss.y);
@@ -3208,9 +3223,15 @@ function bossDetourAllows(origin,x,y){
 }
 let avoidAreas=[];
 function refreshBossDetours(now){
-  avoidAreas=huntPreferences.avoidMajorBosses?combat.units
-    .filter(mob=>mob.hp&&mob!==forceAutoBossTarget&&avoidsTier(mob,true))
-    .flatMap(mob=>[mob.home,positionAt(mob,now)]):[];
+  const ignore=boss=>bossAssistTarget(boss)&&boss!==forceAutoBossTarget&&
+    (huntObjective||!autoHuntBoss(boss,huntPreferences.autoAttackBosses)||(missedHuntTargets.get(boss.id)??0)>now);
+  avoidAreas=combat.units.filter(ignore)
+    .flatMap(boss=>[boss.home,positionAt(boss,now)]);
+}
+
+function resumeAfterPatrolBoss(boss,now){
+  startPatrol(displayedPlayer(now));
+  if(boss.hp)missedHuntTargets.set(boss.id,now+12000);
 }
 
 function updateBossAssist(now,at){
@@ -3218,8 +3239,9 @@ function updateBossAssist(now,at){
   const separated=bossWasEngaged&&!boss.active;
   if(!bossAssistTarget(boss)||separated||layout.isSafeArea(at.x,at.y)||
     !combat.nearestBoss(at,now,bossWasEngaged?bossConfirmRange:Infinity,mob=>mob===boss)){
-    stopHunt();
-    setStatus(boss.hp?'已與 '+boss.name+' 脫戰。':'自動討伐完成 · '+boss.name);
+    const resume=patrolBoss;
+    if(resume)resumeAfterPatrolBoss(boss,now);else stopHunt();
+    setStatus((boss.hp?'已與 '+boss.name+' 脫戰。':'自動討伐完成 · '+boss.name)+(resume?' 繼續全圖巡邏。':''));
     return;
   }
   bossWasEngaged||=Boolean(boss.active);
@@ -3277,55 +3299,57 @@ function updateBossAssist(now,at){
   if(!attackNearby(boss,now))huntNext=now+400;
 }
 
-function updateHunt(now,at) {
-  if(huntPaused&&(!bossAssistTarget(huntPaused)||!combat.nearestBoss(at,now,bossConfirmRange,mob=>mob===huntPaused))){
-    huntPaused=null;syncHuntButton();
+function visitHuntSpawns(at,now){
+  const spots=combat.targets;
+  if(huntObjective||!spots.length||!combat.skills.afflictions.can('move',now))return;
+  huntNext=now+900;
+  for(let count=0;count<spots.length;count++){
+    const spot=spots[patrolIndex++%spots.length];
+    if(Math.hypot(spot.x-at.x,spot.y-at.y)<=4||!bossDetourAllows(at,spot.x,spot.y))continue;
+    if(moveTo(spot,null,true)){autoPath=true;return;}
   }
+}
+
+function updateHunt(now,at){
   if(document.hidden||!huntAnchor||held.size||joystick.active)return;
   refreshBossDetours(now);
   if(forceAutoBossTarget){updateBossAssist(now,at);return;}
   if(loot.load.state==='overloaded')return;
-  if(!huntObjective&&!layout.isSafeArea(at.x,at.y)){
-    const full=huntPreferences.range==='full';
-    const automatic=huntPreferences.autoEngageBosses;
-    const boss=combat.nearestBoss(at,now,bossNoticeRange,mob=>bossAssistTarget(mob)&&
-      (full||automatic||!avoidsTier(mob,huntPreferences.avoidMajorBosses)));
-    if(boss){
-      if(automatic){beginBossAssist(boss,now,at);return;}
-      stopHunt(boss);
-      combat.select(boss);
-      gameAudio.play('boss',160);
-      setStatus('巡邏已暫停 · 發現 '+boss.name+'。點首領或 AUTO 開戰。');
-      return;
-    }
+  const safe=layout.isSafeArea(at.x,at.y);
+  if(!huntObjective&&!safe&&huntPreferences.autoAttackBosses){
+    const boss=combat.nearestBoss(at,now,bossNoticeRange,mob=>autoHuntBoss(mob,true)&&
+      (missedHuntTargets.get(mob.id)??0)<=now&&bossDetourAllows(at,mob.x,mob.y));
+    if(boss&&beginBossAssist(boss,now,at,{fromPatrol:true}))return;
   }
-  if(pathJob||huntPaused||now<huntNext||step||layout.isSafeArea(at.x,at.y))return;
+  if(pathJob||step||now<huntNext)return;
   const afflictions=combat.skills.afflictions;
-  const restrained=!afflictions.can('skill',now);
-  if(!restrained&&(now<(combat.skills.motion?.lock??0)||now<(combat.player.attackLockedUntil??0)))return;
+  if(now<(combat.skills.motion?.lock??0)||now<(combat.player.attackLockedUntil??0))return;
   huntNext=now+210;
 
-  const anchor=huntAnchor, radius=anchor?questHuntRadius():Infinity;
-  const inScope=mob=>!anchor||Math.hypot(mob.x-anchor.x,mob.y-anchor.y)<=radius;
-  const permit=mob=>inScope(mob)&&(!huntObjective||questMobMatches(huntObjective.goal,mob))&&
-    !avoidsTier(mob,huntPreferences.avoidMajorBosses)&&(mob.rank!=='boss'||!anchor&&mob.active);
-  if(anchor){
-    const suitable=mob=>!mob.ai?.returning&&permit(mob)&&bossDetourAllows(at,mob.x,mob.y)&&(missedHuntTargets.get(mob.id)??0)<=now;
-    if(!huntFoe?.hp||!permit(huntFoe)||!suitable(huntFoe)){
-      huntFoe=combat.huntTarget(at,now,suitable,anchor,radius);
-    }
-    if(huntFoe)combat.select(huntFoe);
+  const permit=mob=>!immovableMonster(mob)&&(!huntObjective||questMobMatches(huntObjective.goal,mob));
+  const suitable=mob=>mob?.hp&&!mob.ai?.returning&&permit(mob)&&bossDetourAllows(at,mob.x,mob.y)&&
+    (missedHuntTargets.get(mob.id)??0)<=now;
+  const previous=huntFoe;
+  if(!suitable(huntFoe))huntFoe=combat.huntTarget(at,now,suitable,at,Infinity);
+  if(previous!==huntFoe)clearHuntApproach();
+  const target=huntFoe;
+  if(target)combat.select(target);
+  if(!safe){
+    const fighting=Boolean(target&&Math.hypot(target.x-at.x,target.y-at.y)<=12);
+    const slots=combatAutoSlots(combat,skillLoadouts.get(heroRole),heroRole,now,target,fighting,id=>huntPreferences.enabled(id));
+    for(const slot of slots)if(castSkill(slot,{permit,fighting},now))return;
   }
-  const target=anchor?huntFoe:combat.selected;
-  const localFight=Boolean(target?.hp&&permit(target)&&Math.hypot(target.x-at.x,target.y-at.y)<=12);
-  const slots=combatAutoSlots(combat,skillLoadouts.get(heroRole),heroRole,now,target,localFight,id=>huntPreferences.enabled(id));
-  for(const slot of slots)if(castSkill(slot,{permit,fighting:localFight},now))return;
-  if(!anchor||!target||now<combat.player.attackReady||!afflictions.can('melee',now))return;
-  if(points.length||!afflictions.can('move',now)&&!combat.canAttackFrom(at,target))return;
-  if(!attackNearby(target,now)){
-    missedHuntTargets.set(target.id,now+8500);
-    huntFoe=null;
+  if(points.length)return;
+  if(!target){visitHuntSpawns(at,now);return;}
+  if(safe){
+    if(!afflictions.can('move',now)||approachAttackTarget(target,now,true))return;
+  }else{
+    if(now<combat.player.attackReady||now<combat.player.staggerUntil||combat.skills.casting||!afflictions.can('melee',now))return;
+    if(!afflictions.can('move',now)&&!combat.canAttackFrom(at,target))return;
+    if(attackNearby(target,now))return;
   }
+  missedHuntTargets.set(target.id,now+8500);
+  huntFoe=null;
 }
 
 huntButton.addEventListener('click',toggleHunt);
@@ -3351,7 +3375,7 @@ function rollAway() {
     path.push(next);
     current = next;
   }
-  if(huntAnchor||huntPaused){stopHunt();setStatus(defaultHint);}
+  if(huntAnchor){stopHunt();setStatus(defaultHint);}
   held.clear();
   destination = null;
   points = path;
@@ -3695,82 +3719,168 @@ function permitsSanctuary(point){
   return zoneManager.permitsSanctuaryEntry(layout,point,hardStats().alignment);
 }
 
-function renderAtlas() {
+const atlasBossTiers=[MonsterTier.WORLD_BOSS,MonsterTier.REGION_BOSS,MonsterTier.MAP_BOSS];
+function dangerFor(map,traveler={level:progression.level(heroRole),power:shownPower??0}){
+  return mapDanger(map,traveler,zoneCombatPower(map)?.field);
+}
+
+function grindingSpots(){
+  const level=progression.level(heroRole);
+  const blocks=new Set([...zoneManager.visited,region.id].map(worldBlockId));
+  for(const kind of ['ship','airship'])for(const ride of vehicleRoutes(mainTown.id,kind)){
+    if(!quoteRestriction(ride)&&loot.wallet>=discountTransport(ride.fare))blocks.add(worldBlockId(ride.to));
+  }
+  return recommendedGrindingSpots({level,power:shownPower??0,blocks,current:region,
+    powerFor:map=>zoneCombatPower(map).field,
+    experienceFor:mobLevel=>heroExpReward({level:mobLevel,rank:'normal'},Math.min(level,maxHeroLevel-1))});
+}
+
+function setAtlasTab(tab){
+  atlasTab=tab;
+  atlasSearch.value='';
+  renderAtlas();
+}
+
+function paintMapFavorite(button,map){
+  const active=zoneManager.favorites.has(map.id);
+  button.textContent=active?'★':'☆';
+  button.setAttribute('aria-pressed',String(active));
+  button.setAttribute('aria-label',(active?'移除收藏 ':'收藏 ')+map.name);
+}
+
+function changeMapFavorite(map){
+  zoneManager.toggleFavorite(map.id);
+  flushCharacter();
+}
+
+function updateAtlasDanger(){
+  const traveler={level:progression.level(heroRole),power:shownPower??0};
+  for(const badge of atlasResults.querySelectorAll('[data-danger-map]')){
+    updateMapDangerBadge(badge,dangerFor(getRegion(badge.dataset.dangerMap),traveler));
+  }
+}
+
+function paintAtlasBossStatus(){
+  if(atlasTab!=='bosses'||atlas.dataset.open!=='true')return;
+  const labels=[...atlasResults.querySelectorAll('[data-atlas-boss-map]')];
+  if(!labels.length)return;
+  const records=bossRegistry.allCoreSlots([...new Set(labels.map(label=>label.dataset.atlasBossMap))]);
+  const byBoss=new Map(records.map(slot=>[slot.mapId+'/'+slot.tier,slot]));
+  const now=bossRegistry.time();
+  for(const label of labels){
+    const slot=byBoss.get(label.dataset.atlasBossMap+'/'+label.dataset.bossTier);
+    if(!slot)continue;
+    const seconds=Math.max(0,Math.ceil((slot.readyAt-now)/1000));
+    const hours=Math.floor(seconds/3600),minutes=Math.floor(seconds/60)%60;
+    const clock=[...(hours?[hours]:[]),minutes,seconds%60].map(value=>String(value).padStart(2,'0')).join(':');
+    const text=slot.name+' · '+(seconds?'⏳ 距重生還有 '+clock:'🔥 首領存活中');
+    label.dataset.alive=String(!seconds);
+    if(label.textContent!==text)label.textContent=text;
+  }
+}
+
+function atlasSmallText(text){
+  const label=document.createElement('small');
+  label.className='atlas-small-boss';
+  label.textContent=text;
+  return label;
+}
+
+function renderAtlas(){
   updateNpcNavLists();
   const anchor=byId('atlas-soul-anchor');
-  if(anchor){
-    anchor.hidden=Boolean(sandbox);
-    anchor.textContent='✚ 復活點 · '+respawnPoint.churchName;
-  }
-  const filter=atlasDistrict.value,query=atlasSearch.value.trim().toLocaleLowerCase();
-  atlas.dataset.relicCivilization=worldBlocks.find(block=>getRegion(worldMapId(block.first)).district===Number(filter))?.id
-    ??worldBlockId(region?.id);
+  anchor.hidden=Boolean(sandbox);
+  anchor.textContent='✚ 復活點 · '+respawnPoint.churchName;
+  atlas.dataset.relicCivilization=worldBlockId(region?.id);
+  for(const button of atlasTabs)button.setAttribute('aria-pressed',String(button.dataset.atlasTab===atlasTab));
+  const query=atlasSearch.value.trim().toLocaleLowerCase();
   const level=Number(/^(?:lv\.?\s*(\d+)|(\d+)\s*級)$/i.exec(query)?.slice(1).find(Boolean));
-  const bossOnly=Boolean(byId('atlas-boss-only')?.checked);
-  const results=regions.filter(current=>{
+  const bossOnly=atlasTab==='bosses';
+  const pool=atlasTab==='recommended'?grindingSpots():atlasTab==='favorites'?[...zoneManager.favorites].map(getRegion):regions;
+  const results=pool.filter(current=>{
     const ecology=ZoneSpawnRegistry[current.id];
-    const bosses=ecology?Object.values(MonsterTier).flatMap(tier=>ecology[tier]?[ecology[tier].name]:[]):[];
+    const bosses=atlasBossTiers.flatMap(tier=>ecology?.[tier]?[ecology[tier].name]:[]);
     if(current.id===worldBossMapId)bosses.push(...pantheonWorldBosses.map(boss=>boss.name));
-    return (!filter||current.district===Number(filter))&&(!bossOnly||bosses.length>0)&&
+    return (!bossOnly||bosses.length>0)&&
       (!query||(level?level>=current.core.levels[0]&&level<=current.core.levels[1]:
         [current.name,current.area,current.core.feature,sanctuarySite(current)?.name,...(current.cultures??[]).map(key=>civilizations[key]?.name),...bosses]
           .join(' ').toLocaleLowerCase().includes(query)));
   });
-  byId('atlas-summary').textContent=results.length+' 張地圖 · 選取後自動尋路';
+  byId('atlas-summary').textContent=results.length+' 張地圖';
+  byId('atlas-recommend').disabled=atlasTab==='recommended'&&!pool.length;
   const cards=results.map(current=>{
     const button=document.createElement('button'),name=document.createElement('span'),kind=document.createElement('span');
     button.type='button';button.className='atlas-row';button.dataset.region=current.id;
     button.dataset.current=String(current.id===region.id);
     name.textContent=current.name;kind.textContent=coreZoneLabel(current);
+    const badge=document.createElement('small');
+    badge.className='map-danger';badge.dataset.dangerMap=current.id;
+    name.append(document.createElement('br'),badge);
     const church=sanctuarySite(current);
     if(church){
-      const label=document.createElement('small');label.className='atlas-small-boss sanctuary-label';
-      label.textContent=(current.id===respawnPoint.zoneId?'✚ 復活點 · ':'')+church.name;
+      const label=atlasSmallText((current.id===respawnPoint.zoneId?'✚ 復活點 · ':'')+church.name);
+      label.classList.add('sanctuary-label');
       if(current.id===respawnPoint.zoneId)label.dataset.soulAnchor='true';
       name.append(label);
     }
     const travelTypes=localServices(current.id).filter(kind=>kind!=='smuggler');
     if(stationId(current.id))travelTypes.push('carriage');
-    if(travelTypes.length){
-      const label=document.createElement('small');label.className='atlas-small-boss';
-      label.textContent=travelTypes.map(kind=>transportModes[kind].station).join(' · ');
-      name.append(label);
-    }
+    if(travelTypes.length)name.append(atlasSmallText(travelTypes.map(kind=>transportModes[kind].station).join(' · ')));
     const leaders=ZoneSpawnRegistry[current.id];
-    const tiers=[MonsterTier.WORLD_BOSS,MonsterTier.REGION_BOSS,MonsterTier.MAP_BOSS].filter(tier=>leaders?.[tier]);
+    const tiers=atlasBossTiers.filter(tier=>leaders?.[tier]);
     const matched=tiers.find(tier=>query&&leaders[tier].name.toLocaleLowerCase().includes(query));
     const worldMatch=current.id===worldBossMapId&&query&&pantheonWorldBosses.some(boss=>boss.name.toLocaleLowerCase().includes(query));
-    const tier=worldMatch?MonsterTier.WORLD_BOSS:matched??tiers[0], leader=leaders?.[tier];
+    const tier=worldMatch?MonsterTier.WORLD_BOSS:matched??tiers[0],leader=leaders?.[tier];
     if(tier&&(bossOnly||matched||worldMatch))button.dataset.bossTier=tier;
-    if(leader){
-      const label=document.createElement('small');label.className='atlas-small-boss';
-      label.textContent=current.id===worldBossMapId?'三大世界首領輪替':leader.name+' · Lv.'+leader.level;
-      name.append(label);
+    if(leader&&!bossOnly)name.append(atlasSmallText(current.id===worldBossMapId?'三大世界首領輪替':leader.name+' · Lv.'+leader.level));
+    if(leader&&bossOnly){
+      const status=document.createElement('small');
+      status.className='atlas-live-boss';status.dataset.atlasBossMap=current.id;status.dataset.bossTier=tier;
+      name.append(status);
     }
     const recommendation=zoneCombatPower(current);
     if(recommendation){
       name.append(mapPowerLabel(recommendation.field,shownPower,'野外建議'));
       if(tier)name.append(mapPowerLabel(recommendation.bosses[tier],shownPower,MonsterTierConfig[tier].label+'建議'));
     }
-    const row=document.createElement('div'), preview=document.createElement('button');
+    if(recommendation&&(atlasTab==='recommended'||atlasTab==='favorites')&&!button.dataset.bossTier)button.dataset.grind='true';
+    const row=document.createElement('div'),preview=document.createElement('button'),favorite=document.createElement('button');
     row.className='atlas-travel-row';
     row.dataset.relicCivilization=worldBlockId(current.id);
     preview.type='button';preview.dataset.previewMap=current.id;preview.textContent='地形';
     preview.setAttribute('aria-label','查看 '+current.name+' 地形');
-    button.append(name,kind);row.append(button,preview);
+    favorite.type='button';favorite.dataset.favoriteMap=current.id;favorite.className='map-favorite';
+    paintMapFavorite(favorite,current);
+    button.append(name,kind);row.append(button,preview,favorite);
+    if(bossOnly)for(const other of tiers.filter(value=>value!==tier)){
+      const status=document.createElement('button');
+      status.type='button';status.className='atlas-live-boss';
+      status.dataset.atlasBossMap=current.id;status.dataset.region=current.id;status.dataset.bossTier=other;
+      row.append(status);
+    }
     return row;
   });
   if(!cards.length){
-    const empty=document.createElement('p');empty.className='empty';empty.textContent='沒有符合的地圖';cards.push(empty);
+    const empty=document.createElement('p');empty.className='empty';
+    empty.textContent=query?'沒有符合的地圖':atlasTab==='favorites'?'在地圖名稱旁按 ☆ 即可收藏。':
+      atlasTab==='recommended'?'目前沒有符合戰力與交通條件的練功地圖。':'沒有符合的地圖';
+    cards.push(empty);
   }
   atlasResults.replaceChildren(...cards);
+  updateAtlasDanger();
+  paintAtlasBossStatus();
 }
 
 function toggleAtlas(show) {
-  if(show&&(carriage.active||regionTransit||returnChannel.channel))return;
+  if(show&&(!region||carriage.active||regionTransit||returnChannel.channel))return;
   atlas.dataset.open = String(show);
   byId('atlas-toggle').setAttribute('aria-expanded', String(show));
   byId('atlas-scrim').hidden = !show;
+  atlasBossTimer?.();atlasBossTimer=undefined;
+  if(show){
+    renderAtlas();
+    atlasBossTimer=visibleInterval(paintAtlasBossStatus,1000);
+  }
 }
 
 function showBossAnnouncement(text,world){
@@ -3857,14 +3967,28 @@ if(!sandbox)visibleInterval(()=>{
   for(const record of bossRegistry.allCoreSlots(tracked))announceBoss(record);
 },1000);
 
-const districts = new Map(regions.map(entry => [entry.district, entry.area]));
-atlasDistrict.replaceChildren(new Option('全部地區', ''), ...[...districts].map(([id, name]) => new Option(name, id)));
 byId('map-count').textContent = regions.length;
-atlasSearch.addEventListener('input', renderAtlas);
-atlasDistrict.addEventListener('change', renderAtlas);
-byId('atlas-boss-only')?.addEventListener('change',renderAtlas);
+atlasSearch.addEventListener('input',renderAtlas);
+for(const button of atlasTabs)button.addEventListener('click',()=>setAtlasTab(button.dataset.atlasTab));
+byId('atlas-recommend').addEventListener('click',()=>{
+  setAtlasTab('recommended');
+  const spot=grindingSpots()[0];
+  if(spot)chooseCoreRoute(spot,null,null,false,true,true);
+});
+byId('region-map-favorite').addEventListener('click',event=>{
+  const map=inspectedMap?.region??region;
+  changeMapFavorite(map);
+  paintMapFavorite(event.currentTarget,map);
+});
 mountCivilizationAtlas(byId('atlas-civilizations'));
 atlasResults.addEventListener('click', event => {
+  const favorite=event.target.closest('[data-favorite-map]');
+  if(favorite){
+    const map=getRegion(favorite.dataset.favoriteMap);
+    changeMapFavorite(map);
+    if(atlasTab==='favorites')renderAtlas();else paintMapFavorite(favorite,map);
+    return;
+  }
   const preview=event.target.closest('[data-preview-map]');
   if(preview){
     toggleAtlas(false);openRegionRadar(getRegion(preview.dataset.previewMap));return;
@@ -3873,7 +3997,9 @@ atlasResults.addEventListener('click', event => {
   if (!button) return;
   held.clear();
   const next=getRegion(button.dataset.region);
-  chooseCoreRoute(next,button.dataset.bossTier);
+  const grind=button.dataset.grind==='true';
+  const automatic=grind||Boolean(button.dataset.bossTier)||atlasTab==='favorites';
+  chooseCoreRoute(next,button.dataset.bossTier,null,false,automatic,grind);
 });
 byId('atlas-toggle').addEventListener('click',()=>toggleAtlas(atlas.dataset.open!=='true'));
 byId('atlas-soul-anchor')?.addEventListener('click',()=>{
@@ -3910,7 +4036,7 @@ byId('atlas-scrim').addEventListener('click', () => toggleAtlas(false));
 exitSelect.addEventListener('change', updateRouteButton);
 routeButton.addEventListener('click', () => {
   if (combat?.player.hp === 0) return;
-  if(huntAnchor||huntPaused) stopHunt();
+  if(huntAnchor) stopHunt();
   exitSelect.closest('details').open=false;
   if (exitSelect.value.startsWith('npc-')) {
     const npc = layout.npcs.find(npc => 'npc-' + npc.id === exitSelect.value);
@@ -3980,7 +4106,7 @@ scene.addEventListener('pointerdown', event => {
   });
   if (clicked) {
     if(bossAssistTarget(clicked.monster)){
-      beginBossAssist(clicked.monster);
+      requestBossAssist(clicked.monster);
       return;
     }
     const continuing=Boolean(manualFoe);
@@ -4018,7 +4144,7 @@ addEventListener('keydown', event => {
   if (document.querySelector('dialog[open]')) return;
   if(event.key==='Escape'){
     toggleAtlas(false);clearGroundAim();stopManualAttack();
-    if(forceAutoBossTarget||huntPaused){stopHunt();setStatus('已取消自動討伐。');}
+    if(huntAnchor){stopHunt();setStatus('已停止自動戰鬥。');}
     if(autoQuest||worldNavigation?.automatic)cancelAutoNavigation();
     if(worldNavigation){worldNavigation=null;pathJob=null;points=[];destination=null;}
     if(returnChannel.channel)clearReturnChannel('已取消卷軸讀條。');
@@ -4045,7 +4171,7 @@ addEventListener('keydown', event => {
   event.preventDefault();
   if(autoQuest)cancelAutoQuest();
   worldNavigation=null;
-  if(huntAnchor||huntPaused)stopHunt();
+  if(huntAnchor)stopHunt();
   stopManualAttack();
   held.add(key);
   pathJob=null;

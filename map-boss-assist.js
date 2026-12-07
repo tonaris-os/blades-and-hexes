@@ -1,10 +1,14 @@
 import { monsterPulseStrike,strikeCovers } from './map-combat.js';
-import { immovableMonster } from './map-monster-tiers.js';
+import { immovableMonster,monsterTier,MonsterTier } from './map-monster-tiers.js';
 import { canStep } from './map-path.js';
 import { skillConditions } from './map-skill-conditions.js';
 import { skillSlotCount } from './map-skill-loadout.js';
 
 export const bossAssistTarget=mob=>Boolean(mob?.hp&&!mob.ai?.returning&&!mob.trainingDummy&&immovableMonster(mob));
+export function autoHuntBoss(mob,enabled){
+  const tier=monsterTier(mob);
+  return enabled&&bossAssistTarget(mob)&&(tier===MonsterTier.MAP_BOSS||tier===MonsterTier.REGION_BOSS);
+}
 export const bossNoticeRange=11;
 export const bossConfirmRange=17;
 const travelSteps=[[-1,0],[0,-1],[1,0],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
