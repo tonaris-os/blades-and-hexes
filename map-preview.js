@@ -1114,7 +1114,7 @@ function drawScene(now) {
   const riding=carriage.riding;
   visibleCarriagePost=null;
   const camera = { ...(surveyingCapital ? region.spawn : explorer) };
-  camera.shake=combat?.feedback.camera(now,reducedMotion.matches);
+  camera.shake=combat?.feedback.camera(now,reducedMotion.matches,scale);
   camera.elevation = heightAt(camera.x, camera.y);
   camera.projection=viewCamera(camera);
   const projectBattle=(x,y)=>project(x,y,camera);
@@ -1310,9 +1310,9 @@ function drawScene(now) {
       const entries=combat.skills.supportMarks(mob,now);
       if(mob.hp&&entries.length)subjects.push({...position,unit:mob,height:72*size+12,entries});
     }
-    vfx.paintGround(ctx,combat.skills.visuals,combat.skills.supportEffects,subjects,battleProject,now);
+    vfx.paintGround(ctx,combat.skills.visuals,combat.skills.supportEffects,subjects,battleProject,now,reducedMotion.matches,renderBudget.quality);
     vfx.paintBasicGround(ctx,combat.heroStrike,battleProject,now);
-    if(!reducedMotion.matches)vfx.paintAfterimages(ctx,battleProject,now,paintHero);
+    if(!reducedMotion.matches)vfx.paintAfterimages(ctx,battleProject,now,paintHero,renderBudget.quality);
   }
   if(!core)addLighting(foreground,w,h);
   if(core)beginEnchantPass(ctx);
@@ -1474,7 +1474,7 @@ function drawScene(now) {
   if(returnChannel.channel)paintReturnLight(ctx,sx,sy,returnChannel.progress(now),now);
   if(regionTransit?.ritual&&!regionTransit.switched)paintReturnLight(ctx,sx,sy,Math.min(1,(now-regionTransit.start)/650),now);
   if(combat){
-    vfx.paintAir(ctx,combat.skills.visuals,subjects,battleProject,explorer,now);
+    vfx.paintAir(ctx,combat.skills.visuals,subjects,battleProject,explorer,now,{width:w,height:h,quality:renderBudget.quality});
     vfx.paintBasic(ctx,combat.heroStrike,battleProject,now);
     paintEnchantedBasic(ctx,combat.heroStrike,battleProject,now);
     for(const subject of subjects)paintSupportMarks(ctx,...battleProject(subject.x,subject.y),subject.height,subject.entries,now,true);
@@ -1766,7 +1766,7 @@ function tick(now) {
           const blink=['blink','draw','backstep'].includes(dash.mode);
           step={x,y,began:now,duration:blink?1:Math.max(115,distance*50),forced:dash.forced};
         }
-      }
+      }else if(combat.skills.motion?.visualDestination)combat.skills.motion.visualBlocked=true;
     }
     if (!combat.player.hp) {
       step = null;
@@ -1829,7 +1829,8 @@ function tick(now) {
     updateLabReadout(now);
   }
   if (portraitWorker && npcDialog.open) drawWorkerPortrait(now);
-  if(region.core&&!controlsBlocked)renderBudget.observe(performance.now()-frameStart,lastRenderFrame?now-lastRenderFrame:16.7);
+  if((region.core||portraitHud.matches&&combat)&&!controlsBlocked)
+    renderBudget.observe(performance.now()-frameStart,lastRenderFrame?now-lastRenderFrame:16.7);
   lastRenderFrame=!controlsBlocked?now:0;
   const workingStreet = visibleNpcs.some(node => node.sx >= -25 && node.sx <= width / scale + 25 &&
     node.sy <= height / scale + 60);
@@ -2125,7 +2126,7 @@ function updateManualAttack(now,at){
 function groundPoint(x,y,now,skill,camera){
   if(!groundTargetable(skill))return null;
   const rect=scene.getBoundingClientRect(), hero=displayedPlayer(now);
-  camera??={...hero,shake:combat?.feedback.camera(now,reducedMotion.matches),elevation:heightAt(hero.x,hero.y)};
+  camera??={...hero,shake:combat?.feedback.camera(now,reducedMotion.matches,scale),elevation:heightAt(hero.x,hero.y)};
   const at=unproject((x-rect.left)/scale,(y-rect.top)/scale,camera);
   return clampAim(hero,at,skill.range);
 }
@@ -3053,7 +3054,7 @@ scene.addEventListener('pointerdown', event => {
     return;
   }
   const at=performance.now();
-  const camera={...(surveyingCapital?region.spawn:displayedPlayer(at)),shake:combat?.feedback.camera(at,reducedMotion.matches)};
+  const camera={...(surveyingCapital?region.spawn:displayedPlayer(at)),shake:combat?.feedback.camera(at,reducedMotion.matches,scale)};
   const projected = unproject(sx, sy, camera);
   const target = { x: Math.round(projected.x), y: Math.round(projected.y) };
   const { npc, footprint } = layout.getCell(target.x, target.y);
@@ -3146,7 +3147,7 @@ else await Promise.all([heroArtReady,
     document.body.getAttribute('data-monster-' + key + '-art') ?? './world-monster-' + key + '-32.webp'])),
 ]);
 function resizeRenderSurface(){
-  ratio=region?.core?renderBudget.resolution(width,height,devicePixelRatio):Math.min(devicePixelRatio,2.5);
+  ratio=region?.core||portraitHud.matches&&combat?renderBudget.resolution(width,height,devicePixelRatio):Math.min(devicePixelRatio,2.5);
   const pixelsX=Math.round(width*ratio),pixelsY=Math.round(height*ratio);
   if(scene.width!==pixelsX||scene.height!==pixelsY){scene.width=pixelsX;scene.height=pixelsY;}
 }

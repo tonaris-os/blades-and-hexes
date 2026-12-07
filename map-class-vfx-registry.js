@@ -1,4 +1,27 @@
 import { castMotionOf } from './map-hero-cast-motion.js';
+import { skillBookTier } from './map-hero-skills.js';
+
+const impactLooks={
+  'greatsword-cast-1':'steel','greatsword-cast-2':'steel','greatsword-cast-4':'ember',
+  'samurai-cast-1':'dragonCuts','samurai-cast-2':'steel','samurai-cast-3':'bloodCuts',
+  'knight-cast-3':'holyChains','knight-cast-5':'holySeal','knight-cast-8':'holySeal',
+  'berserker-cast-2':'thunder','berserker-cast-3':'ember','berserker-cast-5':'thunder','berserker-cast-6':'thunder',
+  'ninja-cast-2':'fireStar','ninja-cast-3':'shadow','ninja-cast-4':'shadow','ninja-cast-5':'shadow','ninja-cast-7':'shadow','ninja-cast-10':'shadow',
+  'archer-cast-3':'arrowRain','archer-cast-6':'wind',
+  'taoist-cast-1':'thunder','taoist-cast-4':'talisman','taoist-cast-5':'talisman','taoist-cast-6':'talisman','taoist-cast-8':'trigram',
+  'hexer-cast-1':'boneSeal','hexer-cast-2':'poison','hexer-cast-4':'soulVortex','hexer-cast-6':'poison',
+  'alchemist-cast-1':'acid','alchemist-cast-4':'crystal','alchemist-cast-6':'crystal',
+  'mage-cast-1':'frost','mage-cast-2':'ember','mage-cast-4':'frost','mage-cast-5':'frost','mage-cast-6':'arcLance',
+  'priest-cast-2':'holySeal','priest-cast-4':'holySeal',
+};
+const ultimateStops={'samurai-cast-1':52,'samurai-cast-3':46,'mage-cast-1':56,'taoist-cast-1':54,'berserker-cast-3':58};
+function contactLook(role,id,body,flavor){
+  const tier=skillBookTier(role,{id});
+  const stop=ultimateStops[id]??(tier==='signature'?48:0);
+  const power=stop?3:tier==='advanced'?2:tier==='intermediate'?1:0;
+  return {impact:impactLooks[id],stop,power,
+    echoes:flavor==='iai'?6:body==='dash'||body==='ghost'?5:body==='blink'||body==='decoy'?4:0};
+}
 
 const groups={
   greatsword:[
@@ -103,12 +126,13 @@ const basics={
 const entries=Object.freeze(Object.fromEntries([
   ...Object.entries(groups).flatMap(([role,list])=>list.map(([body,ground,tint,flavor,label,persist],index)=>{
     const id=role+'-cast-'+(index+1);
-    return [id,Object.freeze({id,role,body,ground,glow:label,tint,flavor,clip:castMotionOf(role,{id}),persist,label})];
+    return [id,Object.freeze({id,role,body,ground,glow:label,tint,flavor,clip:castMotionOf(role,{id}),persist,label,
+      ...contactLook(role,id,body,flavor)})];
   })),
   ...Object.entries(legacy).flatMap(([role,list])=>list.map((body,index)=>{
     const id=role+'-cast-'+(index+1);
     return [id,Object.freeze({id,role,body,ground:legacyGround[body],glow:legacyBody[body]+'發光粒子',tint:legacyColors[body],
-      clip:castMotionOf(role,{id}),label:legacyBody[body],legacy:true})];
+      clip:castMotionOf(role,{id}),label:legacyBody[body],legacy:true,...contactLook(role,id,body)})];
   })),
 ]));
 const basicEntries=Object.freeze(Object.fromEntries(Object.entries(basics).map(([role,[body,ground,tint,clip,label]])=>

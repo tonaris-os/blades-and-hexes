@@ -17,6 +17,7 @@ export function mountSkillPreview(panel,{manual=false,drawFloor}={}) {
   const label=panel.querySelector('h3'), progress=panel.querySelector('[role="status"]');
   const replay=panel.querySelector('[data-replay-skill]'), close=panel.querySelector('[data-close-skill-preview]');
   const jungle={id:'jiangshi'};
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   let chosen, frame=0, drawAt;
 
   function renderFloor(){
@@ -70,6 +71,7 @@ export function mountSkillPreview(panel,{manual=false,drawFloor}={}) {
       hurt:recordHit,
       notify(point,time,text,color){healing.push({time,text});visibleHits.push({...point,time,amount:text,color});},
       onHeavy:(target,time,actionStart)=>feedback.promote(target,time,actionStart),
+      onRelease:(effect,time)=>feedback.cast(effect,time),
     });
     const begin=2200;
     const seeded=skill.requiresSummon||skill.consume||markDemo;
@@ -122,7 +124,7 @@ export function mountSkillPreview(panel,{manual=false,drawFloor}={}) {
           showedGuard=prevented>0;
         }
       }
-      shake=feedback.camera(time);
+      shake=feedback.camera(time,reduced.matches);
       const auras=engine.supportState(time);
       const marks=engine.supportMarks(monster,time);
       const self=engine.selfCondition(time);
@@ -135,16 +137,16 @@ export function mountSkillPreview(panel,{manual=false,drawFloor}={}) {
       if(current.length)subjects.push({...hero,unit:player,height:52,entries:current});
       const strike=strikes.findLast(item=>item.time<=time);
       vfx.sync(engine.visuals,visibleHits,engine.supportEffects,time,strike);
-      vfx.emitAfterimages(engine.motion??strike,time,{role,facing:direction});
+      if(!reduced.matches)vfx.emitAfterimages(engine.motion??strike,time,{role,facing:direction});
       renderFloor();
-      vfx.paintGround(ctx,engine.visuals,engine.supportEffects,subjects,project,time);
+      vfx.paintGround(ctx,engine.visuals,engine.supportEffects,subjects,project,time,reduced.matches);
       vfx.paintBasicGround(ctx,strike,project,time);
-      vfx.paintAfterimages(ctx,project,time,paintHero);
+      if(!reduced.matches)vfx.paintAfterimages(ctx,project,time,paintHero);
       paintSupportGround(ctx,engine.supportEffects,auras,project,hero,time);
       paintPhysicalGround(ctx,impacts,project,time,()=> 'stone');
       const [tx,ty]=project(monster.x,monster.y);
       ctx.fillStyle='#0f1511aa';ctx.beginPath();ctx.ellipse(tx,ty+2,16,5,0,0,Math.PI*2);ctx.fill();
-      const hit=feedback.pose(monster,time);
+      const hit=feedback.pose(monster,time,reduced.matches);
       ctx.save();ctx.translate(hit?.x??0,hit?.y??0);
       if(hit?.flash)ctx.filter='brightness(0) invert(1)';
       ctx.fillStyle='#8c694a';ctx.fillRect(tx-7,ty-43,14,42);
@@ -154,15 +156,15 @@ export function mountSkillPreview(panel,{manual=false,drawFloor}={}) {
       ctx.strokeStyle='#bd6b51';ctx.beginPath();ctx.arc(tx,ty-27,5,0,Math.PI*2);ctx.stroke();
       ctx.restore();
       const motion=engine.motion;
-      const poseTime=feedback.actorTime(time,motion?.time??strike?.time);
+      const poseTime=feedback.actorTime(time,motion?.time??strike?.time,reduced.matches);
       for(const pet of engine.summons){
         const [x,y]=project(pet.x,pet.y);
         paintHero(ctx,jungle,x,y,{facing:direction,marker:false,scale:.69,emerge:Math.min(1,(time-pet.born)/610)});
         paintSupportPet(ctx,x,y,petBoon,time);
       }
       const action=motion&&time<motion.lock?'skill':strike&&time<strike.ends?'attack':'idle';
-      const pose=action==='attack'?animator.sampleBasic(poseTime,strike,project):
-        animator.sample(poseTime,action==='skill'?motion:null,project,action==='idle'&&auras.some(e=>e.style==='dome'));
+      const pose=action==='attack'?animator.sampleBasic(poseTime,strike,project,reduced.matches):
+        animator.sample(poseTime,action==='skill'?motion:null,project,action==='idle'&&auras.some(e=>e.style==='dome'),reduced.matches);
       const opacity=auras.some(entry=>entry.id==='ninja-cast-7')?.66:1;
       const active=action==='skill'?motion:action==='attack'?strike:null;
       const spriteFrame=active?heroMotionFrame(action,poseTime-active.time,(active.lock??active.ends)-active.time):0;
@@ -172,7 +174,7 @@ export function mountSkillPreview(panel,{manual=false,drawFloor}={}) {
       paintPhysicalHits(ctx,impacts,project,time);
       paintSupportEffects(ctx,engine.supportEffects,auras,project,hero,time,mob=>mob);
       if(engine.afflictions.protectedBy(time).length)paintProtection(ctx,...project(hero.x,hero.y),time);
-      vfx.paintAir(ctx,engine.visuals,subjects,project,hero,time);
+      vfx.paintAir(ctx,engine.visuals,subjects,project,hero,time,canvas);
       vfx.paintBasic(ctx,strike,project,time);
       for(const subject of subjects)paintSupportMarks(ctx,...project(subject.x,subject.y),subject.height,subject.entries,time,true);
       vfx.paintText(ctx,project,time);

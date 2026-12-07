@@ -51,7 +51,7 @@ export class RenderBudget {
 
   resolution(width,height,dpr){
     const handheld=width<=620;
-    const budget=(handheld?[365_000,520_000,745_000]:[850_000,1_200_000,1_850_000])[this.quality];
+    const budget=(handheld?[325_000,520_000,745_000]:[850_000,1_200_000,1_850_000])[this.quality];
     return Math.max(1,Math.min(dpr,2,Math.sqrt(budget/Math.max(1,width*height))));
   }
 }

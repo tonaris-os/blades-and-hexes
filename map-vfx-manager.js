@@ -6,6 +6,7 @@ import { ClassVFXRegistry } from './map-class-vfx-registry.js';
 export { skillVFX } from './map-class-vfx-registry.js';
 import { ActionTimelineRunner } from './map-action-timeline-runner.js';
 import { paintClassBody,paintClassGround,paintClassSustain } from './map-class-vfx-art.js';
+import { boltStroke,energyStroke,paintCastSigil,paintContactAir,paintContactGround } from './map-skill-impact-art.js';
 import { additive,circle,diamond,ease,glow,ground,path,TAU,unit } from './map-vfx-drawing.js';
 
 const atTarget=new Set(['storm','toxin','swarm','chains','trigrams','rupture','skull','boneRot','binding','drain']);
@@ -14,9 +15,14 @@ const texts={poison:'#b9ef70',burn:'#d5a1ec',bleed:'#c08acb'};
 const magic=new Set(['taoist','hexer','mage','priest','alchemist']);
 const heat=new Set(['meteor','emberCoat','blast']);
 export const managedBasic=role=>Boolean(ClassVFXRegistry.basic(role));
+export const vfxCapacity=Object.freeze({particles:300,afterimages:28,contacts:22});
 const debris=new Set(['hammer','hammerReturn','slam','whirl','spires','crystal','flask','meteor','fracture']);
 const spellDrops=new Set(['column','blizzard','ice','lightning','dual']);
 const bright='#fff7e4';
+const delayedCuts={dragonCuts:'#8fdfff',bloodCuts:'#ff4d72'};
+const largeContacts=new Set(['arrowRain','thunder','ember','frost','holySeal','crystal','acid','poison','trigram']);
+const longContacts={acid:1700,poison:1700,healing:800,arcLance:500,frost:940,dragonCuts:490,bloodCuts:490};
+const particleDrawCap=[60,105,170];
 
 function seal(c,x,y,r,phase,tint,complex=false){
   ground(c,x,y,ctx=>{
@@ -63,26 +69,19 @@ function paper(c,x,y,angle,s,tint){
   c.restore();
 }
 
-function bolt(c,x,y,seed,tint){
-  const points=[[x+Math.sin(seed)*27,y-145]];
-  for(let i=1;i<9;i++)points.push([x+Math.sin(i*13.7+seed)*17*(1-i/9),y-145+i*145/9]);
-  points.push([x,y]);
-  path(c,points,tint,6);path(c,points,bright,2.3);
-  for(const i of [2,4,6])path(c,[points[i],[points[i][0]-20+i,points[i][1]+17],[points[i][0]-25+i,points[i][1]+23]],tint,1.5);
-  glow(c,x,y,33,tint,.62);
-}
-
 export class VFXManager {
-  particles=new ObjectPool(620);
+  particles=new ObjectPool(vfxCapacity.particles);
   floating=new ObjectPool(122);
-  afterimages=new ObjectPool(36);
+  afterimages=new ObjectPool(vfxCapacity.afterimages);
+  contacts=new ObjectPool(vfxCapacity.contacts);
   statuses=new DebuffVisuals();
   timeline=new ActionTimelineRunner();
   #seen=new WeakSet();
   #poseEchoes=new WeakSet();
 
   burst(at,time,tint,count,{size=3,gain=1,shape='spark',height=-17,lit=true}={}){
-    for(let i=0;i<count;i++){
+    const room=Math.min(count,this.particles.free);
+    for(let i=0;i<room;i++){
       const angle=i*2.39996+time*.027, speed=(i%6+4)*.013*gain;
       this.particles.acquire({x:at.x,y:at.y,dx:0,dy:height,
         vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed*.50-.055,
@@ -90,18 +89,30 @@ export class VFXManager {
     }
   }
 
+  #contact(at,origin,time,kind,tint,mark,role){
+    const duration=longContacts[kind]??(mark?860:580);
+    this.contacts.acquire({x:at.x,y:at.y,fromX:origin.x,fromY:origin.y,start:time,end:time+duration,
+      mark,kind,tint,role,radius:largeContacts.has(kind)?51:kind==='healing'?36:29,seed:(time*.04+at.x+at.y)%TAU});
+  }
+
   sync(visuals,impacts,support,now,strike){
     this.particles.each(now);
     this.floating.each(now);
     this.afterimages.each(now);
+    this.contacts.each(now);
     for(const e of visuals)if(e.pulses)this.timeline.advance(e,now,(phase,line,time,event)=>this.castParticles(e,phase,line,time,event));
     if(strike&&managedBasic(strike.role))this.timeline.advance(strike,now,(phase,line,time)=>{
       if(phase==='release')this.burst(strike.origin,time,line.profile.tint,8,{height:-22,size:2.3,gain:.85});
     });
     for(const e of support){
-      if(!['summon','dismiss'].includes(e.type)||this.#seen.has(e))continue;
+      const healing=e.role==='priest'&&['heal','renew','partyBlessing'].includes(e.type);
+      if(!healing&&e.type!=='summon'||this.#seen.has(e))continue;
       this.#seen.add(e);
       if(e.type==='summon')this.burst(e.at,e.time,'#9df295',16,{shape:'smoke',size:8,height:-3,lit:false});
+      if(healing){
+        this.#contact(e.at,e.at,e.time,'healing','#ffdc8b',null,'priest');
+        this.burst(e.at,e.time,bright,8,{shape:'feather',size:3.2,height:-72,gain:.46});
+      }
     }
     for(const hit of impacts){
       if(this.#seen.has(hit))continue;
@@ -123,6 +134,8 @@ export class VFXManager {
         const profile=ClassVFXRegistry.skill(hit.skillId)??ClassVFXRegistry.basic(hit.role);
         const tint=profile?.tint??hit.color??bright, chips=debris.has(profile?.body);
         this.burst(hit,hit.time,tint,gold?12:chips?9:5,{size:gold||chips?3.6:2.3,height:chips?-9:-22,shape:chips?'shard':'spark'});
+        if(!hit.skillId&&profile&&['greatsword','samurai','knight','berserker'].includes(profile.role))
+          this.#contact(hit,hit.origin??hit,hit.time,'steel',tint,null,hit.role);
       }
     }
   }
@@ -130,7 +143,14 @@ export class VFXManager {
   castParticles(e,phase,{profile},time,event){
     const style=profile.body,tone=profile.tint;
     if(phase==='anticipation'){
-      this.burst(e.origin,time,tone,6,{size:1.8,height:-33,shape:'mote',gain:.62});
+      const warmup=Math.max(80,e.release-e.starts);
+      const count=Math.min(14,this.particles.free);
+      for(let i=0;i<count;i++){
+        const a=i*TAU/14+time*.013, r=21+i%5*8, delay=i%4*warmup*.07, span=warmup-delay+50;
+        this.particles.acquire({x:e.origin.x,y:e.origin.y,dx:Math.cos(a)*r,dy:Math.sin(a)*r*.5,
+          vx:-Math.cos(a)*r/span,vy:(-Math.sin(a)*r*.5-13)/span,start:time+delay,end:time+warmup+50,
+          color:i%4?tone:bright,size:2.5,shape:'mote',lit:true});
+      }
     }else if(phase==='release'){
       const place=(profile.legacy?atTarget.has(style):e.kind==='pool')?e.aimTarget:e.origin;
       this.burst(place,time,tone,15,{height:style==='corpse'?-3:-22,shape:style==='swarm'?'insect':style==='bubbles'?'mote':'spark'});
@@ -148,7 +168,7 @@ export class VFXManager {
           const a=i*TAU/12;
           this.particles.acquire({x:at.x,y:at.y,dx:Math.cos(a)*12,dy:Math.sin(a)*6-3,
             vx:Math.cos(a)*.048,vy:Math.sin(a)*.022-.011,start:time+i*35,end:time+870+i*58,
-            color:profile.legacy&&i%2?'#8f4ad1':tone,size:2.8,shape:profile.legacy?'insect':'mote',lit:true});
+            color:profile.legacy&&i%2?'#b77cf5':tone,size:3.4,shape:i%3?'bubble':'insect',lit:true});
         }
       }
       if(profile.body==='column'){
@@ -159,11 +179,21 @@ export class VFXManager {
         }
       }
     }else if(!event.support){
-      for(const point of event.marked??[])this.burst(point,time,'#f3a3ff',18,{size:4.2,height:-29,gain:1.7,shape:'shard'});
-      for(const point of event.targets){
-        const large=debris.has(style)||spellDrops.has(style);
+      for(const point of (event.marked??[]).slice(0,3))this.burst(point,time,'#f3a3ff',12,{size:4.2,height:-29,gain:1.7,shape:'shard'});
+      const first=e.pulses.find(contact=>!contact.support&&contact.targets.length)===event;
+      const repeat=event.index<3&&['meteor','crystal'].includes(style);
+      for(const point of event.targets.slice(0,6)){
+        const chips=debris.has(style)||style==='blizzard'||style==='ice', large=chips||spellDrops.has(style);
         this.burst(point,time,tone,large?13:style==='storm'?11:8,{size:large?3.7:2.6,
-          height:debris.has(style)?-7:-16,gain:large?1.26:1,shape:debris.has(style)?'shard':'spark'});
+          height:chips?-7:-16,gain:large?1.26:1,shape:chips?'shard':'spark'});
+        if((first||repeat)&&profile.impact){
+          const mark=profile.stop?profile.impact==='frost'?'ice':'char':null;
+          this.#contact(point,e.origin,time,profile.impact,tone,mark,e.role);
+          const delayed=delayedCuts[profile.impact];
+          if(delayed)this.burst(point,time+150,delayed,14,{size:3.4,height:-25,gain:1.75});
+          if(profile.impact==='fireStar')this.burst(point,time+35,'#442653',7,{size:12,height:-21,shape:'smoke',lit:false});
+          if(profile.impact==='acid')this.burst(point,time+55,tone,13,{size:3.1,height:-10,shape:'bubble'});
+        }else if(first&&profile.stop)this.#contact(point,e.origin,time,'steel',tone,'char',e.role);
       }
     }
   }
@@ -172,23 +202,28 @@ export class VFXManager {
     const profile=ClassVFXRegistry.skill(action?.spec?.id)??ClassVFXRegistry.basic(hero.role.id);
     const clip=action?.clip??profile?.clip;
     const family=animationFamily(clip);
-    const forward=action?.clip==='run'||profile?.body==='ghost', masked=profile?.body==='blink'||profile?.body==='decoy';
-    if(!action||this.#poseEchoes.has(action)||(!forward&&!masked&&family!=='quick')||now<action.releaseAt)return;
+    const echoes=profile?.echoes||(family==='quick'?4:0);
+    if(!action||action.visualBlocked||this.#poseEchoes.has(action)||!echoes||now<action.releaseAt)return;
+    if((action.spec?.advance||action.spec?.retreat)&&!action.visualDestination&&now<(action.impactAt??action.releaseAt)+25)return;
     this.#poseEchoes.add(action);
-    const {origin,target}=action;
-    const direction=clip==='backstep'?-1:1;
+    const {origin}=action,target=action.visualDestination??action.target;
     const length=Math.hypot(target.x-origin.x,target.y-origin.y)||1;
-    for(let i=0;i<3;i++){
-      const f=profile?.flavor==='iai'?(.24+i*.46):direction*(i*.23+.04)*Math.min(1.7,length)/length;
-      const decoy=profile?.body==='decoy'?(i-1)*.43:0;
+    for(let i=0;i<echoes;i++){
+      const progress=i/(echoes-1);
+      const f=action.visualDestination ? .08+progress*.87 : profile?.flavor==='iai' ? .13+progress*.97 :
+        (.07+progress*.84)*Math.min(2.5,length)/length;
+      const decoy=profile?.body==='decoy'?(progress-.5)*1.27:0;
       this.afterimages.acquire({x:origin.x+(target.x-origin.x)*f+decoy,y:origin.y+(target.y-origin.y)*f-decoy,
-        start:action.releaseAt+13*i,end:action.releaseAt+200+18*i,pose:{offsetY:-1},
-        facing:hero.facing,role:hero.role,color:profile?.tint,opacity:.39-i*.07});
+        start:action.releaseAt+18*i,end:action.releaseAt+235+15*i,pose:{offsetY:-1},
+        facing:hero.facing,role:hero.role,color:profile?.tint,opacity:.44-progress*.27});
     }
   }
 
-  paintAfterimages(c,project,now,paint){
+  paintAfterimages(c,project,now,paint,quality=2){
+    let room=quality===0?10:quality===1?17:vfxCapacity.afterimages;
     this.afterimages.each(now,e=>{
+      if(room<=0)return;
+      room--;
       const t=(now-e.start)/(e.end-e.start);
       const [x,y]=project(e.x+(e.vx??0)*ease(t),e.y+(e.vy??0)*ease(t));
       c.save();c.globalAlpha=e.opacity*(1-t);
@@ -200,11 +235,14 @@ export class VFXManager {
     });
   }
 
-  paintGround(c,visuals,support,subjects,project,now){
+  paintGround(c,visuals,support,subjects,project,now,reduced=false,quality=2){
     this.statuses.paintGround(c,subjects,project,now);
+    this.contacts.each(now,e=>paintContactGround(c,...project(e.x,e.y),e,now,quality));
     for(const e of visuals){
       if(!e.pulses)continue;
       const profile=ClassVFXRegistry.skill(e.id);
+      if(profile&&now<e.release+175)paintCastSigil(c,...project(e.origin.x,e.origin.y),profile,this.timeline.sample(e,now),now,reduced);
+      if(now<e.release&&!['pool','target'].includes(e.kind))continue;
       if(profile&&!profile.legacy){paintClassGround(c,e,profile,project,now);continue;}
       const style=profile?.body, phase=now-e.release;
       if(phase<-Math.max(150,e.release-e.starts)||phase>1050)continue;
@@ -250,15 +288,16 @@ export class VFXManager {
     }
   }
 
-  paintAir(c,visuals,subjects,project,hero,now){
+  paintAir(c,visuals,subjects,project,hero,now,viewport){
+    const quality=viewport?.quality??2;
     this.statuses.paintBody(c,subjects,project,now);
     for(const subject of subjects)this.statuses.emit(subject,now,this);
     for(const e of visuals){
       const profile=ClassVFXRegistry.skill(e.id);
       if(profile&&!profile.legacy){
         const line=this.timeline.sample(e,now);
-        paintClassBody(c,e,profile,line,project,hero,now,false);
-        additive(c,ctx=>paintClassBody(ctx,e,profile,line,project,hero,now,true));
+        paintClassBody(c,e,profile,line,project,hero,now,false,quality);
+        additive(c,ctx=>paintClassBody(ctx,e,profile,line,project,hero,now,true,quality));
         continue;
       }
       const style=profile?.body, phase=now-e.release;
@@ -272,6 +311,11 @@ export class VFXManager {
         const x=ox+Math.cos(facing)*offset,y=oy-27;
         additive(c,ctx=>{
           glow(ctx,x,y,6+t*17,color,.25+t*.30);
+            if((style==='storm'||style==='trigrams')&&t>.44){
+              ctx.save();ctx.globalAlpha*=unit((t-.44)*2);
+              glow(ctx,tx,ty-105,52,'#f3b66a',.4);
+              seal(ctx,tx,ty-103,26+t*23,t*1.8,'#ffdc8c',true);ctx.restore();
+            }
           if(style==='skull'||style==='boneRot'){ctx.globalAlpha=.35+t*.31;skull(ctx,x,y-9,.38+t*.28,color);}
           else if(style==='binding'||style==='sealRay')paper(ctx,x,y,-.6,.40+t*.26,color);
           else diamond(ctx,x,y,2+t*5,color);
@@ -282,25 +326,34 @@ export class VFXManager {
       const t=unit(phase/740);
       additive(c,ctx=>{
         ctx.globalAlpha*=1-t;
-        if(style==='storm'){
-          for(const pulse of e.pulses){
-            const age=now-pulse.at;
+        if(style==='storm'||style==='trigrams'){
+          const phaseSeed=t*1.8;
+          glow(ctx,tx,ty-105,62,'#ffba75',.32);
+          seal(ctx,tx,ty-104,style==='storm'?51:41,phaseSeed,'#ffdc8c',true);
+          for(let i=0;i<5;i++){
+            const pulse=style==='storm'?e.pulses.find(entry=>entry.index===i):e.pulses[0];
+            const at=style==='storm'?(pulse?.at??e.release+i*(e.hitInterval??112)):e.release+i*67;
+            const age=now-at;
             if(age<0||age>235)continue;
-            const points=pulse.targets.length?pulse.targets:[aim];
+            const points=pulse?.targets.length?pulse.targets:[aim];
             ctx.save();ctx.globalAlpha*=1-age/235;
-            for(const point of points){
+            for(const point of points.slice(0,3)){
               const [x,y]=project(point.x,point.y);
-              bolt(ctx,x,y,pulse.index*5.7+point.x,color);
+              const seed=i*5.7+point.x, side=(i-2)*(style==='trigrams'?20:11);
+              boltStroke(ctx,x+side+Math.sin(seed)*22,y-133-i*3,x+side*.45,y-3,seed,i%2?'#ffdd89':'#bc85ff',true);
             }
             ctx.restore();
           }
-          if(!e.pulses.length&&phase<150)bolt(ctx,tx,ty,0,color);
         }else if(style==='binding'||style==='sealRay'||style==='peach'){
           const span=Math.max(e.flight??0,95), q=ease(phase/span);
           if(phase<span+165){
             const x=ox+(tx-ox)*q,y=oy+(ty-oy)*q-23;
-            path(ctx,[[ox,oy-25],[x,y]],color,3*(1-t));
-            glow(ctx,x,y,17,color,.72);
+            const trail=Array.from({length:7},(_,j)=>{
+              const p=Math.max(0,q-j*.064);
+              return [ox+(tx-ox)*p,oy+(ty-oy)*p-23+Math.sin(j*.88+phase*.04)*j*.54];
+            });
+            energyStroke(ctx,trail,'#ff734c',2.5*(1-t)+.6);
+            glow(ctx,x,y,24,'#ffc368',.75);
             paper(ctx,x,y,facing,style==='binding'?.93:1.18,color);
           }
         }else if(style==='skull'||style==='boneRot'||style==='rupture'){
@@ -332,21 +385,35 @@ export class VFXManager {
         }
       });
     }
+    this.contacts.each(now,e=>paintContactAir(c,...project(e.x,e.y),e,now,project,quality));
+    const max=particleDrawCap[quality], density=Math.min(1,max/Math.max(1,this.particles.size));
+    let room=max;
     this.particles.each(now,e=>{
-      if(e.owner&&e.owner.hp===0)return;
+      if(room<=0||e.owner?.hp===0)return;
+      const seed=Math.sin(e.start*.835+e.x*35.1+e.dy*.49+e.vx*317)*4897.17;
+      if(density<1&&seed-Math.floor(seed)>density)return;
       const t=unit((now-e.start)/(e.end-e.start));
       const [x,y]=project(e.x,e.y);
       const dt=now-e.start, px=x+e.dx+e.vx*dt, py=y+e.dy+e.vy*dt;
+      if(viewport&&(px< -32||py< -40||px>viewport.width+32||py>viewport.height+40))return;
+      room--;
       const size=e.size*(1-t*.65);
       c.save();c.globalAlpha*=1-t;if(e.lit)c.globalCompositeOperation='lighter';
       if(e.shape==='mote'||e.shape==='smoke')glow(c,px,py,Math.max(1,size*2),e.color,e.shape==='smoke'?.50:.79);
       else if(e.shape==='down')path(c,[[px-3,py-2],[px,py+2],[px+3,py-2]],e.color,1.4);
-      else if(e.shape==='chain')circle(c,px,py,Math.max(1,size),e.color,1);
+      else if(e.shape==='chain'||e.shape==='bubble'){
+        circle(c,px,py,Math.max(1,size),e.color,1);
+        if(e.shape==='bubble')circle(c,px,py,Math.max(1,size*.72),bright,.55,-2.4,-1);
+      }
       else if(e.shape==='insect'){
         c.fillStyle=e.color;c.fillRect(px-2,py,4,1.6);c.fillRect(px-1,py-2,2,5);
       }else if(e.shape==='feather'){
         path(c,[[px,py-4],[px+2,py-2],[px+1,py+2],[px-2,py+4]],e.color,.85,'#fff7daa0');
-      }else if(e.shape==='spark')path(c,[[px-e.vx*53,py-e.vy*52],[px,py]],e.color,Math.max(1,size*.65));
+      }else if(e.shape==='spark'){
+        const tip=[[px-e.vx*53,py-e.vy*52],[px,py]];
+        path(c,tip,e.color,Math.max(1,size));
+        if(e.lit&&size>1.4)path(c,[[px-e.vx*24,py-e.vy*24],[px,py]],bright,Math.max(.55,size*.33));
+      }
       else diamond(c,px,py,size,e.color);
       c.restore();
     });

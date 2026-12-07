@@ -42,12 +42,12 @@ export function balanceObserver(canvas){
       ctx.closePath();ctx.fill();ctx.stroke();
     }
     effects.sync(skills.visuals,combat.impacts,skills.supportEffects,time,strike);
-    effects.emitAfterimages(motion??strike,time,{role,facing});
+    if(!reduced.matches)effects.emitAfterimages(motion??strike,time,{role,facing});
     paintMonsterWarnings(ctx,combat.casts,project,time,combat.hazards);
     effects.paintGround(ctx,skills.visuals,skills.supportEffects,subjects,project,time,reduced.matches);
     effects.paintBasicGround(ctx,strike,project,time);
     paintSupportGround(ctx,skills.supportEffects,auras,project,hero,time);
-    effects.paintAfterimages(ctx,project,time,paintHero);
+    if(!reduced.matches)effects.paintAfterimages(ctx,project,time,paintHero);
     for(const actor of crew){
       const [sx,sy]=project(actor.x,actor.y);
       if(actor.mob)paintMonster(ctx,actor.mob,sx,sy,time,actor.mob===trial.boss,true,feedback.pose(actor.mob,time,reduced.matches));
@@ -69,7 +69,7 @@ export function balanceObserver(canvas){
     paintSkillEffects(ctx,skills.visuals,project,time,hero,true);
     paintPhysicalHits(ctx,combat.impacts,project,time);
     paintSupportEffects(ctx,skills.supportEffects,auras,project,hero,time,positionAt);
-    effects.paintAir(ctx,skills.visuals,subjects,project,hero,time,reduced.matches);
+    effects.paintAir(ctx,skills.visuals,subjects,project,hero,time,canvas);
     effects.paintBasic(ctx,strike,project,time);
     for(const subject of mobActors)paintMonsterCastBar(ctx,subject.mob,...project(subject.x,subject.y),time);
     effects.paintText(ctx,project,time);

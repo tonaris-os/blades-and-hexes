@@ -17,6 +17,11 @@ assert.equal(play?.destination,'/index.html');
 
 const server=createServer((request,response)=>{
   const {pathname}=new URL(request.url,'http://127.0.0.1');
+  if(pathname==='/qa/vfx'&&process.env.XUANCHAO_VFX_QA){
+    response.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
+    response.end('<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;background:#14121c}</style>');
+    return;
+  }
   const root=pathname==='/'?'/index.html':pathname;
   const name=(root==='/play'||root.startsWith('/play/')?play.destination:root).slice(1);
   const mime=knownMime[extname(name)];
@@ -287,6 +292,122 @@ try{
   await desktop.locator('#market-filter-category').selectOption('skillbook');
   assert.ok(await desktop.locator('[data-market-offer]').count()>0);
   assert.deepEqual(desktopErrors,[]);
+  await desktop.close();
+  if(process.env.XUANCHAO_VFX_QA){
+    const effectsPage=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
+    const effectsErrors=[];
+    effectsPage.on('pageerror',error=>effectsErrors.push(error.message));
+    await effectsPage.goto(origin+'/qa/vfx');
+    const stats=await effectsPage.evaluate(async assets=>{
+      const {VFXManager,vfxCapacity}=await import(assets+'map-vfx-manager.js');
+      const {loadHeroArt,loadSummonArt,paintHero}=await import(assets+'map-hero-art.js');
+      const {getHeroRole,heroRoles}=await import(assets+'map-hero-roles.js');
+      const {skillsFor}=await import(assets+'map-hero-skills.js');
+      const {mountSkillPreview}=await import(assets+'map-skill-preview.js');
+      const {RenderBudget}=await import(assets+'map-render-viewport.js');
+      await Promise.all([loadHeroArt(assets+'world-heroes.webp',heroRoles.length),loadSummonArt(assets+'world-summoned-jiangshi.webp')]);
+      const canvas=document.createElement('canvas');
+      const w=390,h=844;
+      canvas.style.cssText='width:390px;height:844px';
+      document.body.replaceChildren(canvas);
+      const ctx=canvas.getContext('2d',{alpha:false});
+      const baseline=await new Promise(resolve=>{
+        let first,last,count=0;
+        const frame=now=>{
+          first??=now;last=now;count++;
+          if(now-first<850)requestAnimationFrame(frame);
+          else resolve(Math.round((count-1)*1000/(last-first)*10)/10);
+        };
+        requestAnimationFrame(frame);
+      });
+      const project=(x,y)=>[w/2+(x+y)*28,h*.58+(y-x)*14];
+      const samples=['samurai-1','berserker-6','taoist-1','mage-1','hexer-2','mage-2','archer-3','knight-3','ninja-2','alchemist-4','priest-2'];
+      const recipes=samples.map(sample=>{
+        const [role,index]=sample.split('-');
+        return {...skillsFor(role)[Number(index)-1],role};
+      });
+      const dark=ctx.createLinearGradient(0,0,0,h);
+      dark.addColorStop(0,'#151829');dark.addColorStop(1,'#34251f');
+      async function measure({castCount,spacing,extraParticles}){
+        const budget=new RenderBudget(),vfx=new VFXManager(),effects=[];
+        let started,last,burstAt=-spacing,round=0,peak=0;
+        const frames=[],render=[];
+        await new Promise(resolve=>{
+          const frame=clock=>{
+            started??=clock;const now=clock-started;
+            const interval=last===undefined?16.7:clock-last;
+            if(last!==undefined&&now>=1000)frames.push(clock-last);
+            last=clock;
+            const begun=performance.now();
+            const resolution=budget.resolution(w,h,devicePixelRatio);
+            if(canvas.width!==Math.round(w*resolution)){
+              canvas.width=Math.round(w*resolution);canvas.height=Math.round(h*resolution);
+            }
+            ctx.setTransform(resolution,0,0,resolution,0,0);
+            if(now-burstAt>=spacing){
+              burstAt=now;
+              for(let i=0;i<castCount;i++){
+                const skill=recipes[(round*castCount+i)%recipes.length], origin={x:i*.92-2.6,y:-1+i*.4};
+                const aim={x:origin.x+1.3,y:origin.y+2.3}, release=now+245, hitInterval=92;
+                const pulses=Array.from({length:Math.min(6,skill.hits??1)},(_,index)=>({
+                  at:release+70+index*hitInterval,index,targets:[aim,{x:aim.x+.55,y:aim.y-.49}],
+                }));
+                effects.push({...skill,origin,target:aim,aimTarget:aim,starts:now,release,flight:70,hitInterval,pulses,
+                  ends:release+1060});
+                vfx.emitAfterimages({spec:skill,origin,target:aim,visualDestination:aim,releaseAt:now},now,
+                  {role:getHeroRole(skill.role),facing:8});
+                if(extraParticles)vfx.burst(aim,now,'#ffbd78',extraParticles);
+              }
+              round++;
+            }
+            while(effects[0]?.ends<=now)effects.shift();
+            vfx.sync(effects,[],[],now);
+            ctx.fillStyle=dark;ctx.fillRect(0,0,w,h);
+            vfx.paintGround(ctx,effects,[],[],project,now,false,budget.quality);
+            vfx.paintAfterimages(ctx,project,now,paintHero,budget.quality);
+            vfx.paintAir(ctx,effects,[],project,null,now,{width:w,height:h,quality:budget.quality});
+            peak=Math.max(peak,vfx.particles.size+vfx.afterimages.size+vfx.contacts.size);
+            const drawMs=performance.now()-begun;
+            budget.observe(drawMs,interval);
+            if(now>=1000)render.push(drawMs);
+            if(now<4600)requestAnimationFrame(frame);else resolve();
+          };
+          requestAnimationFrame(frame);
+        });
+        const sum=frames.reduce((a,b)=>a+b,0), sorted=render.sort((a,b)=>a-b);
+        return {fps:Math.round(frames.length*1000/sum*10)/10,p95Draw:Math.round(sorted[Math.floor(sorted.length*.95)]*10)/10,
+          peak,limit:Object.values(vfxCapacity).reduce((a,b)=>a+b),longFrames:frames.filter(ms=>ms>34).length,quality:budget.quality};
+      }
+      const typical=await measure({castCount:3,spacing:880,extraParticles:0});
+      const saturated=await measure({castCount:5,spacing:400,extraParticles:51});
+      document.body.style.cssText='display:block;height:auto;min-width:0;overflow:auto;background:#14121c;padding:10px';
+      const gallery=document.createElement('main');
+      gallery.style.cssText='max-width:670px;margin:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px';
+      document.body.replaceChildren(gallery);
+      const featured=new Set(['samurai-1','berserker-6','taoist-1','mage-1','hexer-2','mage-2']);
+      for(const [index,sample] of samples.entries()){
+        const skill=recipes[index], role=getHeroRole(skill.role);
+        const card=document.createElement('section');
+        card.style.cssText='overflow:hidden;border:1px solid #604758;border-radius:4px;background:#21192b;padding:4px';
+        card.innerHTML='<h3></h3><canvas width="392" height="214"></canvas><span role="status" hidden></span><button data-replay-skill hidden></button><button data-close-skill-preview hidden></button>';
+        card.querySelector('h3').style.cssText='margin:2px 4px 5px;font:700 12px system-ui;color:#ffe5bb';
+        card.querySelector('canvas').style.cssText='display:block;width:100%;height:auto';
+        gallery.append(card);
+        const preview=mountSkillPreview(card,{manual:true});
+        preview.show(role,skill,1);
+        preview.renderAt(skill.windup-60);
+        preview.renderAt(skill.windup+(sample==='taoist-1'?170:sample==='mage-2'?262:125));
+        if(!featured.has(sample))card.remove();
+      }
+      return {baseline,typical,saturated};
+    },region);
+    assert.deepEqual(effectsErrors,[]);
+    assert.ok(stats.saturated.peak>=250&&stats.saturated.peak<=stats.saturated.limit,JSON.stringify(stats));
+    assert.ok(stats.typical.p95Draw<16.7&&stats.saturated.p95Draw<16.7,JSON.stringify(stats));
+    await effectsPage.locator('main').screenshot({path:process.env.XUANCHAO_VFX_QA});
+    console.log('DPR 2 portrait Canvas VFX benchmark',JSON.stringify(stats));
+    await effectsPage.close();
+  }
   console.log('Production HTTP/PWA, 320/390/430px portrait HUD and 1.3× zoom, target hold, skill grid swipe/hold/aim/collapse, landscape restoration, save reload and book/auction flows verified.');
 }finally{
   await phone?.close();

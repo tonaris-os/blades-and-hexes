@@ -226,6 +226,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   const skills = createHeroSkills({player, roleAt:()=>role, selectedAt:()=>selected, unitsAt:()=>active,
     positionAt,safe,clear:(a,b)=>lineClear(layout,a,b),hurt,notify,random,initialMp,
     onHeavy:(mob,time,actionStart)=>feedback.promote(mob,time,actionStart),
+    onRelease:(effect,time)=>feedback.cast(effect,time),
     onThreat:skillThreat,onControl:counterMonster,onStrainHit:(_hero,time)=>keepFighting(time),strainByRole,alliesAt,
     strainZone:()=>region.kind==='dungeon',
     ...(loadoutFor?{loadoutAt:()=>loadoutFor(role)}:{}),

@@ -29,7 +29,7 @@ export function createEnemyStatusState(){
 }
 
 export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,safe,clear,hurt,notify,
-  loadoutAt=()=>skillsFor(roleAt()),rankAt=()=>1,initialMp,onHeavy=()=>{},random=()=>Math.random(),
+  loadoutAt=()=>skillsFor(roleAt()),rankAt=()=>1,initialMp,onHeavy=()=>{},onRelease=()=>{},random=()=>Math.random(),
   onThreat=()=>{}, onControl=()=>false, onStrainHit=()=>{}, strainZone=()=>false, strainByRole=new Map(),
   sandboxRules,damageSelf=damage=>{player.hp=Math.max(0,player.hp-damage);return damage;},onManaSkill=()=>{},
   enemyStatusState=createEnemyStatusState(),alliesAt=()=>[],overloaded=()=>false,recoveryRate=()=>1}) {
@@ -339,7 +339,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
   function processHit(cast,time,hero) {
     const {skill, origin, role}=cast;
     const first=cast.hitCount===0;
-    const appearance={role:role.id,style:skill.style,color:skill.color};
+    const appearance={role:role.id,style:skill.style,color:skill.color,skillId:skill.id};
     const recoverNow=(requested)=>{
       const amount=recover(hero,time,requested);
       if(amount)present('heal',time,hero,{...appearance,amount,duration:950});
@@ -377,6 +377,8 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
         const threat=(type,_at,stamp,amount)=>onThreat(type,hero,stamp,amount);
         for(const ally of alliesInRange(hero,skill.partyRange)){
           ally.skills?.receiveBlessing?.(appearance,ally.position,time,{...gift,counter:cast.counter,threat});
+          if(role.id==='priest'&&(skill.heal||skill.renew))
+            present('partyBlessing',time,ally.position,{...appearance,duration:780});
         }
       }
       if(skill.mana){
@@ -402,7 +404,10 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
         const distance=gap(destination,origin);
         if(distance>.2){
           requestedMove=destination;moveWindow=time+180;
-          if(headingCast?.clip==='run')headingCast.travel={mode:'run',began:time,ends:time+Math.max(115,distance*50)};
+          if(headingCast){
+            headingCast.visualDestination=destination;
+            if(headingCast.clip==='run')headingCast.travel={mode:'run',began:time,ends:time+Math.max(115,distance*50)};
+          }
         }
       }
     }
@@ -569,7 +574,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       const ended=time>=renewal.from+renewal.duration;
       if(renewal.received&&(time>=renewal.nextPulse||ended)){
         notify(hero,time,'+'+renewal.received,'#b9ffcc');
-        present('renew',time,hero,{role:renewal.role,color:renewal.color,amount:renewal.received,duration:620});
+        present('renew',time,hero,{role:renewal.role,skillId:renewal.skillId,color:renewal.color,amount:renewal.received,duration:620});
         renewal.received=0;renewal.nextPulse=time+580;
       }
       if(ended){
@@ -595,6 +600,10 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     }
     if(pending&&overloaded()&&time<=pending.effect.release){
       pending.effect.ends=time;pending=null;headingCast=null;
+    }
+    if(pending&&!pending.released&&pending.effect.release<=time){
+      pending.released=true;
+      onRelease(pending.effect,time);
     }
     if(pending?.nextHit<=time){
       if(pending.skill.trapDuration){

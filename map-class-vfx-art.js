@@ -1,15 +1,16 @@
 import { additive,circle,diamond,ease,glow,ground,path,TAU,unit } from './map-vfx-drawing.js';
+import { energyStroke } from './map-skill-impact-art.js';
 
-const core='#fff8e6', PI=Math.PI;
+const core='#fff8e6', iceRim='#a8ebff', PI=Math.PI;
 const lerp=(a,b,t)=>a+(b-a)*t;
 const polar=(x,y,r,a)=>[x+Math.cos(a)*r,y+Math.sin(a)*r];
 const bodiesInFlight=new Set(['dragon','fireArc','fireLine','phoenix','kunai','arrow','flask','ice','spear','orb','talisman','skull']);
 const skyBodies=new Set(['rain','blizzard','meteor']);
 const actorFields=new Set(['dome','ward','rage','orbit','bubbles','blink','decoy','smoke','whirl','shout','bell']);
-const ticks=(effect,now,life)=>effect.pulses.filter(p=>!p.support&&now>=p.at&&now-p.at<life);
+const ticks=(effect,now,life)=>effect.pulses.filter(p=>!p.support&&now>=p.at&&now-p.at<life).slice(-4);
 
 function outline(c,sides,x,y,r,tint,turn=0,width=1){
-  path(c,Array.from({length:sides},(_,i)=>polar(x,y,r,turn+i*TAU/sides)),tint,width,'transparent');
+  path(c,Array.from({length:sides+1},(_,i)=>polar(x,y,r,turn+i*TAU/sides)),tint,width);
 }
 
 function cross(c,x,y,r,tint,width=1.2){
@@ -33,8 +34,16 @@ function crescent(c,x,y,a,r,sweep,tint,lit,thickness=6){
     const inner=radius-thickness*Math.sin(u*PI)**.7;
     inset.push([Math.cos(b)*inner,Math.sin(b)*inner*.61]);
   }
-  if(lit)path(c,points,tint,thickness>=8?2.2:1.15);
-  else path(c,[...points,...inset.reverse()],tint+'c0',.68,tint+'a0');
+  if(lit){
+    const shading=c.createLinearGradient(r-thickness,0,r*.95,0);
+    shading.addColorStop(0,tint+'00');shading.addColorStop(.48,tint+'a0');
+    shading.addColorStop(.83,tint+'dd');shading.addColorStop(1,core+'76');
+    path(c,[...points,...inset.reverse()],null,1,shading);
+    const light=c.createLinearGradient(0,-r*.57,0,r*.57);
+    light.addColorStop(0,tint+'15');light.addColorStop(.34,tint);light.addColorStop(.58,core);light.addColorStop(1,tint+'60');
+    path(c,points,light,thickness>=8?2.55:1.25);
+    path(c,points.slice(7,15),core,thickness>=8?1.1:.66);
+  }else path(c,[...points,...inset.reverse()],tint+'88',.68,tint+'58');
   c.restore();
 }
 
@@ -83,14 +92,50 @@ function crystal(c,x,y,r,tint,lit,angle=0){
   c.restore();
 }
 
-function arrow(c,x,y,a,tint,lit,spiral){
+function arrow(c,x,y,a,tint,lit,spiral,trails=true){
   c.save();c.translate(x,y);c.rotate(a);
-  ray(c,0,0,spiral?64:39,a*0,spiral?4.6:3.2,tint,lit?null:tint+'a6');
+  ray(c,0,0,spiral?68:44,0,spiral?4.6:3.2,tint,lit?null:tint+'a6');
   if(lit){
-    path(c,[[-48,0],[8,0]],core,1.05);
+    energyStroke(c,[[-65,0],[-25,0],[9,0]],tint,2.35);
+    if(trails)for(const side of [-1,1]){
+      c.beginPath();c.moveTo(0,0);c.quadraticCurveTo(-27,side*9,-62,side*4);
+      c.strokeStyle=side>0?'#9be9aa':tint+'94';c.lineWidth=1;c.stroke();
+    }
     if(spiral)for(let lane=0;lane<2;lane++)
       path(c,Array.from({length:15},(_,i)=>[-61+i*4.2,Math.sin(i*.85+lane*PI)*(1.7+i*.29)]),tint,1.1);
   }
+  c.restore();
+}
+
+function fireStar(c,x,y,a,t,tint,lit){
+  if(lit){
+    c.save();c.translate(x,y);c.rotate(a);
+    const trail=Array.from({length:7},(_,j)=>[-j*8,Math.sin(t*13-j*.66)*j*.8]);
+    energyStroke(c,trail,'#ff704d',3.5);
+    glow(c,-10,0,22,'#ee512f',.53);
+    c.restore();
+  }
+  c.save();c.translate(x,y);c.rotate(a+t*TAU*3);
+  const points=Array.from({length:13},(_,i)=>polar(0,0,i%3===0?13:i%3===1?4.2:6.2,i*TAU/12));
+  path(c,points,lit?core:tint,lit?1.4:1,lit?null:'#663144df');
+  if(lit)circle(c,0,0,2.2,core,1.05);
+  c.restore();
+}
+
+function meteor(c,x,y,tint,lit){
+  c.save();c.translate(x,y);
+  if(lit){
+    // Layered curved flame strips run opposite the diagonal fall.
+    for(let i=0;i<3;i++){
+      const w=12+i*4,shoot=i*8;
+      const tail=c.createLinearGradient(0,0,42+shoot,-105+shoot);
+      tail.addColorStop(0,i===0?core:'#ffac62');tail.addColorStop(.46,i===0?'#ffad65a0':'#ff673c78');tail.addColorStop(1,'#ff552400');
+      c.beginPath();c.moveTo(-w,4);c.quadraticCurveTo(7,-55,51+shoot,-113+shoot);
+      c.quadraticCurveTo(13,-38,w,2);c.closePath();c.fillStyle=tail;c.fill();
+    }
+    glow(c,0,1,34,tint,.63);
+    glow(c,-3,2,12,core,.76);
+  }else path(c,[[-12,5],[-14,-7],[-3,-14],[10,-11],[13,1],[6,12],[-5,13]],tint,1.3,'#703625');
   c.restore();
 }
 
@@ -114,11 +159,16 @@ function eyeMask(c,x,y,r,tint,lit,lion){
   c.restore();
 }
 
-function projectile(c,profile,x,y,a,t,pulse,lit){
+function projectile(c,profile,x,y,a,t,pulse,lit,quality=2){
   const {body,tint,flavor}=profile;
   if(body==='arrow'||body==='rain'||body==='spear'){
-    arrow(c,x,y,a,tint,lit,flavor==='spiral'||body==='spear');
+    arrow(c,x,y,a,tint,lit,flavor==='spiral'||body==='spear',quality>0||body!=='rain');
   }else if(body==='flask'){
+    if(lit)for(let i=0;i<4;i++){
+      const [px,py]=polar(x,y,11+(i+1)*5,a+PI+(i%2?1:-1)*.27);
+      circle(c,px,py,2.4+i%2,tint,1);
+      if(i<2)glow(c,px,py,7,tint,.57);
+    }
     flask(c,x,y,a+t*TAU*.84,tint,lit);
   }else if(body==='ice'||body==='blizzard'){
     crystal(c,x,y,12,tint,lit,a+PI/2);
@@ -138,6 +188,8 @@ function projectile(c,profile,x,y,a,t,pulse,lit){
     for(const s of [-1,1])path(c,[[11,0],[1,s*(10+flap)],[-19,s*(20+flap)],[-16,s*5],[-26,s*9],[-12,0]],tint,lit?1.7:1.1,lit?null:'#f65018a3');
     if(lit)path(c,[[-35,0],[-14,-1],[11,0]],core,1.2);
     c.restore();
+  }else if(body==='kunai'&&flavor==='fire'){
+    fireStar(c,x,y,a,t,tint,lit);
   }else if(body==='fireArc'){
     crescent(c,x-8,y,a,25,1.8,tint,lit,9);
     if(lit){glow(c,x,y,19,tint,.39);crescent(c,x-11,y,a,22,1.55,core,true,2);}
@@ -289,7 +341,7 @@ export function paintClassGround(c,e,profile,project,now){
   });
 }
 
-export function paintClassBody(c,e,profile,line,project,actor,now,lit){
+export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2){
   const {body,tint,flavor}=profile;
   const {elapsed,release,impact}=line;
   const {x:ax,y:ay}=actor??e.origin;
@@ -310,7 +362,7 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit){
   if(bodiesInFlight.has(body)){
     const count=flavor==='nine'?9:flavor==='threeBirds'||flavor==='waves'||flavor==='swift'?3:
       flavor==='fire'||flavor==='shock'?5:1;
-    const step=count===9?112:count===5?34:count===3?112:0;
+    const step=count===5?34:count>1?(e.hitInterval??112):0;
     const flight=Math.max(95,impact-release,body==='flask'?228:140);
     for(let i=0;i<count;i++){
       const p=(elapsed-i*step)/flight;
@@ -323,20 +375,30 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit){
     }
   }else if(skyBodies.has(body)){
     c.globalAlpha*=.93;
-    const count=body==='meteor'?3:body==='rain'?12:11;
+    const count=body==='meteor'?3:body==='rain'?24:12;
     for(let i=0;i<count;i++){
-      const targetIndex=body==='meteor'?i:Math.floor(i/4);
+      const targetIndex=body==='meteor'?i:Math.floor(i/4), interval=e.hitInterval??112;
       const a0=i*2.399, r=body==='meteor'?i*9:9+(i%5)*6;
       const sx=tx+Math.cos(a0)*r,sy=ty+Math.sin(a0)*r*.5;
-      const deadline=impact+targetIndex*112+(body==='meteor'?0:(i%4)*21);
+      const deadline=impact+targetIndex*interval+(body==='meteor'?0:(i%4)*17);
       const p=unit(1+(now-deadline)/230);
       if(p<=0||now-deadline>145)continue;
-      const py=sy-(1-p)*(body==='meteor'?146:116),px=sx+(1-p)*(body==='meteor'?51:26);
+      const py=sy-(1-p)*(body==='meteor'?178:116),px=sx+(1-p)*(body==='meteor'?75:26);
       c.save();c.globalAlpha*=unit((deadline+145-now)/115);
-      if(body==='meteor'){
-        ray(c,px,py,1.93,48,11,tint,lit?null:'#f45d2aa8');
-        if(lit){glow(c,px,py,17,tint,.66);diamond(c,px,py,5,core);}
-      }else projectile(c,profile,px,py,1.82,p,i,lit);
+      if(body==='meteor')meteor(c,px,py,tint,lit);
+      else if(lit||quality||body!=='rain')projectile(c,profile,px,py,1.82,p,i,lit,quality);
+      c.restore();
+    }
+    if(body==='blizzard'&&lit&&now>impact-160){
+      const frost=unit((now-impact+160)/160)*(1-unit((now-impact-245)/500));
+      c.save();c.globalAlpha*=frost*.69;
+      const radius=46+7*Math.sin(elapsed/225);
+      outline(c,6,tx,ty-37,radius,iceRim,PI/6,2.1);
+      outline(c,6,tx,ty-37,radius*.8,tint+'8e',PI/6,1);
+      for(let i=0;i<6;i++){
+        const [px,py]=polar(tx,ty-38,radius,i*TAU/6+PI/6);
+        crystal(c,px,py,9,tint,true,i*TAU/6);
+      }
       c.restore();
     }
   }else if(body==='shieldThrow'||body==='hammerReturn'){
@@ -433,7 +495,7 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit){
       }
       c.restore();
     }
-    for(const pulse of impactPoints(e,now,320))for(const point of pulse.targets){
+    for(const pulse of impactPoints(e,now,320))for(const point of pulse.targets.slice(0,6)){
       const [px,py]=project(point.x,point.y),t=unit((now-pulse.at)/320);
       c.save();c.globalAlpha*=1-t;
       if(body==='fracture'){
@@ -459,7 +521,7 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit){
   }else if(body==='column'||body==='dual'){
     const events=impactPoints(e,now,650);
     const event=e.kind==='self'?{at:release,targets:[{x:ax,y:ay}]}:null;
-    for(const pulse of event?[event]:events)for(const point of pulse.targets){
+    for(const pulse of event?[event]:events)for(const point of pulse.targets.slice(0,6)){
       const [px,py]=project(point.x,point.y),t=unit((now-pulse.at)/650);
       if(t>=1)continue;
       c.save();c.globalAlpha*=1-t;
@@ -468,11 +530,12 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit){
         if(lit)glow(c,px,py-22,35,color,.48);
         for(let i=0;i<8;i++)crystal(c,...polar(px,py-24,18+ease(t)*27,i*TAU/8),7,color,lit,i);
       }else{
-        const w=flavor==='judgment'?22:10, color=lit?core:tint;
+        const w=flavor==='judgment'?26:flavor==='exorcism'?19:12, color=lit?core:tint;
         const g=c.createLinearGradient(0,py-133,0,py+3);
-        g.addColorStop(0,'transparent');g.addColorStop(.56,color+'ba');g.addColorStop(1,color);
+        g.addColorStop(0,'transparent');g.addColorStop(.56,color+'93');g.addColorStop(1,color);
         path(c,[[px-w,py-126],[px+w,py-126],[px+w*.43,py],[px-w*.43,py]],null,1,g);
         if(lit){
+          energyStroke(c,[[px-w*.20,py-92],[px,py-41],[px,py-5]],tint,w*.25);
           glow(c,px,py-16,w*1.8,tint,.51);cross(c,px,py-41-t*16,10,core);
           for(let i=0;i<7;i++){const a0=i*2.399+t*3;diamond(c,px+Math.cos(a0)*24,py-14-t*(62+i%3*9),2.2,tint);}
         }

@@ -172,7 +172,7 @@ for(let time=100;time<=30*60_000;time+=100){
 }
 const kills=stress.game.units.reduce((count,mob)=>count+mob.lootLife,0);
 assert.ok(kills>10);
-for(const pool of [vfx.particles,vfx.floating,vfx.afterimages]){
+for(const pool of [vfx.particles,vfx.floating,vfx.afterimages,vfx.contacts]){
   pool.each(Infinity);assert.equal(pool.size,0);
 }
 console.log('30 simulated combat minutes,',kills,'respawning kills, bounded drop/effect arrays, zero unused core chunks, and all pooled effects reclaimed.');

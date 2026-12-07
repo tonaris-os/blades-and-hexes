@@ -68,9 +68,10 @@ assert.ok(bamboo.filter(mob=>!mob.aggro).length>bamboo.length/2);
 for(const name of ['潮間野豬','毒霧蛙','海賊斥候'])assert.ok(bamboo.some(mob=>mob.name===name));
 const crypt=createMonsterPopulation(zones[2],layouts[2]).entry, elite=crypt.find(mob=>mob.name==='怨靈船長');
 assert.ok(crypt.every(mob=>mob.aggro&&mob.level>=16&&mob.level<=30));
-const drops=rollLoot(elite,()=>.98,zones[2].id,'taoist');
+const drops=rollLoot(elite,()=>0,zones[2].id,'taoist');
 assert.ok(drops.some(item=>item.id==='enchant_armor'||item.id==='enchant_weapon'));
-assert.ok(drops.some(item=>lootItems[item.id]?.skillId==='taoist-cast-4'));
+assert.ok(drops.some(item=>lootItems[item.id]?.bookTier==='intermediate'));
+assert.ok(!rollLoot(elite,()=>.98,zones[2].id,'taoist').some(item=>lootItems[item.id]?.skillId));
 const lavaMobs=createMonsterPopulation(lava,lavaLayout).entry;
 assert.ok(lavaMobs.every(mob=>mob.aggro&&mob.level>=31&&mob.level<=45&&mob.frostWeakness>1));
 
@@ -90,12 +91,12 @@ const world=register.worldRoster().find(record=>record.id==='leviathan');
 assert.equal(world.mapId,zones[4].id);
 const dragon=placeWorldBoss(zones[4],layouts[4],world,[],world.id);
 assert.equal(dragon.name,'玄潮深淵・骸骨龍王');
-assert.equal(dragon.guaranteedLoot,'altar');
-for(const roll of [.01,.52,.999999]){
+for(const [roll,rarity] of [[.01,'rare'],[.52,'legendary']]){
   const treasure=rollLoot(dragon,()=>roll,zones[4].id,'mage');
-  assert.ok(treasure.some(stack=>stack.rarity==='legendary'&&lootItems[stack.id].kind==='equipment'));
+  assert.ok(treasure.some(stack=>stack.rarity===rarity&&lootItems[stack.id].kind==='equipment'));
   assert.ok(treasure.some(stack=>stack.id==='mythic_shard'));
 }
+assert.ok(!rollLoot(dragon,()=>.999999,zones[4].id,'mage').some(stack=>lootItems[stack.id].kind==='equipment'));
 assert.ok(register.defeatRoving('leviathan',zones[4].id,world.seed,dragon));
 const pending=register.worldRoster().find(record=>record.id==='leviathan');
 assert.equal(pending.readyAt-time,2*3600000);
@@ -127,7 +128,7 @@ assert.deepEqual(channel.poll({time:hitAt,region:zones[2].id,damage:fight.player
 channel.start({key:'return',at:100,region:zones[2].id,damage:fight.player.damageSerial});
 assert.deepEqual(channel.poll({time:1600,region:zones[2].id,damage:fight.player.damageSerial,living:true}),{result:'ready',key:'return'});
 
-console.log('Five layouts, projection, blocking and A*, reciprocal gates, flags, ecology, gathering cooldown, pinned boss and guaranteed loot, carry-over vitals, and real hit interruption verified.');
+console.log('Five layouts, projection, blocking and A*, reciprocal gates, flags, ecology, gathering cooldown, pinned boss and tiered loot, carry-over vitals, and real hit interruption verified.');
 
 if(process.argv.includes('--mobile')){
   const {createRequire}=await import('node:module');
