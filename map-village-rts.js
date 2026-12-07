@@ -24,6 +24,8 @@ const workerJobs=new Set(['idle','food','wood','gold','stone','build','repair'])
 const militaryOrders=new Set(['patrol','hold','move','expedition']);
 const buildingLimit=4000;
 export const truceSeconds=12*3600, rationSeconds=120;
+export const villageRaidCenterLevel=8;
+export const villageRaidUnlockText='你的領地已邁入後帝王時代，強大的古文明魔物軍團開始覬覦你的財富，請確保巡邏士兵與箭塔防線充足！';
 const logLimit=80, combatRecovery=6;
 const logKinds=new Set(['resources','wages','mint','market','visit','siege','honor']);
 const huntKinds=['salvaged_iron','wisp_shard'];
@@ -67,7 +69,8 @@ function newVillage(time,seed){
     deposits:{},wageDay:villageDay(time),wageDebt:0,rebuild:false,onboardingComplete:false,
     militaryTech:cleanMilitaryTech(),truceUntil:0,rationTicks:0,log:[],
     buildings:[makeBuilding(1,'center',villageCenter.x,villageCenter.y)],units:[makeUnit(2,'villager',60,65)],
-    nextRaid:time+villageRaidInterval,raid:null,wilds:[],nextWilds:time,huntLoot:{},campaign:null,victories:[],rewards:[],losses:0,lastEvent:null};
+    nextRaid:0,raidUnlockedAt:null,raidUnlockNoticePending:false,raid:null,wilds:[],nextWilds:time,
+    huntLoot:{},campaign:null,victories:[],rewards:[],losses:0,lastEvent:null};
 }
 export function createVillage(now=Date.now(),random=Math.random){
   return newVillage(clockSeconds(now),Math.max(1,Math.floor(random()*0x7fffffff)));
@@ -146,7 +149,12 @@ export function cleanVillage(raw,now=Date.now()){
   if(!data.units.length&&!Array.isArray(raw.units))data.units=[makeUnit(2,'villager',60,65)];
   data.onboardingComplete=raw.onboardingComplete===true||villageOnboardingComplete(data);
   data.seq=Math.max(data.seq,...data.buildings.map(b=>b.id),...data.units.map(u=>u.id),2);
-  data.nextRaid=(raw.version??0)<3?time+villageRaidInterval:int(raw.nextRaid,time,time+24*3600,time+villageRaidInterval);
+  if(villageRaidsUnlocked(data)&&Number.isSafeInteger(raw.raidUnlockedAt)){
+    data.raidUnlockedAt=int(raw.raidUnlockedAt,0,stamp);
+    data.raidUnlockNoticePending=raw.raidUnlockNoticePending===true;
+    data.nextRaid=int(raw.nextRaid,time,Math.max(time+24*3600,stamp+6*3600),time+villageRaidInterval);
+  }
+  syncVillageRaidAccess(data,stamp);
   data.nextWilds=int(raw.nextWilds,0,time+600,time);
   data.wilds=cleanUnits(raw.wilds,12,k=>villageUnits[k].building==='enemy');
   data.huntLoot=Object.fromEntries(huntKinds.map(id=>[id,int(raw.huntLoot?.[id],0,999)]).filter(([,count])=>count>0));
@@ -160,7 +168,7 @@ export function cleanVillage(raw,now=Date.now()){
   data.victories=Array.isArray(raw.victories)?[...new Set(raw.victories.filter(k=>own(villageCampaigns,k)))]:[];
   data.rewards=Array.isArray(raw.rewards)?raw.rewards.filter(row=>row&&(row.site==='defense'||own(villageCampaigns,row.site))&&
     typeof row.id==='string'&&/^siege-\d+-\d+$/.test(row.id)).slice(-100).map(({id,site})=>({id,site})):[];
-  if(raw.raid&&['raiders','demons','counter'].includes(raw.raid.kind)){
+  if(villageRaidsUnlocked(data)&&raw.raid&&['raiders','demons','counter'].includes(raw.raid.kind)){
     const units=cleanUnits(raw.raid.units,20,k=>villageUnits[k].building==='enemy');
     if(units.length)data.raid={kind:raw.raid.kind,units};
   }
@@ -180,6 +188,23 @@ export function cleanVillage(raw,now=Date.now()){
 }
 
 export const villageCenterLevel=state=>state?.buildings.find(b=>b.kind==='center')?.level??1;
+export const villageRaidsUnlocked=state=>state?.age===villageAges.length-1&&villageCenterLevel(state)>=villageRaidCenterLevel;
+function scheduleRaid(state,from=state.time){
+  state.nextRaid=from+villageRaidInterval+Math.floor(random(state)*4*3600);
+}
+function syncVillageRaidAccess(state,unlockedAt=state.time){
+  if(!villageRaidsUnlocked(state)){
+    const changed=Boolean(state.nextRaid||state.raid||state.raidUnlockedAt!=null||state.raidUnlockNoticePending);
+    state.nextRaid=0;state.raid=null;state.raidUnlockedAt=null;state.raidUnlockNoticePending=false;
+    return changed;
+  }
+  if(state.raidUnlockedAt!=null)return false;
+  state.raidUnlockedAt=unlockedAt;
+  state.raidUnlockNoticePending=true;
+  scheduleRaid(state,unlockedAt);
+  logVillage(state,'siege',villageRaidUnlockText,unlockedAt);
+  return true;
+}
 export const villageSafeRadius=18;
 export const villageSafePoint=point=>dist(point,villageCenter)<=villageSafeRadius;
 export function villageMonsterRange(state){
@@ -357,6 +382,7 @@ export function villageOrder(state,order,wallet=0){
     if(!spend(state,quote.cost))return 'funds';
     const before=villageBuildingMax(urban,state.age);
     urban.level=(urban.level??1)+1;urban.hp+=villageBuildingMax(urban,state.age)-before;
+    if(urban.kind==='center')syncVillageRaidAccess(state);
     return 'success';
   }
   if(type==='build'){
@@ -528,6 +554,7 @@ function workQueues(state,board){
       for(const b of state.buildings.filter(ready))b.hp+=buildingHp(b.kind,state.age)-buildingHp(b.kind,old);
       for(const u of state.units)u.hp+=villageUnitStats(u,state.age).hp-villageUnitStats(u,old).hp;
       notify(state,'已進入'+villageAges[state.age].name+'。');
+      syncVillageRaidAccess(state);
       continue;
     }
     const spawn=doorstep(board,building.kind,building,villageFlag);
@@ -691,6 +718,10 @@ export function villageFieldStrike(state,id,point,power){
   return true;
 }
 function raidStart(state,counter=false){
+  if(!villageRaidsUnlocked(state)){
+    if(counter)notify(state,'遠征軍覆沒。');
+    return;
+  }
   const dir=Math.floor(random(state)*4),edge=25;
   const at=[{x:60,y:edge},{x:119-edge,y:60},{x:60,y:119-edge},{x:edge+8,y:60}][dir];
   const demons=counter||random(state)>.55;
@@ -810,7 +841,8 @@ function collapse(state){
 }
 export function advanceVillage(state,now=Date.now(),maxSteps=Infinity,payWages=null,defense=null){
   const target=clockSeconds(now);
-  if(target<=state.time)return false;
+  const raidAccessChanged=syncVillageRaidAccess(state);
+  if(target<=state.time)return raidAccessChanged;
   const floor=target-villageOfflineHours*3600;
   state.impacts=[];
   const daily=()=>{
@@ -819,13 +851,16 @@ export function advanceVillage(state,now=Date.now(),maxSteps=Infinity,payWages=n
       logVillage(state,'wages','已發放 '+state.wageDebt+' 潮紋幣薪水。');state.wageDebt=0;
     }
   };
-  if(floor>state.time){state.nextRaid+=floor-state.time;state.time=floor;daily();}
+  if(floor>state.time){
+    if(state.nextRaid&&state.raidUnlockedAt<=state.time)state.nextRaid+=floor-state.time;
+    state.time=floor;daily();
+  }
   let paths=new Map(),attackPaths=new Map(),board,raidBoard,buildingSignature='';
   for(let steps=0;state.time<target&&steps<maxSteps;steps++){
     state.impacts.length=0;
-    const town=state.buildings,hasActivity=state.raid||state.campaign||town.some(b=>b.queue.length)||
+    const town=state.buildings,hasActivity=state.raid||state.nextRaid||state.campaign||town.some(b=>b.queue.length)||
       state.units.some(u=>u.job&&u.job!=='idle'||armyMember(u))||town.filter(ready).length>=3;
-    if(!hasActivity){state.time=target;state.nextRaid=target+villageRaidInterval;refreshWilds(state);daily();break;}
+    if(!hasActivity){state.time=target;refreshWilds(state);daily();break;}
     state.time++;
     daily();
     const signature=town.map(b=>b.id).join(',');
@@ -833,9 +868,9 @@ export function advanceVillage(state,now=Date.now(),maxSteps=Infinity,payWages=n
       board=boardFor(state);raidBoard=boardFor(state,true);buildingSignature=signature;
       paths=new Map();attackPaths=new Map();
     }
-    if(state.time>=state.nextRaid){
-      state.nextRaid=state.time+villageRaidInterval+Math.floor(random(state)*4*3600);
-      if(!state.raid&&town.filter(ready).length>=3)raidStart(state);
+    if(state.nextRaid&&state.time>=state.nextRaid){
+      scheduleRaid(state);
+      if(!state.raid)raidStart(state);
     }
     workVillagers(state,board,paths);
     workQueues(state,board);

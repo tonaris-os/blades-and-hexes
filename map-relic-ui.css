@@ -144,6 +144,20 @@
 #atlas .atlas-heading, #region-map > header, #village-rts .village-heading {
   box-shadow: inset 0 -1px color-mix(in srgb, var(--relic-accent) 43%, transparent);
 }
+.hud-tools #village-open {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  align-content: center;
+  gap: 1px;
+  padding: 1px 4px;
+}
+.hud-tools #village-open[hidden] { display: none; }
+.hud-tools #village-open canvas { width: 21px; height: 21px; }
+.hud-tools #village-open b { line-height: 1; font-size: 9px; }
+#hud-drawer #village-open { grid-column: 1; }
+#hud-drawer #village-open b { display: none; }
 
 /* Frames and meters use inner detail to keep the original HUD footprint. */
 .game :is(.hero-hud, .location, #encounter-hud, #quest-tracker, #new-player-guide, #return-channel,

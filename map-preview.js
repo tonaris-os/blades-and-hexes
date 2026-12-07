@@ -579,15 +579,34 @@ function updateRouteButton() {
 }
 
 const carriage=new CarriageSystem({world:getRegion,layoutAt:createLayout});
+const villageShortcut=byId('village-open');
+let villageAdventure=null;
 const village=mountVillageRTS({session:slotSession,loot,announce:announceCarriage,sound:id=>gameAudio.play(id,120),
   roleAt:()=>heroRole,zoneAt:()=>region?.id,stats:()=>progression.profile(heroRole),statsChanged:refreshHeroLoadout,
   openQuests(){villageQuestBoard=true;questJournal.open('daily');},
   enter(){
+    if(villageAdventure)player=villageAdventure.point;
     held.clear();joystick.cancel();stopHunt();stopManualAttack();clearGroundAim();
     points=[];step=destination=pathJob=worldNavigation=null;
     parkScene();
+    if(villageAdventure)persistAdventure();
   },
-  exit:requestFrame,
+  exit(){
+    const departure=villageAdventure;
+    villageAdventure=null;
+    if(departure&&departure.region===region&&departure.combat===combat){
+      if(departure.hunt&&combat?.player.hp){
+        const objective=departure.hunt.objective;
+        const current=objective?.key&&questJournal.objective(objective.key);
+        startPatrol(departure.hunt.anchor,current&&current.event===objective.event&&current.label===objective.goal.label?objective:null);
+        setStatus('已返回原地並恢復掛機。');
+      }else{
+        setStatus('已返回原地，繼續冒險。');
+        persistAdventure();
+      }
+    }
+    requestFrame();
+  },
 });
 const questJournal=mountQuestJournal({enabled:Boolean(slotSession&&!sandbox),loot,catalog:lootItems,
   worldName:id=>getRegion(id)?.name,locate:questLandmarkReach,
@@ -613,6 +632,31 @@ if(slotSession&&!sandbox)visibleInterval(()=>{
 },750);
 byId('ancient-heroes-open').hidden=!slotSession;
 byId('ancient-heroes-open').addEventListener('click',()=>village.openHeroes());
+if(villageShortcut){
+  villageShortcut.hidden=!slotSession||Boolean(sandbox);
+  villageShortcut.addEventListener('click',openVillageShortcut);
+}
+function openVillageShortcut(){
+  if(!slotSession||sandbox||!region||document.querySelector('dialog[open]'))return;
+  if(carriage.active||regionTransit||returnChannel.channel){
+    setStatus('旅途中或卷軸讀條時，暫時無法進入領地。');return;
+  }
+  if(pendingDeath||!(combat?.player.hp??townVitals?.hp)){setStatus('復活後才能進入領地。');return;}
+  const now=performance.now(),at=displayedPlayer(now),red=hardStats().alignment<0;
+  const lock=combat?.villageEntryLock(at,red);
+  if(lock==='boss'){setStatus('首領戰進行中，脫離戰鬥後才能進入領地。');return;}
+  if(lock==='red'||red&&harborGuardThreat(at)){
+    setStatus('紅名追擊尚未解除，脫離追擊後才能進入領地。');return;
+  }
+  const tile={x:Math.round(at.x),y:Math.round(at.y)};
+  const point=!layout.getCell(tile.x,tile.y).blocked&&!gates.has(sortedKey(tile.x,tile.y))?tile:{...player};
+  const hunt=huntAnchor&&!forceAutoBossTarget?{anchor:{...huntAnchor},objective:huntObjective}:null;
+  villageAdventure={region,combat,point,hunt};
+  if(!village.open({adventure:true})){
+    villageAdventure=null;
+    setStatus('尚未擁有村莊。請前往低等野外的領地邊境守衛開墾，或從拍賣行收購。');
+  }
+}
 byId('auction-estate').hidden=!slotSession;
 byId('auction-estate').addEventListener('click',()=>{
   byId('auction-dialog').close();village.openEstate();
@@ -1752,6 +1796,11 @@ function adoptTownRole(profile){
     maxHp:profile.maxHp,maxMp:profile.maxMp,stamp:old.stamp};
 }
 
+function harborGuardThreat(point){
+  if(region!==mainTown||layout.sanctuaryAt(point.x,point.y)||Math.hypot(point.x-region.spawn.x,point.y-region.spawn.y)<=1)return null;
+  const guard=layout.npcs.find(npc=>npc.id==='guard');
+  return guard&&withinNpcReach(point,guard,4)?guard:null;
+}
 function recoverInTown(now,profile){
   if(!townVitals?.hp)return;
   if(townVitals.maxHp!==profile.maxHp||townVitals.maxMp!==profile.maxMp)adoptTownRole(profile);
@@ -1759,9 +1808,8 @@ function recoverInTown(now,profile){
   townVitals.stamp=now;
   const healing=zoneManager.recovery(region,layout,player),multiplier=healing*movementLoad[loot.load.state].recovery;
   const hp=Math.floor(townVitals.hp),mp=Math.floor(townVitals.mp);
-  const guard=layout.npcs.find(npc=>npc.id==='guard');
-  if(region===mainTown&&hardStats().alignment<0&&guard&&now>=nextGuardHit&&!layout.sanctuaryAt(player.x,player.y)&&
-      Math.hypot(player.x-region.spawn.x,player.y-region.spawn.y)>1&&withinNpcReach(player,guard,4)){
+  const guard=hardStats().alignment<0&&now>=nextGuardHit?harborGuardThreat(player):null;
+  if(guard){
     nextGuardHit=now+1400;
     townVitals.hp=Math.max(0,townVitals.hp-Math.max(8,Math.ceil(profile.maxHp*.13)));
     gameAudio.play('hammer',120);
@@ -2710,10 +2758,10 @@ function stopHunt(paused=null) {
   syncHuntButton();
 }
 
-function startPatrol(at){
+function startPatrol(at,objective=null){
   stopManualAttack();stopHunt();
   combat.stand();
-  huntAnchor={...at};huntNext=0;avoidAreas=[];
+  huntAnchor={...at};huntObjective=objective;huntNext=0;avoidAreas=[];
   missedHuntTargets.clear();
   held.clear();points=[];destination=pathJob=null;
   syncHuntButton();
@@ -3573,6 +3621,9 @@ addEventListener('keydown', event => {
   if(atlas.dataset.open==='true')return;
   if (event.target.closest('input, select, textarea') || event.altKey || event.ctrlKey || event.metaKey) return;
   const key = event.key.toLowerCase();
+  if(key==='v'&&!event.repeat&&slotSession&&!sandbox){
+    event.preventDefault();openVillageShortcut();return;
+  }
   if ((key===' '&&event.target.closest('button'))||(key==='shift'&&event.target.closest('#hero-skill-bar'))) return;
   if(combat && /^[1-7]$/.test(key) && !event.repeat) {
     event.preventDefault();castSkill(Number(key)-1);return;

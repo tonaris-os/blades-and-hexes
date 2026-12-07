@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { advanceVillage,canPlaceVillageBuilding,cleanVillage,createVillage,villageOrder,villagePopulation,villageBuildingMax,
-  consumeVillageRations,villageMorale } from './map-village-rts.js';
+  consumeVillageRations,villageMorale,villageRaidsUnlocked,villageRaidUnlockText } from './map-village-rts.js';
 import { resourceNodes,villageAges,villageBuildings,villageCampaigns,villageCaps,villageUnits } from './map-village-rts-data.js';
 import { createLootStore } from './map-loot.js';
 import { getTome } from './map-universal-tomes.js';
 import { createLayout } from './map-layout.js';
-import { getRegion,mainTown } from './map-world.js';
+import { getRegion,mainTown,regions } from './map-world.js';
+import { createCombat } from './map-combat.js';
+import { createBossRegistry } from './map-bosses.js';
 import { findPath } from './map-path.js';
 import { SaveManager } from './map-save.js';
 import { villageGuide } from './map-village-guide.js';
@@ -138,10 +140,50 @@ assert.equal(order(fullyHoused,'train',{id:1,kind:'villager'}),'cap');
 assert.equal(order(fullyHoused,'train',{id:barr.id,kind:'militia'}),'success');
 assert.equal(order(fullyHoused,'train',{id:barr.id,kind:'militia'}),'cap');
 
-const patrol=begin();patrol.age=2;patrol.nextRaid=patrol.time+1;
+for(const [age,level] of [[0,1],[1,4],[2,8],[3,7]]){
+  const peaceful=begin();peaceful.age=age;peaceful.buildings[0].level=level;
+  peaceful.nextRaid=peaceful.time+1;
+  for(let i=0;i<3;i++)erected(peaceful,'tower',i);
+  second(peaceful,300);
+  assert.equal(villageRaidsUnlocked(peaceful),false);
+  assert.equal(peaceful.nextRaid,0);
+  assert.equal(peaceful.raid,null);
+  assert.equal(peaceful.wilds.length,8);
+  assert.ok(peaceful.wilds.every(unit=>Math.hypot(unit.x-60,unit.y-60)>18));
+}
+const unlocking=begin();unlocking.age=3;unlocking.buildings[0].level=7;unlocking.resources={...treasury};
+assert.equal(order(unlocking,'reinforce',{id:1}),'success');
+assert.ok(villageRaidsUnlocked(unlocking)&&unlocking.raidUnlockNoticePending);
+assert.equal(unlocking.raidUnlockedAt,unlocking.time);
+assert.ok(unlocking.nextRaid>=unlocking.time+7200);
+assert.equal(unlocking.log.filter(row=>row.text===villageRaidUnlockText).length,1);
+const restoredUnlock=cleanVillage(unlocking,start);
+assert.equal(restoredUnlock.nextRaid,unlocking.nextRaid);
+assert.equal(restoredUnlock.raidUnlockNoticePending,true);
+const legacyRaid={kind:'raiders',units:[{id:77,kind:'raider',hp:40,x:58,y:28}]};
+const legacyPeace=cleanVillage({...unlocking,age:2,raid:legacyRaid},start);
+assert.equal(legacyPeace.raid,null);
+assert.equal(legacyPeace.nextRaid,0);
+assert.equal(legacyPeace.raidUnlockNoticePending,false);
+const future=start+72*3_600_000;
+const eligibleLegacy=cleanVillage({...unlocking,raidUnlockedAt:undefined,raidUnlockNoticePending:undefined},future);
+assert.equal(eligibleLegacy.raidUnlockedAt,future/1000);
+const firstScheduledRaid=eligibleLegacy.nextRaid;
+advanceVillage(eligibleLegacy,future,10);
+assert.equal(eligibleLegacy.nextRaid,firstScheduledRaid);
+assert.equal(eligibleLegacy.raid,null);
+const aging=begin();aging.age=2;aging.buildings[0].level=8;
+aging.buildings[0].queue.push({kind:'age',age:3,work:1});
+second(aging,1);
+assert.equal(aging.raidUnlockedAt,aging.time);
+assert.equal(aging.raidUnlockNoticePending,true);
+
+const patrol=begin();patrol.age=3;patrol.buildings[0].level=8;
 for(let i=0;i<4;i++)erected(patrol,'tower',i);
 patrol.units.push(...Array.from({length:18},(_,i)=>sign(patrol,'knight',i)));
 second(patrol,1);
+patrol.nextRaid=patrol.time+1;
+second(patrol,2);
 assert.ok(patrol.raid?.units.length>=3);
 const marching=patrol.units.at(-1).x;
 second(patrol,90);
@@ -168,7 +210,15 @@ for(const [site,def] of Object.entries(villageCampaigns)){
   assert.ok(state.units.some(u=>u.order==='patrol'));
   assert.ok(getTome(def.page));
 }
-const failure=begin();failure.age=2;
+const earlyFailure=begin();earlyFailure.age=2;
+earlyFailure.units.push(sign(earlyFailure,'ram'),sign(earlyFailure,'militia'),sign(earlyFailure,'militia'));
+assert.equal(order(earlyFailure,'siege',{kind:'shogun',ids:earlyFailure.units.slice(1).map(u=>u.id)}),'success');
+earlyFailure.units.filter(u=>u.order==='expedition').forEach(u=>{u.hp=0;});
+second(earlyFailure,220);
+assert.equal(earlyFailure.campaign,null);
+assert.equal(earlyFailure.raid,null);
+assert.equal(earlyFailure.losses,0);
+const failure=begin();failure.age=3;failure.buildings[0].level=8;
 failure.units.push(sign(failure,'ram'),sign(failure,'militia'),sign(failure,'militia'));
 assert.equal(order(failure,'siege',{kind:'shogun',ids:failure.units.slice(1).map(u=>u.id)}),'success');
 failure.units.filter(u=>u.order==='expedition').forEach(u=>{u.hp=0;});
@@ -188,6 +238,28 @@ const storage=()=>{
   const rows=new Map();
   return {getItem:key=>rows.get(key)??null,setItem:(key,value)=>rows.set(key,String(value))};
 };
+const registry=createBossRegistry(storage(),{now:()=>start,random:()=>.42,worldRegions:regions});
+const bossMap=getRegion('pantheon-012'),bossLayout=createLayout(bossMap);
+const bossCombat=createCombat(bossMap,bossLayout,0,registry);
+bossCombat.observeCarriageTravel(bossMap.spawn,1);
+const nearbyBoss=bossCombat.units.find(unit=>unit.tier==='MAP_BOSS');
+const closeToBoss=[{x:nearbyBoss.x+1,y:nearbyBoss.y},{x:nearbyBoss.x-1,y:nearbyBoss.y},
+  {x:nearbyBoss.x,y:nearbyBoss.y+1},{x:nearbyBoss.x,y:nearbyBoss.y-1}]
+  .find(p=>!bossLayout.getCell(p.x,p.y).blocked&&!bossLayout.isSafeArea(p.x,p.y));
+assert.equal(bossCombat.villageEntryLock(closeToBoss,false),null);
+bossCombat.attack(closeToBoss,500,nearbyBoss);
+bossCombat.update(930,closeToBoss);
+assert.equal(bossCombat.villageEntryLock(closeToBoss,false),'boss');
+
+const fieldMap=getRegion('core-bamboo'),fieldLayout=createLayout(fieldMap);
+const fieldCombat=createCombat(fieldMap,fieldLayout,0,registry);
+fieldCombat.observeCarriageTravel(fieldMap.spawn,1);
+const threat=fieldCombat.units.find(unit=>unit.aggro!==false&&!fieldLayout.isSafeArea(unit.x,unit.y));
+const fieldPosition={x:threat.x,y:threat.y};
+fieldCombat.update(500,fieldPosition);
+assert.equal(fieldCombat.villageEntryLock(fieldPosition,true),'red');
+assert.equal(fieldCombat.villageEntryLock(fieldPosition,false),null);
+
 const rows=storage(),now=start+900_000,saves=new SaveManager(rows,{now:()=>now});
 saves.create(1,'knight','領地測試');
 saves.create(2,'mage','另一座領地');

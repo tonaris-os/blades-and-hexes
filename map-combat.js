@@ -7,7 +7,7 @@ import { MonsterAIController, MonsterState, monsterArenaRadius, patrolRadius, so
 import { BossBehaviorProfile, dragonMoves, phaseOf } from './map-boss-behavior.js';
 import { placeWorldBoss } from './map-bosses.js';
 import { MonsterTier,MonsterTierConfig,monsterTier,tierConfig,regionBossPoise,poiseBreakMs,poiseBreakDamage,WorldBossContributions,
-  fieldDamageScale,limitSameLevelBurst } from './map-monster-tiers.js';
+  fieldDamageScale,limitSameLevelBurst,immovableMonster } from './map-monster-tiers.js';
 import { ZoneSpawnRegistry } from './map-zone-spawn-registry.js';
 import { defaultCombatRole } from './map-hero-roles.js';
 import { createHeroSkills } from './map-hero-skill-combat.js';
@@ -1229,6 +1229,14 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     },
     stand,
     get units(){return active;},
+    villageEntryLock(hero,red){
+      if(safe(hero))return null;
+      const pursuing=mob=>mob?.hp&&mob.active&&!mob.trainingDummy&&!mob.ai.returning&&distance(mob.home,hero)<=monsterArenaRadius;
+      if(active.some(mob=>pursuing(mob)&&immovableMonster(mob))||
+        Object.values(bossActors).some(mob=>pursuing(mob)&&immovableMonster(mob)))return 'boss';
+      if(red&&active.some(mob=>pursuing(mob)&&mob.ai.threat.has(playerId)))return 'red';
+      return null;
+    },
     fallenMonsters(time){
       while(fallen.length&&time-fallen[0].deathAt>=monsterDeathMs)fallen.shift();
       return fallen;

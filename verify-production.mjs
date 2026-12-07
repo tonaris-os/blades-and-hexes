@@ -770,6 +770,11 @@ try{
     await rts.locator('#ancient-heroes-open').tap();
     await rts.locator('#village-rts').waitFor({state:'visible'});
   }
+  await rts.goto(origin+'/play/village?no-estate=1#play-1');
+  await rts.waitForFunction(()=>document.querySelector('#region-name').textContent.includes('潮汐港鎮'));
+  await rts.keyboard.press('v');
+  await rts.waitForFunction(()=>/尚未擁有村莊.*領地邊境守衛/.test(document.querySelector('#hint').textContent));
+  assert.ok(await rts.locator('#village-rts').isHidden());
   await openAncient(1);
   await rts.getByLabel('古代英雄名錄').selectOption('ancient-1');
   await rts.locator('#village-ancient-summon').tap();
@@ -866,6 +871,62 @@ try{
   await rts.getByText(/^領地總軍力 [\d,]+$/u).waitFor();
   await rts.locator('[data-village-tab=war]').tap();
   assert.match(await rts.locator('#village-contents').textContent(),/東亞幕府山城.*羅馬軍團要塞.*阿茲特克黑曜石神殿城/);
+  await rts.locator('#village-leave').tap();
+  const savedLocation=()=>rts.evaluate(()=>{
+    const {currentZoneId,gridX,gridY}=JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:3'));
+    return [currentZoneId,gridX,gridY];
+  });
+  assert.equal((await savedLocation())[0],'pantheon-007');
+  const beforeVillage=await savedLocation();
+  await rts.locator('#hud-drawer-toggle').tap();
+  assert.equal(await rts.locator('#hud-drawer > button').first().getAttribute('id'),'village-open');
+  await rts.locator('#village-open').tap();
+  await rts.locator('#village-rts[open]').waitFor();
+  assert.equal(await rts.locator('#village-leave').textContent(),'返回冒險');
+  assert.ok(await rts.locator('#village-drawer').isHidden());
+  await rts.locator('#village-leave').tap();
+  assert.deepEqual(await savedLocation(),beforeVillage);
+  await rts.evaluate(async assets=>{
+    const [{SaveManager},{getRegion},{createLayout}]=await Promise.all(
+      ['map-save.js','map-world.js','map-layout.js'].map(file=>import(assets+file)));
+    const zone=getRegion('core-bamboo'),layout=createLayout(zone);
+    const points=Array.from({length:17*17},(_,i)=>({
+      x:zone.spawn.x+(i%17)-8,y:zone.spawn.y+Math.floor(i/17)-8
+    }));
+    const at=points.find(({x,y})=>!layout.getCell(x,y).blocked&&!layout.isSafeArea(x,y)&&
+      !zone.portals.some(point=>point.x===x&&point.y===y));
+    if(!at)throw Error('Could not find an outdoor test tile');
+    const slot=new SaveManager(localStorage).open(3);
+    slot.bind(()=>({currentZoneId:zone.id,gridX:at.x,gridY:at.y}));
+    slot.flush();
+  },region);
+  await rts.goto(origin+'/play/village?outdoor=1#play-3');
+  await rts.waitForFunction(()=>document.querySelector('#region-name').textContent.includes('青苔淺灘'));
+  await rts.locator('#combat-auto').tap();
+  assert.equal(await rts.locator('#combat-auto').getAttribute('aria-pressed'),'true');
+  await rts.keyboard.press('v');
+  await rts.locator('#village-rts[open]').waitFor();
+  const farmingLocation=await savedLocation();
+  assert.equal(farmingLocation[0],'core-bamboo');
+  assert.equal(await rts.locator('#combat-auto').getAttribute('aria-pressed'),'false');
+  await rts.locator('#village-leave').tap();
+  await rts.waitForFunction(()=>document.querySelector('#combat-auto').getAttribute('aria-pressed')==='true');
+  assert.deepEqual(await savedLocation(),farmingLocation);
+  assert.equal(await rts.locator('#combat-auto').getAttribute('aria-pressed'),'true');
+  await rts.evaluate(async assets=>{
+    const [{SaveManager},{mainTown},{createLayout}]=await Promise.all(
+      ['map-save.js','map-world.js','map-layout.js'].map(file=>import(assets+file)));
+    const slot=new SaveManager(localStorage).open(3),guard=createLayout(mainTown).npcs.find(npc=>npc.id==='guard');
+    const key='xuanchao-adventure-loot-v1',loot=JSON.parse(slot.storage.getItem(key));
+    slot.storage.setItem(key,JSON.stringify({...loot,hardRules:{...loot.hardRules,alignment:-4000}}));
+    slot.bind(()=>({currentZoneId:mainTown.id,gridX:guard.approach.x,gridY:guard.approach.y}));
+    slot.flush();
+  },region);
+  await rts.goto(origin+'/play/village?patrol=1#play-3');
+  await rts.waitForFunction(()=>document.querySelector('#hardcore-hud').textContent.includes('紅名'));
+  await rts.keyboard.press('v');
+  assert.match(await rts.locator('#hint').textContent(),/紅名追擊尚未解除/);
+  assert.ok(await rts.locator('#village-rts').isHidden());
   assert.deepEqual(rtsErrors,[]);
   await rts.close();
   if(process.env.XUANCHAO_VFX_QA){

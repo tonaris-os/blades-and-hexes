@@ -1,6 +1,7 @@
 import { canAffordVillage,canPlaceVillageBuilding,createVillage,advanceVillage,hasVillageBuilding,villageBirthLevel,villageOrder,
   villagePopulation,villageSquads,villageUnitStats,villageSiegeProtection,rationSeconds,villageCenterLevel,villageBuildingUpgrade,
-  villageMonsterRange,villageTerrain,villageFieldStrike,villageSafePoint,villageMilitaryPower } from './map-village-rts.js';
+  villageMonsterRange,villageTerrain,villageFieldStrike,villageSafePoint,villageMilitaryPower,
+  villageRaidsUnlocked,villageRaidCenterLevel,villageRaidUnlockText } from './map-village-rts.js';
 import { ancientHeroes,ancientHero,ancientLevel,ancientMaxHp,ancientMedals,ancientCanArm } from './map-ancient-heroes.js';
 import { soldierMedals } from './map-village-honor.js';
 import { estimateEstate,estateTax } from './map-village-estate.js';
@@ -52,7 +53,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
   const closeDrawer=byId('collapse'),workerActions=byId('worker-actions'),recruitWorker=byId('train-villager');
   const guideButton=byId('next-step'),guideCopy=byId('next-copy'),navigation=dialog.querySelector('.village-navigation');
   const blueprintControls=new Map();
-  let guide=null,noticeTimer=0;
+  let guide=null,noticeTimer=0,adventureEntry=false;
   const workerControls=new Map();
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const portrait=matchMedia('(max-width: 767px) and (orientation: portrait)');
@@ -110,7 +111,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     }
     catch{savePending=true;return false;}
   }
-  function update(now,flush=false){
+  function update(now,flush=false,opening=false){
     const before=community.ownWar();
     if(before&&wageCharges&&!persist())return false;
     const activity=community.pulse(now);
@@ -138,6 +139,11 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
       if(update(Date.now())&&dialog.open)render();
     },0);
     if(changed)savePending=true;
+    if(!opening&&!dialog.open&&!document.hidden&&village.raidUnlockNoticePending){
+      village.raidUnlockNoticePending=false;
+      savePending=true;
+      announce(villageRaidUnlockText);
+    }
     if(village.losses>lossSeen&&dialog.open){
       lossSeen=village.losses;defeatAt=performance.now();enemy=false;scene.reset(false);
       selected=emptySelection();chosenArmy.clear();placement=null;goal=false;
@@ -295,6 +301,9 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
       byId('population').textContent+' · 外圍怪物 Lv.'+first+'～'+last,
       command('建築升級',()=>{selected.building=center.id;setTab('build');}));
     territoryPowerRow();
+    if(!villageRaidsUnlocked(village))
+      row('領地守城','帝王時代且城鎮中心達 Lv.'+villageRaidCenterLevel+' 後解鎖怪物攻城。');
+    else if(byId('arrival').textContent)row('後帝王時代守城',byId('arrival').textContent);
     if(openQuests)row('領地委任','每日 08:00 刷新，與港鎮懸賞告示板共用進度。',
       command('查看每日任務',()=>{persist();openQuests();},{id:'village-quest-board'}));
     if(next){
@@ -605,6 +614,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
   function estatePane(){
     const {network,actors}=session.villageDirectory(),who=session.villageOwner,listing=network.estateListings[who];
     const rebuildLocked=rebuildRemaining()>0;
+    const atGate=Boolean(community.gateZone&&community.gateZone===zoneAt?.());
     if(village){
       const input=element('input');input.type='number';input.min='1';input.max='1000000000';input.value=String(listing?.price??askingPrice);
       input.setAttribute('aria-label','領地出售價格');input.id='village-estate-price';
@@ -614,15 +624,15 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
         command(listing?'調整開價':'掛牌出售',()=>estateCommand({kind:'estate-list',price:askingPrice}),{id:'village-estate-list'}));
       if(listing)row('寄售中','可在成交前取消。',command('撤銷掛牌',()=>estateCommand({kind:'estate-cancel'})));
     }else row('帳號目前無領地',rebuildLocked?'流浪期間仍可拜訪其他領地與使用友好市場。':
-      '可從黑暗時代建立新村莊，或購買已發展領地。',
+      atGate?'可從黑暗時代建立新村莊，或購買已發展領地。':'請到低等野外的領地邊境守衛開墾，也可購買已發展領地。',
       command('開墾新村莊',()=>{
         try{
           session.syncVillageFromNetwork();
           if(session.data.villageRTS){reloadVillage();render();return;}
-          if(rebuildRemaining()>0){render();return;}
+          if(!atGate||rebuildRemaining()>0){render();return;}
           session.commitVillage(createVillage());reloadVillage();closePanel();render();
         }catch{tradeMessage='村莊資料已更新，請重試。';render();}
-      },{id:'village-found',disabled:rebuildLocked}));
+      },{id:'village-found',disabled:rebuildLocked||!atGate}));
     for(const actor of actors.filter(actor=>actor.id!==who&&actor.village&&network.estateListings[actor.id])){
       const {price}=network.estateListings[actor.id];
       row(actor.name+' · 城鎮中心 Lv.'+villageCenterLevel(actor.village),
@@ -699,7 +709,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     lastNotice=text;notice.textContent=text;
     clearTimeout(noticeTimer);
     if(!panelOpen&&text&&!placement&&!goal&&!catchingUp)
-      noticeTimer=setTimeout(()=>{notice.textContent='';},3700);
+      noticeTimer=setTimeout(()=>{notice.textContent='';},text===villageRaidUnlockText?7000:3700);
   }
   function render(){
     if(!dialog.open)return;
@@ -725,7 +735,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     }
     const workerCount='村民 ('+(pop?.villagers??0)+'/6)';
     if(workersToggle.textContent!==workerCount)workersToggle.textContent=workerCount;
-    byId('leave').textContent=community.gateZone?'返回野外入口':'回潮汐港鎮';
+    byId('leave').textContent=adventureEntry?'返回冒險':community.gateZone?'返回野外入口':'回潮汐港鎮';
     byId('map-title').textContent=place==='roster'?'領地邊境入口':place==='visit'?'訪問其他村莊':
       place==='war'&&community.war()?'正式攻城結界':enemy&&village?.campaign?villageCampaigns[village.campaign.site].name:
         model?'古文明專屬領地':tab==='heroes'?'古代英雄':'領地產權交易';
@@ -741,10 +751,13 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     byId('population').textContent=pop?'村民 '+pop.villagers+'/6 · 軍隊 '+pop.army+'/50 · 住屋 '+(pop.villagers+pop.army)+'/'+pop.housing:
       rebuildRemaining()>0?'無領地流浪狀態':'本帳號無領地';
     byId('arrival').textContent=own&&village.raid?'敵軍入侵 · '+village.raid.units.length+' 名':
-      own&&village.buildings.length>=3?'下次巡界 '+elapsed(Math.max(0,village.nextRaid-village.time)):'';
+      own&&villageRaidsUnlocked(village)&&village.nextRaid?'下次來襲 '+elapsed(Math.max(0,village.nextRaid-village.time)):'';
     byId('arrival').dataset.danger=String(Boolean(own&&village.raid));
     byId('battle').hidden=!own||!village?.campaign;
     byId('battle').textContent=enemy?'返回領地視角':'觀看攻城前線';
+    if(own&&village.raidUnlockNoticePending){
+      village.raidUnlockNoticePending=false;savePending=true;tradeMessage=villageRaidUnlockText;
+    }
     renderNotice(open);
     navigation.hidden=true;
     if(!open)return;
@@ -898,7 +911,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
   dialog.addEventListener('close',()=>{
     cancelAnimationFrame(frame);frame=0;gesture=null;
     clearTimeout(noticeTimer);lastNotice='';closePanel();
-    community.clear();update(Date.now());persist();exit?.();
+    adventureEntry=false;community.clear();update(Date.now());persist();exit?.();
   });
   function loop(time){
     if(!dialog.open)return;
@@ -923,10 +936,12 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
   }
   return {
     canForge,
-    open(){
+    open({adventure=false}={}){
       if(dialog.open)return true;
       if(session.syncVillageFromNetwork())reloadVillage();
-      update(Date.now());
+      update(Date.now(),false,true);
+      if(adventure&&!village)return false;
+      adventureEntry=adventure;
       community.clear();community.refresh();
       const hp=stats()?.maxHp??150;
       selected=emptySelection();enemy=false;cancelMapOrder();tab=village?'overview':'estate';
