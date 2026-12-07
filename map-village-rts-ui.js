@@ -33,9 +33,9 @@ const element=(tag,text)=>{const node=document.createElement(tag);if(text)node.t
 const military=u=>u.kind!=='villager'&&u.order!=='expedition';
 const emptySelection=()=>({building:1,units:new Set(),worker:null});
 
-export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,stats,statsChanged}){
+export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,stats,statsChanged,openQuests}){
   const dialog=byId('rts');
-  if(!session||!dialog)return {open:()=>false,openBorder:()=>false,openHeroes:()=>false,openEstate:()=>false,canForge:()=>false,background(){},worldClock(){}};
+  if(!session||!dialog)return {open:()=>false,openBorder:()=>false,openHeroes:()=>false,openEstate:()=>false,openQuestTab:()=>false,canForge:()=>false,background(){},worldClock(){}};
   const canvas=byId('field'), scene=new VillageScene(canvas,byId('radar'));
   const builds=byId('contents'),summary=byId('selection'),notice=byId('notice'),drawer=byId('drawer');
   const cooldownLabel=byId('rebuild-cooldown');
@@ -246,6 +246,8 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
     row('城鎮中心 Lv.'+villageCenterLevel(village),'核心安全區 · 外圍怪物 Lv.'+first+'～'+last,
       command('建築升級',()=>{selected.building=center.id;setTab('build');}));
     territoryPowerRow();
+    if(openQuests)row('領地委任','每日 08:00 刷新，與港鎮懸賞告示板共用進度。',
+      command('查看每日任務',()=>{persist();openQuests();},{id:'village-quest-board'}));
     row('訓練村民','食物 40 · 16 秒',command('訓練',()=>issue({type:'train',kind:'villager',id:center.id}),
       {id:'village-train-villager',disabled:village.resources.food<40||pop.villagers+pop.queuedVillagers>=villageCaps.villagers||
         pop.villagers+pop.army+pop.queuedVillagers+pop.queuedArmy>=pop.housing}));
@@ -339,6 +341,16 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
           }catch{tradeMessage='授勳寫入失敗。';}
           render();
         },{id:'village-medal',disabled:!next||(inspected.merit??0)<next.merit||loot.wallet<next.coins}));
+      if(loot.countItem('quest_gold_medal'))row('遠征金星軍功勳章','授予此士兵可增加 30 軍功與 15 忠誠。',
+        command('授予遠征勳章',()=>{
+          try{
+            if(!persist())return;
+            const result=session.grantQuestMedal(inspected.id);
+            if(result.status==='success'){reloadVillage();loot.refresh();}
+            tradeMessage=result.status==='success'?'已授予遠征勳章。':'目前無法授予勳章。';
+          }catch{tradeMessage='授予勳章寫入失敗。';}
+          render();
+        },{id:'village-quest-medal'}));
     }
     if(!army.length)builds.append(element('p','目前沒有可指揮的部隊。新兵會自動加入巡邏。'));
     const list=element('div');list.className='village-quick';
@@ -794,6 +806,8 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
     },
     openHeroes(){if(!this.open())return false;community.returnOwn();setTab('heroes');return true;},
     openEstate(){if(!this.open())return false;community.returnOwn();setTab('estate');return true;},
+    openQuestTab(tab){if(!this.open())return false;community.returnOwn();setTab(village?tab:'estate');return true;},
+    questReward(){reloadVillage();render();},
     openBorder(zone){
       if(!this.open())return false;
       community.openAt(zone);

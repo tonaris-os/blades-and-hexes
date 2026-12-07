@@ -370,6 +370,11 @@ export function mountLootPane({
       refreshScene();
       return;
     }
+    if(item?.effect==='quest_ward'){
+      const result=loot.combineQuestWard();
+      feedback.textContent=result.status==='success'?'已合成一張防爆保護符。':result.status==='materials'?'需要 5 片防爆符碎片。':'目前無法放入防爆保護符。';
+      showBag();refreshScene();return;
+    }
     if(item?.effect==='carriage_gift'){
       const reward=loot.openCarriageGift();
       feedback.textContent=reward.status==='success'?'獲得 '+lootItems[reward.id].name+' ×'+reward.quantity+'。':

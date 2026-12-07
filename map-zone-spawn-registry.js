@@ -1,5 +1,5 @@
 import { MonsterTier } from './map-monster-tiers.js';
-import { worldBlocks,worldMapId,worldMapCount } from './map-world-regions.js';
+import { firstCampaignBossMap,regularBossMap,worldBlocks,worldMapId,worldMapCount } from './map-world-regions.js';
 
 const {MAP_BOSS,REGION_BOSS,WORLD_BOSS}=MonsterTier;
 function species(id,family,name,element,color,culture,extra={}){
@@ -114,9 +114,10 @@ for(const block of worldBlocks){
       level:Math.min(block.max,level+2),move:i?'hammerfall':'spike',attack:i?'守界震擊':'巡境破擊',
     }));
     const zone={normal,elite:elites[0],elites};
-    if(map%5===0){
-      const [name,family,element,culture,bossLevel]=mapLeaders[block.id][(offset+1)/5-1];
-      zone[MAP_BOSS]=expeditionLeader('exp-map-boss-'+map,name,family,bossLevel??Math.min(60,level+2),element,culture);
+    if(regularBossMap(map)){
+      const priorMap=map===firstCampaignBossMap?15:map;
+      const [name,family,element,culture,bossLevel]=mapLeaders[block.id][(priorMap-block.first+1)/5-1];
+      zone[MAP_BOSS]=expeditionLeader('exp-map-boss-'+priorMap,name,family,bossLevel??Math.min(60,level+2),element,culture);
     }
     if(regionalLeaders[map])zone[REGION_BOSS]=expeditionLeader(...regionalLeaders[map]);
     if(map===worldMapCount)zone[WORLD_BOSS]=pantheonWorldBosses[0];

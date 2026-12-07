@@ -31,6 +31,7 @@ import { hasteStages } from './map-hero-movement.js';
 import { academyCost,academyDrop,militaryBlueprintDrop } from './map-village-economy.js';
 import { academyOnly } from './map-hero-skills.js';
 import { hasVillageBuilding } from './map-village-rts.js';
+import { advanceQuestEvent,cleanQuestState,questCommand,questRows,questTitles } from './map-quest-system.js';
 
 export const lootRankNames=Object.fromEntries(Object.values(MonsterTierConfig).map(row=>[row.loot,row.label]));
 export const lootRarities = Object.keys(rarityInfo);
@@ -272,7 +273,7 @@ export function normalizeLootSave(saved, now=Date.now(),levelAt=()=>Infinity) {
     migrationWarehouse.push(...inventory.filter(item=>!carry.has(item)));
     inventory.splice(0,inventory.length,...inventory.filter(item=>carry.has(item)));
   }
-  return { ...library,hardRules,bounties,worldReceipts:Array.isArray(saved?.worldReceipts)?saved.worldReceipts.filter(validWorldReceipt).slice(-128):[],
+  return { ...library,hardRules,bounties,questState:saved?.questState??null,worldReceipts:Array.isArray(saved?.worldReceipts)?saved.worldReceipts.filter(validWorldReceipt).slice(-128):[],
     unlockedStations:cleanStations(saved?.unlockedStations),
     escortReceipts:Array.isArray(saved?.escortReceipts)?saved.escortReceipts.filter(validEscortId).slice(-48):[],npcProgress:cleanNpcProgress(saved?.npcProgress,now),wallet: Number.isSafeInteger(saved?.wallet) && saved.wallet >= 0 ? saved.wallet : 0,
     filters:cleanFilters(saved?.filters),bag:inventory,bagCapacity,warehouse,migrationWarehouse,ground,
@@ -284,7 +285,7 @@ export function normalizeLootSave(saved, now=Date.now(),levelAt=()=>Infinity) {
       .map(([key,count])=>[key,Math.min(pityRules[key.split(':')[1]].guaranteed-1,count)])) };
 }
 
-export function createLootStore(storage, { now = Date.now, random = Math.random, storageKey = bagKey, initialWallet = 0, initialBag = [], capacityAt=()=>Infinity, gearLevelAt=()=>1, accountVault=null, onRareDrop=()=>{},researchAt=()=>({}),huntingAt=()=>false,tomeContextAt=()=>({level:1,safe:false}),forgeContextAt=()=>false } = {}) {
+export function createLootStore(storage, { now = Date.now, random = Math.random, storageKey = bagKey, initialWallet = 0, initialBag = [], capacityAt=()=>Infinity, gearLevelAt=()=>1, accountVault=null, onRareDrop=()=>{},researchAt=()=>({}),huntingAt=()=>false,tomeContextAt=()=>({level:1,safe:false}),forgeContextAt=()=>false,questContextAt=()=>null } = {}) {
   function fetch() {
     try {
       const raw = storage?.getItem(storageKey);
@@ -296,11 +297,13 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
     }
   }
   let state = fetch() ?? normalizeLootSave({ wallet: initialWallet, bag: initialBag.map(item => ({ ...item })) },now(),gearLevelAt), revision = 0, serial = 0, canSync = true;
+  const latestQuest=draft=>draft.questState===state.questState?accountVault?.questState??draft.questState:draft.questState;
   const defeated = new WeakMap();
   const instance = Math.random().toString(36).slice(2, 10);
 
   function save() {
     revision++;
+    state.questState=latestQuest(state);
     try {
       storage?.setItem(storageKey, JSON.stringify(state));
     } catch {
@@ -312,7 +315,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
   const slotLimit=()=>state.bagCapacity;
   const fitsBag=next=>next.bag.length<=(next.bagCapacity??slotLimit());
   function commit(next,shared=null,write=null) {
-    next={...next,bag:settleTomeCopies(next.bag,next.unlockedTomes)};
+    next={...next,questState:latestQuest(next),bag:settleTomeCopies(next.bag,next.unlockedTomes)};
     if(!fitsBag(next))return false;
     try {
       if(write)write(next);
@@ -354,6 +357,20 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
     return commit(draft,null,write&&((next)=>write(next,result)))?result:{status:'storage'};
   }
 
+  function questContext(draft){
+    const context=questContextAt();
+    if(!context)return null;
+    return {...context,bag:draft.bag,bagSlots:draft.bagCapacity,buildings:context.village?.buildings??[],
+      learned:draft.training[context.role]??{},count:id=>draft.bag.reduce((sum,item)=>sum+(item.id===id?item.quantity:0),0)};
+  }
+  function questEvent(draft,event){
+    const raw=latestQuest(draft);
+    if(!raw)return false;
+    const next=advanceQuestEvent(raw,event,now(),questContextAt()?.level??1);
+    if(next===raw)return false;
+    draft.questState=next;return true;
+  }
+
   function openEquipmentCache(role,rarity,id){
     if(!getHeroRole(role))return {status:'class'};
     return changeMarket(draft=>{
@@ -368,6 +385,55 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
 
   return {
     get wallet() { return state.wallet; },
+    quests(group){
+      const context=questContext(state);
+      if(!context)return null;
+      const current=cleanQuestState(latestQuest(state),now(),context.level);
+      return {rows:questRows(current,group,context),current,titles:questTitles(current),context};
+    },
+    recordQuest(event){
+      if(!latestQuest(state))return false;
+      const next={...state};
+      if(!questEvent(next,event))return false;
+      return commit(next);
+    },
+    questAction(action,key,expectedPeriod){
+      let territory;
+      return changeMarket(draft=>{
+        const context=questContext(draft);
+        if(!context)return {status:'invalid'};
+        const current=cleanQuestState(latestQuest(draft),now(),context.level);
+        const group=key.split('/')[0];
+        if(['daily','weekly'].includes(group)&&current[group].at!==expectedPeriod)return {status:'expired'};
+        const result=questCommand(current,action,key,context);
+        if(result.status!=='success')return result;
+        draft.questState=result.state;
+        if(action!=='claim')return {status:'success'};
+        const {reward,steps}=result.quest;
+        for(const step of steps){
+          if(step.event==='material'&&!spendItems(draft.bag,id=>id===step.match.item,step.count))return {status:'materials'};
+        }
+        if(draft.wallet>maxCoinBalance-reward.gold)return {status:'capacity'};
+        if(reward.food){
+          if(!context.village)return {status:'village'};
+          territory=structuredClone(context.village);
+          territory.resources.food=Math.min(1e9,territory.resources.food+reward.food);
+          for(const unit of territory.units)if(unit.kind!=='villager'&&unit.hp>0)unit.loyalty=Math.min(100,(unit.loyalty??70)+reward.loyalty);
+        }
+        for(const [id,count] of Object.entries(reward.items))grantItem(draft.bag,id,count);
+        if(bagWeight(draft.bag)>Math.max(capacityAt(),bagWeight(state.bag))+1e-9)return {status:'weight'};
+        draft.wallet+=reward.gold;
+        draft.npcProgress={...draft.npcProgress,xp:Math.min(maxCoinBalance,draft.npcProgress.xp+reward.xp)};
+        return {status:'success',reward};
+      },(next)=>territory?accountVault.commitQuestVillage(next,territory):storage.setItem(storageKey,JSON.stringify(next)));
+    },
+    combineQuestWard(){
+      return changeMarket(draft=>{
+        if(!spendItems(draft.bag,id=>id==='quest_ward_fragment',5))return {status:'materials'};
+        grantItem(draft.bag,'enchant_protection',1);
+        return {status:'success'};
+      });
+    },
     get researchBonuses(){return researchAt();},
     get bagSlots(){return {used:state.bag.length,limit:slotLimit()};},
     researchTransaction(action,id,method,expectedLevel){
@@ -445,7 +511,11 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
     get exchangeMaterials(){return state.bag.reduce((total,stack)=>total+(monsterIngredient(stack.id)?stack.quantity:0),0);},
     equip(role,uid,wear=true,slot){return getHeroRole(role)?changeMarket(draft=>equipGear(draft,role,uid,wear,gearLevelAt(role),slot)):{status:'class'};},
     enchant(uid,scroll,protect,expected){return ['standard','blessed','cursed','legacyBlessed'].includes(scroll)?
-      changeMarket(draft=>strengthen(draft,uid,scroll,protect,expected,random,researchAt().enchant)):{status:'invalid'};},
+      changeMarket(draft=>{
+        const result=strengthen(draft,uid,scroll,protect,expected,random,researchAt().enchant);
+        if(result.status==='success')questEvent(draft,{type:'enchant'});
+        return result;
+      }):{status:'invalid'};},
     awaken(uid,expected){
       if(!eligibleVillageForge(forgeContextAt()&&accountVault?.villageForgeState?.(),{forge:forgeTierRequirements[5]}))return {status:'forge'};
       return changeMarket(draft=>draft.bag.find(stack=>stack.uid===uid)?.setId?{status:'invalid'}:awakenGear(draft,uid,expected,random));
@@ -567,6 +637,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
           if(!spendItems(draft.bag,key=>key===material,count))return {status:'materials'};
         const rank=progress.rank+1;
         draft.training={...draft.training,[roleId]:{...draft.training[roleId],[id]:{rank,practice:0}}};
+        questEvent(draft,{type:'passive'});
         return {status:'success',rank};
       });
     },
@@ -641,12 +712,13 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         draft.bounties={...draft.bounties,[tier]:0};return {status:'success'};
       });
     },
-    recordBountyKill(mob){
+    recordBountyKill(mob,zone){
       const tier=monsterTier(mob),quota=MonsterTierConfig[tier].quota;
-      if(!Object.hasOwn(state.bounties,tier)||state.bounties[tier]>=quota)return;
+      if(!zone&&(!Object.hasOwn(state.bounties,tier)||state.bounties[tier]>=quota))return;
       changeMarket(draft=>{
         const count=draft.bounties[tier];
-        if(count===undefined||count>=quota)return {status:'stale'};
+        const progressed=zone&&questEvent(draft,{type:'kill',zone,tier,species:mob.ecologyElite??String(mob.id).replace(/-ecology-\d+-\d+$/u,'')});
+        if(count===undefined||count>=quota)return {status:progressed?'success':'stale'};
         draft.bounties={...draft.bounties,[tier]:count+1};return {status:'success'};
       });
     },
@@ -720,6 +792,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         const tier=region.core?.levels[0]??1, xp=65+tier*5,gold=48+tier*3;
         draft.wallet=Math.min(maxCoinBalance,draft.wallet+gold);
         draft.npcProgress={...npc,xp:Math.min(maxCoinBalance,npc.xp+xp),rescued:{...npc.rescued,[event.id]:event.expires}};
+        questEvent(draft,{type:'rescue',zone:region.id});
         return {status:'success',xp,gold};
       });
     },
@@ -887,6 +960,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         if(draft.wallet<120)return {status:'funds'};
         if(!spendItems(draft.bag,id=>id==='moonlit_silver_ore',6))return {status:'materials'};
         item.weaponMaterial='silver';draft.wallet-=120;
+        questEvent(draft,{type:'silver'});
         return {status:'success'};
       });
     },
@@ -1034,6 +1108,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         }
         return remaining.length?[{...drop,items:remaining}]:[];
       });
+      if(collected.length)questEvent(draft,{type:'pickup',zone:region});
       return collected.length&&!commit(draft)?{items:[],flights:[],full}: {items:collected,flights,full};
     },
     forgeEquipment(id,tier){
@@ -1048,6 +1123,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         const gear=EquipmentGenerator.generate(id,recipe.requiredLevel,recipe.rarity,{random,role:accountVault.data.classId});
         if(!gear)return {status:'invalid'};
         draft.bag.push(gear);draft.wallet-=recipe.fee;
+        if(tier===6&&gear.rarity==='mythic')questEvent(draft,{type:'mythic'});
         if(bagWeight(draft.bag)>Math.max(capacityAt(),bagWeight(state.bag))+1e-9)return {status:'weight'};
         return {status:'success',gear};
       });
@@ -1068,7 +1144,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       if(!quote)return {status:'invalid'};
       if(state.wallet<quote.cost)return {status:'funds'};
       const next={...state,wallet:state.wallet-quote.cost};
-      if(kind==='bag')next.bagCapacity=quote.limit;
+      if(kind==='bag'){next.bagCapacity=quote.limit;questEvent(next,{type:'bag',amount:quote.limit-limit});}
       else if(!shared)next.warehouseCapacity=quote.limit;
       const transaction=shared?{items:shared.items,revision:shared.revision,capacity:quote.limit}:null;
       return commit(next,transaction)?{status:'success',...quote}:{status:'storage'};
@@ -1127,7 +1203,9 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       if (stack && stack.quantity > maxCoinBalance - quantity) return 'capacity';
       const bag=stack?state.bag.map(entry=>entry===stack?{...entry,quantity:entry.quantity+quantity}:entry):[...state.bag,purchase];
       if(!fitsBag({bag}))return 'capacity';
-      return commit({...state,bag,wallet:state.wallet-cost})?'success':'storage';
+      const next={...state,bag,wallet:state.wallet-cost};
+      if(item.kind==='manual')questEvent(next,{type:'book'});
+      return commit(next)?'success':'storage';
     },
     sell(npc, region, key, quantity) {
       if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > shopMaxQuantity) return { status: 'invalid' };

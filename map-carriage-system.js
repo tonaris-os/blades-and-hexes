@@ -221,6 +221,7 @@ export class CarriageSystem {
     if(alive)return null;
     if(ride.kind==='carriage')ride.escorted=true;
     else if(award(ride.id,ride.kind)!=='success'){ride.mode='reward';return {type:'pending',ride};}
+    ride.escorted=true;
     ride.mode='ride';ride.started=now;ride.cart=null;
     return {type:'victory',ride};
   }

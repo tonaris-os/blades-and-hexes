@@ -1,5 +1,5 @@
 import { makeCoreRegions,mainTownId } from './map-core-zones.js';
-import { explorationName,worldBlocks,worldMapId } from './map-world-regions.js';
+import { explorationName,regularBossMap,worldBlocks,worldMapId } from './map-world-regions.js';
 import { getTransportStop } from './map-transport-routes.js';
 
 export const regions=[];
@@ -46,7 +46,7 @@ for(const [blockIndex,block] of worldBlocks.entries()){
     const level=block.min+Math.floor((block.max-block.min)*offset/49);
     const zone=number>=180?'PVP_BOSS_ZONE':'COMBAT_ZONE';
     const spawn={x:size>>1,y:size>>1};
-    const boss=number%5===0;
+    const boss=regularBossMap(number);
     const core={dress,biome,terrain,feature,resources:block.resources,levels:[level,Math.min(block.max,level+2)],zone,boss};
     const map={id,name,number,block:block.id,cultures:block.cultures,area:block.name,kind:biome==='abyss'||biome==='altar'?'dungeon':'field',
       width:size,height:size,spawn,seed:offset===0?entry.seed:129_799+number*7919,theme,core,

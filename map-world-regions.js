@@ -1,5 +1,7 @@
 export const capitalId='core-harbor';
 export const worldMapCount=200;
+export const firstCampaignBossMap=12;
+export const regularBossMap=number=>number===firstCampaignBossMap||number%5===0&&number!==15;
 export const capitalSpawn=Object.freeze({x:46,y:46});
 const entryIds=['core-bamboo','core-crypt','core-lava','core-abyss'];
 export const worldMapId=number=>number%50===1?entryIds[Math.floor((number-1)/50)]:

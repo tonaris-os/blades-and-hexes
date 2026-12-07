@@ -28,6 +28,7 @@ import { cleanTomeLibrary } from './map-universal-tomes.js';
 import { cleanAccountResearch,ResearchQueueManager } from './map-research.js';
 import { releaseVersion } from './map-dev08.js';
 import { canonicalOutlawPoint,canonicalRespawnPoint,cleanDeathReport,insideSanctuary,resolveSanctuaryRespawn,resurrectionSicknessMs,sanctuarySite } from './map-sanctuary.js';
+import { advanceQuestEvent,cleanQuestState,questVillageEvents } from './map-quest-system.js';
 
 export const saveVersion=13;
 const checksummedSaveVersion=8;
@@ -114,6 +115,8 @@ function saveRecord(input, slot, now){
     unlockedTomes:source.unlockedTomes,equippedTomeSlots:source.equippedTomeSlots,npcProgress:source.npcProgress,unlockedStations:source.unlockedStations,
     training:{[id]:record(source.learnedSkills)},equipped:{[id]:Object.fromEntries(
       Object.entries(gear).map(([position,value])=>[position,gearIdentifier(value)]))}},now,roleId=>roleId===id?migrated.level:Infinity);
+  const savedQuests=savedLoot.questState??source.questState;
+  savedLoot.questState=cleanQuestState(savedQuests,now,migrated.level,{legacy:!savedQuests&&migrated.level>1});
   const training=savedLoot.training[id]??{};
   if(source.skillLearningVersion!==skillLearningVersion){
     const legacyLearned=source.learnedSkills==null?null:record(source.learnedSkills);
@@ -172,6 +175,7 @@ function saveRecord(input, slot, now){
     soulWeaknessUntil:weaknessUntil>now?Math.min(weaknessUntil,now+resurrectionSicknessMs):0,
     learnedSkills,hotbarSlots,autoCombatSettings,audioSettings,impactMode,equippedItems,
     unlockedTomes:savedLoot.unlockedTomes,equippedTomeSlots:savedLoot.equippedTomeSlots,npcProgress:savedLoot.npcProgress,
+    questState:savedLoot.questState,
     hardRules:savedLoot.hardRules,alignment:savedLoot.hardRules.alignment,vitality:savedLoot.hardRules.vitality,
     trainingPity:savedLoot.hardRules.trainingPity,achievements:savedLoot.hardRules.achievements,
     unlockedStations:savedLoot.unlockedStations,inventoryItems:savedLoot.bag.map(saveItem),bagCapacity:savedLoot.bagCapacity,
@@ -387,6 +391,15 @@ export class SaveManager {
     let data=saveRecord(checked(parse(raw)),slot,this.now());
     let estate=this.ensureVillageEstate();
     let capture=()=>({}), frozen=false;
+    const recordQuests=(loot,events)=>{
+      for(const event of events)loot.questState=advanceQuestEvent(loot.questState,event,this.now(),data.level);
+      return loot;
+    };
+    const questModules=(modules,events)=>{
+      if(!events.length)return modules;
+      const loot=JSON.parse(modules[lootKey]);
+      return {...modules,[lootKey]:JSON.stringify(recordQuests(loot,events))};
+    };
     const commit=(modules=data.modules,extra={},shared=null)=>{
       if(frozen)fail('存檔已停用，請回到大廳重新選擇角色。');
       try{
@@ -402,6 +415,9 @@ export class SaveManager {
             village:villageRTS===undefined?estate.village:cleanVillage(villageRTS,this.now()),
             villageRebuildCooldownUntil:villageRebuildCooldownUntil??estate.villageRebuildCooldownUntil,
             ancient:ancient===undefined?estate.ancient:cleanAncientState(ancient)};
+          const events=villageRTS===undefined?[]:questVillageEvents(estate.village,nextEstate.village);
+          if(!estate.ancient?.hero&&nextEstate.ancient?.hero)events.push({type:'ancient'});
+          modules=questModules(modules,events);
           extra={...other,villageExternalRevision:data.villageExternalRevision+1};
           shared={revision:current.revision,...shared,villageEstate:nextEstate};
         }
@@ -450,6 +466,7 @@ export class SaveManager {
       slot,storage,get data(){return {...data,villageRTS:estate.village,ancientHeroes:estate.ancient,
         villageRebuildCooldownUntil:estate.villageRebuildCooldownUntil};},
       get villageOwner(){return estate.id;},
+      get questState(){return data.questState;},
       get ancient(){return ancientWithArmament();},
       get sharedStorage(){const account=thisManager.account();return {items:account.sharedStorage,capacity:account.warehouseCapacity,revision:account.revision};},
       commitShared(next,items,revision,capacity){return commit({...data.modules,[lootKey]:JSON.stringify(next)},{},{items,revision,capacity});},
@@ -458,6 +475,11 @@ export class SaveManager {
       get research(){return thisManager.settleResearch();},
       commitResearch(next,research,revision){return commit({...data.modules,[lootKey]:JSON.stringify(next)},{},{research,revision});},
       commitVillage(villageRTS,ancient){return commit(data.modules,{villageRTS,ancient});},
+      commitQuestVillage(next,villageRTS){
+        if(!estate.village||activeVillageSiege(thisManager.account().villageNetwork,estate.id))
+          fail('村莊目前無法收取補給。');
+        return commit({...data.modules,[lootKey]:JSON.stringify(next)},{villageRTS});
+      },
       ancientCommand(action){
         const ancient=cleanAncientState(estate.ancient);
         const loot=JSON.parse(data.modules[lootKey]);
@@ -493,9 +515,23 @@ export class SaveManager {
         const result=decorateVillageSoldier(village,id,loot.wallet,Math.floor(thisManager.now()/1000));
         if(result.status==='success'){
           loot.wallet-=result.award.coins;
+          recordQuests(loot,[{type:'medal'}]);
           commit({...data.modules,[lootKey]:JSON.stringify(loot)},{villageRTS:village});
         }
         return result;
+      },
+      grantQuestMedal(id){
+        const village=structuredClone(estate.village),loot=JSON.parse(data.modules[lootKey]);
+        const soldier=village?.units.find(unit=>unit.id===id&&unit.kind!=='villager'&&unit.hp>0);
+        if(!soldier||activeVillageSiege(thisManager.account().villageNetwork,estate.id))return {status:'locked'};
+        if(!spendItems(loot.bag,key=>key==='quest_gold_medal',1))return {status:'materials'};
+        loot.bag=loot.bag.filter(item=>item.quantity>0);
+        soldier.merit=Math.min(1e6,(soldier.merit??0)+30);
+        soldier.loyalty=Math.min(100,(soldier.loyalty??70)+15);
+        logVillage(village,'honor','授予 #'+id+' 遠征金星軍功勳章。',Math.floor(thisManager.now()/1000));
+        recordQuests(loot,[{type:'medal'}]);
+        commit({...data.modules,[lootKey]:JSON.stringify(loot)},{villageRTS:village});
+        return {status:'success'};
       },
       recruitVillage(order){
         const village=structuredClone(estate.village),def=Object.hasOwn(villageUnits,order.kind)&&villageUnits[order.kind];
@@ -570,6 +606,8 @@ export class SaveManager {
         if(account.villageEstate?.revision!==estate.revision)fail('帳號領地已更新，請重新確認。');
         const network=account.villageNetwork,actors=villageActors(network,villageRTS);
         const self=actors.get(estate.id);
+        const unsettled=new Set(network.wars.filter(war=>!war.result&&
+          (war.attacker===estate.id||war.defender===estate.id||war.allies?.[estate.id]?.present)).map(war=>war.id));
         const result=action.kind.startsWith('estate-')?changeEstate(network,actors,estate.id,action,thisManager.now()):
           applyVillageNetwork(network,actors,estate.id,action,thisManager.now(),capture().currentZoneId??data.currentZoneId);
         if(result.status!=='success')return result;
@@ -579,7 +617,8 @@ export class SaveManager {
             villageRebuildCooldownUntil:actor.villageRebuildCooldownUntil};
         }
         const modules={...data.modules,[lootKey]:JSON.stringify({...self.loot,bag:self.bag,wallet:self.wallet})};
-        commit(modules,{villageRTS:self.village,villageRebuildCooldownUntil:self.villageRebuildCooldownUntil},
+        const settled=network.wars.some(war=>war.result&&unsettled.has(war.id));
+        commit(questModules(modules,settled?[{type:'siege'}]:[]),{villageRTS:self.village,villageRebuildCooldownUntil:self.villageRebuildCooldownUntil},
           {revision:account.revision,villageNetwork:network});
         return result;
       },
@@ -604,7 +643,7 @@ export class SaveManager {
         if(!site||site.arrivalOnly||!state.currentHP||state.currentZoneId!==point.zoneId||
           !insideSanctuary(site,state.gridX,state.gridY))fail('請在可綁定的聖殿內與祭司交談。');
         if(data.alignment<0&&!site.outlaw)fail('正規聖殿拒絕紅名角色綁定。');
-        return commit(data.modules,{respawnPoint:site.respawnPoint,
+        return commit(questModules(data.modules,[{type:'sanctuary'}]),{respawnPoint:site.respawnPoint,
           outlawRespawnPoint:site.outlaw?site.respawnPoint:data.outlawRespawnPoint});
       },
       commitDeath(next,progress,report){

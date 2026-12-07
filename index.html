@@ -186,6 +186,10 @@
           <small id="hardcore-hud" hidden></small>
         </div>
       </section>
+      <aside id="quest-tracker" aria-label="任務追蹤" hidden>
+        <button type="button" id="quest-tracker-action"></button>
+        <button type="button" id="quest-tracker-toggle" aria-label="收合任務追蹤" aria-expanded="true">−</button>
+      </aside>
       <aside class="location" aria-label="目前地圖">
         <button type="button" id="minimap-toggle" title="開啟區域地圖" aria-label="區域地圖" aria-haspopup="dialog">
           <canvas id="minimap" width="108" height="108" aria-hidden="true"></canvas>
@@ -288,6 +292,7 @@
           <button type="button" id="hud-drawer-toggle" class="hud-icon portrait-only" title="選單" aria-label="選單" aria-controls="hud-drawer" aria-expanded="false">≡</button>
           <button type="button" id="bookmark-open" class="hud-icon" title="記點" aria-label="記點" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="pin" aria-hidden="true"></canvas></button>
           <button type="button" id="bounty-open" class="hud-icon" title="懸賞告示板" aria-label="懸賞告示板" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="book" aria-hidden="true"></canvas></button>
+          <button type="button" id="quest-open" class="hud-icon" title="任務日誌" aria-label="任務日誌" aria-haspopup="dialog" hidden><canvas width="32" height="32" data-glyph="book" aria-hidden="true"></canvas></button>
           <button type="button" id="grand-roster" class="hud-icon" title="首領行蹤" aria-label="首領行蹤" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="boss" aria-hidden="true"></canvas></button>
         </div>
         <button type="button" id="near-exit" class="near-exit" hidden></button>
@@ -348,6 +353,14 @@
   <dialog id="bounty-board" aria-labelledby="bounty-title">
     <header class="loot-heading"><h2 id="bounty-title">懸賞告示板</h2><form method="dialog"><button aria-label="關閉懸賞告示板">×</button></form></header>
     <div id="bounty-rows"></div><p id="bounty-feedback" role="status"></p>
+  </dialog>
+  <dialog id="quest-journal" aria-labelledby="quest-title">
+    <header class="loot-heading"><h2 id="quest-title">任務日誌</h2><form method="dialog"><button aria-label="關閉任務日誌">×</button></form></header>
+    <nav class="quest-tabs" aria-label="任務分類"></nav>
+    <p id="quest-cycle"></p>
+    <div id="quest-rows"></div>
+    <p id="quest-message" role="status"></p>
+    <details id="quest-titles" hidden><summary>已獲稱號</summary><p></p></details>
   </dialog>
   <dialog id="world-contributions" aria-labelledby="world-contributions-title">
     <header class="loot-heading"><h2 id="world-contributions-title">世界首領貢獻榜</h2><form method="dialog"><button aria-label="關閉首領貢獻榜">×</button></form></header>

@@ -26,6 +26,7 @@ export const harborServices=Object.freeze({
   confessor:{name:'阿努比斯使者・瑪特',title:'萬國祭壇／贖罪祭司',culture:'egypt',origin:'古埃及秤心審判官',mark:'秤',reply:'萬國祭壇可祈禱補充活力。若你的正義為負，也可在此捐獻贖罪。'},
   auction:{name:'美第奇・金算盤',title:'拍賣行總管',culture:'medieval',origin:'文藝復興銀行家',mark:'秤',reply:'群島各地的貨在這裡買賣。寄售成功後，記得回來領款。'},
   steward:{name:'伊莎貝爾・遠垣',title:'領地總管',culture:'medieval',origin:'萬國樞紐拓土官',mark:'旗',reply:'從城鎮中心與一名村民開始，開墾你的專屬領地。'},
+  quest_board:{name:'萬國懸賞告示板',title:'遠征委任',culture:'medieval',origin:'潮汐港鎮',mark:'!',reply:'每天台北時間 08:00 換榜。'},
 });
 export const carterProfile={name:'成吉思・老車輪',title:'驛站車伕',culture:'steppe',origin:'歐亞草原驛站使者',mark:'車'};
 export const blackMarketProfile={name:'黑鬍子・灰帆',title:'黑市走私商',culture:'atlantic',origin:'加勒比海與大西洋海盜',mark:'錢'};

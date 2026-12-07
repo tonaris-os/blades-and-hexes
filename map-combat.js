@@ -1060,7 +1060,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
         contributorSinks.clear();
         if(!worldSettlement.some(row=>row.id===participantId))return false;
       }
-      loot?.recordBountyKill?.(mob);
+      loot?.recordBountyKill?.(mob,region.id);
       const trained=new Set([...(mob.training??[]),...skills.supportSkills(time)]);
       const practice=loot?.addPractice?.(role.id,trained,mob,player.level)??0;
       const earned=progression.award(role,mob,blessed);

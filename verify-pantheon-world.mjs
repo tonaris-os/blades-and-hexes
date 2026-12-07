@@ -70,7 +70,7 @@ for(const map of explorationMaps){
   const normals=new Set(population.filter(mob=>mob.tier==='NORMAL').map(mob=>mob.name));
   assert.deepEqual(normals,new Set(spec.normal.map(mob=>mob.name)),map.name);
   assert.equal(population.filter(mob=>mob.tier===ELITE).length,spec.elites.length,map.name);
-  assert.equal(Boolean(spec[MAP_BOSS]),map.number%5===0);
+  assert.equal(Boolean(spec[MAP_BOSS]),map.number===12||map.number%5===0&&map.number!==15);
 }
 assert.equal(bossMapIds.length,40);
 assert.deepEqual(explorationMaps.filter(map=>ZoneSpawnRegistry[map.id][REGION_BOSS]).map(map=>map.number),[50,100,150,195]);
