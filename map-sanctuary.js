@@ -8,7 +8,7 @@ export const exileZoneId=worldMapId(2);
 export const outlawSanctuaryId=worldMapId(52);
 
 const sites=Object.freeze({
-  [capitalId]:{name:'潮汐港鎮・萬國大教堂',style:'cathedral',dx:13,dy:10},
+  [capitalId]:{name:'潮汐港鎮・萬國大教堂',style:'cathedral',dx:13,dy:-20,wardenOffset:[-3,-2]},
   'core-bamboo':{name:'東亞板塊・河童渡口神社',style:'shrine',dx:10,dy:-12},
   'core-crypt':{name:'歐洲板塊・聖殿修道院',style:'abbey',dx:10,dy:-12},
   'core-lava':{name:'美洲板塊・太陽神殿營地',style:'sun-temple',dx:10,dy:-12},
@@ -21,9 +21,9 @@ export function sanctuarySite(region){
   const site=sites[region?.id];
   if(!site)return null;
   const x=region.spawn.x+site.dx,y=region.spawn.y+site.dy;
-  const access=Math.sign(region.spawn.y-y);
+  const access=Math.sign(region.spawn.y-y),[wx,wy]=site.wardenOffset??[-2,-1];
   return {...site,x,y,zoneId:region.id,entry:{x,y:y+5*access},
-    building:{x:x+2,y:y-2},warden:{x:x-2,y:y-1},
+    building:{x:x+2,y:y-2},warden:{x:x+wx,y:y+wy},
     respawnPoint:{zoneId:region.id,x,y:y+1,churchName:site.name}};
 }
 

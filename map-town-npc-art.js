@@ -4,6 +4,8 @@ import { paintSceneShadow,paintSceneSprite } from './map-scene-sprites.js';
 import { offscreenSurface } from './map-render-viewport.js';
 
 const looks={
+  confessor:['priest','#b08350','#473448','#efc17b'],
+  route_keeper:['taoist','#518275','#273c3c','#d8b875'],
   guard:['knight','#708273','#445b52','#d7bb7e'],
   merchant:['alchemist','#717f51','#384737','#d0bd86'],
   smith:['berserker','#99634c','#3d3833','#c29164'],
@@ -57,39 +59,70 @@ export function paintTownNpc(ctx,npc,x,y,player,scale=1,now=0){
   ctx.drawImage(sprite,x-32,y-58-(now?Math.sin(now/420)*.44:0),64,66);
 }
 
-function paintMarkerText(ctx,label,x,y){
-  ctx.textAlign='center';
-  ctx.font='600 11px "Microsoft JhengHei", sans-serif';
-  ctx.lineWidth=3;
-  ctx.strokeStyle='#101b17';ctx.fillStyle='#ede3c7';
-  ctx.strokeText(label,x,y);ctx.fillText(label,x,y);
+const markers={guard:'盾',merchant:'錢',smith:'⚒',healer:'✦',warehouse:'箱',teleporter:'門',guide:'路'};
+const markerFont=size=>'700 '+size+'px "Microsoft JhengHei", sans-serif';
+const offsets=[0,-14,13,-27,25];
+const touches=(a,b)=>a.left<b.right+3&&a.right+3>b.left&&a.top<b.bottom+2&&a.bottom+2>b.top;
+
+export function npcMarkerPlacements(nodes,{player,width,height,compact=false,measure,avoid=[]}){
+  const visible=nodes.filter(({npc,sx,sy})=>!npc.job&&sx>=0&&sx<=width&&sy>=0&&sy-68<height)
+    .map(node=>({...node,distance:Math.hypot(node.npc.x-player.x,node.npc.y-player.y)}))
+    .sort((a,b)=>a.distance-b.distance);
+  const placements=[],occupied=[...avoid];
+  function place(node,text,size,accent){
+    const labelWidth=measure(text,size),labelHeight=Math.ceil(size)+5;
+    const x=Math.max(labelWidth/2+2,Math.min(width-labelWidth/2-2,node.sx));
+    const base=node.sy-(node.npc.id==='quest_board'?76:65);
+    for(const offset of offsets){
+      const y=base+offset;
+      const box={left:x-labelWidth/2,right:x+labelWidth/2,top:y,bottom:y+labelHeight};
+      if(box.left<0||box.right>width||box.top<0||box.bottom>height||occupied.some(other=>touches(box,other)))continue;
+      occupied.push(box);placements.push({text,size,accent,x,y,box});return true;
+    }
+    return false;
+  }
+  function mark(node){
+    const {npc,status}=node;
+    const text=status??npc.mark??markers[npc.id]??'✦';
+    place(node,text,compact?8.5:10,true);
+  }
+  // Consider readable names before using the remaining space for small service icons.
+  const icons=[];
+  for(const node of visible){
+    if(compact&&node.distance>10){icons.push(node);continue;}
+    const {npc,status}=node;
+    const label=(status?status+' ': '')+(compact&&npc.headLabel||'['+npc.title+'] '+npc.name);
+    if(!place(node,label,compact?9.5:11,Boolean(status)))icons.push(node);
+  }
+  for(const node of icons)mark(node);
+  return placements;
 }
 
-export function paintNpcMarker(ctx,npc,x,y,status,now){
-  const token=status??npc.mark??{guard:'盾',merchant:'錢',smith:'⚒',healer:'✦',warehouse:'箱',teleporter:'門',guide:'路'}[npc.id];
-  const float=now?Math.sin(now/410)*1.35:0;
-  const label='['+npc.title+'] '+npc.name;
-  ctx.save();
-  let sprite=markerSprites.get(label);
-  if(!sprite){
-    ctx.font='600 11px "Microsoft JhengHei", sans-serif';
-    const width=Math.ceil(ctx.measureText(label).width)+8;
-    sprite=offscreenSurface(width*2,34);
-    const paint=sprite.getContext('2d');paint.scale(2,2);paintMarkerText(paint,label,width/2,13);
-    if(markerSprites.size>=96)markerSprites.delete(markerSprites.keys().next().value);
-    markerSprites.set(label,sprite);
+export function paintNpcMarkers(ctx,nodes,options){
+  function spriteFor(text,size,accent){
+    const key=size+'/'+accent+'/'+text;
+    let sprite=markerSprites.get(key);
+    if(!sprite){
+      ctx.font=markerFont(size);
+      const width=Math.ceil(ctx.measureText(text).width)+5;
+      sprite=offscreenSurface(width*2,(Math.ceil(size)+5)*2);
+      const paint=sprite.getContext('2d');
+      paint.scale(2,2);paint.textAlign='center';paint.textBaseline='top';paint.font=ctx.font;
+      paint.lineJoin='round';paint.lineWidth=2.35;
+      paint.strokeStyle='#15110ded';paint.fillStyle=accent?'#ffe0a0':'#f7ead4';
+      paint.strokeText(text,width/2,2);paint.fillText(text,width/2,2);
+      if(markerSprites.size>=128)markerSprites.delete(markerSprites.keys().next().value);
+      markerSprites.set(key,sprite);
+    }
+    return sprite;
   }
-  ctx.drawImage(sprite,x-sprite.width/4,y-71,sprite.width/2,17);
-  ctx.textAlign='center';
-  if(token){
-    const top=y-82+float;
-    ctx.beginPath();ctx.roundRect(x-9,top,18,18,5);
-    ctx.fillStyle=status?'#584117':'#1d3a36';ctx.fill();
-    ctx.strokeStyle=status?'#ffcc64':'#91cbc2';ctx.lineWidth=1;ctx.stroke();
-    ctx.font='700 12px "Microsoft JhengHei", sans-serif';
-    ctx.fillStyle=status?'#ffe59b':'#def8e7';
-    ctx.fillText(token,x,top+13);
+  ctx.save();
+  const placements=npcMarkerPlacements(nodes,{...options,measure(text,size){
+    ctx.font=markerFont(size);return Math.ceil(ctx.measureText(text).width)+5;
+  }});
+  for(const {text,size,accent,x,y} of placements){
+    const sprite=spriteFor(text,size,accent);
+    ctx.drawImage(sprite,x-sprite.width/4,y,sprite.width/2,sprite.height/2);
   }
   ctx.restore();
 }
-

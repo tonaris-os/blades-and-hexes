@@ -19,13 +19,14 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const same=(a,b)=>Boolean(a&&b&&a.x===b.x&&a.y===b.y);
 
 export function makeCarriageStation(region,cellAt,people){
-  if(!stationId(region.id))return null;
-  const anchor={x:region.spawn.x+(region.id===capitalId?6:-7),y:region.spawn.y};
-  const offsets=[[0,-3],[0,3],[2,-3],[2,3],[-2,-3],[-2,3],[4,3],[-4,3]];
+  const capital=region.id===capitalId;
+  if(!capital&&!stationId(region.id))return null;
+  const anchor={x:region.spawn.x+(capital?11:-7),y:region.spawn.y+(capital?19:0)};
+  const offsets=capital?[[0,0]]:[[0,-3],[0,3],[2,-3],[2,3],[-2,-3],[-2,3],[4,3],[-4,3]];
   for(const [dx,dy] of offsets){
-    const pad={x:anchor.x+dx,y:anchor.y+dy},sign=Math.sign(dy);
+    const pad={x:anchor.x+dx,y:anchor.y+dy},sign=Math.sign(dy)||1;
     const post={x:pad.x-1,y:pad.y},approach={x:pad.x,y:pad.y-sign};
-    const carter={x:pad.x+1,y:pad.y,bearing:16,id:'carter',...carterProfile,approach};
+    const carter={x:pad.x+1,y:pad.y,facing:16,id:'carter',...carterProfile,approach};
     if([pad,post,approach,carter].some(at=>{
       const cell=cellAt(at.x,at.y);
       return cell.blocked||cell.prop||people.some(npc=>same(npc,at)||same(npc.approach,at));

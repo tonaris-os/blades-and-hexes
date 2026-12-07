@@ -8,6 +8,22 @@ import { frontierBlacksmith,sanctuaryWarden,territorySentry } from './map-npc-sy
 
 export const coreZoneIds=['core-harbor','core-bamboo','core-crypt','core-lava','core-abyss'];
 export const mainTownId=coreZoneIds[0];
+
+export const harborDistricts=[
+  {name:'中央噴泉廣場',at:[0,0],posts:{guard:[1,-7],merchant:[-6,0],warehouse:[6,0],quest_board:[-1,7]}},
+  {name:'西側鍛造與煉金工坊',at:[-11,-6],posts:{smith:[-11,-11],healer:[-15,-2]}},
+  {name:'北側萬國聖殿與學術區',at:[10,-15],posts:{researcher:[3,-17],auction:[20,-24],confessor:[17,-16]},
+    facilities:['sanctuary-priest']},
+  {name:'南碼頭、東高塔與驛站',at:[-2,13],posts:{route_keeper:[3,18],steward:[14,11]},
+    facilities:['transport-ship','transport-airship','carter']},
+];
+const harborHomes=Object.assign({},...harborDistricts.map(district=>district.posts));
+const harborProps={
+  '-2,-2':'core-harbor-fountain',
+  '-13,-12':'core-forge','-12,-13':'core-harbor-rack','-16,-3':'core-harbor-cauldron',
+  '2,-19':'core-research-lab','17,-18':'core-pantheon-altar',
+  '8,17':'core-lantern','13,18':'core-lantern',
+};
 const profiles=[
   {name:'潮汐港鎮・萬國樞紐',kind:'settlement',theme:'coast',size:92,levels:[1,60],zone:'SAFE_ZONE',
     feature:'萬國航路廣場',terrain:'plaza',dress:'harbor'},
@@ -29,7 +45,7 @@ export function makeCoreRegions(){
     return {id:coreZoneIds[index],name,area:zoneCivilizations[coreZoneIds[index]].name,kind,theme,district,width:size,height:size,
       seed:78271+index*9001,spawn,originX:0,originY:0,core:config,portals:[],arrivals:[],
       landmarks:[{...landmark,kind:'core',label:feature},
-        ...(index===0?[{x:middle-6,y:middle-5,kind:'core',label:'萬國祭壇'}]:[])]};
+        ...(index===0?[{x:middle+16,y:middle-17,kind:'core',label:'萬國祭壇'}]:[])]};
   });
   return maps;
 }
@@ -53,11 +69,14 @@ export function createCoreLayout(region){
   const facilities=transportFacilities(region);
   const sanctuary=sanctuarySite(region);
   const sanctuaryAt=(x,y)=>insideSanctuary(sanctuary,x,y)?sanctuary:null;
+  const districtWays=safe?harborDistricts.slice(1).map(({name,at:[dx,dy]})=>({x:spawn.x+dx,y:spawn.y+dy,label:name})):[];
   for(const portal of region.portals)roads.push(portal);
   function onRoad(x,y){
     const dx=x-mid,dy=y-mid;
     return Math.abs(dy)<=1||(Math.abs(dx)<=1&&Math.abs(dy)<=mid-2)||
-      (Math.abs(dx)>=11&&Math.abs(dx)<=mid-9&&Math.abs(Math.abs(dy)-12)<=1);
+      (Math.abs(dx)>=11&&Math.abs(dx)<=mid-9&&Math.abs(Math.abs(dy)-12)<=1)||
+      (safe&&((Math.abs(dx-3)<=1&&dy>=-17&&dy<=0)||
+        (Math.abs(dy+15)<=1&&dx>=0&&dx<=13)||(Math.abs(dx-11)<=1&&dy>=0&&dy<=20)));
   }
 
   function ground(x,y){
@@ -67,7 +86,9 @@ export function createCoreLayout(region){
     if(x<1||y<1||x>=width-1||y>=height-1)return border;
     if(sanctuaryAt(x,y)){
       const building=x===sanctuary.building.x&&y===sanctuary.building.y;
-      const cell={terrain:'plaza',height:0,blocked:building,prop:building?'core-sanctuary-'+sanctuary.style:null};
+      const furnishing=safe?harborProps[key(dx,dy)]:null;
+      const cell={terrain:'plaza',height:0,blocked:building||Boolean(furnishing),
+        prop:building?'core-sanctuary-'+sanctuary.style:furnishing};
       return {...cell,flags:tileFlags(cell,core.zone,true)};
     }
     if(sanctuary&&Math.abs(x-sanctuary.x)<=1&&y>=Math.min(sanctuary.y,mid)&&y<=Math.max(sanctuary.y,mid)){
@@ -79,13 +100,22 @@ export function createCoreLayout(region){
     if(map==='harbor'){
       const shore=x<mid-12+Math.round(Math.sin(y*.12)*2);
       const quay=Math.abs(dy)<=1||x>=mid-27&&Math.abs(dy)<=3||x>=mid-23&&Math.abs(dy-10)<=1;
-      if(shore&&!quay){terrain='water';blocked=true;}
+      const square=Math.abs(dx)<=8&&Math.abs(dy)<=9;
+      const workshop=dx>=-18&&dx<=-8&&dy>=-15&&dy<=0;
+      const stationSquare=Math.abs(dx-11)<=4&&Math.abs(dy-19)<=3;
+      if(square)terrain=Math.abs(dx)===8||Math.abs(dy)===9?'stone':'plaza';
+      else if(workshop||stationSquare)terrain='stone';
+      else if(shore&&!quay){terrain='water';blocked=true;}
       else if(shore){terrain='timber';bridge='x';}
       else if(Math.abs(dx)>10||Math.abs(dy)>12)terrain=road?'road':n>.65?'meadow':'grass';
-      if(!blocked&&!bridge&&Math.abs(dy)>4&&Math.abs(dx)>5&&dx%7===0&&dy%5===0){prop='building';blocked=true;}
+      if(!square&&!workshop&&!stationSquare&&!road&&!blocked&&!bridge&&Math.abs(dy)>4&&Math.abs(dx)>5&&dx%7===0&&dy%5===0){
+        prop='building';blocked=true;
+      }
       if(!blocked&&!bridge&&!prop&&Math.abs(dx)>4&&dx%9===0&&Math.abs(dy)===3)prop='core-lantern';
-      if(dx===3&&dy===-8){prop='core-research-lab';blocked=true;terrain='plaza';}
-      if(dx===-6&&dy===-5){prop='core-pantheon-altar';blocked=true;terrain='plaza';}
+      const furnishing=harborProps[key(dx,dy)];
+      if(furnishing){
+        prop=furnishing;blocked=furnishing!=='core-lantern';terrain='plaza';
+      }
       if(shore&&!quay&&[[-23,-8],[-20,7],[-29,3]].some(([a,b])=>dx===a&&dy===b))prop='core-boat';
     }else if(map==='bamboo'){
       const depth=Math.min(oval(dx,dy,12,9,7,5),oval(dx,dy,-12,-15,8,5));
@@ -164,13 +194,15 @@ export function createCoreLayout(region){
     if(!cached.has(id))cached.set(id,ground(x,y));
     return cached.get(id);
   }
-  const {npcs,workers}=safe?placeTownPeople(region,raw,(x,y)=>onRoad(x,y)||raw(x,y).bridge||sanctuaryAt(x,y)):{npcs:[],workers:[]};
-  npcs.push(...facilities.map(facility=>facility.npc));
-  if(sanctuary)npcs.push(sanctuaryWarden(sanctuary));
+  const services=facilities.map(facility=>facility.npc);
+  if(sanctuary)services.push(sanctuaryWarden(sanctuary));
   const smith=frontierBlacksmith(sanctuary);
-  if(smith)npcs.push(smith);
-  const station=makeCarriageStation(region,raw,[...npcs,...workers]);
-  if(station)npcs.push(station.carter);
+  if(smith)services.push(smith);
+  const station=makeCarriageStation(region,raw,services);
+  if(station)services.push(station.carter);
+  const {npcs,workers}=safe?placeTownPeople(region,raw,(x,y)=>onRoad(x,y)||raw(x,y).bridge||
+    sanctuaryAt(x,y)||atCarriageCamp(station,x,y),{homes:harborHomes,reserved:services}):{npcs:[],workers:[]};
+  npcs.push(...services);
   const territory=territorySentry(region,raw,npcs);
   if(territory)npcs.push(territory);
   for(const npc of [...npcs,...workers])layoutNpcs.set(key(npc.x,npc.y),npc);
@@ -191,8 +223,11 @@ export function createCoreLayout(region){
   };
   return {width,height,getCell,getHeight,getFlags:(x,y)=>flagsAt(getCell(x,y),x,y),
     getNaturalTerrain:(x,y)=>getCell(x,y).terrain,isSafeArea,sanctuaryAt,sanctuary,npcs,workers,station,facilities,
-    walks:['bamboo','crypt'].includes(map)?[[{x:fordX-3,y:mid},{x:fordX+3,y:mid}]]:[],
-    waypoints:region.landmarks,bossAnchors:region.landmarks,
+    walks:safe?[[{x:mid-13,y:mid-7},{x:mid-8,y:mid-7}],
+      [{x:mid+8,y:mid+1},{x:mid+15,y:mid+1}],
+      [{x:mid-3,y:mid+12},{x:mid-3,y:mid+17}]]:
+      ['bamboo','crypt'].includes(map)?[[{x:fordX-3,y:mid},{x:fordX+3,y:mid}]]:[],
+    waypoints:[...region.landmarks,...districtWays],bossAnchors:region.landmarks,
     terrainOriginX:0,terrainOriginY:0};
 }
 

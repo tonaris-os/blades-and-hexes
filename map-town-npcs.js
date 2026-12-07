@@ -15,23 +15,32 @@ const buildings = {
   building: [43, 84], 'town-center': [87, 171], 'capital-keep': [130, 188],
 };
 
-export function placeTownPeople(region, cellAt, protectedRoad) {
+export function placeTownPeople(region,cellAt,protectedRoad,{homes,reserved=[]}={}){
   const profiles=roles.map(role=>({id:role.id,title:role.title,name:role.names[(region.district??1)-1],
-    home:region.capital?capitalHomes[role.id]:role.home,
-    ...(region.id==='core-harbor'&&Object.hasOwn(harborServices,role.id)?{...harborServices[role.id],harbor:true}:{}),facing:16}));
-  if(region.id==='core-harbor')profiles.push(
-    {id:'route_keeper',...harborServices.route_keeper,home:[-4,4],harbor:true,facing:16},
-    {id:'auction',...harborServices.auction,home:[4,-3],harbor:true,facing:16},
-    {id:'researcher',...harborServices.researcher,home:[6,-5],harbor:true,facing:16},
-    {id:'steward',...harborServices.steward,home:[-4,-6],harbor:true,facing:16},
-    {id:'quest_board',...harborServices.quest_board,home:[-2,4],harbor:true,facing:16},
-    {id:'confessor',...harborServices.confessor,home:[-2,-4],harbor:true,facing:16});
-  const npcs = placePeople(region.spawn, profiles, cellAt, protectedRoad, { minDistance: 2, range: 7, separation: 2.3 });
-  const jobs = workerJobs.map(job => ({ id: job.id, title: job.title, name: job.title,
-    home: region.capital ? job.capitalHome : job.home, job }));
-  const workers = placePeople(region.spawn, jobs, cellAt, protectedRoad,
-    { minDistance: 4, range: region.capital ? 23 : 13, separation: 3.1, reserved: npcs });
-  return { npcs, workers };
+    home:region.capital?capitalHomes[role.id]:role.home,facing:16}));
+  const npcs=homes?placeHarborPeople(region.spawn,homes,cellAt,reserved):
+    placePeople(region.spawn,profiles,cellAt,protectedRoad,{minDistance:2,range:7,separation:2.3});
+  const capital=Boolean(homes||region.capital);
+  const jobs=workerJobs.map(job=>({id:job.id,title:job.title,name:job.title,
+    home:capital?job.capitalHome:job.home,job}));
+  const workers=placePeople(region.spawn,jobs,cellAt,protectedRoad,
+    {minDistance:4,range:capital?23:13,separation:3.1,reserved:[...npcs,...reserved]});
+  return {npcs,workers};
+}
+
+function placeHarborPeople(spawn,homes,cellAt,reserved){
+  const posts=Object.entries(homes).map(([id,[dx,dy]])=>({
+    id,...harborServices[id],x:spawn.x+dx,y:spawn.y+dy,harbor:true,facing:16,
+  }));
+  const used=[...posts,...reserved,...reserved.map(npc=>npc.approach)];
+  for(const npc of posts){
+    const {x,y}=npc;
+    const stops=[{x,y:y+1},{x:x-1,y},{x:x+1,y},{x,y:y-1}]
+      .filter(point=>!cellAt(point.x,point.y).blocked&&!used.some(p=>p.x===point.x&&p.y===point.y));
+    if(cellAt(x,y).blocked||!stops.length)throw Error('Invalid harbor post for '+npc.id);
+    npc.approach=stops[0];used.push(npc.approach);
+  }
+  return posts;
 }
 
 function placePeople(spawn, profiles, cellAt, protectedRoad, { minDistance, range, separation, reserved = [] }) {

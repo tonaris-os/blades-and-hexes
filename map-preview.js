@@ -14,6 +14,7 @@ import { paintRadar,radarCamera,updateMapDangerBadge } from './map-region-radar.
 import { MonsterTier,MonsterTierConfig,immovableMonster,monsterTier } from './map-monster-tiers.js';
 import { mountBountyBoard,mountEncounterHud,mountStrainHud } from './map-monster-ui.js';
 import { regions,getRegion,mainTown,mapDanger,recommendedGrindingSpots } from './map-world.js';
+import { harborDistricts } from './map-core-zones.js';
 import { randomScrollLanding } from './map-travel-scrolls.js';
 import { canBookmarkTile } from './map-bookmarks.js';
 import { createLayout } from './map-layout.js';
@@ -25,8 +26,8 @@ import { loadValleyTreeArt, loadValleyPlantArt, paintValleyFlora } from './map-v
 import { loadValleyHouseArt, loadWorldHouseArt, loadTownCenterArt, paintValleyHouse, worldHouseName } from './map-valley-houses.js';
 import { loadCapitalArt } from './map-capital-art.js';
 import { townNpcDialogue } from './map-town-npcs.js';
-import { paintTownNpc,paintNpcMarker } from './map-town-npc-art.js';
-import { harborServices,harborSkillBooks,blackMarketProfile,harborQuest,roamingMarket,fieldEventSchedule,createFieldNPC,npcQuestStatus,withinNpcReach,npcApproaches } from './map-npc-system.js';
+import { paintTownNpc,paintNpcMarkers } from './map-town-npc-art.js';
+import { carterProfile,harborServices,harborSkillBooks,blackMarketProfile,harborQuest,roamingMarket,fieldEventSchedule,createFieldNPC,npcQuestStatus,withinNpcReach,npcApproaches } from './map-npc-system.js';
 import { mountPlayerTrade } from './map-player-trade-ui.js';
 import { mountNpcEvents } from './map-npc-event-ui.js';
 import { loadTownWorkerArt, paintTownWorker } from './map-town-worker-art.js';
@@ -490,6 +491,8 @@ const syncSkillBar=mountSkillBar(slot=>castSkill(slot),toggleAutoSkill,{
   start:startGroundAim,move:moveGroundAim,end:releaseGroundAim,cancel:clearGroundAim,
 },portraitHud,()=>skillBook.open(null,{tactical:true}));
 let portraitWorker = null;
+const workerSpeech=byId('worker-speech');
+let speakingWorker=null,workerSpeechTimer;
 const held = new Set();
 const joystick=mountHeroJoystick(byId('hero-joystick'),{surface:scene,changed:requestFrame,start(){
   if(!region||carriage.onBoard||combat?.player.hp===0||document.querySelector('dialog[open]')||atlas.dataset.open==='true')return false;
@@ -818,7 +821,7 @@ function departure(route,booking,cost){
 }
 
 function discoverCarriageStation(){
-  if(carriage.active||!layout.station||loot.unlockedStations.includes(region.id))return;
+  if(carriage.active||!stationId(region.id)||!layout.station||loot.unlockedStations.includes(region.id))return;
   if(Math.hypot(player.x-layout.station.post.x,player.y-layout.station.post.y)>3)return;
   if(loot.unlockStation(region.id)==='success'){
     announceCarriage('已解鎖新驛站 · '+region.name);
@@ -990,6 +993,7 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   streetTimer = undefined;
   visibleNpcs = [];
   portraitWorker = null;
+  clearWorkerSpeech();
   if (npcDialog.open) npcDialog.close();
   stopHunt();
   region = next;
@@ -1382,7 +1386,7 @@ function drawScene(now) {
         sx< -horizontalMargin||sx>w+horizontalMargin||sy< -17||sy>h+bottomMargin)continue;
       if(cell.npc){
         foreground.push({sx,sy,npc:cell.npc});
-        if(core&&cell.npc.id==='smith'){
+        if(core&&region!==mainTown&&cell.npc.id==='smith'){
           const forge={sx:sx-26,sy:sy+3};
           foreground.push({...forge,prop:'core-forge',seed:0});
           lights.push({...forge,kind:'forge'});
@@ -1417,7 +1421,8 @@ function drawScene(now) {
       if(core){
         const kind=candidate.surface?(cell.terrain==='lava'?'lava':'water'):
           prop==='core-wisp'||prop==='core-wreck'||prop==='core-shrine'?'wisp':prop==='core-lantern'?'lantern':
-          prop==='core-crystal'?'lava':prop==='core-torch'||prop==='torch'||prop==='world-torch'?'torch':mark?.kind==='core'&&region.core.dress==='abyss'?'rune':null;
+          prop==='core-crystal'?'lava':prop==='core-forge'?'forge':
+          prop==='core-torch'||prop==='torch'||prop==='world-torch'?'torch':mark?.kind==='core'&&region.core.dress==='abyss'?'rune':null;
         if(kind){
           lights.push({sx,sy,kind,seed});
           if(kind==='wisp'||kind==='rune'||kind==='water'&&region.core.dress==='harbor')ambientSeeds.push({x,y});
@@ -1680,10 +1685,7 @@ function drawScene(now) {
       if (node.npc.job) paintTownWorker(ctx, node.npc, node.sx, node.sy, reducedMotion.matches || surveyingCapital ? 0 : now);
       else paintTownNpc(ctx,node.npc,node.sx,node.sy,explorer,1,reducedMotion.matches||surveyingCapital?0:now);
       visibleNpcs.push(node);
-      if(!surveyingCapital){
-        if(core)npcLabels.push(node);
-        else paintNpcMarker(ctx,node.npc,node.sx,node.sy,npcMarker(node.npc),visualTime);
-      }
+      if(!surveyingCapital&&!node.npc.job)npcLabels.push({...node,status:npcMarker(node.npc)});
       continue;
     }
     if (node.prop === 'capital-citizen') {
@@ -1751,7 +1753,13 @@ function drawScene(now) {
     if(vfx)paintBattleEffects();
   }
   vfx?.paintLights(ctx,true);
-  for(const {npc,sx:npcX,sy:npcY} of npcLabels)paintNpcMarker(ctx,npc,npcX,npcY,npcMarker(npc),visualTime);
+  if(npcLabels.length){
+    const nameWidth=Math.min(170,heroNameplate.textContent.length*12+12)/(2*scale);
+    const nameTop=sy-79-20/scale;
+    const avoid=heroNameplate.hidden?[]:[{left:sx-nameWidth,right:sx+nameWidth,top:nameTop,bottom:sy-79}];
+    paintNpcMarkers(ctx,npcLabels,{player:explorer,width:w,height:h,compact:region===mainTown,avoid});
+  }
+  if(speakingWorker)updateWorkerSpeech();
   if(!surveyingCapital&&!carriage.onBoard&&!deathDialog?.open&&layout.sanctuaryAt?.(explorer.x,explorer.y)){
     ctx.save();ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.fillStyle='#ffe4a3';
     ctx.shadowColor='#e0b663';ctx.shadowBlur=10;ctx.fillText('✚',sx,sy-91);ctx.restore();
@@ -3433,7 +3441,16 @@ function showTownNpc(npc) {
     setStatus('請從角色大廳選擇帳號角色，才能進行研究。');return false;
   }
   if(npc.id==='auction'&&auctionAccessible())return playerTrade.open();
-  if(npc.id==='carter'||npc.transport)return carriageUI.open(region.id,npc.transport??'carriage',npc,worldNavigation?.boarding?.to);
+  if(npc.transport||npc.id==='carter'&&stationId(region.id))
+    return carriageUI.open(region.id,npc.transport??'carriage',npc,worldNavigation?.boarding?.to);
+  if(npc.job&&region===mainTown){
+    clearWorkerSpeech();
+    speakingWorker=npc;
+    workerSpeech.textContent=npc.job.detail;
+    workerSpeechTimer=setTimeout(clearWorkerSpeech,5000);
+    updateWorkerSpeech();requestFrame();
+    return true;
+  }
   held.clear();
   points = [];
   portraitWorker = npc.job ? npc : null;
@@ -3481,7 +3498,10 @@ function showTownNpc(npc) {
     });
     actions.append(donate,pray);
   }
-  if (npc.id === 'guide') {
+  if(npc.id==='carter'&&region===mainTown){
+    byId('npc-reply').textContent='這裡是港鎮的轉運驛站。遠行先搭港口的船或飛船，到了各文明板塊，再搭島上的馬車。';
+  }
+  if(npc.id==='guide'||npc.id==='guard'&&region===mainTown){
     for (const exit of region.portals) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -3592,6 +3612,22 @@ function useTravelScroll(key,item,{sanctuary=false}={}){
   returnReadout.hidden=false;setStatus(item.name+' · 讀條中');requestFrame();return '';
 }
 
+function clearWorkerSpeech(){
+  clearTimeout(workerSpeechTimer);
+  workerSpeechTimer=undefined;speakingWorker=null;
+  workerSpeech.hidden=true;
+}
+
+function updateWorkerSpeech(){
+  const node=visibleNpcs.find(({npc})=>npc===speakingWorker);
+  workerSpeech.hidden=!node||atlas.dataset.open==='true'||Boolean(document.querySelector('dialog[open]'))||
+    node.sx*scale<0||node.sx*scale>width||node.sy*scale<75||node.sy*scale>height+10;
+  if(workerSpeech.hidden)return;
+  const margin=Math.min(width*.38,122);
+  workerSpeech.style.left=Math.round(Math.max(margin,Math.min(width-margin,node.sx*scale)))+'px';
+  workerSpeech.style.top=Math.round((node.sy-48)*scale)+'px';
+}
+
 function drawWorkerPortrait(now) {
   npcPortrait.clearRect(0, 0, 104, 120);
   paintTownWorker(npcPortrait, portraitWorker, 47, 103, reducedMotion.matches ? 0 : now,
@@ -3666,24 +3702,29 @@ function updateNpcNavLists(){
   for(const id of ['atlas-npc-navigation','radar-npc-navigation']){
     const list=byId(id);
     if(list.children.length)continue;
-    const facilities=transportFacilityProfiles();
-    for(const [key,person] of Object.entries({...harborServices,...facilities})){
-      const button=document.createElement('button');
-      button.type='button';button.dataset.navigateNpc=key;
-      button.textContent=person.name+' · '+person.title;
-      button.addEventListener('click',()=>{
-        if(regionTransit||combat?.player.hp===0)return;
-        if(regionRadar.open)regionRadar.close();
-        toggleAtlas(false);stopHunt();stopManualAttack();held.clear();joystick.cancel();
-        worldNavigation={id:mainTown.id,npcId:key};followWorldNavigation();
-      });
-      list.append(button);
+    const people={...harborServices,...transportFacilityProfiles(),carter:carterProfile,
+      'sanctuary-priest':{name:'聖殿大主教・安布羅斯',title:'萬國大教堂'}};
+    for(const district of harborDistricts){
+      const title=document.createElement('p');title.textContent=district.name;
+      list.append(title);
+      for(const key of [...Object.keys(district.posts),...(district.facilities??[])]){
+        const person=people[key],button=document.createElement('button');
+        button.type='button';button.dataset.navigateNpc=key;
+        button.textContent=person.headLabel??(person.name+' · '+person.title);
+        button.addEventListener('click',()=>{
+          if(regionTransit||combat?.player.hp===0)return;
+          if(regionRadar.open)regionRadar.close();
+          toggleAtlas(false);stopHunt();stopManualAttack();held.clear();joystick.cancel();
+          worldNavigation={id:mainTown.id,npcId:key};followWorldNavigation();
+        });
+        list.append(button);
+      }
     }
   }
 }
 
 function transportFacilityProfiles(){
-  return {'transport-ship':{name:'南側港口碼頭',title:'遠洋三桅帆船'},'transport-airship':{name:'中央高塔停機坪',title:'煉金秘術飛船'}};
+  return {'transport-ship':{name:'南側港口碼頭',title:'遠洋三桅帆船'},'transport-airship':{name:'東側高塔停機坪',title:'煉金秘術飛船'}};
 }
 
 function meetTownNpc(npc,arrived){

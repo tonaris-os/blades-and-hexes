@@ -53,7 +53,7 @@ export function mountCarriageUI({loot,world,ready,board,discount,rule,walk,visit
     routes=kind==='carriage'?linkedCarriageStations(origin).map(to=>({kind,from:origin,to,fare:stationFare(origin,to)})):
       vehicleRoutes(origin,kind);
     if(!routes.length)return false;
-    byId('travel-agent').textContent=npc.name+' · '+npc.title;
+    byId('travel-agent').textContent=[npc.name,npc.title,npc.origin].filter(Boolean).join(' · ');
     byId('travel-walk').hidden=Boolean(world(origin).transit);
     byId('carriage-title').textContent=transportModes[kind].name;
     stations.replaceChildren(...routes.map(({to},index)=>{

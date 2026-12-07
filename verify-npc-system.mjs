@@ -10,6 +10,8 @@ import { getRegion,mainTown } from './map-world.js';
 import { shopOffers } from './map-shop.js';
 import { findPath } from './map-path.js';
 import { radarCamera } from './map-region-radar.js';
+import { npcMarkerPlacements } from './map-town-npc-art.js';
+import { harborDistricts } from './map-core-zones.js';
 import { harborServices,fieldEventSchedule,roamingMarket,createFieldNPC,marketPeriod } from './map-npc-system.js';
 
 const center=createLayout(mainTown);
@@ -20,6 +22,37 @@ for(const [id,person] of Object.entries(harborServices)){
   assert.equal(actual.title,person.title);
   assert.ok(findPath(center,mainTown.spawn,actual.approach));
 }
+assert.equal(harborDistricts.length,4);
+const closePosts=center.npcs.filter(npc=>Math.hypot(npc.x-mainTown.spawn.x,npc.y-mainTown.spawn.y)<8);
+assert.deepEqual(closePosts.map(npc=>npc.id).sort(),['guard','merchant','quest_board','warehouse']);
+for(const [index,npc] of center.npcs.entries()){
+  assert.ok(findPath(center,mainTown.spawn,npc.approach),'Unreachable '+npc.id);
+  for(const peer of center.npcs.slice(index+1))
+    assert.ok(Math.hypot(npc.x-peer.x,npc.y-peer.y)>=8,npc.id+' crowds '+peer.id);
+}
+assert.ok(center.station?.carter.headLabel.includes('老車輪'));
+assert.ok(center.sanctuary.y<mainTown.spawn.y);
+assert.equal(center.getCell(mainTown.spawn.x-2,mainTown.spawn.y-2).prop,'core-harbor-fountain');
+for(const x of [mainTown.spawn.x-7,mainTown.spawn.x+7])for(const y of [mainTown.spawn.y-5,mainTown.spawn.y+5])
+  assert.equal(center.getCell(x,y).prop,null);
+const confessor=center.npcs.find(npc=>npc.id==='confessor');
+assert.ok(findPath(center,mainTown.spawn,confessor.approach,(x,y)=>!center.sanctuaryAt(x,y)),'Red names can approach the confessor');
+assert.ok(center.facilities.find(site=>site.kind==='airship').anchor.x>mainTown.spawn.x+20);
+assert.ok(center.waypoints.every(point=>findPath(center,mainTown.spawn,point)));
+for(const [a,b] of center.walks)assert.ok(findPath(center,a,b));
+
+const testPlacement=npcMarkerPlacements([
+  {npc:{...harborServices.smith,x:1,y:0},sx:120,sy:142},
+  {npc:{...harborServices.merchant,x:10,y:0},sx:124,sy:143},
+  {npc:{...harborServices.warehouse,x:11,y:0},sx:124,sy:143},
+  {npc:{job:{},title:'礦工',name:'礦工',x:2,y:0},sx:130,sy:142},
+],{player:{x:0,y:0},width:220,height:200,compact:true,measure:(text,size)=>text.length*size});
+assert.deepEqual(testPlacement.map(({text})=>text),['[鐵匠] 鋼心','[雜貨] 海風','箱']);
+for(const [i,{box}] of testPlacement.entries()){
+  for(const {box:other} of testPlacement.slice(i+1))
+    assert.ok(box.right<=other.left||box.bottom<=other.top||box.left>=other.right||box.top>=other.bottom);
+}
+
 const merchant=center.npcs.find(npc=>npc.id==='merchant');
 assert.ok(['red_potion','mid_red_potion','blue_potion','mid_blue_potion','antidote','return_scroll',
   'taoist_paper','archer_arrows','hexer_incense'].every(id=>shopOffers(merchant,mainTown).some(offer=>offer.item.id===id)));
@@ -106,7 +139,67 @@ assert.equal(after.profile(getHeroRole('knight')).xp,80+reward.xp);
 assert.equal(reloadLoot.hasRescued(scout.id),true);
 now=market.expires;
 assert.equal(reloadLoot.buyBlackMarket(field,market,'enchant_protection').status,'expired');
-console.log('Five navigable services, shared vault write-ahead recovery, cross-slot UUID, reforge lock, recipes, fragments, timed market stock, one-time rescue and persisted XP verified.');
+console.log('Verified harbor district spacing and routes, near/far labels, quiet workers, shared warehouse, NPC transactions and field events.');
+
+if(process.argv.includes('--districts')){
+  const {productionBrowser}=await import('./qa-production-browser.mjs');
+  const {browser,page,assets,origin,errors}=await productionBrowser({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  try{
+    await page.addInitScript(()=>{
+      window.markerText=[];
+      const stroke=OffscreenCanvasRenderingContext2D.prototype.strokeText;
+      OffscreenCanvasRenderingContext2D.prototype.strokeText=function(text,...params){
+        if(!window.markerText.includes(text))window.markerText.push(text);
+        return stroke.call(this,text,...params);
+      };
+    });
+    await page.goto(origin);
+    const worker=await page.evaluate(async assets=>{
+      const {SaveManager}=await import(assets+'map-save.js');
+      const {mainTown}=await import(assets+'map-world.js');
+      const {createLayout}=await import(assets+'map-layout.js');
+      const saves=new SaveManager(localStorage),layout=createLayout(mainTown);
+      const worker=layout.workers.find(person=>person.id==='mine');
+      for(const [id,name,point] of [[1,'港鎮驗收',mainTown.spawn],[2,'礦工驗收',worker.approach]]){
+        saves.create(id,'knight',name);
+        const session=saves.open(id);
+        session.bind(()=>({currentZoneId:mainTown.id,gridX:point.x,gridY:point.y}));
+        session.dismissTutorial();
+      }
+      return worker;
+    },assets);
+    const enter=async(id,key)=>{
+      await page.goto(origin+'/play/harbor-'+key+'#play-'+id);
+      await page.waitForFunction(()=>document.getElementById('region-name').textContent.includes('潮汐港鎮'));
+    };
+    await enter(1,'plaza');
+    await page.waitForFunction(()=>window.markerText.some(text=>text.includes('[雜貨] 海風')));
+    assert.ok(!(await page.evaluate(()=>window.markerText)).some(text=>/波卡洪塔斯|礦工|獵人|採集員|搬運工/.test(text)));
+    if(process.env.XUANCHAO_NPC_QA)await page.locator('.game').screenshot({path:process.env.XUANCHAO_NPC_QA});
+    await page.locator('#hud-drawer-toggle').tap();
+    await page.locator('#atlas-toggle').tap();
+    const navigation=page.locator('#atlas .npc-navigation');
+    await navigation.locator('summary').tap();
+    assert.equal(await navigation.locator('#atlas-npc-navigation > p').count(),4);
+    await navigation.locator('[data-navigate-npc=smith]').tap();
+    const npc=page.locator('#npc-dialog[open]');
+    await npc.waitFor({timeout:16000});
+    assert.equal(await npc.locator('#npc-name').textContent(),harborServices.smith.name);
+    assert.equal(await npc.locator('#npc-origin').textContent(),harborServices.smith.origin);
+
+    await enter(2,'worker');
+    const scene=page.locator('#scene'),{width,height}=await scene.boundingBox();
+    const dx=worker.x-worker.approach.x,dy=worker.y-worker.approach.y;
+    assert.equal(await page.locator('#worker-speech').isHidden(),true);
+    await scene.tap({position:{x:width/2+(dx+dy)*24,y:height*.51+(dy-dx)*12-22}});
+    await page.locator('#worker-speech:not([hidden])').waitFor();
+    assert.equal(await page.locator('#worker-speech').textContent(),worker.job.detail);
+    assert.equal(await npc.count(),0);
+    await page.locator('#worker-speech').waitFor({state:'hidden',timeout:6500});
+    assert.deepEqual(errors,[]);
+    console.log('Mobile plaza labels, grouped navigation, full-name smith dialogue and click-only worker speech verified.');
+  }finally{await browser.close();}
+}
 
 if(process.argv.includes('--browser')){
   const {chromium}=createRequire(import.meta.url)('C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');

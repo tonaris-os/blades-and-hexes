@@ -17,18 +17,19 @@ export function territorySentry(region,cell,existing){
 }
 
 export const harborServices=Object.freeze({
-  smith:{name:'赫菲斯托斯・鋼心',title:'鐵匠',culture:'greek',origin:'希臘鍛造神裔',mark:'⚒',reply:'我能強化、繼承、分解與修理裝備。鍛造新裝備請使用自己領地的村莊鐵匠舖。'},
-  merchant:{name:'波卡洪塔斯・海風',title:'雜貨商',culture:'powhatan',origin:'波瓦坦草藥與貿易商',mark:'錢',reply:'出港前補好藥水與卷軸。我也有三本你的職業初階秘傳。'},
-  healer:{name:'尼可・勒梅・星塵',title:'秘術煉金師',culture:'medieval',origin:'歐洲中世紀煉金術師',mark:'✦',reply:'我能重鑄裝備詞綴、調配藥水，也收換心法殘頁。'},
-  warehouse:{name:'沈萬三・金庫',title:'倉庫管理員',culture:'east',origin:'東方商幫掌櫃',mark:'箱',reply:'同一帳號的四個角色，都能在這裡存取共用倉庫。'},
-  route_keeper:{name:'羽蛇祭司・魁札爾',title:'群島航路司',culture:'mexica',origin:'中美洲航路守望者',mark:'航',reply:'南碼頭有東亞與歐洲航班。往黑曜火山或深淵前哨，請到中央高塔搭飛船。'},
-  researcher:{name:'奧古斯都・亞歷山大',title:'首席研究員',culture:'medieval',origin:'羅馬與亞歷山大圖書館學者',mark:'研',reply:'帶回群島各地的素材，替帳號角色解鎖永久研究成果。'},
-  confessor:{name:'阿努比斯使者・瑪特',title:'萬國祭壇／贖罪祭司',culture:'egypt',origin:'古埃及秤心審判官',mark:'秤',reply:'萬國祭壇可祈禱補充活力。若你的正義為負，也可在此捐獻贖罪。'},
-  auction:{name:'美第奇・金算盤',title:'拍賣行總管',culture:'medieval',origin:'文藝復興銀行家',mark:'秤',reply:'群島各地的貨在這裡買賣。寄售成功後，記得回來領款。'},
-  steward:{name:'伊莎貝爾・遠垣',title:'領地總管',culture:'medieval',origin:'萬國樞紐拓土官',mark:'旗',reply:'從城鎮中心與一名村民開始，開墾你的專屬領地。'},
-  quest_board:{name:'萬國懸賞告示板',title:'遠征委任',culture:'medieval',origin:'潮汐港鎮',mark:'!',reply:'每天台北時間 08:00 換榜。'},
+  guard:{name:'米拉',title:'城鎮守衛',headLabel:'[城鎮守衛]',mark:'盾',reply:'中央廣場連接四條主路。工坊在西側，教堂在北側，南碼頭搭船，東高塔搭飛船。'},
+  smith:{name:'赫菲斯托斯・鋼心',title:'鐵匠',headLabel:'[鐵匠] 鋼心',culture:'greek',origin:'希臘鍛造神裔',mark:'⚒',reply:'我能強化、繼承、分解與修理裝備。鍛造新裝備請使用自己領地的村莊鐵匠舖。'},
+  merchant:{name:'波卡洪塔斯・海風',title:'雜貨商',headLabel:'[雜貨] 海風',culture:'powhatan',origin:'波瓦坦草藥與貿易商',mark:'錢',reply:'出港前補好藥水與卷軸。我也有三本你的職業初階秘傳。'},
+  healer:{name:'尼可・勒梅・星塵',title:'秘術煉金師',headLabel:'[煉金] 星塵',culture:'medieval',origin:'歐洲中世紀煉金術師',mark:'✦',reply:'我能重鑄裝備詞綴、調配藥水，也收換心法殘頁。'},
+  warehouse:{name:'沈萬三・金庫',title:'倉庫管理員',headLabel:'[倉庫] 金庫',culture:'east',origin:'東方商幫掌櫃',mark:'箱',reply:'同一帳號的四個角色，都能在這裡存取共用倉庫。'},
+  route_keeper:{name:'羽蛇祭司・魁札爾',title:'群島航路司',headLabel:'[航路] 魁札爾',culture:'mexica',origin:'中美洲航路守望者',mark:'航',reply:'南碼頭有東亞與歐洲航班。往黑曜火山或深淵前哨，請到東側高塔搭飛船。'},
+  researcher:{name:'奧古斯都・亞歷山大',title:'首席研究員',headLabel:'[研究] 奧古斯都',culture:'medieval',origin:'羅馬與亞歷山大圖書館學者',mark:'研',reply:'帶回群島各地的素材，替帳號角色解鎖永久研究成果。'},
+  confessor:{name:'阿努比斯使者・瑪特',title:'萬國祭壇／贖罪祭司',headLabel:'[贖罪] 阿努比斯',culture:'egypt',origin:'古埃及秤心審判官',mark:'秤',reply:'萬國祭壇可祈禱補充活力。若你的正義為負，也可在此捐獻贖罪。'},
+  auction:{name:'美第奇・金算盤',title:'拍賣行總管',headLabel:'[拍賣] 美第奇',culture:'medieval',origin:'文藝復興銀行家',mark:'秤',reply:'群島各地的貨在這裡買賣。寄售成功後，記得回來領款。'},
+  steward:{name:'伊莎貝爾・遠垣',title:'領地總管',headLabel:'[領地] 遠垣',culture:'medieval',origin:'萬國樞紐拓土官',mark:'旗',reply:'從城鎮中心與一名村民開始，開墾你的專屬領地。'},
+  quest_board:{name:'萬國懸賞告示板',title:'遠征委任',headLabel:'[懸賞告示板]',culture:'medieval',origin:'潮汐港鎮',mark:'!',reply:'每天台北時間 08:00 換榜。'},
 });
-export const carterProfile={name:'成吉思・老車輪',title:'驛站車伕',culture:'steppe',origin:'歐亞草原驛站使者',mark:'車'};
+export const carterProfile={name:'成吉思・老車輪',title:'驛站車伕',headLabel:'[車伕] 老車輪',culture:'steppe',origin:'歐亞草原驛站使者',mark:'車'};
 export const blackMarketProfile={name:'黑鬍子・灰帆',title:'黑市走私商',culture:'atlantic',origin:'加勒比海與大西洋海盜',mark:'錢'};
 const sanctuaryPriests={
   cathedral:['安布羅斯','聖殿大主教','medieval'],shrine:['白澤・澄明','渡口神官','east'],
@@ -44,21 +45,21 @@ export function frontierBlacksmith(site){
   const profile=frontierSmiths[site?.zoneId];
   if(!profile)return null;
   const [name,culture]=profile, x=site.x+2,y=site.y+2;
-  return {...harborServices.smith,id:'smith',zoneId:site.zoneId,x,y,name,culture,origin:site.name,facing:16,approach:{x:x-1,y}};
+  return {...harborServices.smith,id:'smith',zoneId:site.zoneId,x,y,name,headLabel:null,culture,origin:site.name,facing:16,approach:{x:x-1,y}};
 }
 export const isEquipmentSmith=npc=>npc?.id==='smith';
 export function sanctuaryWarden(site){
   const [name,title,culture]=sanctuaryPriests[site.style];
   return {...site.warden,id:'sanctuary-priest',name:site.style==='cathedral'?'聖殿大主教・'+name:name,title,culture,
-    origin:site.name,mark:'✚',facing:16,sanctuary:true,approach:{x:site.warden.x,y:site.warden.y+1},
+    origin:site.name,headLabel:site.style==='cathedral'?'[主教] 安布羅斯':null,mark:'✚',facing:16,sanctuary:true,approach:{x:site.warden.x,y:site.warden.y+1},
     reply:'在此綁定靈魂印記，或祈禱解除復活後的靈魂虛弱。'};
 }
 export function transportNpc(kind,region){
   if(kind==='ship')return region==='core-crypt'?
     {name:'黑鬍子・灰帆',title:'遠洋船長',culture:'atlantic',mark:'帆'}:
-    {name:'鄭和船隊領航員',title:'遠洋領航員',culture:'east',mark:'帆'};
+    {name:'鄭和船隊領航員',title:'遠洋領航員',headLabel:'[遠洋船長]',origin:'東亞遠洋船隊',culture:'east',mark:'帆'};
   if(kind==='airship')return region==='core-harbor'?
-    {name:'阿黛拉・星輪',title:'煉金機械師',culture:'medieval',mark:'翼'}:
+    {name:'阿黛拉・星輪',title:'煉金機械師',headLabel:'[飛船技師]',origin:'歐洲煉金機械工坊',culture:'medieval',mark:'翼'}:
     {name:'伊希切爾・星軌',title:'瑪雅星象領航員',culture:'maya',mark:'翼'};
   return {...blackMarketProfile,title:'走私船長',mark:'帆'};
 }

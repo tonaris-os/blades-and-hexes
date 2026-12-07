@@ -1,5 +1,6 @@
 import { additive,glow,path,TAU } from './map-vfx-drawing.js';
 import { paintSceneShadow,paintSceneSprite } from './map-scene-sprites.js';
+import { offscreenSurface } from './map-render-viewport.js';
 import { paintVillageSprite } from './map-village-art-assets.js';
 
 const stroke=(c,points,color,width)=>path(c,points,color,width);
@@ -35,7 +36,67 @@ export function corePropSize(prop){
   return {width,height,cut};
 }
 
+let fountain;
+function paintHarborFountain(c,x,y,time){
+  if(!fountain){
+    fountain=offscreenSurface(148,132);
+    const b=fountain.getContext('2d');b.scale(2,2);b.translate(37,39);
+    for(const [offset,radius,fill] of [[7,32,'#445452'],[2,33,'#8b8e78'],[-2,31,'#b3a988'],[-4,27,'#275866']]){
+      b.beginPath();b.ellipse(0,offset,radius,radius*.48,0,0,TAU);
+      b.fillStyle=fill;b.fill();b.lineWidth=1.25;b.strokeStyle='#343d39';b.stroke();
+    }
+    for(let i=0;i<16;i++){
+      const a=i*TAU/16,dx=Math.cos(a),dy=Math.sin(a);
+      path(b,[[dx*28,-4+dy*13],[dx*32,1+dy*15]],'#5c5b4d',1);
+    }
+    const stone=b.createLinearGradient(-5,0,5,0);
+    stone.addColorStop(0,'#91866d');stone.addColorStop(1,'#484b41');
+    path(b,[[-7,-6],[-3,-27],[3,-27],[7,-6]],'#4a5244',1,stone);
+    b.beginPath();b.ellipse(0,-26,9.4,4.8,0,0,TAU);
+    b.fillStyle='#b8ab85';b.fill();b.strokeStyle='#4c5048';b.stroke();
+  }
+  c.drawImage(fountain,x-37,y-39,74,66);
+  c.save();c.translate(x,y);
+  c.strokeStyle='#a4e1dacc';c.lineWidth=1;
+  for(const side of [-1,1]){
+    c.beginPath();c.moveTo(side*2,-28);
+    c.quadraticCurveTo(side*14,-36,side*19,-11+Math.sin(time/145+side)*1.6);c.stroke();
+  }
+  c.globalAlpha=.52;
+  for(let i=0;i<2;i++){
+    const spread=time?1+(time/270+i*8)%16:6+i*8;
+    c.beginPath();c.ellipse(0,-4,spread,spread*.39,0,0,TAU);c.stroke();
+  }
+  c.restore();
+}
+
+function paintHarborRack(c,x,y){
+  c.save();c.translate(x,y);
+  paintSceneShadow(c,0,0,43,.58);
+  for(const sx of [-18,18]){
+    path(c,[[sx,-3],[sx,-25]],'#4a3022',4.5);
+    path(c,[[sx-1,-5],[sx-1,-24]],'#b68b55',1.4);
+  }
+  path(c,[[-19,-22],[19,-28]],'#653f28',4);
+  path(c,[[-19,-23],[19,-29]],'#c89e6f',1.3);
+  for(const offset of [-12,-3,6,14]){
+    const tip=-27-offset*.12;
+    path(c,[[offset,tip-8],[offset+2,tip],[offset+1,-8]],'#39494a',1,'#9facab');
+    path(c,[[offset-3,-9],[offset+4,-10]],'#b19359',1.8);
+    path(c,[[offset+1,-9],[offset-1,-4]],'#614531',2);
+  }
+  c.restore();
+}
+
 export function paintCoreProp(c,prop,x,y,seed,time,wind=true){
+  if(prop==='core-harbor-fountain'){paintHarborFountain(c,x,y,time);return true;}
+  if(prop==='core-harbor-rack'){paintHarborRack(c,x,y);return true;}
+  if(prop==='core-harbor-cauldron'){
+    paintSceneShadow(c,x,y,36);
+    paintVillageSprite(c,'brazier',x,y,49,{shade:'hue-rotate(65deg)'});
+    additive(c,ctx=>glow(ctx,x,y-18,12,'#a4eeb0',.31));
+    return true;
+  }
   if(prop==='core-wisp')return true;
   if(prop==='shrub'){
     paintSceneShadow(c,x,y,25,.47);

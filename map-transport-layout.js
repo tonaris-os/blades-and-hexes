@@ -7,7 +7,7 @@ export function transportFacilities(region){
   return localServices(region.id).map(kind=>{
     const harbor=region.id==='core-harbor';
     const anchor=region.transit?{x,y:y+2}:kind==='ship'?{x:x-4,y:y+(harbor?16:9)}:
-      kind==='airship'?{x:x+9,y:y+(harbor?-8:-2)}:{x:x+14,y:y+2};
+      kind==='airship'?{x:x+(harbor?24:9),y:y+(harbor?0:-2)}:{x:x+14,y:y+2};
     const {x:ax,y:ay}=anchor;
     const approach={x:ax,y:ay-1}, pad={x:ax+2,y:ay+1};
     return {kind,anchor,approach,pad,npc:{id:serviceNpcId(kind),transport:kind,facing:16,
