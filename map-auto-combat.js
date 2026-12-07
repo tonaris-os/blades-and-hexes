@@ -67,7 +67,7 @@ export function loadHuntPreferences(storage){
   let autoEngageBosses=saved?.autoEngageBosses===true;
   const skills=new Set(Array.isArray(saved?.skills)?saved.skills.filter(id=>typeof id==='string'):[]);
   let potions={hp:threshold(saved?.potions?.hp,60),mp:threshold(saved?.potions?.mp,25),
-    empty:saved?.potions?.empty===true,weight:saved?.potions?.weight===true};
+    empty:saved?.potions?.empty===true,weight:saved?.potions?.weight!==false};
   function save(){try{storage?.setItem(preferenceKey,JSON.stringify({range,avoidMajorBosses,autoEngageBosses,skills:[...skills],potions}));}catch{ /* Keep settings for this session. */ }}
   return {
     get range(){return range;},
@@ -88,16 +88,20 @@ export function loadHuntPreferences(storage){
   };
 }
 
+export const autoReturnLoadRatio=.82;
+export const autoBossRetreatHpRatio=.15;
+
 export class AutoPotionManager {
   constructor({inventory,preferences,use,retreat}){
     Object.assign(this,{inventory,preferences,use,retreat});
   }
 
-  safety(hunting){
+  safety(hunting,{boss=false,hp=0,maxHp=1,nextHit=0}={}){
     if(!hunting)return false;
     const prefs=this.preferences.potions, {used,limit}=this.inventory.load;
-    const reason=prefs.empty&&!this.inventory.potionStock('hp').length?'HP 藥水耗盡':
-      prefs.weight&&used>limit*.95?'背包負重超過 95%':'';
+    const critical=boss&&hp>0&&(hp/maxHp<autoBossRetreatHpRatio||nextHit>=hp);
+    const reason=critical?'首領戰危急':prefs.weight&&used/limit>=autoReturnLoadRatio?'背包負重達 82%':
+      prefs.empty&&!this.inventory.potionStock('hp').length?'HP 藥水耗盡':'';
     if(!reason)return false;
     this.retreat(reason);return true;
   }

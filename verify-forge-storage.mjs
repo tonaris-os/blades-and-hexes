@@ -111,6 +111,7 @@ assert.equal(foundry.bag.length,1);
 assert.equal(foundry.forgeEquipment(recipe.item.id,1).status,'materials');
 land.age=3;
 for(let level=2;level<=5;level++){
+  assert.equal(villageOrder(land,{type:'reinforce',id:land.buildings.find(b=>b.kind==='center').id}),'success');
   assert.equal(villageOrder(land,{type:'reinforce',id:3}),'success');
   assert.equal(workshop.level,level);
 }
@@ -149,6 +150,17 @@ assert.equal(receiver.countItem('bronze_ore'),3);
 assert.ok(receiver.countItem('enchant_dust')>0);
 assert.equal(picked.flights.length,2);
 assert.equal(receiver.ground(field).flatMap(row=>row.items).length,2);
+const partiallyStacked=memory(), capped=memory();
+for(const [memoryStorage,quantity] of [[partiallyStacked,1],[capped,Number.MAX_SAFE_INTEGER]])
+  memoryStorage.setItem(lootKey,JSON.stringify({bag:[...Array.from({length:24},equipment),stack('enchant_dust',quantity)],
+    filters:{gear:false,salvage:'uncommon'},ground:[drop('salvage',12,[excluded,{...equipment(),rarity:'uncommon',affixes:[]}])]}));
+const withPowder=createLootStore(partiallyStacked,{now:clock}), withCappedPowder=createLootStore(capped,{now:clock});
+assert.equal(withPowder.collect(field,point).items.length,2);
+assert.equal(withPowder.bagSlots.used,25);
+assert.ok(withPowder.countItem('enchant_dust')>1);
+assert.equal(withPowder.ground(field).length,0);
+assert.equal(withCappedPowder.collect(field,point).items.length,0);
+assert.equal(withCappedPowder.ground(field)[0].items.length,2);
 wall=t0+60_000;assert.equal(receiver.ground(field).length,0);
 assert.equal(normalizeLootSave(JSON.parse(world.getItem(lootKey)),wall).ground.length,0);
 assert.ok(!receiver.bag.some(item=>lootStackKey(item)===lootStackKey(excluded)));

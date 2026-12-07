@@ -56,17 +56,17 @@ export const mainQuests=[
     goal('踏入 151 深淵海溝・塞壬暗礁','visit',field(visitAbyss),{zone:visitAbyss}),
     kill('在 200 萬神終焉祭壇貢獻一次世界首領討伐',worldMapId(200),WORLD_BOSS),
     goal('在村莊神匠熔爐鍛造一件 T6 神話裝備','mythic',village('forge')),
-  ],spoils(490000,12500,{mythic_shard:4,enchant_ancient_ward:1},{title:'萬神遠征者'})),
+  ],spoils(490000,12500,{quest_gold_medal:2,quest_powder_cache:2,enchant_ancient_ward:1},{title:'萬神遠征者'})),
 ];
 
 const weeklyQuests=[
   {id:'world',min:45,title:'萬神討伐令',story:'在終焉祭壇造成傷害、承受傷害或為討伐隊治療，並見證世界首領倒下。',
-    steps:[mainQuests[4].steps[1]],reward:spoils(200000,1600,{mythic_shard:3})},
+    steps:[mainQuests[4].steps[1]],reward:spoils(200000,1600,{quest_gold_medal:1,quest_powder_cache:2})},
   {id:'siege',min:10,title:'烽火功勳',story:'從野外領地守衛登記正式攻城，參戰至勝負結算。棋逢對手，守住你的軍旗。',
     steps:[goal('完成一次正式領地攻城戰','siege',{...npc('territory-guard',worldMapId(1)),siege:true})],
-    reward:spoils(80000,2400,{quest_gold_medal:1,quest_ward_fragment:3})},
+    reward:spoils(80000,2400,{quest_gold_medal:1,quest_powder_cache:1,quest_ward_fragment:3})},
   {id:'overlords',min:18,title:'四境逐王',story:'追蹤四位文明霸主的刷新情報，累積擊倒三位地區首領。',
-    steps:[kill('擊殺地區首領',null,REGION_BOSS,3)],reward:spoils(115000,2000,{mythic_shard:1,quest_ward_fragment:4})},
+    steps:[kill('擊殺地區首領',null,REGION_BOSS,3)],reward:spoils(115000,2000,{quest_gold_medal:1,quest_powder_cache:1,quest_ward_fragment:4})},
 ].map(quest=>({...quest,group:'weekly'}));
 
 const sides=Object.fromEntries(Array.from({length:worldMapCount},(_,index)=>{

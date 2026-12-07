@@ -213,6 +213,7 @@
       <button type="button" id="research-open" class="hud-icon" title="潮汐秘術研究所" aria-label="潮汐秘術研究所" aria-haspopup="dialog" hidden><canvas width="32" height="32" data-glyph="tome" aria-hidden="true"></canvas></button>
       <button type="button" id="auction-open" class="hud-icon" title="拍賣行" aria-label="拍賣行" aria-haspopup="dialog" hidden><canvas width="32" height="32" data-glyph="auction" aria-hidden="true"></canvas></button>
       <button type="button" id="ancient-heroes-open" class="hud-icon" title="古代英雄" aria-label="古代英雄" aria-haspopup="dialog" hidden><canvas width="32" height="32" data-glyph="tome" aria-hidden="true"></canvas></button>
+      <button type="button" id="power-idle-open" class="hud-icon" title="省電掛機" aria-label="省電掛機"><canvas width="32" height="32" data-glyph="rest" aria-hidden="true"></canvas><b>省電</b></button>
       <button type="button" id="combat-auto" class="hud-icon" title="AUTO 掛機" aria-label="自動攻擊" aria-pressed="false"><canvas width="32" height="32" data-glyph="swords" aria-hidden="true"></canvas><b>AUTO</b></button>
       </nav>
       <section id="combat-panel" class="combat-panel" aria-label="戰鬥" hidden>
@@ -342,6 +343,16 @@
     </aside>
     <div id="atlas-scrim" class="atlas-scrim" hidden></div>
   </main>
+  <section id="power-idle" aria-labelledby="power-idle-title" role="dialog" aria-modal="true" hidden>
+    <div class="power-idle-card">
+      <h2 id="power-idle-title">省電掛機</h2>
+      <p id="power-idle-stats"></p>
+      <p id="power-idle-status" role="status"></p>
+      <section aria-label="最近稀有掉寶"><ul id="power-idle-drops"></ul></section>
+      <label for="power-idle-unlock">滑動解鎖 ›</label>
+      <input id="power-idle-unlock" type="range" min="0" max="100" value="0">
+    </div>
+  </section>
   <footer class="hero-xp-footer" aria-label="角色升級進度">
     <div class="hero-xp-caption">
       <span id="hero-xp-level"></span>
@@ -390,6 +401,7 @@
       <div><h2 id="hud-settings-title">戰鬥設定</h2><small>古文明交鋒版</small></div>
       <form method="dialog"><button type="submit" aria-label="關閉戰鬥設定">×</button></form>
     </header>
+    <button type="button" id="power-idle-setting">省電掛機</button>
     <label for="hunt-range">自動攻擊搜尋範圍</label>
     <select id="hunt-range">
       <option value="hold">4格原地</option><option value="small">8格小範圍</option><option value="full">全圖巡邏</option>
@@ -417,7 +429,7 @@
       <input id="auto-potion-mp" type="range" min="0" max="90" value="25">
       <small>設為 0% 可關閉該種藥水。</small>
       <label><input id="auto-return-empty" type="checkbox"> 掛機時 HP 藥水耗盡就回主城</label>
-      <label><input id="auto-return-weight" type="checkbox"> 掛機時負重超過 95% 就回主城</label>
+      <label><input id="auto-return-weight" type="checkbox"> 掛機時負重達 82% 就回主城</label>
     </fieldset>
     <section id="game-save-settings" hidden>
       <h3>萬神紀元：刃與咒｜角色存檔</h3>
@@ -518,6 +530,12 @@
       <div><h2 id="gear-title">角色裝備</h2><p id="gear-role"></p></div>
       <form method="dialog"><button type="submit" aria-label="關閉角色裝備">×</button></form>
     </header>
+    <div id="gear-presets" class="gear-presets" role="group" aria-label="裝備方案">
+      <button type="button" data-gear-preset="pve">方案一：PvE 獵神</button>
+      <button type="button" data-gear-preset="pvp">方案二：PvP 霸主</button>
+      <button type="button" id="gear-preset-save">儲存目前裝備</button>
+      <output id="gear-preset-status" role="status"></output>
+    </div>
     <div class="gear-sheet-grid">
       <section class="gear-paper" aria-label="角色紙娃娃">
         <div class="gear-paper-scene">

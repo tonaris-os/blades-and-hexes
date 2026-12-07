@@ -81,6 +81,8 @@ export const lootItems = {
     effect:'village_cache',personal:true,description:'擊退怪物攻城軍團後取得。開啟可取得一件符合職業與等級的稀有裝備。'},
   quest_ward_fragment:{id:'quest_ward_fragment',name:'防爆符碎片',kind:'consumable',icon:15,weight:.02,effect:'quest_ward',
     description:'集滿 5 片後，可在背包合成 1 張防爆保護符。'},
+  quest_powder_cache:{id:'quest_powder_cache',name:'強化粉末箱',kind:'consumable',icon:22,weight:0,effect:'quest_powder',
+    description:'打開後獲得 12 份強化粉末。'},
   quest_gold_medal:{id:'quest_gold_medal',name:'遠征金星軍功勳章',kind:'material',icon:21,weight:0,
     description:'在村莊部隊面板授予一名士兵，增加 30 軍功與 15 忠誠。'},
   antidote: { id: 'antidote', name: '守護藥劑', kind: 'consumable', icon: 3, effect: 'ward', description: '解除中毒、出血與灼燒，免疫這三種狀態 2 秒，並減傷 25% 持續 6 秒。使用間隔 10 秒。' },

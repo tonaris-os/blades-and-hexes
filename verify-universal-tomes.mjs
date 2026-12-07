@@ -45,7 +45,7 @@ for(const [tier,expected] of [['small',.03],['grand',.10],['world',.30]]){
 }
 for(const tier of ['normal','elite']){
   const lower=rollLoot({tier:tier.toUpperCase(),level:60,family:'beast',element:'亡靈'},()=>0,'core-bamboo','knight',10,null,10,true);
-  assert.ok(lower.every(stack=>['currency','material'].includes(lootItems[stack.id].kind)||
+  assert.ok(lower.every(stack=>['currency','material','equipment'].includes(lootItems[stack.id].kind)||
     lootItems[stack.id].kind==='manual'&&lootItems[stack.id].role));
   assert.ok(lower.every(stack=>!/^tome_|^stat_manual_|^enchant_.+_cursed/.test(stack.id)));
 }

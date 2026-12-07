@@ -103,7 +103,38 @@ export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,
   const portrait=new HeroGait(), reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const details=byId('gear-paper-detail'), stats=byId('gear-derived'), feedback=byId('gear-feedback');
   const headings=['東','東南','南','西南','西','西北','北','東北'];
-  let facing=8,selected='weapon',frame=0,appearance,role;
+  let facing=8,selected='weapon',frame=0,appearance,role,presetId='pve';
+  const presets=byId('gear-presets'),presetStatus=byId('gear-preset-status');
+  const presetButtons=[...presets?.querySelectorAll('[data-gear-preset]')??[]];
+  const presetMessage={combat:'請脫離戰鬥後再切換裝備方案。',missing:'方案內有裝備已離開背包。請確認裝備或重新儲存。'};
+
+  function renderPresets(){
+    if(!presets)return;
+    const saved=loot.equipmentPresets(role.id);
+    for(const button of presetButtons){
+      const id=button.dataset.gearPreset,slots=saved[id];
+      const count=slots?Object.values(slots).filter(Boolean).length:null;
+      button.textContent=(id==='pve'?'方案一：PvE 獵神':'方案二：PvP 霸主')+(count===null?'':' · '+count+'/8');
+      button.setAttribute('aria-pressed',String(presetId===id));
+    }
+  }
+
+  for(const button of presetButtons)button.addEventListener('click',()=>{
+    presetId=button.dataset.gearPreset;
+    if(!loot.equipmentPresets(role.id)[presetId]){
+      presetStatus.textContent='此方案尚未設定。穿戴後可儲存目前裝備。';
+      renderPresets();return;
+    }
+    const result=loot.changeEquipmentPreset(role.id,presetId,'apply');
+    presetStatus.textContent=result.status==='success'?'已換上所選方案。':presetMessage[result.status]??economyMessage(result);
+    if(result.status==='success')onChanged();
+    render();
+  });
+  byId('gear-preset-save')?.addEventListener('click',()=>{
+    const result=loot.changeEquipmentPreset(role.id,presetId,'save');
+    presetStatus.textContent=result.status==='success'?'已儲存目前八個欄位到所選方案。':economyMessage(result);
+    renderPresets();
+  });
 
   function renderStats(profile){
     const rows=[
@@ -126,6 +157,7 @@ export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,
 
   function render(){
     role=roleAt();
+    renderPresets();
     const gear=loot.gear(role.id), locked=handLocked(gear);
     appearance=equipmentAppearance(gear,role.id);
     byId('gear-role').textContent='Lv.'+profileAt().level+' '+role.name;
@@ -192,6 +224,7 @@ export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,
   function open(){
     if(dialog.open)return;
     beforeOpen();portrait.reset();selected='weapon';feedback.textContent='';
+    if(presetStatus)presetStatus.textContent='點選方案即可換裝，也可儲存目前配置。';
     render();dialog.showModal();frame=requestAnimationFrame(animate);
   }
   byId('gear-open').addEventListener('click',open);

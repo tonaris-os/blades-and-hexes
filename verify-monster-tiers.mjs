@@ -41,7 +41,8 @@ assert.equal(avoidsTier({tier:WORLD_BOSS},false),false);
 assert.equal(avoidsTier({tier:MAP_BOSS},true),false);
 assert.equal(lootRank({tier:REGION_BOSS}),'grand');
 assert.equal(LootTableRegistry.chance(WORLD_BOSS,55).fragments[0],4);
-assert.equal(LootTableRegistry.chance(NORMAL,30).gear+LootTableRegistry.chance(ELITE,30).gear,0);
+assert.ok(LootTableRegistry.chance(NORMAL,30).gear>=.012&&LootTableRegistry.chance(NORMAL,30).gear<=.02);
+assert.ok(LootTableRegistry.chance(ELITE,30).gear>=.08&&LootTableRegistry.chance(ELITE,30).gear<=.12);
 assert.ok(LootTableRegistry.chance(MAP_BOSS,30).gear>0);
 
 const [heavy,swift,caster]=['bulwark','skirmisher','occult'].map(archetype=>monsterAttributes('sentinel',30,NORMAL,{archetype}));

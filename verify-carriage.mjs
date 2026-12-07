@@ -131,7 +131,8 @@ assert.equal(loot.countItem('sailor_cache'),1);
 assert.equal(loot.openSailorCache().id,'sea_chart');
 assert.equal(loot.awardCarriageEscort('qa-airship-1','airship'),'success');
 assert.equal(loot.countItem('enchant_weapon'),1);
-assert.ok(rollLoot({rank:'normal',level:7},()=>0,east).some(item=>item.id==='return_scroll'));
+assert.ok(!rollLoot({rank:'normal',level:7},()=>0,east).some(item=>item.id==='return_scroll'));
+assert.ok(rollLoot({rank:'small',level:12},()=>0,east).some(item=>item.id==='return_scroll'));
 const channel=new ReturnChannel();
 for(const itemId of ['return_scroll','blink_scroll']){
   channel.start({key:'qa',itemId,region:east,damage:0,at:0});

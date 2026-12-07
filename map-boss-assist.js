@@ -9,11 +9,11 @@ export const bossConfirmRange=17;
 const travelSteps=[[-1,0],[0,-1],[1,0],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 
-export function bossDangerWindows(casts,hazards,now){
+export function bossDangerWindows(casts,hazards,now,{includeBasic=false}={}){
   const until=now+3500, windows=[];
   const add=(cast,time)=>{if(time>=now&&time<=until)windows.push({cast,time});};
   for(const cast of casts){
-    if(!cast.bar||cast.cancelled||!bossAssistTarget(cast.mob))continue;
+    if((!cast.bar&&!(includeBasic&&cast.kind==='melee'))||cast.cancelled||!bossAssistTarget(cast.mob))continue;
     if(cast.move.pulses){
       for(let i=cast.pulsesDone??0;i<cast.move.pulses;i++)
         add(monsterPulseStrike(cast,i),cast.hitAt+i*cast.move.pulseInterval);
@@ -47,6 +47,17 @@ function pointAtDistance(origin,route,distance){
 
 export function threatenedOnRoute(windows,origin,route,now,speed,radius){
   return windows.filter(({cast,time})=>dangerAt(cast,pointAtDistance(origin,route,Math.max(0,time-now)*speed),radius));
+}
+
+export function nextBossHitDamage(windows,origin,route,now,speed,forecast){
+  let impactTime=null, damage=0;
+  for(const {cast,time} of windows){
+    if(impactTime!==null&&time!==impactTime)break;
+    const point=pointAtDistance(origin,route,Math.max(0,time-now)*speed);
+    const hit=forecast(cast,point,time);
+    if(hit>0){impactTime=time;damage+=hit;}
+  }
+  return damage;
 }
 
 export function bossDodgeRoute({layout,origin,start,now,speed,radius,windows,boss,canEnter}){

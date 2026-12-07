@@ -1,4 +1,4 @@
-import { EquipmentGenerator,equipStatus,slotsFor,gearTemplate } from './map-equipment-system.js';
+import { EquipmentGenerator,armorClasses,equipmentSlots,equipStatus,slotsFor,gearTemplate } from './map-equipment-system.js';
 import { enchantOutcome,enchantQuote,equipmentItems,equipmentValue,inheritanceCost } from './map-equipment-rules.js';
 
 export const bagWeight=bag=>bag.reduce((sum,stack)=>sum+itemWeight(stack.id)*stack.quantity,0);
@@ -82,6 +82,49 @@ export function equipGear(draft,role,uid,wear,level,requested){
   if(clearedOffhand)delete slots.offhand;
   slots[slot]=uid;
   return {status:'success',slot,clearedOffhand};
+}
+
+export const equipmentPresetIds=Object.freeze(['pve','pvp']);
+
+function presetSlots(slots){
+  return Object.fromEntries(Object.keys(equipmentSlots).map(slot=>{
+    const uid=Object.hasOwn(slots,slot)?slots[slot]:null;
+    return [slot,typeof uid==='string'&&uid.length<=120&&uid.length>0?uid:null];
+  }));
+}
+
+export function cleanEquipmentPresets(saved){
+  const presets={};
+  for(const [role,rows] of Object.entries(saved??{})){
+    if(!Object.hasOwn(armorClasses,role)||!rows||typeof rows!=='object')continue;
+    for(const id of equipmentPresetIds){
+      const slots=Object.hasOwn(rows,id)&&rows[id];
+      if(!slots||typeof slots!=='object'||Array.isArray(slots))continue;
+      (presets[role]??={})[id]=presetSlots(slots);
+    }
+  }
+  return presets;
+}
+
+export function changeEquipmentPreset(draft,role,id,mode,level){
+  if(!Object.hasOwn(armorClasses,role)||!equipmentPresetIds.includes(id))return status('invalid');
+  const current=draft.equipmentPresets[role]??{};
+  if(mode==='save'){
+    const slots=presetSlots(draft.equipped[role]??{});
+    draft.equipmentPresets={...draft.equipmentPresets,[role]:{...current,[id]:slots}};
+    return status('success');
+  }
+  if(mode!=='apply'||!current[id])return status('missing');
+  draft.equipped[role]={};
+  const seen=new Set();
+  for(const [slot,uid] of Object.entries(current[id])){
+    if(!uid)continue;
+    if(seen.has(uid))return status('slot');
+    const result=equipGear(draft,role,uid,true,level,slot);
+    if(result.status!=='success')return result;
+    seen.add(uid);
+  }
+  return status('success');
 }
 
 export function strengthen(draft,uid,scroll,protect,expected,random,research=0){

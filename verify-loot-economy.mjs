@@ -102,8 +102,8 @@ assert.deepEqual([6,7,10,15].map(n=>enchantGlow(n)?.tier??0),[0,1,2,3]);
   assert.deepEqual(lootQuantities('normal',10).coins,[12,25]);
   assert.deepEqual(lootQuantities('elite',10).coins,[60,200]);
   assert.equal(LootTableRegistry.chance('normal',10).coin,.65);
-  assert.deepEqual(['normal','elite','small','grand','world'].map(tier=>LootTableRegistry.chance(tier,1).gear),[0,0,.28,.55,.85]);
-  assert.deepEqual(['normal','elite','small','grand','world'].map(tier=>LootTableRegistry.chance(tier,60).gear),[0,0,.35,.55,.85]);
+  assert.deepEqual(['normal','elite','small','grand','world'].map(tier=>LootTableRegistry.chance(tier,1).gear),[.012,.08,.28,.55,.85]);
+  assert.deepEqual(['normal','elite','small','grand','world'].map(tier=>LootTableRegistry.chance(tier,60).gear),[.02,.12,.35,.55,.85]);
   assert.ok(!rollLoot({rank:'normal',level:10},()=>.65).some(item=>item.id==='tide_coin'));
   const tiers=['normal','elite','small','grand','world'];
   const classes=new Set();
@@ -118,6 +118,9 @@ assert.deepEqual([6,7,10,15].map(n=>enchantGlow(n)?.tier??0),[0,1,2,3]);
     }
     const missing=rollEquipmentDrops(tier,1,'knight',1,()=>table.gear);
     assert.ok(!missing.some(item=>item.id.startsWith('gear_')));
+    const available=rollEquipmentDrops(tier,1,'knight',1,()=>0);
+    assert.ok(available.some(item=>item.id.startsWith('gear_')));
+    if(index<=1)assert.ok(!available.some(item=>item.id==='mythic_shard'));
   }
   assert.equal(classes.size,11);
   assert.ok(LootTableRegistry.chance('small',60).gear>LootTableRegistry.chance('small',1).gear);

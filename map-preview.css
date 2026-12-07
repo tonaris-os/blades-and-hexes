@@ -1727,7 +1727,7 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
   content:attr(data-count);position:absolute;top:0;right:2px;font:700 8px/11px sans-serif;color:#f4d392;
 }
 [data-portrait] .combat-potions {display:flex;position:absolute;right:0;bottom:-41px;gap:2px;align-items:center;}
-[data-portrait] .combat-potions :is(.quick-potion,#combat-auto) {
+[data-portrait] .combat-potions :is(.quick-potion,#combat-auto,#power-idle-open) {
   position:relative;inset:auto;width:36px;min-width:36px;height:36px;border-radius:3px;
   border:1px solid #a78b585c;background:var(--portrait-glass);padding:0;display:grid;place-items:center;
 }

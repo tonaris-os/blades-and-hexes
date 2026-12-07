@@ -35,7 +35,7 @@ import { paintValleyDetail } from './map-valley-props.js';
 import { canStep,createPathSearch,traceWalkable } from './map-path.js';
 import { CarriageSystem,carriageLanding } from './map-carriage-system.js';
 import { boardingRule,localServices,serviceNpcId,transportModes } from './map-transport-routes.js';
-import { stationId } from './map-carriage-stations.js';
+import { atCarriageCamp,stationId } from './map-carriage-stations.js';
 import { paintTransportCraft,paintTransportInfrastructure,paintTransportScenery } from './map-transport-art.js';
 import { researchEffects,discountedFare,potionResearch } from './map-research.js';
 import { mountResearchLab } from './map-research-ui.js';
@@ -49,9 +49,10 @@ import { advanceWalkStep,baseWalkTiles,movementFactor,movementLoad } from './map
 import { canonicalRespawnPoint,deathSource,resolveSanctuaryRespawn,resurrectionSicknessMs,resurrectionVitals,sanctuaryPrayerFee,sanctuarySite } from './map-sanctuary.js';
 import { BalanceSandboxManager,parseSandboxHash } from './map-balance-sandbox.js';
 import { mountBalanceConsole } from './map-balance-console.js';
-import { AutoPotionManager,combatAutoSlots } from './map-auto-combat.js';
+import { autoBossRetreatHpRatio,AutoPotionManager,combatAutoSlots } from './map-auto-combat.js';
+import { mountPowerIdle,powerIdleFrameMs } from './map-power-idle.js';
 import { bossAssistTarget,bossBurstScore,bossConfirmRange,bossDangerWindows,bossDodgeRoute,bossInterruptSlots,
-  bossNoticeRange,threatenedOnRoute } from './map-boss-assist.js';
+  bossNoticeRange,nextBossHitDamage,threatenedOnRoute } from './map-boss-assist.js';
 import { heroBodyRadius } from './map-combat-mechanics.js';
 import { monsterArenaRadius } from './map-monster-ai.js';
 import { clampAim,groundTargetable,paintGroundTarget,paintTargetLock } from './map-ground-target.js';
@@ -302,9 +303,16 @@ const loot = createLootStore(localSave,{questContextAt:()=>slotSession&&!sandbox
   board:villageQuestBoard||Boolean(layout?.npcs.some(npc=>npc.id==='quest_board'&&canTalkTo(npc,2))),
   village:slotSession.data.villageRTS,ancient:slotSession.ancient,passiveIds:passivesFor(heroRole).map(skill=>skill.id),
 }:null,onRareDrop({source,items}){
-  announceRareLoot(source,items.map(item=>({...rareDropStyle(item),name:lootItems[item.id].name})));
+  const announced=items.map(item=>({...rareDropStyle(item),name:lootItems[item.id].name,quantity:item.quantity}));
+  powerIdle.rare(announced);
+  if(!powerIdle.active)announceRareLoot(source,announced);
 },capacityAt:()=>progression.profile(heroRole).weaponLoadLimit,
-  gearLevelAt:id=>progression.level(getHeroRole(id)),accountVault:slotSession,researchAt:()=>activeResearch,huntingAt:()=>Boolean(huntAnchor),
+  gearLevelAt:id=>progression.level(getHeroRole(id)),canApplyEquipmentPreset:()=>{
+    if(!region||regionTransit||carriage.active||returnChannel.channel||pendingDeath||deathDialog?.open)return false;
+    if(!combat)return Boolean(townVitals?.hp);
+    const now=performance.now();
+    return combat.player.hp>0&&!forceAutoBossTarget&&!combat.inCombat(now,displayedPlayer(now));
+  },accountVault:slotSession,researchAt:()=>activeResearch,huntingAt:()=>Boolean(huntAnchor),
   forgeContextAt:()=>village.canForge(),
   tomeContextAt:()=>({level:sandbox?Math.max(35,progression.profile(heroRole).level):progression.profile(heroRole).level,safe:tomeSafety()}),
   initialBag,...(trialSaveKey?{storageKey:trialSaveKey,initialWallet:scrollTrial||bookmarkTrial?60:teleportTrial?100:40}:{})});
@@ -432,6 +440,23 @@ const potionButton=byId('combat-potion'),mpPotionButton=byId('combat-mp-potion')
 const targetSwitch=byId('combat-target-switch'),cancelAimZone=byId('cancel-ground-aim');
 let manualFoe=null,manualNext=0,manualPath=false,groundAim=null;
 const autoPotions=new AutoPotionManager({inventory:loot,preferences:huntPreferences,use:useQuickPotion,retreat:retreatFromHunt});
+const powerIdle=mountPowerIdle({
+  snapshot:()=>({xp:progression.profile(heroRole).xp,gold:loot.wallet,message:!huntAnchor?byId('hint').textContent:null}),
+  prepare(){
+    if(!combat?.player.hp||carriage.active||regionTransit||returnChannel.channel){setStatus('請在野外開始掛機後使用省電模式。');return false;}
+    if(!huntAnchor&&layout.isSafeArea(player.x,player.y)){setStatus('離開安全區後可開始省電掛機。');return false;}
+    if(hudSettings.open)hudSettings.close();
+    if(!huntAnchor)toggleHunt();
+    if(!huntAnchor)return false;
+    held.clear();joystick.cancel();clearGroundAim();
+    return true;
+  },
+  changed(active){
+    combat?.feedback.setImpactMode(active?'off':impactSettings.value);
+    if(active){pickupFlights=[];townDust=null;}
+    parkScene();requestFrame();
+  },
+});
 for(const kind of ['hp','mp']){
   const input=byId('auto-potion-'+kind), output=byId('auto-potion-'+kind+'-value');
   input.value=huntPreferences.potions[kind];output.textContent=input.value+'%';
@@ -469,7 +494,7 @@ const lootPane = mountLootPane({
   loot, combatAt: () => combat, profileAt:()=>progression.profile(heroRole),roleAt:()=>heroRole.id, openReset:()=>heroStats.open(true), useTravelScroll, useAdventureSupply, learnManual, learnTome, beforeOpen:()=>{held.clear();fieldGuide?.advance('bag');},refreshScene:requestFrame, onEquipment:refreshHeroLoadout,
   openRewardBox:requestFrame,useCombatPotion:useQuickPotion,onPickup:(items,flights)=>{
     if(items.some(item=>item.id===currencyId))gameAudio.play('coins',145);
-    if(!reducedMotion.matches){
+    if(!powerIdle.active&&!reducedMotion.matches){
       const at=performance.now();
       pickupFlights=[...pickupFlights,...flights.map(flight=>({...flight,at}))].slice(-28);
     }
@@ -949,7 +974,7 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   updateCameraScale();
   const entering=performance.now(), profile=progression.profile(heroRole);
   combat=next.kind==='settlement'?null:createCombat(region,layout,entering,sandbox?null:bossRegistry,loot,heroRole,progression,skillLoadouts.get,
-    {strainByRole,zoneManager,impactMode:impactSettings.value,participantId:loot.tradeOwner??'local-player',onBossRespawn:mob=>{
+    {strainByRole,zoneManager,impactMode:powerIdle.active?'off':impactSettings.value,participantId:loot.tradeOwner??'local-player',onBossRespawn:mob=>{
       if(mob.coreSlot)announceBoss(mob.coreSlot);
       else showBossAnnouncement(mob.name+' 已在 '+next.name+' 重生',mob.tier===MonsterTier.WORLD_BOSS);
     },
@@ -988,7 +1013,7 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   refreshNameplate();
   syncPlayerHud(heroRole,profile,combat?.player.hp??Math.floor(townVitals?.hp??profile.maxHp),
     combat?.skills.mp??Math.floor(townVitals?.mp??profile.maxMp));
-  if(!combat)byId('combat-log').textContent='';
+  if(!combat)byId('combat-log').textContent=layout.isSafeArea(player.x,player.y)?'安全區・'+safeAreaLabel(player):'';
   combatPanelKey = '';
   visibleMonsters = [];
   points = [];
@@ -1327,7 +1352,8 @@ function drawScene(now) {
   const w = width / scale, h = height / scale;
   const battleText=portraitHud.matches?portraitBattleText:1;
   const fixedMonsterBar=portraitHud.matches?scale:0;
-  const core=Boolean(region.core), visualTime=reducedMotion.matches?0:now;
+  const quiet=powerIdle.active;
+  const core=Boolean(region.core), visualTime=quiet||reducedMotion.matches?0:now;
   const daylight=daylightAt(Date.now());
   const lighting=daylight<.45?'night':'day';
   if(core&&scene.dataset.light!==lighting)scene.dataset.light=lighting;
@@ -1337,7 +1363,7 @@ function drawScene(now) {
   const riding=carriage.riding&&carriage.current.kind==='carriage';
   visibleCarriagePost=null;visibleTransportPosts=[];
   const camera = { ...(surveyingCapital ? region.spawn : explorer) };
-  camera.shake=combat?.feedback.camera(now,reducedMotion.matches,scale);
+  camera.shake=combat?.feedback.camera(now,quiet||reducedMotion.matches,scale);
   camera.elevation = heightAt(camera.x, camera.y);
   camera.projection=viewCamera(camera);
   const projectBattle=(x,y)=>project(x,y,camera);
@@ -1496,37 +1522,39 @@ function drawScene(now) {
     const [x,y]=battleProject(pile.x,pile.y);
     if(!core||intersectsViewport(x,y,w,h,{side:50,above:150,below:18}))foreground.push({sx:x,sy:y,loot:pile});
   }
-  let vfx=combat?battleVFX.get(combat):null;
+  let vfx=combat&&!quiet?battleVFX.get(combat):null;
   const subjects=[];
-  const secondaryImpacts=combat?.impacts.filter(fallbackImpact);
-  if(combat&&!vfx){vfx=new VFXManager();battleVFX.set(combat,vfx);}
-  const supportState=combat?.skills.supportState(now)??[];
-  const selfCondition=combat?.skills.selfCondition(now);
+  const secondaryImpacts=!quiet?combat?.impacts.filter(fallbackImpact):null;
+  if(combat&&!quiet&&!vfx){vfx=new VFXManager();battleVFX.set(combat,vfx);}
+  const supportState=!quiet?combat?.skills.supportState(now)??[]:[];
+  const selfCondition=!quiet?combat?.skills.selfCondition(now):null;
   const petBoon=supportState.find(entry=>entry.type==='summonPower');
-  if(gaitPose?.dust&&!surveyingCapital){
+  if(!quiet&&gaitPose?.dust&&!surveyingCapital){
     const dust=vfx??(townDust??=new VFXManager());
     dust.burst(explorer,now,'#ffdc83',3,{size:1.3,gain:.13,height:-28,shape:'mote'});
     tpDustUntil=now+560;
   }
   if (combat) {
-    vfx.sync(combat.skills.visuals,combat.impacts,combat.skills.supportEffects,now,combat.heroStrike);
-    battleViewport.quality=vfx.renderQuality(renderBudget.quality,combat.skills.visuals.length);
-    vfx.collectLights(combat.skills.visuals,combat.heroStrike,battleProject,now,battleViewport);
-    vfx.paintLights(ctx);
-    if(!reducedMotion.matches){
-      const activeCast=combat.skills.motion;
-      const strike=combat.heroStrike;
-      vfx.emitAfterimages(activeCast&&now<activeCast.lock?activeCast:strike,now,{role:heroRole,facing:heroFacing});
+    if(vfx){
+      vfx.sync(combat.skills.visuals,combat.impacts,combat.skills.supportEffects,now,combat.heroStrike);
+      battleViewport.quality=vfx.renderQuality(renderBudget.quality,combat.skills.visuals.length);
+      vfx.collectLights(combat.skills.visuals,combat.heroStrike,battleProject,now,battleViewport);
+      vfx.paintLights(ctx);
+      if(!reducedMotion.matches){
+        const activeCast=combat.skills.motion;
+        const strike=combat.heroStrike;
+        vfx.emitAfterimages(activeCast&&now<activeCast.lock?activeCast:strike,now,{role:heroRole,facing:heroFacing});
+      }
+      const entries=combat.skills.afflictions.active(now);
+      if(selfCondition)entries.push([selfCondition.type,selfCondition]);
+      if(entries.length)subjects.push({...explorer,unit:combat.player,height:56,entries});
+      combat.feedback.paintImpactGround(ctx,battleProject,now,battleViewport);
+      paintSupportGround(ctx,combat.skills.supportEffects,supportState,battleProject,explorer,now);
+      paintPhysicalGround(ctx,secondaryImpacts,battleProject,now,(x,y)=>{
+        const tile=sceneLayout.getCell(Math.round(x),Math.round(y));
+        return tile.shallow?'shallow-water':tile.terrain;
+      });
     }
-    const entries=combat.skills.afflictions.active(now);
-    if(selfCondition)entries.push([selfCondition.type,selfCondition]);
-    if(entries.length)subjects.push({...explorer,unit:combat.player,height:56,entries});
-    combat.feedback.paintImpactGround(ctx,battleProject,now,battleViewport);
-    paintSupportGround(ctx,combat.skills.supportEffects,supportState,battleProject,explorer,now);
-    paintPhysicalGround(ctx,secondaryImpacts,battleProject,now,(x,y)=>{
-      const tile=sceneLayout.getCell(Math.round(x),Math.round(y));
-      return tile.shallow?'shallow-water':tile.terrain;
-    });
     paintMonsterWarnings(ctx,combat.casts,battleProject,now,combat.hazards);
     if(combat.selected&&!combat.selected.ai?.returning)paintTargetLock(ctx,battleProject,positionAt(combat.selected,now));
     if(groundAim&&!groundAim.over){
@@ -1549,12 +1577,14 @@ function drawScene(now) {
       const size=monsterDrawSize(mob);
       if(!intersectsViewport(x,y,w,h,{side:(mob.deathAt==null?60:97)*size,above:monsterHeadHeight(mob)+18,below:27*size}))continue;
       foreground.push({sx:x,sy:y,monster:mob});
-      const entries=combat.skills.supportMarks(mob,now);
-      if(mob.hp&&entries.length)subjects.push({...position,unit:mob,height:monsterHeadHeight(mob)+12,entries});
+      if(vfx&&mob.hp){
+        const entries=combat.skills.supportMarks(mob,now);
+        if(entries.length)subjects.push({...position,unit:mob,height:monsterHeadHeight(mob)+12,entries});
+      }
     }
-    vfx.paintGround(ctx,combat.skills.visuals,combat.skills.supportEffects,subjects,battleProject,now,reducedMotion.matches,battleViewport.quality);
-    vfx.paintBasicGround(ctx,combat.heroStrike,battleProject,now);
-    if(!reducedMotion.matches)vfx.paintAfterimages(ctx,battleProject,now,paintHero,battleViewport.quality);
+    vfx?.paintGround(ctx,combat.skills.visuals,combat.skills.supportEffects,subjects,battleProject,now,reducedMotion.matches,battleViewport.quality);
+    vfx?.paintBasicGround(ctx,combat.heroStrike,battleProject,now);
+    if(!reducedMotion.matches)vfx?.paintAfterimages(ctx,battleProject,now,paintHero,battleViewport.quality);
   }
   if(!core)addLighting(foreground,w,h);
   if(core)beginEnchantPass(ctx);
@@ -1701,7 +1731,7 @@ function drawScene(now) {
     paintMonsterBursts(ctx,combat,battleProject,now,false);
     paintSupportEffects(ctx,combat.skills.supportEffects,supportState,battleProject,explorer,now,positionAt);
   }
-  if(combat&&!core)paintBattleEffects();
+  if(vfx&&!core)paintBattleEffects();
   for(const part of overhead){
     if(part.floatingRune){ctx.save();ctx.globalAlpha=.42;paintFieldRune(ctx,part.sx,part.sy-43-Math.sin(now/410)*4,'abyss',now);ctx.restore();continue;}
     ctx.save();ctx.globalAlpha*=overheadOpacity(part,{x:sx,y:sy});
@@ -1713,7 +1743,7 @@ function drawScene(now) {
   }
   if(core){
     multiplyNight(ctx,w,h,daylight);
-    if(!region.transit){
+    if(!quiet&&!region.transit){
       atmosphere.paintFog(ctx,visualTime,envView);
       atmosphere.paintLights(ctx,visualTime,envView,lights,daylight,renderBudget.quality);
       if(visualTime)atmosphere.paintParticles(ctx,now,envView);
@@ -1723,9 +1753,9 @@ function drawScene(now) {
       ctx.save();ctx.globalAlpha=.52*(1-daylight);
       paintFieldRune(ctx,decal.sx,decal.sy,decal.rune,visualTime);ctx.restore();
     }
-    if(combat)paintBattleEffects();
+    if(vfx)paintBattleEffects();
   }
-  if(combat)vfx.paintLights(ctx,true);
+  vfx?.paintLights(ctx,true);
   for(const {npc,sx:npcX,sy:npcY} of npcLabels)paintNpcMarker(ctx,npc,npcX,npcY,npcMarker(npc),visualTime);
   if(!surveyingCapital&&!carriage.onBoard&&!deathDialog?.open&&layout.sanctuaryAt?.(explorer.x,explorer.y)){
     ctx.save();ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.fillStyle='#ffe4a3';
@@ -1733,16 +1763,16 @@ function drawScene(now) {
   }
   if(returnChannel.channel)paintReturnLight(ctx,sx,sy,returnChannel.progress(now),now);
   if(regionTransit?.ritual&&!regionTransit.switched)paintReturnLight(ctx,sx,sy,Math.min(1,(now-regionTransit.start)/650),now);
-  if(combat){
+  if(vfx){
     combat.feedback.paintImpactAir(ctx,battleProject,now,battleViewport);
     vfx.paintAir(ctx,combat.skills.visuals,subjects,battleProject,explorer,now,battleViewport);
     vfx.paintBasic(ctx,combat.heroStrike,battleProject,now,battleViewport.quality);
     paintEnchantedBasic(ctx,combat.heroStrike,battleProject,now);
     combat.feedback.paintLightningFlash(ctx,w,h,now,reducedMotion.matches);
     for(const subject of subjects)paintSupportMarks(ctx,...battleProject(subject.x,subject.y),subject.height,subject.entries,now,true);
-    for(const node of visibleMonsters)paintMonsterCastBar(ctx,node.monster,node.sx,node.sy,now);
     vfx.paintText(ctx,battleProject,now,battleText);
-  }else if(townDust&&now<tpDustUntil)townDust.paintAir(ctx,[],[],battleProject,explorer,now);
+  }else if(!quiet&&townDust&&now<tpDustUntil)townDust.paintAir(ctx,[],[],battleProject,explorer,now);
+  if(combat)for(const node of visibleMonsters)paintMonsterCastBar(ctx,node.monster,node.sx,node.sy,now);
   pickupFlights=pickupFlights.filter(flight=>now-flight.at<pickupFlightMs);
   if(pickupFlights.length)paintPickupFlights(ctx,pickupFlights,battleProject,explorer,now);
 }
@@ -2082,9 +2112,12 @@ function walkToBookmark(entry){
 function requestFrame() {
   if(!region||frameRequested||document.hidden)return;
   frameRequested=true;
-  sceneAnimation=requestAnimationFrame(tick);
+  if(powerIdle.active){
+    powerIdleTimer=setTimeout(()=>tick(performance.now()),Math.max(0,powerIdleFrameMs-performance.now()+lastPowerFrame));
+  }else sceneAnimation=requestAnimationFrame(tick);
 }
 
+let powerIdleTimer=0,lastPowerFrame=-Infinity;
 let lastLabReadout=0,lastCombatHud=0,lastRenderFrame=0,lastWagonSound=null,questRevision=-1;
 const fieldQuest=byId('field-quest');
 function refreshFieldQuest(){
@@ -2108,14 +2141,16 @@ function parkScene(){
   held.clear();joystick.cancel();
   if(groundAim)clearGroundAim();
   clearTimeout(streetTimer);streetTimer=undefined;
+  clearTimeout(powerIdleTimer);powerIdleTimer=0;lastPowerFrame=-Infinity;
   cancelAnimationFrame(sceneAnimation);sceneAnimation=0;frameRequested=false;lastRenderFrame=0;
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)parkScene();else requestFrame();});
 addEventListener('pagehide',parkScene);
 addEventListener('pageshow',requestFrame);
 function tick(now) {
-  frameRequested=false;sceneAnimation=0;
+  frameRequested=false;sceneAnimation=powerIdleTimer=0;
   if(!region||!width||document.hidden)return;
+  if(powerIdle.active)lastPowerFrame=now;
   const frameStart=performance.now();
   resizeRenderSurface();
   advanceTransit(now);
@@ -2178,6 +2213,7 @@ function tick(now) {
   if(controlsBlocked&&joystick.active)joystick.cancel();
   if(controlsBlocked&&groundAim)clearGroundAim();
   if(combat&&(!controlsBlocked||returnChannel.channel)){
+    if(combat.player.hp&&huntAnchor&&!returnChannel.channel)checkHuntSafety(now,true);
     combat.update(now,displayedPlayer(now));
     finishCarriageEscort(now);
     if(!carriage.onBoard)advanceReturnChannel(now);
@@ -2203,7 +2239,7 @@ function tick(now) {
       destination = null;
       held.clear();joystick.cancel();stopManualAttack();clearGroundAim();
       if(huntAnchor||huntPaused)stopHunt();
-    }else if(!carriage.onBoard&&!returnChannel.channel&&!regionTransit&&!autoPotions.safety(Boolean(huntAnchor))&&combat){
+    }else if(!carriage.onBoard&&!returnChannel.channel&&!regionTransit&&!checkHuntSafety(now)&&combat){
       const aimed=displayedPlayer(now);
       if(!groundAim){
         updateHunt(now,aimed);
@@ -2213,7 +2249,7 @@ function tick(now) {
       autoPotions.tick({hp:combat.player.hp,maxHp:combat.player.maxHp,mp:combat.skills.mp,maxMp:combat.skills.maxMp,now,
         skipMp:Boolean(pending?.mana),skipHp:Boolean(pending?.heal||pending?.renew)});
     }
-    if(combat&&now>=lastCombatHud){
+    if(combat&&!powerIdle.active&&now>=lastCombatHud){
       lastCombatHud=now+42;refreshCombatPanel(now);
       updateEncounterHud(combat.units,displayedPlayer(now),now);
     }
@@ -2252,8 +2288,13 @@ function tick(now) {
   gaitPose=locomotion.advance(heroRole,now,{distance:walkedDistance,moving:Boolean(step?.locomotion&&canMove),
     heading:heroFacing,reduced:reducedMotion.matches});
   if(!carriage.onBoard)lootPane.tick(now,region.id,displayedPlayer(now),(combat?.player.hp??townVitals?.hp)>0&&!deathDialog?.open);
-  refreshFieldQuest();
   drawScene(now);
+  if(powerIdle.active){
+    powerIdle.update(now);
+    requestFrame();
+    return;
+  }
+  refreshFieldQuest();
   drawMinimap(now);
   if(sandbox?.showTelemetry&&now>=lastLabReadout){
     lastLabReadout=now+180;
@@ -2357,11 +2398,22 @@ function formatBossWait(seconds) {
   return (hours ? hours + ' 小時 ' : '') + clockMinutes + ' 分 ' + String(seconds % 60).padStart(2, '0') + ' 秒';
 }
 
+function safeAreaLabel({x,y}){
+  const church=layout.sanctuaryAt?.(x,y);
+  if(church)return church.name;
+  if(region.kind==='settlement')return region.name;
+  const facility=layout.facilities?.find(({kind,anchor})=>kind!=='smuggler'&&Math.abs(anchor.x-x)<=3&&Math.abs(anchor.y-y)<=2);
+  if(facility)return region.name+'・'+transportModes[facility.kind].station;
+  if(atCarriageCamp(layout.station,x,y))return region.name+'・驛站營地';
+  return region.name;
+}
+
 function refreshCombatPanel(now) {
   const hero = combat.player;
   const overloaded=loot.load.state==='overloaded';
   const target = combat.selected;
-  const inSafety = layout.isSafeArea(player.x, player.y);
+  const at=displayedPlayer(now);
+  const inSafety = layout.isSafeArea(at.x, at.y);
   const slots = [
     { rank: '地圖首領', trail: combat.bossTarget, seconds: combat.bossSeconds, engaged: combat.bossEngaged,
       option: bossOption, status: bossStatus },
@@ -2422,7 +2474,7 @@ function refreshCombatPanel(now) {
   syncPlayerHud(heroRole,hero.profile,hero.hp,combat.skills.mp,
     [playerStates[0],hero.resting?'坐下休息':'',boons.at(-1)??(['taoist','hexer'].includes(heroRole.id)?(heroRole.id==='taoist'?'殭屍 ':'小鬼 ')+combat.skills.summons.length+' / '+combat.skills.summonCapacity:'')].filter(Boolean).join(' · '));
   updateTargetBar?.(target,target?['經驗 '+heroExpReward(target,hero.level),...labels].join(' · '):'');
-  combatLog.textContent = !hero.hp || hero.resting ? combat.status : inSafety ? '安全區・石堤村' : combat.status;
+  combatLog.textContent = !hero.hp || hero.resting ? combat.status : inSafety ? '安全區・'+safeAreaLabel(at) : combat.status;
   attackButton.title=heroRole.attack+'（普攻）';
   attackButton.disabled=overloaded||!hero.hp||inSafety;
   attackButton.setAttribute('aria-pressed',String(Boolean(manualFoe)));
@@ -2685,6 +2737,19 @@ function usePortraitSupply(id){
   const message=item.travel?useTravelScroll(lootStackKey(stack),item):useAdventureSupply(lootStackKey(stack),item);
   if(message)setStatus(message);
   requestFrame();
+}
+
+function checkHuntSafety(now,forecast=false){
+  if(!huntAnchor||!combat?.player.hp||carriage.onBoard||regionTransit)return false;
+  const {player:hero}=combat;
+  const boss=Boolean(forceAutoBossTarget);
+  let nextHit=0;
+  if(boss&&forecast&&hero.hp/hero.maxHp>=autoBossRetreatHpRatio){
+    const at=displayedPlayer(now),route=step?[step,...points]:points;
+    const speed=combat.skills.afflictions.can('move',now)?baseWalkTiles*displayMovement(hero.profile,now).factor/1000:0;
+    nextHit=nextBossHitDamage(bossDangerWindows(combat.casts,combat.hazards,now,{includeBasic:true}),at,route,now,speed,combat.forecastPlayerHit);
+  }
+  return autoPotions.safety(true,{boss,hp:hero.hp,maxHp:hero.maxHp,nextHit});
 }
 
 function retreatFromHunt(reason){
@@ -3609,7 +3674,7 @@ scene.addEventListener('pointerdown', event => {
 });
 
 addEventListener('keydown', event => {
-  if(!region)return;
+  if(!region||powerIdle.active)return;
   if (document.querySelector('dialog[open]')) return;
   if(event.key==='Escape'){
     toggleAtlas(false);clearGroundAim();stopManualAttack();
@@ -3756,6 +3821,7 @@ function settlePendingDeath(){
 }
 
 function recordDeath(at,source=deathSource()){
+  powerIdle.close();
   if(sandbox||pendingDeath||deathReport)return;
   const port=carriage.current?.lastPort, zone=port?getRegion(port.region):region;
   pendingDeath={zone,board:port?createLayout(zone):layout,point:port?.at??at,source,alignment:hardStats().alignment};

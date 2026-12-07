@@ -30,12 +30,18 @@ const own=()=>loot.quests('main').rows.find(row=>row.accepted);
 const daily=()=>loot.quests('daily');
 const weekly=()=>loot.quests('weekly');
 const side=id=>loot.quests('side').rows.find(row=>row.id===id);
+assert.ok(mainQuests.every(quest=>!quest.reward.items.mythic_shard));
+assert.ok(weekly().rows.every(quest=>!quest.reward.items.mythic_shard));
 const book=harborSkillBooks(role)[0];
 const bagItem=(id,quantity=1)=>({id,quantity,rarity:'common',level:1});
 const patchLoot=patch=>{
   session.storage.setItem(key,JSON.stringify({...JSON.parse(session.storage.getItem(key)),...patch}));loot.refresh();
 };
 const chapter=()=>own().steps.map(step=>step.done);
+const powderStore=createLootStore(null,{initialBag:[bagItem('quest_powder_cache')]});
+assert.equal(powderStore.openQuestPowderCache('quest_powder_cache/common/1').status,'success');
+assert.equal(powderStore.countItem('quest_powder_cache'),0);
+assert.equal(powderStore.countItem('enchant_dust'),12);
 session.bind(()=>({currentZoneId:zone,gridX:sanctuarySite(getRegion('core-harbor')).x,gridY:sanctuarySite(getRegion('core-harbor')).y}));
 patchLoot({wallet:5000,ground:[{id:'test-ore',region:'core-bamboo',x:8,y:8,fellAt:now-750,items:[bagItem('bronze_ore')]}]});
 assert.equal(own().id,'awakening');

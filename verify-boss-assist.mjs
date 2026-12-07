@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { bossAssistTarget,bossBurstScore,bossDangerWindows,bossDodgeRoute,bossInterruptSlots,threatenedOnRoute } from './map-boss-assist.js';
+import { bossAssistTarget,bossBurstScore,bossDangerWindows,bossDodgeRoute,bossInterruptSlots,nextBossHitDamage,threatenedOnRoute } from './map-boss-assist.js';
 import { autoRotation,loadHuntPreferences } from './map-auto-combat.js';
 import { balanceArena,makeSandboxBuild } from './map-balance-sandbox.js';
 import { createCombat,monsterMoves,strikeCovers } from './map-combat.js';
@@ -31,6 +31,12 @@ for(const cast of casts){
   }
   assert.deepEqual(threatenedOnRoute(windows,origin,route,0,speed,radius),[]);
 }
+const basic={...casts[0],bar:null,kind:'melee',hitAt:1000};
+assert.equal(bossDangerWindows([basic],[],0).length,0);
+const predicted=bossDangerWindows([basic,{...basic},{...casts[0],hitAt:1600}],[],0,{includeBasic:true});
+const forecast=(cast,point)=>strikeCovers(cast,point)?25:0;
+assert.equal(nextBossHitDamage(predicted,{x:0,y:0},[],0,.004,forecast),50);
+assert.equal(nextBossHitDamage(predicted,{x:0,y:0},[{x:5,y:0}],0,.004,forecast),0);
 const arenaStrike={...casts[0],hitAt:950,move:{shape:'ring',arena:true,size:12,shelter:1.5},shelters:[{x:2,y:0}]};
 const arenaWindows=bossDangerWindows([arenaStrike],[{...casts[1],next:1950,ends:2800,interval:800}],0);
 const retreat=bossDodgeRoute({layout:tiles,origin:{x:0,y:0},start:{x:0,y:0},now:0,speed:.0025,radius:.28,windows:arenaWindows,

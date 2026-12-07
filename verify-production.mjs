@@ -47,7 +47,7 @@ async function portraitDimensions(page){
       deck:measure('#combat-deck'),footer:measure('.game-shortcuts'),xp:measure('#combat-xp-bar'),
       cells:[...document.querySelectorAll('#hero-skill-bar [data-skill-slot], #combat-attack')]
         .map(button=>[button.offsetWidth,button.offsetHeight]),
-      supply:['#combat-potion','#combat-mp-potion','#combat-auto'].map(measure)};
+      supply:['#combat-potion','#combat-mp-potion','#combat-auto','#power-idle-open'].map(measure)};
   });
   const {viewport,hero,map,deck,footer,xp,cells,supply}=dimensions;
   assert.equal(hero.height,68);
@@ -349,6 +349,25 @@ try{
   await portraitDimensions(portrait);
   if(process.env.XUANCHAO_HUD_SCREENSHOT)
     await portrait.screenshot({path:process.env.XUANCHAO_HUD_SCREENSHOT});
+  await portrait.evaluate(()=>{
+    window.powerSavingFrames=0;
+    const transform=CanvasRenderingContext2D.prototype.setTransform;
+    CanvasRenderingContext2D.prototype.setTransform=function(...args){
+      if(this.canvas.id==='scene')window.powerSavingFrames++;
+      return transform.apply(this,args);
+    };
+  });
+  await portrait.locator('#power-idle-open').tap();
+  await portrait.locator('#power-idle').waitFor({state:'visible'});
+  await portrait.waitForFunction(()=>document.querySelector('#power-idle-stats').textContent.includes('00:00:01'));
+  const powerFrames=await portrait.evaluate(()=>window.powerSavingFrames);
+  assert.ok(powerFrames>=7&&powerFrames<=24,'Idle render count '+powerFrames+' at one second');
+  assert.match(await portrait.locator('#power-idle-stats').textContent(),/經驗 \+\d+.*潮紋幣 \+\d+/u);
+  const slider=await portrait.locator('#power-idle-unlock').boundingBox();
+  await gesture({x:slider.x+9,y:slider.y+slider.height/2},{x:slider.x+slider.width-3,y:slider.y+slider.height/2});
+  await portrait.locator('#power-idle').waitFor({state:'hidden'});
+  assert.equal(await portrait.locator('#combat-auto').getAttribute('aria-pressed'),'true');
+  await portrait.locator('#combat-auto').tap();
   await portrait.setViewportSize({width:844,height:390});
   await portrait.locator('.game:not([data-portrait])').waitFor();
   assert.ok(await portrait.locator('#combat-target-switch').isVisible());
@@ -593,8 +612,11 @@ try{
       const set=equipmentSets.find(row=>row.id==='t6_knight_'+route);
       const slots=['weapon','head','body','feet','neck','ring1'];
       const bag=slots.map(kind=>EquipmentGenerator.generate(set.parts.find(id=>gearTemplate(id).slot===kind),60,'mythic'));
+      const alternate=equipmentSets.find(row=>row.id==='t6_knight_'+(route==='pve'?'pvp':'pve'));
+      const backup=slots.map(kind=>EquipmentGenerator.generate(alternate.parts.find(id=>gearTemplate(id).slot===kind),60,'mythic'));
+      const equipmentPresets={knight:{[alternate.route]:Object.fromEntries(slots.map((kind,index)=>[kind,backup[index].uid]))}};
       session.storage.setItem('xuanchao-role-progress-v1-knight',JSON.stringify({xp:heroXpAt(60),statVersion:statLayoutVersion,xpCurveVersion,spent:[]}));
-      session.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({bag,equipped:{knight:Object.fromEntries(
+      session.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({bag:[...bag,...backup],equipmentPresets,equipped:{knight:Object.fromEntries(
         slots.map((kind,index)=>[kind,bag[index].uid]))}}));
       session.dismissTutorial();
     }
@@ -611,6 +633,18 @@ try{
     assert.match(await detail.textContent(),/神話變身中/);
     await mythicPhone.waitForFunction(()=>document.querySelector('#gear-paper-canvas').getContext('2d')
       .getImageData(12,12,200,220).data.some((value,i)=>i%4===3&&value>150));
+    if(slot===1){
+      await mythicPhone.locator('#gear-preset-save').tap();
+      assert.match(await mythicPhone.locator('#gear-preset-status').textContent(),/已儲存/);
+      await mythicPhone.locator('[data-gear-preset="pvp"]').tap();
+      await detail.getByText(/萬神霸主 · 6 件/).waitFor();
+      await mythicPhone.locator('[data-gear-preset="pve"]').tap();
+      await detail.getByText(/獵神史詩 · 6 件/).waitFor();
+      assert.equal(await mythicPhone.evaluate(()=>{
+        const saved=JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1'));
+        return saved.equipmentPresets.knight.pve.weapon===saved.equippedItems.weapon.uuid;
+      }),true);
+    }
     await mythicPhone.locator('[data-gear-slot="neck"]').tap();
     await mythicPhone.locator('#gear-unequip').tap();
     assert.equal(await badge.evaluate(element=>element.hidden),true);

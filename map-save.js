@@ -30,7 +30,7 @@ import { releaseVersion } from './map-dev08.js';
 import { canonicalOutlawPoint,canonicalRespawnPoint,cleanDeathReport,insideSanctuary,resolveSanctuaryRespawn,resurrectionSicknessMs,sanctuarySite } from './map-sanctuary.js';
 import { advanceQuestEvent,cleanQuestState,questVillageEvents } from './map-quest-system.js';
 
-export const saveVersion=13;
+export const saveVersion=14;
 const checksummedSaveVersion=8;
 export const accountKey='xuanchao-account-v1';
 export const autosaveMs=30_000;
@@ -109,7 +109,7 @@ function saveRecord(input, slot, now){
     if(uid&&typeof candidate==='object'&&!items.some(item=>item.uid===uid))items.push(lootItem(candidate));
   }
   const savedLoot=normalizeLootSave(legacyLoot??{wallet:uint(source.gold),bag:items,
-    bagCapacity:source.bagCapacity,migrationWarehouse:source.migrationWarehouse?.map?.(lootItem),
+    bagCapacity:source.bagCapacity,equipmentPresets:source.equipmentPresets,migrationWarehouse:source.migrationWarehouse?.map?.(lootItem),
     hardRules:source.hardRules??{alignment:source.alignment,vitality:source.vitality,trainingPity:source.trainingPity,
       achievements:source.achievements},
     unlockedTomes:source.unlockedTomes,equippedTomeSlots:source.equippedTomeSlots,npcProgress:source.npcProgress,unlockedStations:source.unlockedStations,
@@ -173,7 +173,7 @@ function saveRecord(input, slot, now){
     outlawRespawnPoint:canonicalOutlawPoint(source.outlawRespawnPoint??source.respawnPoint,getRegion),
     deathReport:source.currentHP===0?cleanDeathReport(source.deathReport):null,
     soulWeaknessUntil:weaknessUntil>now?Math.min(weaknessUntil,now+resurrectionSicknessMs):0,
-    learnedSkills,hotbarSlots,autoCombatSettings,audioSettings,impactMode,equippedItems,
+    learnedSkills,hotbarSlots,autoCombatSettings,audioSettings,impactMode,equippedItems,equipmentPresets:savedLoot.equipmentPresets,
     unlockedTomes:savedLoot.unlockedTomes,equippedTomeSlots:savedLoot.equippedTomeSlots,npcProgress:savedLoot.npcProgress,
     questState:savedLoot.questState,
     hardRules:savedLoot.hardRules,alignment:savedLoot.hardRules.alignment,vitality:savedLoot.hardRules.vitality,

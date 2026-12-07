@@ -6,9 +6,9 @@ import { manualList } from './map-skill-manuals.js';
 import { booksByTier } from './map-skill-mastery.js';
 
 const tables={
-  normal:{coin:.65,coinFactor:[1,1],piles:1,material:[.04,.08],supplies:0,gear:[0,0],
+  normal:{coin:.65,coinFactor:[1,1],piles:1,material:[.04,.08],supplies:0,gear:[.012,.02],
     books:[.0008,.0015],scroll:[.001,.003],blessed:[0,0],dust:.025,protection:0,mythic:0,fragments:[0,0],quality:[8800,1170,30,0,0,0]},
-  elite:{coin:1,coinFactor:[5,8],piles:1,material:[.18,.25],supplies:0,gear:[0,0],
+  elite:{coin:1,coinFactor:[5,8],piles:1,material:[.18,.25],supplies:0,gear:[.08,.12],
     books:[.004,.008],scroll:[.008,.015],blessed:[0,0],dust:.13,protection:0,mythic:0,fragments:[0,0],quality:[3100,4800,2000,100,0,0]},
   small:{coin:1,coinFactor:[25,40],piles:5,material:[.30,.40],supplies:.18,gear:[.28,.35],
     books:[.03,.05],scroll:[.04,.07],blessed:[.015,.015],dust:.30,protection:.04,mythic:.08,fragments:[1,2],quality:[0,2450,5500,2000,50,0]},

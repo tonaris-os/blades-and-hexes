@@ -121,6 +121,8 @@ export function mountPortraitHud(game,{useSupply,modeChanged,paintSkill,changed}
     const node=id==='route-exit'?element.closest('details'):element;
     return [{node,into:drawer}];
   });
+  const powerIdle=byId('power-idle-open');
+  if(powerIdle)moves.push({node:powerIdle,into:potions});
   moves.push({node:auto,into:potions});
   for(const move of moves){
     move.anchor=document.createComment('HUD position');

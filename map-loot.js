@@ -9,7 +9,7 @@ export { LootTableRegistry };
 import { enchantGlow,repairCost } from './map-equipment-rules.js';
 import { EquipmentGenerator,equipmentBlueprint,eligibleVillageForge,equipmentItems,equipmentBonus,equipStatus,EquipmentRarity,
   forgeTierRequirements,legacyEquipment,normalizeEquipmentStack,normalizeLegacyArmor,validEquipped } from './map-equipment-system.js';
-import { awakenGear,bagWeight,bulkGear,encumbrance,equipGear,equippedIds,exchangeMaterials,inheritGear,itemWeight,marketDraft,monsterIngredient,registerLootWeights,spendItems,grantItem,scatterDrop,strengthen,salvagePowder } from './map-economy.js';
+import { awakenGear,bagWeight,bulkGear,changeEquipmentPreset,cleanEquipmentPresets,encumbrance,equipGear,equippedIds,exchangeMaterials,inheritGear,itemWeight,marketDraft,monsterIngredient,registerLootWeights,spendItems,grantItem,scatterDrop,strengthen,salvagePowder } from './map-economy.js';
 import { potionFamily } from './map-auto-combat.js';
 import { getHeroRole } from './map-hero-roles.js';
 import { rollVariant } from './map-loot-variants.js';
@@ -304,14 +304,14 @@ export function normalizeLootSave(saved, now=Date.now(),levelAt=()=>Infinity) {
     escortReceipts:Array.isArray(saved?.escortReceipts)?saved.escortReceipts.filter(validEscortId).slice(-48):[],npcProgress:cleanNpcProgress(saved?.npcProgress,now),wallet: Number.isSafeInteger(saved?.wallet) && saved.wallet >= 0 ? saved.wallet : 0,
     filters:cleanFilters(saved?.filters),bag:inventory,bagCapacity,warehouse,migrationWarehouse,ground,
     warehouseCapacity:cleanCapacity(saved?.warehouseCapacity,baseWarehouseSlots,maxWarehouseSlots),
-    equipped:validEquipped(equipped,inventory,levelAt),bookmarks:cleanBookmarks(saved?.bookmarks),
+    equipped:validEquipped(equipped,inventory,levelAt),equipmentPresets:cleanEquipmentPresets(saved?.equipmentPresets),bookmarks:cleanBookmarks(saved?.bookmarks),
     training:cleanTraining(saved?.training),resetReceipts:Object.fromEntries(Object.entries(saved?.resetReceipts??{})
       .filter(([role,receipt])=>/^[a-z]+$/.test(role)&&Number.isSafeInteger(receipt)&&receipt>0)),pity:Object.fromEntries(Object.entries(saved?.pity??{})
       .filter(([key,count])=>/^[a-z]+:(field|boss)$/.test(key)&&Number.isInteger(count)&&count>0)
       .map(([key,count])=>[key,Math.min(pityRules[key.split(':')[1]].guaranteed-1,count)])) };
 }
 
-export function createLootStore(storage, { now = Date.now, random = Math.random, storageKey = bagKey, initialWallet = 0, initialBag = [], capacityAt=()=>Infinity, gearLevelAt=()=>1, accountVault=null, onRareDrop=()=>{},researchAt=()=>({}),huntingAt=()=>false,tomeContextAt=()=>({level:1,safe:false}),forgeContextAt=()=>false,questContextAt=()=>null } = {}) {
+export function createLootStore(storage, { now = Date.now, random = Math.random, storageKey = bagKey, initialWallet = 0, initialBag = [], capacityAt=()=>Infinity, gearLevelAt=()=>1, canApplyEquipmentPreset=()=>true, accountVault=null, onRareDrop=()=>{},researchAt=()=>({}),huntingAt=()=>false,tomeContextAt=()=>({level:1,safe:false}),forgeContextAt=()=>false,questContextAt=()=>null } = {}) {
   function fetch() {
     try {
       const raw = storage?.getItem(storageKey);
@@ -453,6 +453,17 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         return {status:'success',reward};
       },(next)=>territory?accountVault.commitQuestVillage(next,territory):storage.setItem(storageKey,JSON.stringify(next)));
     },
+    openQuestPowderCache(key){
+      return changeMarket(draft=>{
+        const box=draft.bag.find(item=>item.id==='quest_powder_cache'&&lootStackKey(item)===key);
+        if(!box)return {status:'missing'};
+        box.quantity--;
+        const quantity=12;
+        grantItem(draft.bag,'enchant_dust',quantity);
+        if(bagWeight(draft.bag)>Math.max(capacityAt(),bagWeight(state.bag))+1e-9)return {status:'weight'};
+        return {status:'success',quantity};
+      });
+    },
     combineQuestWard(){
       return changeMarket(draft=>{
         if(!spendItems(draft.bag,id=>id==='quest_ward_fragment',5))return {status:'materials'};
@@ -535,6 +546,11 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       return commit({...state,bag})?lootItems[stack.id]:null;
     },
     get exchangeMaterials(){return state.bag.reduce((total,stack)=>total+(monsterIngredient(stack.id)?stack.quantity:0),0);},
+    equipmentPresets(role){return structuredClone(state.equipmentPresets[role]??{});},
+    changeEquipmentPreset(role,id,mode){
+      return changeMarket(draft=>mode==='apply'&&!canApplyEquipmentPreset()?{status:'combat'}:
+        changeEquipmentPreset(draft,role,id,mode,gearLevelAt(role)));
+    },
     equip(role,uid,wear=true,slot){return getHeroRole(role)?changeMarket(draft=>equipGear(draft,role,uid,wear,gearLevelAt(role),slot)):{status:'class'};},
     enchant(uid,scroll,protect,expected){return ['standard','blessed','cursed','legacyBlessed'].includes(scroll)?
       changeMarket(draft=>{
@@ -1115,7 +1131,6 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
           const salvage=Boolean(!allowed&&salvageGrade&&equipmentItems[item.id]&&item.uid&&!item.enchant&&!item.favoriteLocked&&
             (rarity===0||rarity===1&&salvageGrade==='uncommon'));
           if(!salvage&&!allowed){remaining.push(item);continue;}
-          if(item.id!==currencyId&&draft.bag.length>=slotCap){full=true;remaining.push(item);continue;}
           const weight=itemWeight(item.id);
           const quantity=salvage?1:isPotion(item.id)?Math.min(Math.floor((room+1e-9)/weight),item.quantity):item.quantity;
           if(!quantity){remaining.push(item);continue;}
@@ -1125,8 +1140,10 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
           if(picked.id===currencyId)draft.wallet=Math.min(maxCoinBalance,draft.wallet+picked.quantity);
           else{
             const stack=draft.bag.find(entry=>lootStackKey(entry)===lootStackKey(picked));
-            if(stack&&!picked.uid&&stack.quantity>maxCoinBalance-picked.quantity){remaining.push(item);continue;}
-            if(stack&&!picked.uid)stack.quantity+=picked.quantity;
+            const merges=stack&&!picked.uid;
+            if(draft.bag.length>=slotCap&&!(salvage&&merges)){full=true;remaining.push(item);continue;}
+            if(merges&&stack.quantity>maxCoinBalance-picked.quantity){remaining.push(item);continue;}
+            if(merges)stack.quantity+=picked.quantity;
             else if(!stack)draft.bag.push(picked);
           }
           collected.push(picked);

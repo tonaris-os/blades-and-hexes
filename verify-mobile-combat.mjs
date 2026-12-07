@@ -70,8 +70,8 @@ assert.deepEqual(autoRotation(hexBar,{...auto,role:'hexer',marked:true}),[0,1]);
 
 {
   const prefs=loadHuntPreferences(storage), uses=[];
-  assert.deepEqual(prefs.potions,{hp:60,mp:25,empty:false,weight:false});
-  const inventory={load:{used:96,limit:100},potionStock:()=>[]};
+  assert.deepEqual(prefs.potions,{hp:60,mp:25,empty:false,weight:true});
+  const inventory={load:{used:82,limit:100},potionStock:()=>[]};
   let reason='';
   const potions=new AutoPotionManager({inventory,preferences:prefs,use:kind=>{uses.push(kind);return true;},
     retreat:why=>{reason=why;}});
@@ -83,7 +83,14 @@ assert.deepEqual(autoRotation(hexBar,{...auto,role:'hexer',marked:true}),[0,1]);
   prefs.setPotion('weight',true);
   assert.equal(potions.safety(false),false);
   assert.equal(potions.safety(true),true);
-  assert.match(reason,/95%/);
+  assert.match(reason,/82%/);
+  inventory.load.used=81.99;
+  assert.equal(potions.safety(true),false);
+  assert.equal(potions.safety(true,{boss:true,hp:15,maxHp:100,nextHit:14}),false);
+  assert.equal(potions.safety(true,{boss:true,hp:15,maxHp:100,nextHit:15}),true);
+  assert.match(reason,/首領戰危急/);
+  assert.equal(potions.safety(true,{boss:true,hp:14,maxHp:100}),true);
+  assert.equal(potions.safety(true,{boss:false,hp:14,maxHp:100,nextHit:20}),false);
   prefs.setPotion('empty',true);
   assert.equal(potions.safety(true),true);
   assert.match(reason,/耗盡/);

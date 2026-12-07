@@ -524,11 +524,16 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     }
   }
 
+  function monsterHitPower({mob,move},time){
+    const {attrs}=mob;
+    const raw=move.elemental?attrs.focus*1.13:move.ranged?attrs.rangedAttack??attrs.attack:attrs.attack;
+    return raw*(1-skills.status(mob,'weaken',time))*move.factor*(move.dot?attrs.dotMultiplier??1:1);
+  }
+
   function resolveMonsterHit(cast,time){
     const {mob,move}=cast;
     const attrs=mob.attrs;
-    const raw=move.elemental?attrs.focus*1.13:move.ranged?attrs.rangedAttack??attrs.attack:attrs.attack;
-    const power=raw*(1-skills.status(mob,'weaken',time))*move.factor*(move.dot?attrs.dotMultiplier??1:1);
+    const power=monsterHitPower(cast,time);
     const blind=move.arena?0:skills.status(mob,'blind',time);
     for(const actor of actors.values()){
       const {point,unit,pet}=actor;
@@ -661,6 +666,30 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   }
 
 
+  function playerHitDamage(cast,time,power){
+    const {mob,move}=cast;
+    const profile=player.profile;
+    const itemGuard=time<player.wardUntil?player.wardReduction:0;
+    const baseGuard=skills.buff('guard',time);
+    const skillGuard=baseGuard&&cast.kind==='melee'?Math.min(.9,baseGuard+profile.guardBonus):baseGuard;
+    const ward=1-Math.max(itemGuard,skillGuard);
+    const magic=move.elemental;
+    const reduction=defenseReduction(magic?profile.magicArmor:profile.armor,mob.level,
+      {fracture:magic?0:skills.afflictions.value('fracture',time),armorBreak:magic?0:mob.attrs.armorBreak});
+    const resistance=(role.resistance??1)*(1-(profile.passives.resist??0))*(1+(skills.selfCondition(time)?.value??0)+skills.afflictions.value('exposed',time));
+    const adjusted=power*(1-reduction);
+    const elemental=magic?1-profile.elementalResistance:1-(profile.physicalMitigation??0);
+    const damage=Math.max(2,Math.round(adjusted*ward*resistance*elemental*(1-(profile.gear?.mitigation??0))));
+    return {damage,itemGuard,skillGuard,adjusted,resistance};
+  }
+
+  function forecastPlayerHit(cast,point,time){
+    if(sandbox?.rules?.invincible||sheltered(point)||!cast.mob.hp||cast.cancelled)return 0;
+    if(!cast.move.arena&&(player.immuneUntil>time||skills.buff('dodge',time)||!lineClear(layout,cast.origin,point)))return 0;
+    if(cast.shelters?.some(at=>distance(at,point)<=cast.move.shelter)||!strikeCovers(cast,point,heroBodyRadius(role)))return 0;
+    return playerHitDamage(cast,time,monsterHitPower(cast,time)).damage;
+  }
+
   function hitPlayer(cast,time,hero,power,critical){
     const {mob}=cast;
     if(sheltered(hero))return;
@@ -685,17 +714,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       hurt(mob,counter,time,'#c8edff',{origin:hero,strikeType:basicStrikeType(role.id),skillId:parry,magic:false});
       return;
     }
-    const itemGuard = time < player.wardUntil ? player.wardReduction : 0;
-    const baseGuard=skills.buff('guard',time);
-    const skillGuard=baseGuard&&cast.kind==='melee'?Math.min(.9,baseGuard+player.profile.guardBonus):baseGuard;
-    const ward = 1 - Math.max(itemGuard,skillGuard);
-    const magic=cast.move.elemental;
-    const reduction=defenseReduction(magic?player.profile.magicArmor:player.profile.armor,mob.level,
-      {fracture:magic?0:skills.afflictions.value('fracture',time),armorBreak:magic?0:mob.attrs.armorBreak});
-    const resistance=(role.resistance??1)*(1-(player.profile.passives.resist??0))*(1+(skills.selfCondition(time)?.value??0)+skills.afflictions.value('exposed',time));
-    const adjusted=power*(1-reduction);
-    const elemental=cast.move.elemental?1-player.profile.elementalResistance:1-(player.profile.physicalMitigation??0);
-    let damage=Math.max(2,Math.round(adjusted*ward*resistance*elemental*(1-(player.profile.gear?.mitigation??0))));
+    const {damage:estimated,itemGuard,skillGuard,adjusted,resistance}=playerHitDamage(cast,time,power);
+    let damage=estimated;
     if(mob.localRival)damage=mitigateMythicPvp(player,player.profile.gear,time,damage);
     keepFighting(time);
     if(skillGuard>itemGuard)skills.guardContact(hero,cast.origin,time,Math.max(2,Math.round(adjusted*(1-itemGuard)*resistance))-damage);
@@ -1153,7 +1173,11 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   }
 
   return {
-    player, targets: population.targets, casts, hazards, impacts, feedback, skills, update,
+    player, targets: population.targets, casts, hazards, impacts, feedback, skills, update,forecastPlayerHit,
+    inCombat(time,point){
+      return time<recoveryAfter||(skills.motion?.lock??0)>time||recentHeroStrike?.ends>time||
+        active.some(mob=>mob.hp&&mob.active&&!mob.ai?.returning&&distance(positionAt(mob,time),point)<8);
+    },
     get ancientActor(){return ancientActor?.visible&&ancientActor.hp?ancientActor:null;},
     get ancientWaiting(){return Boolean(ancientActor?.waiting);},
     inviteLocalRival(hero,time){
