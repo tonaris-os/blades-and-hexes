@@ -7,6 +7,7 @@ import { createCombat } from './map-combat.js';
 import { createLootStore } from './map-loot.js';
 import { getRegion } from './map-world.js';
 import { createLayout } from './map-layout.js';
+import { createMonsterPopulation } from './map-monsters.js';
 import { AutoPotionManager,autoRotation,huntRadius,loadHuntPreferences } from './map-auto-combat.js';
 import { joystickVector } from './map-hero-joystick.js';
 import { clampAim } from './map-ground-target.js';
@@ -90,7 +91,8 @@ assert.deepEqual(autoRotation(hexBar,{...auto,role:'hexer',marked:true}),[0,1]);
 }
 
 {
-  const region=getRegion('zone-01-field-5'),layout=createLayout(region),at={x:259,y:257};
+  const region=getRegion('core-bamboo'),layout=createLayout(region);
+  const at=createMonsterPopulation(region,layout).entry[0];
   const loot=createLootStore(storage,{storageKey:'test-potions',initialBag:[stack('red_potion',2),stack('blue_potion',1)]});
   const combat=createCombat(region,layout,0,null,loot,mage,undefined,null,{random:()=>.10});
   combat.update(0,at);

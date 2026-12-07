@@ -5,7 +5,8 @@ import { allTomes,tomeBonuses,tomeMaxRank } from './map-universal-tomes.js';
 import { EquipmentRarity,equipmentBonus,gearTemplate,mythicPolymorph,tierOf } from './map-equipment-system.js';
 import { maxEnchant,safeEnchant } from './map-equipment-rules.js';
 import { equipmentAppearance } from './map-equipment-appearance.js';
-import { poiseLimit } from './map-combat-mechanics.js';
+import { accuracyFromDexterity,armorBreakFromStrength,attackSpeedFromAgility,criticalDamageFromDexterity,dodgeFromAgility,
+  dotFromIntelligence,poiseLimit,statusDurationReductionFromVitality } from './map-combat-mechanics.js';
 import { ResearchTechRegistry,researchMaxLevel } from './map-research.js';
 import { deathConsequence, vitalityBonus } from './map-dev08.js';
 import { classMoveFactors,hasteBonus,movementFactor } from './map-hero-movement.js';
@@ -236,10 +237,10 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
   const hpClass=role.id==='knight'||role.id==='berserker'?1.3:1;
   const armored=['knight','greatsword','berserker'].includes(role.id);
   const passiveHaste=passives.haste??0;
-  const baseAttackSpeed=agi*.004+(tomes.attackSpeed??0)+(gear.attackSpeed??0)+milestones.attackSpeed;
+  const baseAttackSpeed=attackSpeedFromAgility(agi)+(tomes.attackSpeed??0)+(gear.attackSpeed??0)+milestones.attackSpeed;
   const attackSpeed=baseAttackSpeed+(1+baseAttackSpeed+passiveHaste)*(polymorph?.attackSpeed??0);
   const statusHitBonus=spi*.005+(tomes.statusChance??0)+(gear.statusChance??0)+(research.afflict??0);
-  const vitalityReduction=1-(1-Math.min(.60,Math.floor(vit/10)*.03))*(1-(tomes.debuffReduction??0));
+  const vitalityReduction=1-(1-statusDurationReductionFromVitality(vit))*(1-(tomes.debuffReduction??0));
   const statusResistance=Math.min(.95,spi*.004+(research.ward??0)+milestones.statusResistance);
   const physicalCritical=Math.min(.80,.02+agi*.0025+(passives.critical??0)+(tomes.allCritical??0)+(gear.critical??0)+milestones.physicalCritical);
   const summonRole=role.id==='taoist'||role.id==='hexer';
@@ -263,26 +264,26 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
     spellPower:Math.round((build.attack==='magic'?magicPower:power+(passives.spell??0))*attackFactor),
     thrownPower:Math.round((growth+dex*2.5+(passives.spell??0)+gear.attack+milestones.rangedDamage)*attackFactor),
     dotPower:Math.round(magicPower*attackFactor),
-    dotMultiplier:(1+int*.006)*(1+(tomes.dotDamage??0)+(gear.dotDamage??0))*(1+(research.afflict??0)),
+    dotMultiplier:dotFromIntelligence(int)*(1+(tomes.dotDamage??0)+(gear.dotDamage??0))*(1+(research.afflict??0)),
     armor:(vit*1.2+grown*.30+(passives.armor??0)+(tomes.armor??0)+gear.armor)*defenseFactor,
     magicArmor:(int+grown*.26+(passives.magicArmor??0)+(tomes.magicArmor??0)+gear.magicArmor)*defenseFactor,
     attackSpeed,
     agilityMoveBonus,baseMovementFactor,hasteStages:0,moveSpeed:movementFactor({baseMovementFactor}),
     cooldown:Math.round((role.cooldown??450)/(1+attackSpeed+(passives.haste??0))),
     castHaste:baseCastHaste+(1-baseCastHaste)*(polymorph?.castHaste??0),
-    accuracyBonus:dex*.006+(tomes.accuracy??0),
+    accuracyBonus:accuracyFromDexterity(dex)+(tomes.accuracy??0),
     meleeAccuracyBonus:milestones.meleeAccuracy,physicalMitigation:milestones.physicalMitigation+(gear.physicalMitigation??0),
     manaReduction:milestones.manaReduction,statusMilestoneResistance:milestones.statusResistance,
-    evasion:Math.min(.75,agi*.0035+(passives.evade??0)+(tomes.evasion??0)+milestones.evasion),
-    armorBreak:str*.5+(tomes.armorBreak??0),
+    evasion:Math.min(.75,dodgeFromAgility(agi)+(passives.evade??0)+(tomes.evasion??0)+milestones.evasion),
+    armorBreak:armorBreakFromStrength(str)+(tomes.armorBreak??0),
     guardBonus:armored?Math.min(.12,(str-7)*.004):0,
     parryWindow:role.id==='samurai'?Math.min(340,95+dex*6):0,
     weaponLoadLimit:8+str*15+(research.weight??0)+(research.packWeight??0),
     critical:build.attack==='magic'&&role.id!=='alchemist'?0:physicalCritical,
     throwCritical:physicalCritical,
     magicCritical:Math.min(.8,(tomes.allCritical??0)+(gear.critical??0)+milestones.magicCritical),
-    criticalDamage:1.55+dex*.005+(gear.criticalDamage??0),
-    physicalCriticalDamage:1.55+dex*.005+(tomes.physicalCritDamage??0)+(gear.criticalDamage??0),
+    criticalDamage:criticalDamageFromDexterity(dex)+(gear.criticalDamage??0),
+    physicalCriticalDamage:criticalDamageFromDexterity(dex)+(tomes.physicalCritDamage??0)+(gear.criticalDamage??0),
     auraPower:role.id==='knight'?Math.min(.28,Math.max(0,spi-8)*.014):0,
     fractureBonus:role.id==='greatsword'?Math.min(.18,Math.max(0,str-8)*.006):0,
     ninjutsuPower:role.id==='ninja'?1+Math.min(.68,Math.max(0,int-8)*.023):1,

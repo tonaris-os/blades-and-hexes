@@ -3,7 +3,8 @@ import { baseBagSlots,maxBagSlots,baseWarehouseSlots,maxWarehouseSlots,cleanCapa
 import { MonsterTierConfig,monsterTier,tierConfig } from './map-monster-tiers.js';
 import { currencyId, consumablePool, familyMaterial, isBossManuscript,lootItems, materialRarityWeights, rarityInfo,rareDropStyle } from './map-loot-catalog.js';
 
-import { LootTableRegistry,baseCoinFactors,rollClassBook,rollEquipmentDrops,rollForgingMaterials,rollTomeDrop } from './map-loot-table-registry.js';
+import { LootTableRegistry,baseCoinFactors,classBookDropPool,forgeLootPool,rollClassBook,rollEquipmentDrops,
+  rollForgingMaterials,rollTomeDrop } from './map-loot-table-registry.js';
 export { LootTableRegistry };
 import { enchantGlow,repairCost } from './map-equipment-rules.js';
 import { EquipmentGenerator,equipmentBlueprint,eligibleVillageForge,equipmentItems,equipmentBonus,equipStatus,EquipmentRarity,
@@ -92,6 +93,31 @@ export const supplyRecipes=Object.freeze({
 
 export function lootRank(mob) {
   return tierConfig(mob).loot;
+}
+
+export function monsterLootPreview(mob,regionId,roleId){
+  if(mob.trainingDummy||mob.master||mob.escortBandit||mob.localRival)return [];
+  const tier=lootRank(mob), level=mob.level;
+  const rates=LootTableRegistry.chance(tier,level);
+  const {materials,cores}=forgeLootPool(regionId,tier);
+  const label=id=>lootItems[id]?.name??id;
+  const book=classBookDropPool(tier).find(item=>item.role===roleId);
+  const bookGrade={normal:'初階',elite:'中階',small:'高階',grand:'終極',world:'終極'}[tier];
+  return [
+    [label(currencyId),rates.coin],
+    [label(familyMaterial[mob.family]??'sentinel_shard')+'等生態素材',rates.material],
+    [materials.map(label).join('、'),rates.material],
+    ...cores.map(({id,rate})=>[label(id),rate]),
+    [bookGrade+'職業技能書'+(book?'（如'+label(book.id)+'）':''),rates.books],
+    ['武器／防具強化卷軸',rates.scroll],
+    ['受祝福的武器／防具強化卷軸',rates.blessed],
+    [label('enchant_protection'),rates.protection],
+    [label('enchant_dust'),rates.dust],
+    [tier==='small'?'精良以上裝備':'稀有以上裝備',rates.gear],
+    [tier==='small'?'共用技能書／典籍殘頁':'共用技能書／完整典籍',rates.tome],
+    [label('mythic_shard'),rates.mythic],
+    [tier==='world'?'世界首領功勳寶箱（依貢獻結算）':'',null],
+  ].filter(([name,rate])=>name&&(rate===null||rate>0));
 }
 
 export function lootQuantities(tier, level, worldOrder = 1) {

@@ -2,7 +2,8 @@ import { findPath } from './map-path.js';
 import { MonsterTier,MonsterTierConfig,monsterTier } from './map-monster-tiers.js';
 import { ZoneSpawnRegistry,coreBossTiers,pantheonBossFor } from './map-zone-spawn-registry.js';
 import { worldBossMapId } from './map-world-regions.js';
-import { monsterAttributes, regionMonsterLevel } from './map-monsters.js';
+import { regionMonsterLevel } from './map-monsters.js';
+import { monsterBossAttributes } from './map-monster-stats.js';
 import { smallBossTemplate } from './map-small-boss-templates.js';
 import { worldBossTemplates, rovingBossIds, rovingBossTemplates } from './map-grand-boss-templates.js';
 
@@ -292,9 +293,7 @@ export function placeWorldBoss(region, layout, record, peers = [], rovingId = nu
   const level = modern||tier === 'world' ? type.level :
     Math.min(60, tier === 'grand' ? Math.max(12, mapLevel + 8) : mapLevel + 3 + type.echelon);
   const bodyTier = type.worldOrder > 1 ? 'world' + type.worldOrder : tier;
-  const attrs = monsterAttributes(type.family, level, bodyTier);
-  attrs.hp = Math.round(attrs.hp * type.hp);
-  if(type.armorScale){attrs.magicArmor=Math.round(attrs.armor*(type.magicArmorScale??1));attrs.armor=Math.round(attrs.armor*type.armorScale);}
+  const attrs = monsterBossAttributes(type,level,bodyTier);
   const proximity = [];
   for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
     const candidate = { x: point.x + dx, y: point.y + dy };

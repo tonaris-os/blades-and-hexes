@@ -1,16 +1,19 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {MonsterTier,MonsterTierConfig,monsterTier,avoidsTier,immovableMonster} from './map-monster-tiers.js';
+import {MonsterTier,MonsterTierConfig,monsterTier,avoidsTier,immovableMonster,monsterBodyGrade} from './map-monster-tiers.js';
 import {ZoneSpawnRegistry,coreBossTiers,pantheonWorldBosses} from './map-zone-spawn-registry.js';
 import {worldBossMapId,worldMapId} from './map-world-regions.js';
 import {getRegion,regions} from './map-world.js';
 import {createLayout} from './map-layout.js';
 import {createMonsterPopulation} from './map-monsters.js';
-import {createBossRegistry,placeWorldBoss} from './map-bosses.js';
+import {monsterAttributes,monsterBossAttributes,monsterStatKeys} from './map-monster-stats.js';
+import {coreBossType,createBossRegistry,placeWorldBoss} from './map-bosses.js';
 import {createCombat} from './map-combat.js';
 import {hasPaintedMonster,paintedMonsterPose} from './map-monster-raster.js';
 import {monsterDeathMs,monsterSpriteKeys} from './map-monster-sheets.js';
-import {createLootStore,lootRank} from './map-loot.js';
+import {createLootStore,lootRank,monsterLootPreview} from './map-loot.js';
+import {physicalHitChance} from './map-basic-strike.js';
+import {statusHitChance} from './map-combat-mechanics.js';
 import {LootTableRegistry} from './map-loot-table-registry.js';
 import {createHeroProgression,heroXpAt} from './map-hero-progression.js';
 import {getHeroRole} from './map-hero-roles.js';
@@ -41,6 +44,32 @@ assert.equal(LootTableRegistry.chance(WORLD_BOSS,55).fragments[0],4);
 assert.equal(LootTableRegistry.chance(NORMAL,30).gear+LootTableRegistry.chance(ELITE,30).gear,0);
 assert.ok(LootTableRegistry.chance(MAP_BOSS,30).gear>0);
 
+const [heavy,swift,caster]=['bulwark','skirmisher','occult'].map(archetype=>monsterAttributes('sentinel',30,NORMAL,{archetype}));
+assert.ok(heavy.hp>swift.hp&&heavy.armor>caster.armor&&heavy.poise>swift.poise&&heavy.debuffReduction>swift.debuffReduction);
+assert.ok(swift.evasion>heavy.evasion&&swift.rangedAttack>heavy.rangedAttack&&swift.stride<heavy.stride&&swift.interval<heavy.interval);
+assert.ok(caster.focus>heavy.focus&&caster.magicArmor>heavy.magicArmor&&caster.mpRegen>heavy.mpRegen&&caster.dotMultiplier>heavy.dotMultiplier);
+assert.ok(caster.castRecoverySpeed>heavy.castRecoverySpeed&&caster.statusSpirit>heavy.statusSpirit);
+assert.ok(heavy.attack>caster.attack&&heavy.armorBreak>caster.armorBreak&&swift.criticalDamage>heavy.criticalDamage);
+assert.ok(physicalHitChance({level:30,accuracyBonus:.05},{level:30,attrs:swift})<
+  physicalHitChance({level:30,accuracyBonus:.05},{level:30,attrs:heavy}));
+assert.notEqual(physicalHitChance({level:30,accuracyBonus:.35},{level:30,attrs:swift}),
+  physicalHitChance({level:30,accuracyBonus:.05},{level:30,attrs:swift}));
+assert.ok(statusHitChance(.88,20,heavy.statusSpirit)>statusHitChance(.88,20,caster.statusSpirit));
+for(const [tier,multiple] of [[NORMAL,1],[ELITE,2],[MAP_BOSS,4],[REGION_BOSS,8]]){
+  const attrs=monsterAttributes('sentinel',30,tier);
+  for(const key of monsterStatKeys)assert.equal(attrs[key],heavy[key]*multiple);
+}
+const worldProfiles=pantheonWorldBosses.map((boss,i)=>{
+  const type=coreBossType(worldBossMapId,WORLD_BOSS,i+1);
+  const grade=monsterBodyGrade(WORLD_BOSS,type.worldOrder);
+  const stats=monsterBossAttributes(type,type.level,grade);
+  assert.equal(stats.tierMultiplier,[16,32,64][i]);
+  const rage=monsterBossAttributes(type,type.level,grade,3);
+  assert.ok(rage.str>stats.str&&rage.agi>stats.agi&&rage.hp===stats.hp&&rage.attack>stats.attack);
+  return stats;
+});
+assert.ok(worldProfiles[0].hp<worldProfiles[1].hp&&worldProfiles[1].hp<worldProfiles[2].hp);
+
 let wall=10_000;
 const storage=memory(), registry=createBossRegistry(storage,{now:()=>wall,random:()=>.413,worldRegions:regions});
 for(const [id,ecology] of Object.entries(ZoneSpawnRegistry)){
@@ -48,6 +77,8 @@ for(const [id,ecology] of Object.entries(ZoneSpawnRegistry)){
   const entries=createMonsterPopulation(zone,layout).entry,slots=registry.coreSlots(id);
   assert.deepEqual(new Set(entries.map(mob=>mob.name)),new Set([...ecology.normal,...ecology.elites].map(mob=>mob.name)));
   assert.ok(entries.every(mob=>hasRaster(mob.art??mob.type.art)),id+' monster art');
+  assert.ok(entries.every(mob=>mob.attrs.tierMultiplier===(mob.tier===ELITE?2:1)&&
+    monsterStatKeys.every(stat=>Number.isInteger(mob.attrs[stat])&&mob.attrs[stat]>0)),id+' real mob stats');
   assert.ok(entries.every(unit=>!layout.getCell(unit.x,unit.y).blocked&&!layout.isSafeArea(unit.x,unit.y)));
   assert.deepEqual(slots.map(slot=>slot.tier),coreBossTiers.filter(tier=>ecology[tier]));
   for(const slot of slots){
@@ -113,14 +144,20 @@ function encounter(id){
 {
   const scene=encounter(worldBossMapId), {game,attacker,healer,loot,healerLoot,allyLoot}=scene;
   const boss=game.units.find(unit=>unit.tier===WORLD_BOSS);
+  const opening=boss.attrs;
+  const preview=monsterLootPreview(boss,worldBossMapId,'knight');
+  assert.ok(preview.some(([name,rate])=>name.includes('典籍')&&rate===LootTableRegistry.chance(WORLD_BOSS,boss.level).tome));
+  assert.ok(preview.some(([name,rate])=>name.includes('神話')&&rate===.82));
   scene.go(boss.approach,10);
   game.allyHit(attacker,boss,Math.floor(boss.attrs.hp*.34),20);
   scene.go(boss.approach,186);
   assert.equal(boss.phase,2);
+  assert.ok(boss.attrs.int>opening.int&&boss.attrs.spi>opening.spi);
   game.allyHealed(healer,Math.floor(boss.attrs.hp*.36),190);
   game.allyHit(attacker,boss,Math.floor(boss.attrs.hp*.39),220);
   scene.go(boss.approach,221);
   assert.equal(boss.phase,3);
+  assert.ok(boss.attrs.str>opening.str&&boss.attrs.agi>opening.agi&&boss.attrs.hp===opening.hp);
   game.allyHit(attacker,boss,boss.hp,300);
   const [fallen]=game.fallenMonsters(301);
   assert.equal(fallen.id,boss.id);

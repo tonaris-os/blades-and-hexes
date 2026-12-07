@@ -293,9 +293,15 @@ try{
   }),true);
   assert.ok(await portrait.locator('#combat-target-details').isHidden());
   await gesture(await center('#combat-target-toggle'),null,530);
-  assert.match(await portrait.locator('#combat-target-details').textContent(),/生命.*力.*體.*敏/);
+  assert.match(await portrait.locator('#combat-target-details').textContent(),/怪物偵察[\s\S]*生命/);
   assert.ok(await portrait.locator('#combat-target-details').isVisible());
+  assert.equal(await portrait.locator('#combat-scout-attributes meter').count(),6);
+  assert.ok(await portrait.locator('#combat-scout-drops li').count()>0);
   await gesture(await center('#combat-target-toggle'),null,530);
+  assert.ok(await portrait.locator('#combat-target-details').isHidden());
+  await portrait.locator('#combat-target-toggle').tap();
+  assert.ok(await portrait.locator('#combat-target-details').isVisible());
+  await portrait.locator('#combat-scout-close').tap();
   assert.ok(await portrait.locator('#combat-target-details').isHidden());
 
   const skill=portrait.locator('[data-skill-slot="1"]'), start=await center('[data-skill-slot="1"]');

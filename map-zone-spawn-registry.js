@@ -50,12 +50,20 @@ const ecology={
 };
 const palettes={earth:'#c4b28a',dark:'#a981c9',water:'#80c9e1',fire:'#eb9a6e',wind:'#a1ddaa'};
 const tone={火:palettes.fire,闇:palettes.dark,冥:palettes.dark,亡靈:palettes.dark,潮:palettes.water,冰:palettes.water,風:palettes.wind,毒:palettes.wind};
+const ecologyArchetypes={
+  kappa:'skirmisher',boar:'bulwark',jiangshi:'bulwark',lantern:'occult',frog:'skirmisher',scout:'skirmisher',
+  tengu:'skirmisher','shrine-warden':'occult',banshee:'occult',sailor:'bulwark',kelpie:'skirmisher',
+  salamander:'skirmisher',gargoyle:'bulwark',templar:'bulwark',dullahan:'bulwark','frost-giant':'bulwark',
+  'dart-frog':'skirmisher',jaguar:'skirmisher','skull-priest':'occult',windigo:'skirmisher','inca-colossus':'bulwark',
+  'feather-warden':'sovereign','andean-warden':'bulwark',jackal:'skirmisher',mummy:'occult',scarab:'bulwark',
+  siren:'occult',tentacle:'occult','high-priest':'occult','deep-guardian':'sovereign',
+};
 function localSpecies(entry,map,elite=false){
   const [key,family,name,element,culture]=entry;
   const impactMaterial=['gargoyle','salamander','inca-colossus'].includes(key)?'mineral':undefined;
   const art=key==='boar'?'beast':key==='jiangshi'?'jiangshi-original':key;
   return species(elite?'exp-elite-'+map+'-'+key:'exp-'+map+'-'+key,family,name,element,tone[element]??palettes.earth,culture,
-    {art,impactMaterial,aggro:elite||!['boar','frog','dart-frog','kappa'].includes(key)});
+    {art,archetype:ecologyArchetypes[key],impactMaterial,aggro:elite||!['boar','frog','dart-frog','kappa'].includes(key)});
 }
 
 const mapLeaders={
@@ -81,26 +89,28 @@ const mapLeaders={
   ],
 };
 const regionalLeaders={
-  50:['tide-maw','九尾妖狐・玉藻前','warg',18,'火','east','tamamo'],
-  100:['ghost-admiral','冥界死神男爵・薩麥迪','priest',34,'亡靈','atlantic','samedi'],
-  150:['ash-drake','焚天羽蛇炎龍・魁札爾科亞特爾','drake',48,'火','mexica','quetzal'],
-  195:['cerberus','冥界三頭地獄犬・刻耳柏洛斯','warg',54,'亡靈','greek','cerberus'],
+  50:['tide-maw','九尾妖狐・玉藻前','warg',18,'火','east','tamamo','sovereign'],
+  100:['ghost-admiral','冥界死神男爵・薩麥迪','priest',34,'亡靈','atlantic','samedi','occult'],
+  150:['ash-drake','焚天羽蛇炎龍・魁札爾科亞特爾','drake',48,'火','mexica','quetzal','sovereign'],
+  195:['cerberus','冥界三頭地獄犬・刻耳柏洛斯','warg',54,'亡靈','greek','cerberus','sovereign'],
 };
 const mapLeaderArt=(block,index)=>block==='east'&&index===2?'boss-small-crab':'map-'+block+'-'+index;
 const moveNames={crab:['spike','礁甲刺擊'],warg:['pounce','猛獸橫襲'],general:['hammerfall','碎地重擊'],
   priest:['crownThorns','冥棘穿刺'],drake:['dragonClaw','巨翼橫斬']};
-function expeditionLeader(id,name,family,level,element,culture,art){
+const bossArchetypes={crab:'bulwark',general:'bulwark',warg:'skirmisher',priest:'occult',drake:'sovereign'};
+function expeditionLeader(id,name,family,level,element,culture,art,archetype=bossArchetypes[family]){
   return leader(id,name,family,level,element,culture,moveNames[family],
-    [element==='火'?'flameBreath':'dirge',element==='火'?'祭壇焰息':'古印封咒'],{art});
+    [element==='火'?'flameBreath':'dirge',element==='火'?'祭壇焰息':'古印封咒'],{art,archetype,
+      behavior:id==='tide-maw'?'foxSovereign':undefined});
 }
 
 export const pantheonWorldBosses=Object.freeze([
   {id:'leviathan',name:'深海骸骨冥王・奧西里斯',level:58,element:'亡靈',familyKey:'drake',culture:'egypt',behavior:'abyssDragon',
-    art:'boss-world-leviathan',sheet:'boss-world-leviathan',color:'#80e9ec',size:2.2,weight:1.13},
+    archetype:'sovereign',worldOrder:1,art:'boss-world-leviathan',sheet:'boss-world-leviathan',color:'#80e9ec',size:2.2,weight:1.13},
   {id:'yamata',name:'百鬼妖皇・八岐大蛇',level:58,element:'雷',familyKey:'drake',culture:'east',behavior:'yamata',
-    art:'yamata',sheet:'boss-grand-drake-tempest',color:'#c2acff',size:2.2,weight:1.13},
+    archetype:'sovereign',worldOrder:2,art:'yamata',sheet:'boss-grand-drake-tempest',color:'#c2acff',size:2.2,weight:1.13},
   {id:'huitzilopochtli',name:'太陽神殿毀滅者・維齊洛波奇特利',level:58,element:'火',familyKey:'priest',culture:'mexica',behavior:'solarDestroyer',
-    art:'huitzilopochtli',sheet:'boss-world-astral',color:'#ffc170',size:2.2,weight:1.13},
+    archetype:'sovereign',worldOrder:3,art:'huitzilopochtli',sheet:'boss-world-astral',color:'#ffc170',size:2.2,weight:1.13},
 ]);
 export const pantheonBossFor=generation=>pantheonWorldBosses[(Math.max(1,generation??1)-1)%pantheonWorldBosses.length];
 

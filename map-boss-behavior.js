@@ -1,6 +1,10 @@
 import { monsterArenaRadius } from './map-monster-ai.js';
 
 export const BossBehaviorProfile=Object.freeze({
+  foxSovereign:Object.freeze({
+    thresholds:[.70,.30],
+    enrage:{attackSpeed:1.25,moveSpeed:1.25,cooldown:.70},
+  }),
   flameDragon:Object.freeze({
     thresholds:[.70,.30], primary:['dragonClaw','flameBreath'],
     roar:{move:'flameRoar',interval:25000},

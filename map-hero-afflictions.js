@@ -65,7 +65,7 @@ export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,
   function protectedBy(time){return [...wards].filter(([,until])=>until>time);}
   function wouldCleanse(group,time){return group&&active(time).some(([type])=>includes(group,type));}
 
-  function apply(item,time,damage,{forced=false,sourceSpi,baseHit=.90,source,controlResist=0,controlDuration=0}={}){
+  function apply(item,time,damage,{forced=false,sourceSpi,baseHit=.90,source,controlResist=0,controlDuration=0,dotMultiplier=1}={}){
     const {type}=item, def=conditions[type];
     if(!forced&&protectedBy(time).some(([group])=>includes(group,type)))return 'immune';
     const family=statusFamily(type,def), factor=statusDiminishing(history,family,time);
@@ -76,7 +76,7 @@ export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,
     const combined=1-(1-reduction)*(1-resistance());
     const duration=Math.round(item.duration*(forced?1:factor)*(1-Math.min(.65,combined))*(def.control?1-controlDuration:1));
     const until=time+duration, previous=effects.get(type), running=previous?.until>time;
-    const amount=def.dot?Math.max(1,Math.round(damage*item.factor)):0;
+    const amount=def.dot?Math.max(1,Math.round(damage*item.factor*dotMultiplier)):0;
     const power=item.value??1;
     const next={value:power,damage:amount,weight:item.weight??0};
     if(!preferStatus(running?previous:null,next))return 'kept';

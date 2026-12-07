@@ -4,6 +4,7 @@ import { createEnemyStatusState, createHeroSkills } from './map-hero-skill-comba
 import { heroProfile, heroXpAt, statLayoutVersion } from './map-hero-progression.js';
 import { heroRoles } from './map-hero-roles.js';
 import { heroDirections, heroHeadingOf } from './map-hero-art.js';
+import { monsterAttributes } from './map-monster-stats.js';
 
 const hero={x:2,y:2};
 function harness(role,{safe=()=>false,clear=()=>true,count=3,initialMp,strainByRole,profile,alliesAt,random=()=>.5}={}) {
@@ -98,10 +99,11 @@ assert.ok(!full.engine.supportEffects.some(effect=>effect.type==='heal'||effect.
 const ranks=harness(heroRoles.find(role=>role.id==='mage'));
 const [minorBoss,elite,ordinary]=ranks.monsters;
 minorBoss.rank='boss';elite.rank='elite';
+elite.attrs=monsterAttributes('sentinel',20,'elite');
 ranks.engine.cast(3,hero,100);
 ranks.engine.update(450,hero);
 assert.equal(ranks.engine.status(minorBoss,'root',450),0);
-const eliteRootEnds=450+Math.round(1750*.55*(1-(.12-8*.004)));
+const eliteRootEnds=450+Math.round(1750*(1-elite.attrs.debuffReduction));
 assert.equal(ranks.engine.status(elite,'root',eliteRootEnds-1),1);
 assert.equal(ranks.engine.status(elite,'root',eliteRootEnds),0);
 assert.equal(ranks.engine.status(ordinary,'root',2199),1);

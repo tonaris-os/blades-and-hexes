@@ -8,7 +8,7 @@ import { visibleGridBounds,intersectsViewport,RenderBudget } from './map-render-
 import { isoTilemap,depthOrder,overheadOpacity } from './map-isometric-tilemap.js';
 import { paintCoreProp,corePropSize,paintFieldRune,paintReturnLight,paintCachedCoreProp } from './map-core-art.js';
 import { paintRadar,radarCamera } from './map-region-radar.js';
-import { MonsterTier,MonsterTierConfig,avoidsTier,monsterTier,tierConfig } from './map-monster-tiers.js';
+import { MonsterTier,MonsterTierConfig,avoidsTier,monsterTier } from './map-monster-tiers.js';
 import { mountBountyBoard,mountEncounterHud,mountStrainHud } from './map-monster-ui.js';
 import { regions,getRegion,mainTown } from './map-world.js';
 import { randomScrollLanding } from './map-travel-scrolls.js';
@@ -84,7 +84,7 @@ import { lootItems,rareDropStyle } from './map-loot-catalog.js';
 import { duplicateBookPractice } from './map-skill-mastery.js';
 import { mountRareLootFeedback } from './map-hit-feedback.js';
 import { mountImpactSettings } from './map-impact-settings.js';
-import { createLootStore,lootStackKey } from './map-loot.js';
+import { createLootStore,lootStackKey,monsterLootPreview } from './map-loot.js';
 import { mountEconomyPane } from './map-economy-ui.js';
 import { visibleInterval } from './map-runtime-clock.js';
 import { mountFirstSteps } from './map-first-steps.js';
@@ -157,7 +157,7 @@ let combat = null, combatPanelKey = '';
 const allies = {id:'jiangshi',color:'#e8bf6d'};
 const combatPanel = byId('combat-panel');
 const combatTarget = byId('combat-target');
-const updateTargetBar=mountTargetBar(combatTarget);
+const updateTargetBar=mountTargetBar(combatTarget,{drops:target=>monsterLootPreview(target,region.id,heroRole.id)});
 const combatLog = byId('combat-log');
 const bossStatus = byId('boss-status');
 const grandStatus = byId('grand-status');
@@ -2328,7 +2328,7 @@ function refreshCombatPanel(now) {
   syncSkillBar(loadout,readiness);
   syncQuickPotions(now);
   syncPortraitSupplies(loadout,readiness,now);
-  const key = [heroRole.id, hero.hp, hero.resting, hero.potions, hero.profile.xp, hero.profile.remaining, overloaded, Boolean(manualFoe), target?.id, target?.hp, combat.status, inSafety,locked,staggerLocked,
+  const key = [heroRole.id, hero.hp, hero.resting, hero.potions, hero.profile.xp, hero.profile.remaining, overloaded, Boolean(manualFoe), target?.id, target?.hp, target?.phase, combat.status, inSafety,locked,staggerLocked,
     combat.skills.mp,combat.skills.summons.length,...playerStates,...boons,...labels,...loadout.map(item=>item?.id),
     ...readiness.flatMap(item=>item?[item.seconds,item.disabled,item.rank,item.auto]:[]),
     ...slots.flatMap(slot => [slot.trail?.label, slot.seconds, slot.engaged]),
@@ -2352,13 +2352,7 @@ function refreshCombatPanel(now) {
   }
   syncPlayerHud(heroRole,hero.profile,hero.hp,combat.skills.mp,
     [playerStates[0],hero.resting?'坐下休息':'',boons.at(-1)??(['taoist','hexer'].includes(heroRole.id)?(heroRole.id==='taoist'?'殭屍 ':'小鬼 ')+combat.skills.summons.length+' / '+combat.skills.summonCapacity:'')].filter(Boolean).join(' · '));
-  if (target&&updateTargetBar) {
-    const { str, con, dex, int, wis, cha } = target.attrs;
-    const rank=tierConfig(target).label;
-    updateTargetBar(target,rank+'　生命 ' + target.hp + ' / ' + target.attrs.hp +
-      '　力 ' + str + '　體 ' + con + '　敏 ' + dex + '　智 ' + int + '　感 ' + wis + '　魂 ' + cha +
-      '　經驗 '+heroExpReward(target,hero.level)+(labels.length?'　'+labels.join('／'):''));
-  }else updateTargetBar?.(null);
+  updateTargetBar?.(target,target?['經驗 '+heroExpReward(target,hero.level),...labels].join(' · '):'');
   combatLog.textContent = !hero.hp || hero.resting ? combat.status : inSafety ? '安全區・石堤村' : combat.status;
   attackButton.title=heroRole.attack+'（普攻）';
   attackButton.disabled=overloaded||!hero.hp||inSafety;

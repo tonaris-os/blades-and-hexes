@@ -219,8 +219,14 @@
             <span id="combat-target-name"></span>
             <progress id="combat-target-hp" max="1" value="0" aria-label="鎖定目標生命"></progress>
           </button>
-          <span class="sr-only" id="combat-target-hint">長按查看目標數值</span>
-          <div id="combat-target-details" hidden><p id="combat-target-stats"></p></div>
+          <span class="sr-only" id="combat-target-hint">點按或長按查看怪物偵察</span>
+          <aside id="combat-target-details" aria-labelledby="combat-scout-title" hidden>
+            <header><h3 id="combat-scout-title">怪物偵察</h3><button type="button" id="combat-scout-close" aria-label="關閉怪物偵察">×</button></header>
+            <p id="combat-target-stats"></p>
+            <div id="combat-scout-attributes" aria-label="六項基礎素質"></div>
+            <h4>弱點與打法</h4><p id="combat-scout-weakness"></p>
+            <h4>預期掉落 <small>基礎機率</small></h4><ul id="combat-scout-drops"></ul>
+          </aside>
         </div>
         <div class="combat-actions">
           <div class="portrait-only" id="combat-deck-controls">

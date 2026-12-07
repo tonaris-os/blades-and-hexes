@@ -11,13 +11,17 @@ export const MonsterTierConfig=Object.freeze({
   [WORLD_BOSS]:{label:'世界首領',size:2.2,respawnMs:120*minute,loot:'world',color:'#af6eff',aura:'#a95cf6',quota:1,bountyGold:1200,bountyXp:4200},
 });
 const legacy={normal:NORMAL,elite:ELITE,small:MAP_BOSS,grand:REGION_BOSS,world:WORLD_BOSS,boss:MAP_BOSS};
+export const monsterBodyMultipliers=Object.freeze({normal:1,elite:2,small:4,grand:8,world:16,world2:32,world3:64});
+export function monsterBodyGrade(tier,worldOrder=1){
+  return tier===WORLD_BOSS&&worldOrder>1?'world'+worldOrder:MonsterTierConfig[tier]?.loot??(tier==='boss'?'small':tier);
+}
 export function monsterTier(mob){
   return Object.hasOwn(MonsterTierConfig,mob?.tier)?mob.tier:legacy[mob?.bossTier??mob?.rank]??NORMAL;
 }
 export const tierConfig=mob=>MonsterTierConfig[monsterTier(mob)];
 export const avoidsTier=(mob,enabled)=>enabled&&[REGION_BOSS,WORLD_BOSS].includes(monsterTier(mob));
 export const immovableMonster=mob=>[MAP_BOSS,REGION_BOSS,WORLD_BOSS].includes(monsterTier(mob));
-export const regionBossPoise=mob=>Math.round(90+mob.level*4);
+export const regionBossPoise=mob=>mob.attrs?.poise??Math.round(90+mob.level*4);
 export const poiseBreakMs=3000;
 export const poiseBreakDamage=1.35;
 

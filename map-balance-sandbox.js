@@ -10,6 +10,7 @@ import { coreBossType } from './map-bosses.js';
 import { MonsterTier } from './map-monster-tiers.js';
 import { worldBossMapId } from './map-world-regions.js';
 import { monsterAttributes } from './map-monsters.js';
+import { monsterBossAttributes } from './map-monster-stats.js';
 import { findPath } from './map-path.js';
 import { AutoPotionManager,combatAutoSlots } from './map-auto-combat.js';
 import { lootItems } from './map-loot-catalog.js';
@@ -158,16 +159,15 @@ export function makeTestTargets(kind,layout,point,direction,level,{benchmark=fal
     const family=dragon?'drake':pack?'beast':'sentinel';
     const difficulty=dragon?'world':armored?'small':'normal';
     const actualLevel=dragon?(benchmark?benchmarkBaseline.targetLevel:dragonType.level):level;
-    const attrs=monsterAttributes(family,actualLevel,difficulty);
+    const attrs=dragon?monsterBossAttributes(dragonType,actualLevel,difficulty):monsterAttributes(family,actualLevel,difficulty);
     if(!pack&&!dragon){
       attrs.hp=100000000;
       attrs.armor=armored?220:0;
       attrs.magicArmor=armored?190:0;
-      attrs.dex=0;attrs.wis=0;
+      attrs.evasion=0;attrs.statusSpirit=0;attrs.debuffReduction=0;
     }
     if(dragon){
-      attrs.hp=benchmark?benchmarkBaseline.targetHp:Math.round(attrs.hp*dragonType.hp);
-      attrs.magicArmor=attrs.armor;
+      if(benchmark)attrs.hp=benchmarkBaseline.targetHp;
     }
     return {...at,id:'balance-'+kind+'-'+index,rank:dragon||armored?'boss':'normal',level:actualLevel,attrs,family,
       trainingDummy:!pack&&!dragon,group:pack?'training-pack':null,

@@ -21,6 +21,16 @@ const bookPools={
   normal:[...booksByTier.basic,...booksByTier.starter],elite:booksByTier.intermediate,
   small:booksByTier.advanced,grand:booksByTier.signature,world:booksByTier.signature,
 };
+const coreChance={small:.50,grand:.65,world:1};
+export function forgeLootPool(regionId,tier){
+  const map=worldNumber(regionId);
+  if(map==null)return {materials:[],cores:[]};
+  const block=worldBlocks[Math.floor((map-1)/50)];
+  return {materials:block.id==='east'?[...block.resources,'basic_ore']:block.resources,
+    cores:Object.entries(forgeCores).filter(([,core])=>core.map===map&&core.tier===tier)
+      .map(([id])=>({id,rate:coreChance[tier]}))};
+}
+export const classBookDropPool=tier=>bookPools[tier]??bookPools.normal;
 
 export const baseCoinFactors=[1.2,2.5];
 export const lootTiers=Object.keys(tables);
@@ -45,20 +55,18 @@ const amount=(min,max,roll)=>min+Math.min(max-min,Math.floor(roll*(max-min+1)));
 const stack=(id,quantity=1)=>({id,quantity,level:1,rarity:'common'});
 
 export function rollForgingMaterials(regionId,tier,level,random,luck=1){
-  const map=worldNumber(regionId);
-  if(map==null)return [];
   tier=MonsterTierConfig[tier]?.loot??tier;
-  const block=worldBlocks[Math.floor((map-1)/50)];
+  const {materials,cores}=forgeLootPool(regionId,tier);
+  if(!materials.length)return [];
   const chance=LootTableRegistry.chance(tier,level).material;
   const drops=[];
   if(random()<Math.min(1,chance*luck)){
-    const pool=block.id==='east'?[...block.resources,'basic_ore']:block.resources;
-    const id=pick(pool,random());
+    const id=pick(materials,random());
     const quantity={normal:1,elite:2,small:3,grand:4,world:5}[tier]??1;
     drops.push(stack(id,quantity+Math.floor((level-1)/20)));
   }
-  for(const [id,core] of Object.entries(forgeCores)){
-    if(core.map===map&&core.tier===tier&&random()<Math.min(1,{small:.50,grand:.65,world:1}[tier]*luck))
+  for(const {id,rate} of cores){
+    if(random()<Math.min(1,rate*luck))
       drops.push({...stack(id),rarity:tier==='world'?'legendary':'epic'});
   }
   return drops;
@@ -67,7 +75,7 @@ export function rollForgingMaterials(regionId,tier,level,random,luck=1){
 export function rollClassBook(tier,level,random,luck=1){
   tier=MonsterTierConfig[tier]?.loot??tier;
   if(random()>=Math.min(1,LootTableRegistry.chance(tier,level).books*luck))return null;
-  const book=pick(bookPools[tier]??bookPools.normal,random());
+  const book=pick(classBookDropPool(tier),random());
   return {...stack(book.id),rarity:book.rarity};
 }
 

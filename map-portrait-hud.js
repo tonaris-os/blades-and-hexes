@@ -1,3 +1,6 @@
+import { monsterTier,tierConfig,MonsterTier } from './map-monster-tiers.js';
+import { isUnholyMonster,monsterArchetypes,monsterFrostWeakness,monsterStatKeys } from './map-monster-stats.js';
+
 export const portraitMedia='(max-width: 767px) and (orientation: portrait)';
 export const portraitBattleZoom=1.3;
 export const portraitBattleText=.8/portraitBattleZoom;
@@ -8,46 +11,96 @@ export function deckGesture(dx,dy){
   return null;
 }
 
-export function mountTargetBar(root){
+const scoutStatNames={str:'力量',vit:'體質',agi:'敏捷',dex:'靈巧',int:'智力',spi:'精神'};
+const scoutNumber=new Intl.NumberFormat('zh-TW');
+const scoutPercent=new Intl.NumberFormat('zh-TW',{style:'percent',maximumFractionDigits:2});
+export function mountTargetBar(root,{drops=()=>[]}={}){
   const button=root.querySelector('#combat-target-toggle');
   if(!button)return null;
   const hp=root.querySelector('#combat-target-hp'), name=root.querySelector('#combat-target-name');
   const details=root.querySelector('#combat-target-details'), stats=root.querySelector('#combat-target-stats');
-  const game=root.closest('.game'), compact=()=>game.hasAttribute('data-portrait');
-  let current,hold;
+  const weakness=root.querySelector('#combat-scout-weakness'), list=root.querySelector('#combat-scout-drops');
+  const attributes=root.querySelector('#combat-scout-attributes');
+  const rows=monsterStatKeys.map(key=>{
+    const row=document.createElement('label'), value=document.createElement('b'), bar=document.createElement('meter');
+    const name=scoutStatNames[key]+' '+key.toUpperCase();
+    row.append(name,value,bar);bar.setAttribute('aria-label',name);attributes.append(row);
+    return {key,value,bar};
+  });
+  let current,hold,blockedClick,paintedAttrs,lootFor,meta;
+  function paint(){
+    if(!current||details.hidden)return;
+    const {attrs}=current, archetype=monsterArchetypes[attrs.archetype];
+    stats.textContent=[tierConfig(current).label,archetype?.label,
+      '生命 '+scoutNumber.format(current.hp)+' / '+scoutNumber.format(attrs.hp),
+      current.phase>1?'階段 '+current.phase:'',meta].filter(Boolean).join(' · ');
+    if(paintedAttrs!==attrs){
+      paintedAttrs=attrs;
+      const ceiling=Math.max(1,...rows.map(({key})=>attrs[key]??0));
+      for(const {key,value,bar} of rows){
+        const stat=attrs[key]??0;
+        value.textContent=scoutNumber.format(stat);bar.max=ceiling;bar.value=stat;
+      }
+      const frost=monsterFrostWeakness(current);
+      weakness.textContent=[archetype?.weakness,
+        frost>1?'冰系傷害 +'+scoutPercent.format(frost-1)+'。':'',
+        isUnholyMonster(current)?'適用驅魔增傷。':'',
+        [MonsterTier.MAP_BOSS,MonsterTier.REGION_BOSS,MonsterTier.WORLD_BOSS].includes(monsterTier(current))?
+          '藍條可用暈眩或石化打斷，紫條須用沉默。':''].filter(Boolean).join(' ')||'未發現明顯屬性弱點。';
+    }
+    if(lootFor!==current){
+      lootFor=current;
+      const entries=drops(current);
+      list.replaceChildren(...(entries.length?entries:[['此目標無一般戰利品']]).map(([name,rate])=>{
+        const item=document.createElement('li');
+        item.append(name);
+        if(rate!=null){
+          const odds=document.createElement('span');odds.textContent=scoutPercent.format(rate);item.append(odds);
+        }
+        return item;
+      }));
+      details.scrollTop=0;
+    }
+  }
   function show(open){
     details.hidden=!open;
     button.setAttribute('aria-expanded',String(open));
+    if(open)paint();
   }
   function cancel(){
     clearTimeout(hold?.timer);
     hold=null;
   }
   button.addEventListener('pointerdown',event=>{
-    if(event.button!==0||root.hidden||!compact())return;
+    if(event.button!==0||root.hidden)return;
     cancel();
+    blockedClick=false;
     const start={id:event.pointerId,x:event.clientX,y:event.clientY};
     button.setPointerCapture(event.pointerId);
-    hold={...start,timer:setTimeout(()=>show(details.hidden),440)};
+    hold={...start,timer:setTimeout(()=>{blockedClick=true;show(details.hidden);},440)};
   });
   button.addEventListener('pointermove',event=>{
-    if(hold?.id===event.pointerId&&Math.hypot(event.clientX-hold.x,event.clientY-hold.y)>10)cancel();
+    if(hold?.id===event.pointerId&&Math.hypot(event.clientX-hold.x,event.clientY-hold.y)>10){blockedClick=true;cancel();}
   });
   for(const type of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(type,cancel);
   button.addEventListener('contextmenu',event=>event.preventDefault());
-  button.addEventListener('click',event=>{if(compact()&&event.detail===0)show(details.hidden);});
-  document.addEventListener('pointerdown',event=>{if(compact()&&!root.contains(event.target))show(false);});
-  addEventListener('keydown',event=>{if(compact()&&event.key==='Escape')show(false);});
+  button.addEventListener('click',event=>{
+    const suppress=blockedClick&&event.detail!==0;
+    blockedClick=false;
+    if(!suppress)show(details.hidden);
+  });
+  root.querySelector('#combat-scout-close').addEventListener('click',()=>{show(false);button.focus();});
+  document.addEventListener('pointerdown',event=>{if(!root.contains(event.target)&&!details.hidden)show(false);});
+  addEventListener('keydown',event=>{if(event.key==='Escape'&&!details.hidden){show(false);button.focus();}});
   addEventListener('blur',cancel);
   return (target,detail)=>{
-    const portrait=compact();
-    if(target!==current||button.disabled===portrait){current=target;cancel();show(!portrait);}
-    button.disabled=!portrait;
+    if(target!==current){current=target;paintedAttrs=null;lootFor=null;cancel();show(false);}
     root.hidden=!target;
     if(!target)return;
+    meta=detail;
     name.textContent='Lv.'+target.level+' '+target.name+' ｜ '+target.element+'屬性';
     hp.value=target.hp/target.attrs.hp;
-    stats.textContent=detail;
+    paint();
   };
 }
 

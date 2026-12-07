@@ -1,8 +1,9 @@
 import { coreZoneIds,mainTownId } from './map-core-zones.js';
 import { eliteSpeciesIds,ZoneSpawnRegistry,pantheonWorldBosses } from './map-zone-spawn-registry.js';
 import { coreBossType } from './map-bosses.js';
-import { MonsterTier,MonsterTierConfig,regionBossPoise } from './map-monster-tiers.js';
+import { MonsterTier,monsterBodyGrade } from './map-monster-tiers.js';
 import { monsterAttributes } from './map-monsters.js';
+import { monsterBossAttributes } from './map-monster-stats.js';
 import { ZoneFlag } from './map-isometric-tilemap.js';
 import { worldNumber } from './map-world-regions.js';
 import { linkedCarriageStations,stationId } from './map-carriage-stations.js';
@@ -19,21 +20,18 @@ export function zoneCombatPower(region){
   if(recommendedPowers.has(region))return recommendedPowers.get(region);
   const round=value=>Math.ceil(value/50)*50;
   const ecology=ZoneSpawnRegistry[region.id], level=region.core.levels[1];
-  const threat=({hp,attack,focus,armor})=>hp*.4+(attack+focus)*3.5+armor*4;
-  const normal=Math.max(...ecology.normal.map(species=>threat(monsterAttributes(species.family,level,'normal'))));
-  const elite=Math.max(...ecology.elites.map(species=>threat(monsterAttributes(species.family,species.level,'elite'))));
+  const threat=({hp,attack,focus,armor,magicArmor,evasion})=>hp*.4+(attack+focus)*3.5+(armor+magicArmor)*2+evasion*100;
+  const normal=Math.max(...ecology.normal.map(species=>threat(monsterAttributes(species.family,level,'normal',species))));
+  const elite=Math.max(...ecology.elites.map(species=>threat(monsterAttributes(species.family,species.level,'elite',species))));
   const field=round(850+level*68+normal+elite*.65);
   const bosses={};
   for(const tier of [MonsterTier.MAP_BOSS,MonsterTier.REGION_BOSS,MonsterTier.WORLD_BOSS]){
     if(!ecology[tier])continue;
-    const grade=MonsterTierConfig[tier].loot;
     const variants=tier===MonsterTier.WORLD_BOSS?pantheonWorldBosses.length:1;
     const ratings=Array.from({length:variants},(_,index)=>{
       const boss=coreBossType(region.id,tier,index+1);
-      const stats=monsterAttributes(boss.family,boss.level,boss.worldOrder>1?'world'+boss.worldOrder:grade);
-      stats.hp*=boss.hp;
-      stats.armor*=boss.armorScale??1;
-      return threat(stats)+regionBossPoise(boss)*2.5;
+      const stats=monsterBossAttributes(boss,boss.level,monsterBodyGrade(tier,boss.worldOrder));
+      return threat(stats)+stats.poise*2.5;
     });
     bosses[tier]=round(field+Math.max(...ratings)*(tier===MonsterTier.WORLD_BOSS?1.65:1.25));
   }

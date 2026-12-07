@@ -1,4 +1,4 @@
-import { monsterBodyMultipliers } from './map-monsters.js';
+import { dodgeFromAgility } from './map-combat-mechanics.js';
 import { basicStrikeType } from './map-strike-effects.js';
 
 export function buildBasicStrike(role,profile,origin,target,time,haste=0,side=0){
@@ -11,16 +11,11 @@ export function buildBasicStrike(role,profile,origin,target,time,haste=0,side=0)
     color:role.color,strikeType:basicStrikeType(role.id),basic:true,side};
 }
 
-export function monsterStat(mob,key){
-  const tier=mob.bodyTier??mob.bossTier??(mob.rank==='boss'?'small':mob.rank);
-  return (mob.attrs?.[key]??0)/(monsterBodyMultipliers[tier]??1);
-}
-
 export function physicalHitChance(profile,target,melee=false){
   const boss=target.rank==='boss'||['small','grand','world','world2','world3'].includes(target.bodyTier);
   const rankPenalty=boss?.065:target.rank==='elite'?.035:0;
   const higherLevel=Math.max(0,(target.level??1)-(profile.level??1)-2);
-  const evasion=target.profile?.evasion??target.evasion??monsterStat(target,'dex')*.0035;
+  const evasion=target.profile?.evasion??target.evasion??target.attrs?.evasion??dodgeFromAgility(target.attrs?.agi??0);
   const accuracy=(profile.accuracyBonus??.06)+(melee?(profile.meleeAccuracyBonus??0):0);
   return Math.min(1,Math.max(.05,.93+accuracy-Math.min(.75,evasion)-rankPenalty-higherLevel*.009));
 }

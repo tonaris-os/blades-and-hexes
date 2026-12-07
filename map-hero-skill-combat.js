@@ -4,7 +4,8 @@ import { clampAim,groundTargetable } from './map-ground-target.js';
 import { skillsFor } from './map-hero-skills.js';
 import { scaleCast } from './map-skill-mastery.js';
 import { skillStrikeType } from './map-strike-effects.js';
-import { attackCritical, attackCritMultiplier, monsterStat, physicalHitChance } from './map-basic-strike.js';
+import { attackCritical, attackCritMultiplier, physicalHitChance } from './map-basic-strike.js';
+import { isUnholyMonster,monsterFrostWeakness } from './map-monster-stats.js';
 import { conditions, skillBacklash, skillConditions, skillLuckyCondition } from './map-skill-conditions.js';
 import { counterFor, createAfflictions } from './map-hero-afflictions.js';
 import { castMotionOf } from './map-hero-cast-motion.js';
@@ -22,7 +23,6 @@ const aim = (a,b) => {
   return length>.0001 ? {x:(b.x-a.x)/length,y:(b.y-a.y)/length} : {x:1,y:0};
 };
 const move = (a,d,r) => ({x:a.x+d.x*r,y:a.y+d.y*r});
-const isUnholy = mob => /闇|暗|幽|亡靈/.test(mob.element ?? '') || mob.family==='wisp' || /亡靈|殭屍|骷髏/.test(mob.name ?? '');
 const defaultHitInterval = 112;
 const flying=new Set(['seals','pierce','dragons','waves','shuriken','boomerang','hammerReturn','rush','frostBolt','rapidShot','forgeBurst']);
 
@@ -188,9 +188,9 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       const value=Math.min(1,item.value*(1+(type==='weaken'?boost:0))+(type==='fracture'?boost:0))*(type==='blind'&&mob.rank==='boss'?.4:1);
       const affinity=spiritualAffinity(role,player.profile);
       const potency=(player.profile?.statusHitBonus??.032)+affinity*.16;
-      const resist=family||def.dot?(mob.rank==='boss'?.22:mob.rank==='elite'?.12:0):0;
-      const duration=Math.round(item.duration*cycle.scale*(control&&mob.rank==='elite'?.55:1)*
-        (1-Math.max(0,resist-potency))*(type==='taunt'?1:1+(profile?.tomes?.statusDuration??0)));
+      const resist=mob.profile?.vitalityReduction??mob.attrs?.debuffReduction??0;
+      const duration=type==='taunt'?item.duration:Math.round(item.duration*cycle.scale*
+        (1-resist)*(1+(profile?.tomes?.statusDuration??0)));
       const until=time+duration;
       const existing=entries.get(type);
       const skillPower=profile?.spellPower??role.power+player.level*1.1;
@@ -209,7 +209,8 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
         if(!accumulateStatus(pressure,type,rank,time,gain)){building=true;continue;}
       }
       const chance=type==='taunt'||!profile?.attackType?1:
-        statusHitChance(.88+(profile.tomes?.statusChance??0)+(profile.gear?.statusChance??0),profile.attributes?.spi??0,mob.profile?.attributes?.spi??monsterStat(mob,'wis'));
+        statusHitChance(.88+(profile.tomes?.statusChance??0)+(profile.gear?.statusChance??0),profile.attributes?.spi??0,
+          mob.profile?.attributes?.spi??mob.attrs?.statusSpirit??mob.attrs?.spi??0);
       if(chance<1&&random()>=chance){resisted=true;continue;}
       const tied=active&&existing.value===value&&existing.damage===damage&&existing.weight===weight;
       entries.set(type,{...next,duration,until:tied?Math.max(existing.until,until):until,
@@ -440,8 +441,8 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     for(const mob of found) {
       if(skill.power) {
         const marked=skill.markedBonus && (status(mob,'poison',time)||status(mob,'exposed',time)||status(mob,'fracture',time));
-        const holyAmplified=Boolean(skill.holy&&isUnholy(mob));
-        const frost=['blizzard','frostBolt','frostRing'].includes(skill.style)?mob.frostWeakness??1:1;
+        const holyAmplified=Boolean(skill.holy&&isUnholyMonster(mob));
+        const frost=['blizzard','frostBolt','frostRing'].includes(skill.style)?monsterFrostWeakness(mob):1;
         const bonus=(marked?skill.markedBonus:1)*(holyAmplified?skill.holy:1)*frost;
         const power=(skill.throwable?profile?.thrownPower:profile?.spellPower)??role.power+player.level*1.38;
         const shell=magic?.41:.55;

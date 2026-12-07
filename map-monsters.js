@@ -1,12 +1,14 @@
 import { zoneRandom } from './map-core-zones.js';
 import { ZoneSpawnRegistry } from './map-zone-spawn-registry.js';
 import { MonsterTier } from './map-monster-tiers.js';
+import { monsterAttributes } from './map-monster-stats.js';
+export { monsterAttributes } from './map-monster-stats.js';
 export const monsterFamilies = {
-  wisp: { label: '靈體', scale: .76, speed: 300, bases: [5, 7, 12, 15, 13, 7], skill: 'pool' },
-  beast: { label: '走獸', scale: .92, speed: 210, bases: [12, 10, 16, 4, 11, 12], skill: 'pounce' },
-  crawler: { label: '甲蟲', scale: .94, speed: 268, bases: [10, 15, 10, 9, 10, 12], skill: 'spike' },
-  sentinel: { label: '重甲', scale: 1.12, speed: 405, bases: [16, 20, 5, 7, 8, 14], skill: 'quake' },
-  drake: { label: '龍獸', scale: 1.48, speed: 375, bases: [19, 21, 9, 17, 14, 16], skill: 'breath' },
+  wisp: { label: '靈體', scale: .76, skill: 'pool' },
+  beast: { label: '走獸', scale: .92, skill: 'pounce' },
+  crawler: { label: '甲蟲', scale: .94, skill: 'spike' },
+  sentinel: { label: '重甲', scale: 1.12, skill: 'quake' },
+  drake: { label: '龍獸', scale: 1.48, skill: 'breath' },
 };
 
 const biomes = {
@@ -42,32 +44,6 @@ export function regionMonsterLevel(region) {
   if(region.rift)return clampLevel(1+Math.floor((region.rift.floor-1)/8));
   const stage = region.kind === 'dungeon' ? 3 + region.floor * 2 : Math.abs(region.grid?.x ?? 0) + Math.abs(region.grid?.y ?? 0);
   return clampLevel(1 + (region.district - 1) * 4 + stage);
-}
-
-export const monsterBodyMultipliers = { normal: 1, elite: 2, small: 4, grand: 8, world: 16, world2: 32, world3: 64 };
-const combatScaling = {
-  normal: [1, 1, 1, 1, 10],
-  elite: [1.55, 1.18, 1.14, 1.17, 10],
-  small: [3.75, 1.66, 1.36, 1.49, 12],
-  grand: [6.15, 1.96, 1.66, 1.8, 14],
-  world: [9.7, 2.35, 2.13, 2.18, 16],
-  world2: [11.9, 2.62, 2.35, 2.50, 17],
-  world3: [14.1, 2.94, 2.65, 2.63, 18],
-};
-
-export function monsterAttributes(family, level, rank) {
-  const tier = rank === 'boss' ? 'small' : rank;
-  const body = monsterBodyMultipliers[tier] ?? monsterBodyMultipliers.normal;
-  const [bulk, offense, plating, casting, leash] = combatScaling[tier] ?? combatScaling.normal;
-  const [str, con, dex, int, wis, cha] = monsterFamilies[family].bases.map((value, index) =>
-    Math.round(value + level * [.8, 1.05, .49, .74, .43, .25][index]));
-  return { str: str * body, con: con * body, dex: dex * body, int: int * body, wis: wis * body, cha: cha * body,
-    hp: Math.round((23 + con * 3.2) * bulk), attack: Math.round((5 + str * .8) * offense),
-    armor: Math.round(con * .29 * plating), focus: Math.round((5 + int * .95) * casting),
-    alert: 3.2 + Math.min(2.1, wis * .043), rally: 3 + cha * .032,
-    stride: Math.max(145, monsterFamilies[family].speed - dex * 1.6),
-    interval: Math.max(720, 1880 - dex * 17), leash,
-  };
 }
 
 function buildMob(region, point, family, id, group = null, rank = 'normal', adjustment = 0) {
@@ -131,12 +107,12 @@ function corePopulation(region,layout){
         const {family,name,element,color,aggro,impactMaterial,culture,origin,art}=species;
         const spread=Math.min(maximum,60)-minimum;
         const level=elite?species.level:Math.min(maximum,minimum+Math.floor(x/(width-1)*spread*.91)+Number(member===2));
-        const rank=elite?'elite':'normal',attrs=monsterAttributes(family,level,rank);
-        if(core.dress==='lava')attrs.armor=Math.ceil(attrs.armor*1.65+6);
+        const rank=elite?'elite':'normal',attrs=monsterAttributes(family,level,rank,
+          {archetype:species.archetype,armorScale:core.dress==='lava'&&species.archetype==='bulwark'?1.35:1});
         if(core.dress==='bamboo')attrs.alert=Math.min(attrs.alert,3.4);
         const id=elite?species.id:species.id+'-'+group+'-'+member;
         mobs.push({x,y,id,name,level,rank,tier:elite?MonsterTier.ELITE:MonsterTier.NORMAL,family,element,aggro,attrs,impactMaterial,culture,origin,art,
-          group,color,frostWeakness:core.dress==='lava'?1.27:1,hue:core.dress==='lava'?-23:core.dress==='crypt'?42:core.dress==='bamboo'?24:53,
+          group,color,frostWeakness:core.dress==='lava'?1.27:undefined,hue:core.dress==='lava'?-23:core.dress==='crypt'?42:core.dress==='bamboo'?24:53,
           ecologyElite:elite?id:null,
           type:elite?{moves:[{base:species.move,name:species.attack,bar:'physical'}]}:null});
         if(member===0&&(elite||index%5===0))targets.push({x,y,label:elite?name+' · 精英':name+'棲地'});

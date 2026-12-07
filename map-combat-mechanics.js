@@ -55,6 +55,14 @@ export function statusHitChance(base,sourceSpi,targetSpi){
   return Math.max(0,Math.min(1,base+sourceSpi*.005-targetSpi*.004));
 }
 
+export const attackSpeedFromAgility=agi=>agi*.004;
+export const dodgeFromAgility=agi=>agi*.0035;
+export const accuracyFromDexterity=dex=>dex*.006;
+export const criticalDamageFromDexterity=dex=>1.55+dex*.005;
+export const armorBreakFromStrength=str=>str*.5;
+export const dotFromIntelligence=int=>1+int*.006;
+export const statusDurationReductionFromVitality=vit=>Math.min(.60,Math.floor(vit/10)*.03);
+
 export function statusFamily(type,condition){
   if(condition.control||curseTypes.has(type))return type;
   return null;

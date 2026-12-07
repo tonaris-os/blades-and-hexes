@@ -1,0 +1,67 @@
+import { monsterBodyGrade,monsterBodyMultipliers } from './map-monster-tiers.js';
+import { accuracyFromDexterity,armorBreakFromStrength,attackSpeedFromAgility,criticalDamageFromDexterity,
+  dodgeFromAgility,dotFromIntelligence,statusDurationReductionFromVitality } from './map-combat-mechanics.js';
+
+export const monsterStatKeys=Object.freeze(['str','vit','agi','dex','int','spi']);
+export const monsterArchetypes=Object.freeze({
+  bulwark:{label:'重裝鐵壁',base:[15,21,3,8,5,6],growth:[.91,1.25,.20,.43,.30,.25],
+    weakness:'魔防與異常抗性偏低，適合使用法術、符咒或降頭。'},
+  skirmisher:{label:'迅捷游擊',base:[10,8,25,17,7,9],growth:[.64,.72,1.10,.82,.40,.35],
+    weakness:'物理閃避高，使用高靈巧物理攻擊或必中法術；生命與物防較低。'},
+  occult:{label:'幽冥秘術',base:[5,7,9,10,23,24],growth:[.36,.72,.47,.48,1.13,1.04],
+    weakness:'物防較薄，適合貼身物理輸出；小心法術與異常抗性。'},
+  sovereign:{label:'全能霸主',base:[18,20,16,17,19,18],growth:[.90,1.04,.73,.70,.92,.77],
+    weakness:'善用讀條反制與破韌窗口，狂暴時留意追擊與近戰傷害。'},
+});
+const familyArchetype={wisp:'occult',beast:'skirmisher',crawler:'bulwark',sentinel:'bulwark',drake:'sovereign'};
+const familyStride={wisp:322,beast:342,crawler:367,sentinel:371,drake:363};
+const gradeScaling={
+  normal:[1,1,1,1,1,10],elite:[1.55,1.18,1.14,1.17,1.32,10],
+  small:[3.75,1.66,1.36,1.49,2.45,12],grand:[6.15,1.96,1.66,1.8,3.06,14],
+  world:[9.7,2.35,2.13,2.18,3.55,16],world2:[11.9,2.62,2.35,2.50,3.9,17],world3:[14.1,2.94,2.65,2.63,4.25,18],
+};
+
+export function monsterAttributes(family,level,rank,{archetype,phase=1,hp=1,armorScale=1,magicArmorScale=1}={}){
+  const grade=monsterBodyGrade(rank);
+  const tierMultiplier=monsterBodyMultipliers[grade]??1;
+  const [bulk,offense,plating,casting,stability,leash]=gradeScaling[grade]??gradeScaling.normal;
+  const key=Object.hasOwn(monsterArchetypes,archetype)?archetype:familyArchetype[family]??'sovereign';
+  const model=monsterArchetypes[key];
+  const rankLevel=Math.min(60,Math.max(1,Math.round(Number(level)||1)));
+  const emphasis=phase===3?[1.35,1,1.40,1.08,1.16,1.1]:phase===2?[1,1,1,1.05,1.15,1.14]:[1,1,1,1,1,1];
+  const stats=Object.fromEntries(monsterStatKeys.map((stat,i)=>[stat,
+    Math.round((model.base[i]+rankLevel*model.growth[i])*emphasis[i])*tierMultiplier]));
+  // Tier scaling keeps large boss totals meaningful without saturating every percentage at its cap.
+  const rate=(1+Math.log2(tierMultiplier)*.10)/tierMultiplier;
+  const [str,vit,agi,dex,int,spi]=monsterStatKeys.map(stat=>stats[stat]/tierMultiplier);
+  const speed=Math.min(.65,attackSpeedFromAgility(stats.agi*rate));
+  const baseInterval=1860/(1+speed);
+  return {...stats,archetype:key,tierMultiplier,
+    hp:Math.max(1,Math.round((23+vit*3.2)*bulk*hp)),
+    maxMp:Math.round((18+int*2.4+spi*.8)*casting),
+    mpRegen:Math.max(1,Math.round((1+spi*.25)*casting)),
+    castRecoverySpeed:Math.min(.45,stats.spi*rate*.004),
+    attack:Math.round((5+str*.82)*offense),
+    rangedAttack:Math.round((5+dex*.87)*offense),
+    focus:Math.round((5+int*.98)*casting),
+    armor:Math.round(vit*.45*plating*armorScale),
+    magicArmor:Math.round(spi*.47*plating*magicArmorScale),
+    armorBreak:armorBreakFromStrength(str)*offense*.36,
+    poise:Math.round((28+vit*2)*stability),
+    debuffReduction:statusDurationReductionFromVitality(stats.vit*rate),
+    statusSpirit:stats.spi*rate,
+    evasion:Math.min(.75,dodgeFromAgility(stats.agi*rate)*(key==='skirmisher'?2.15:1)),
+    accuracyBonus:accuracyFromDexterity(stats.dex*rate),
+    attackSpeed:speed,
+    critical:Math.min(.30,stats.agi*rate*.0018),
+    criticalDamage:criticalDamageFromDexterity(stats.dex*rate),
+    dotMultiplier:dotFromIntelligence(stats.int*rate),
+    alert:3.2+Math.min(2.1,spi*.043),
+    stride:Math.max(145,(familyStride[family]??370)/(1+agi*.012)),
+    interval:Math.round(baseInterval),leash,
+  };
+}
+
+export const monsterBossAttributes=(type,level,grade,phase=1)=>monsterAttributes(type.family,level,grade,{...type,phase});
+export const monsterFrostWeakness=mob=>mob.frostWeakness??(mob.element==='火'?1.20:1);
+export const isUnholyMonster=mob=>/闇|暗|幽|亡靈/.test(mob.element??'')||mob.family==='wisp'||/亡靈|殭屍|骷髏/.test(mob.name??'');
