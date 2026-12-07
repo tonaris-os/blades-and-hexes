@@ -20,6 +20,7 @@ import { weaponMonsterBonus } from './map-equipment-system.js';
 import { aggression,playerKillPenalty } from './map-dev08.js';
 import { tomeDamageBonus } from './map-universal-tomes.js';
 import { attackRate,movementLoad } from './map-hero-movement.js';
+import { deathSource,sanctuaryRecovery } from './map-sanctuary.js';
 
 export const monsterMoves = {
   ...dragonMoves,
@@ -77,7 +78,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   function roleProfile(){return progression.profile(role,loot?.gear?.(role.id));}
   const loadState=()=>loot?.load?.state??'normal';
   const overloaded=()=>loadState()==='overloaded';
-  const recoveryRate=()=>movementLoad[loadState()]?.recovery??1;
+  const sheltered=point=>Boolean(point&&layout.sanctuaryAt?.(point.x,point.y));
+  const recoveryRate=point=>(movementLoad[loadState()]?.recovery??1)*(sheltered(point)?sanctuaryRecovery:1);
   const profile=roleProfile();
   const player = { resting:false, poiseLoad:0, poiseShields:profile.poiseShieldMax, staggerUntil:0, hp:initialHp===undefined?profile.maxHp:Math.max(0,Math.min(profile.maxHp,initialHp)),maxHp:profile.maxHp,damageSerial:0, level:profile.level, profile, potions: 5,
     immuneUntil: 0, wardUntil: 0, wardReduction: .25,
@@ -121,12 +123,12 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     return mob;
   };
   let entry = population.entry.map(spec => load(spec, now));
-  function takePlayerDamage(damage,time,prevented=0){
+  function takePlayerDamage(damage,time,prevented=0,source){
     const before=player.hp;
     if(!sandbox?.rules?.invincible)player.hp=Math.max(0,before-damage);
     const actual=before-player.hp;
     telemetry?.incoming(time,actual,prevented,player.hp);
-    if(before>0&&!player.hp&&!sandbox)onDeath(lastHero??region.spawn);
+    if(before>0&&!player.hp&&!sandbox)onDeath(lastHero??region.spawn,source);
     return actual;
   }
   const usesChunks=!sandbox&&!region.core;
@@ -236,7 +238,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     onThreat:skillThreat,onControl:counterMonster,onStrainHit:(_hero,time)=>keepFighting(time),strainByRole,alliesAt,
     strainZone:()=>region.kind==='dungeon',
     ...(loadoutFor?{loadoutAt:()=>loadoutFor(role)}:{}),
-    overloaded,recoveryRate,sandboxRules:sandbox?.rules,damageSelf:takePlayerDamage,onManaSkill:amount=>telemetry?.mana(amount),rankAt:id=>loot?.skillProgress?.(role.id,id)?.rank??1,
+    overloaded,recoveryRate,sheltered,sandboxRules:sandbox?.rules,damageSelf:(damage,time,source)=>takePlayerDamage(damage,time,0,source),
+    onManaSkill:amount=>telemetry?.mana(amount),rankAt:id=>loot?.skillProgress?.(role.id,id)?.rank??1,
   });
 
   function refreshProfile(mode) {
@@ -574,6 +577,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
 
   function hitPlayer(cast,time,hero,power){
     const {mob}=cast;
+    if(sheltered(hero))return;
     if(!cast.move.arena&&skills.buff('dodge',time)){
       skills.dodgeContact(hero,cast.origin,time);
       if(player.profile.tomes?.dodgeMana)skills.restoreTomeMana(hero,time,player.profile.tomes.dodgeMana);
@@ -613,14 +617,15 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     keepFighting(time);
     if(skillGuard>itemGuard)skills.guardContact(hero,cast.origin,time,Math.max(2,Math.round(adjusted*(1-itemGuard)*resistance))-damage);
     const before=player.hp;
-    const taken=takePlayerDamage(damage,time,Math.max(0,Math.round(power)-damage));
+    const source=deathSource(mob);
+    const taken=takePlayerDamage(damage,time,Math.max(0,Math.round(power)-damage),source);
     recordContribution(mob.master??mob,player,'damageTaken',taken);
     if(player.hp<before)player.damageSerial++;
     const hit={...hero,time,amount:damage,actualAmount:before-player.hp,color:'#ff9a84',origin:cast.origin,
       style:cast.move.dot?'poison':undefined,condition:cast.move.dot?'poison':undefined,magic:cast.move.elemental,
       heavy:cast.move.arena||['quake','hammerfall','pounce'].includes(cast.kind)};
     feedback.hit(player,hit);impacts.push(hit);
-    message = player.hp ? mob.name + '的' + cast.move.name + '造成 ' + damage + ' 傷害' : '你倒下了。按復活返回潮汐港鎮。';
+    message = player.hp ? mob.name + '的' + cast.move.name + '造成 ' + damage + ' 傷害' : '你倒下了。請返回靈魂綁定的聖殿。';
     if(cast.move.dot)return;
     const reflect=player.profile.tomes?.reflect??0;
     if(reflect&&player.hp&&cast.kind==='melee'&&mob.hp){
@@ -634,7 +639,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     const windingUp=skills.casting&&time<(skills.motion?.releaseAt??0);
     const authored=cast.move.afflictions??attackAfflictions(cast.kind);
     const stagger=authored.find(effect=>effect.type==='stagger');
-    const statusRoll={sourceSpi:monsterStat(mob,'wis')};
+    const statusRoll={sourceSpi:monsterStat(mob,'wis'),source};
     for(const effect of authored){
       if(effect!==stagger)skills.afflict(effect,time,hero,damage,statusRoll);
     }
@@ -674,8 +679,9 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   }
 
   function recoverNaturally(time) {
-    const active=Math.max(0,Math.min(time,recoveryAfter)-recoveryUpdated)/1000;
-    const elapsed=Math.max(0,time-Math.max(recoveryAfter,recoveryUpdated))/1000;
+    const readyAt=sheltered(lastHero)?recoveryUpdated:recoveryAfter;
+    const active=Math.max(0,Math.min(time,readyAt)-recoveryUpdated)/1000;
+    const elapsed=Math.max(0,time-Math.max(readyAt,recoveryUpdated))/1000;
     recoveryUpdated=time;
     const tomeRegen=player.profile.tomes?.combatRegen??0;
     if(active&&tomeRegen&&player.hp&&player.hp<player.maxHp){
@@ -684,12 +690,12 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       combatRegenCarry-=whole;
       player.hp=Math.min(player.maxHp,player.hp+whole);
     }else if(!active||!player.hp||player.hp===player.maxHp)combatRegenCarry=0;
-    if(!player.hp||player.hp===player.maxHp||time<recoveryAfter){
+    if(!player.hp||player.hp===player.maxHp||time<readyAt){
       recoveryCarry=0;
       return;
     }
     const rate=player.resting?player.profile.restingHealthRegen:player.profile.healthRegen;
-    recoveryCarry+=Math.min(elapsed,1)*rate*recoveryRate()*(1-skills.afflictions.value('antiheal',time));
+    recoveryCarry+=Math.min(elapsed,1)*rate*recoveryRate(lastHero)*(1-skills.afflictions.value('antiheal',time));
     const whole=Math.floor(recoveryCarry+1e-7);
     recoveryCarry-=whole;
     player.hp=Math.min(player.maxHp,player.hp+whole);
@@ -710,7 +716,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     resolveAttack(time);
     skills.update(time, hero);
     if(player.hp<priorHp){player.damageSerial++;keepFighting(time);}
-    if(priorHp&&!player.hp)message='你倒下了。按復活返回潮汐港鎮。';
+    if(priorHp&&!player.hp)message='你倒下了。請返回靈魂綁定的聖殿。';
     const livingHero=player.hp>0;
     if (regeneration) {
       const fraction = Math.min(1, (time - regeneration.start) / regeneration.duration);
@@ -887,6 +893,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
 
   function hurt(mob, loss, time, color, effect={}) {
     if(!mob.hp||mob.ai.returning)return;
+    if(mob.localRival&&(sheltered(lastHero)||sheltered(positionAt(mob,time))))return;
     if(distance(positionAt(mob,time),mob.home)>monsterArenaRadius){beginReturn(mob,time);return;}
     if(effect.condition||effect.sourceUnit&&!effect.resolved)loss=Math.max(1,Math.round(loss*(1+skills.status(mob,'exposed',time))));
     keepFighting(time);

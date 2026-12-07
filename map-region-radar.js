@@ -40,7 +40,7 @@ function coreRadarBackground(layout,region){
   cached={canvas,left,top};radarTerrain.set(layout,cached);return cached;
 }
 
-export function paintRadar(c,{region,layout,localLayout=layout,hero,units=[],allies=[],resources=[],fieldNpcs=[],bossRoster=[],now,overview=false,positionAt=unit=>unit}){
+export function paintRadar(c,{region,layout,localLayout=layout,hero,units=[],allies=[],resources=[],fieldNpcs=[],bossRoster=[],soulAnchor,now,overview=false,positionAt=unit=>unit}){
   const {canvas}=c,{iso,camera}=radarCamera(canvas,region,hero,overview),w=canvas.width,h=canvas.height;
   const size=overview?Math.max(1,Math.floor(Math.max(region.width,region.height)/115)):1;
   const lowX=overview?0:Math.floor(hero.x)-20,highX=overview?region.width-1:Math.floor(hero.x)+20;
@@ -84,6 +84,15 @@ export function paintRadar(c,{region,layout,localLayout=layout,hero,units=[],all
   if(overview)for(const row of bossRoster)if(row.point&&row.seconds>0)enemy(row.point,row.tier,true);
   for(const ally of allies)if(ally.hp!==0)marker(ally.position??ally,'#6bd6ff',2.5);
   if(hero)marker(hero,'#fff8cb',3);
+  if(soulAnchor?.zoneId===region.id){
+    const [x,y]=iso.worldToScreen(soulAnchor.x,soulAnchor.y,camera);
+    if(x>=0&&x<=w&&y>=0&&y<=h){
+      c.save();c.translate(x,y);c.beginPath();c.arc(0,0,7,0,Math.PI*2);
+      c.fillStyle='#2d251a';c.fill();c.strokeStyle='#d39c4e';c.stroke();
+      c.beginPath();c.moveTo(0,-5);c.lineTo(0,5);c.moveTo(-4,-1);c.lineTo(4,-1);
+      c.strokeStyle='#ffde8c';c.lineWidth=2;c.stroke();c.restore();
+    }
+  }
   return {iso,camera};
 }
 

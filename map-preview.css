@@ -1353,6 +1353,19 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
 #travel-walk {margin-top:8px;}
 .atlas-travel-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;align-items:stretch;}
 .atlas-travel-row > [data-preview-map] {padding:0 8px;font-size:12px;}
+.atlas-soul-anchor:not([hidden]) {color:#ffe2a2;border-color:#84683f;margin:3px 0 6px;font-size:12px;padding:6px 9px;}
+.atlas-small-boss.sanctuary-label {color:#ffdc9b;}
+.sanctuary-death {width:min(430px,calc(100% - 24px));border-color:#a16a53;background:radial-gradient(ellipse at center top,#3a2025,#16141a 66%);color:#eee3d5;}
+.sanctuary-death::backdrop {background:rgba(10,5,10,.75);}
+.sanctuary-death h2 {margin:0 0 14px;text-align:center;color:#f0bcad;}
+.sanctuary-death-mark {margin:0;text-align:center;color:#d5a86c;font-size:27px;}
+.sanctuary-death dl {display:grid;grid-template-columns:auto 1fr;gap:8px 12px;margin:0;padding:12px 4px;border-block:1px solid #5c4240;}
+.sanctuary-death dt {color:#c5ac9a;}
+.sanctuary-death dd {margin:0;overflow-wrap:anywhere;}
+.sanctuary-death > button {width:100%;min-height:44px;background:#58363c;border-color:#b27e65;}
+#death-destination {color:#ffe2a2;}
+#death-error {color:#ffb09d;}
+#soul-weakness:not([hidden]) {position:absolute;z-index:5;pointer-events:none;left:50%;translate:-50% 0;top:calc(var(--hud-top) + 78px);margin:0;padding:3px 8px;border-radius:5px;color:#efcaff;background:#2d1d3de8;font-size:11px;white-space:nowrap;}
 #encounter-hud {
   position:absolute;z-index:5;top:calc(var(--hud-top) + 106px);left:50%;translate:-50% 0;
   width:min(540px,calc(100% - 32px));padding:7px 12px 6px;border:1px solid #a9655d;

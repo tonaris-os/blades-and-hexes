@@ -37,7 +37,7 @@ import { CarriageSystem,carriageLanding } from './map-carriage-system.js';
 import { boardingRule,localServices,transportModes } from './map-transport-routes.js';
 import { stationId } from './map-carriage-stations.js';
 import { paintTransportCraft,paintTransportInfrastructure,paintTransportScenery } from './map-transport-art.js';
-import { researchEffects,discountedFare } from './map-research.js';
+import { researchEffects,discountedFare,potionResearch } from './map-research.js';
 import { mountResearchLab } from './map-research-ui.js';
 import { paintCarriage,paintCarriagePost } from './map-carriage-art.js';
 import { charterSurcharge,mountCarriageUI } from './map-carriage-ui.js';
@@ -46,6 +46,7 @@ import { defaultHeroRole, getHeroRole, heroRoles } from './map-hero-roles.js';
 import { facingOf,facingVector } from './map-monster-facing.js';
 import { HeroGait } from './map-class-gait.js';
 import { advanceWalkStep,movementFactor,movementLoad } from './map-hero-movement.js';
+import { canonicalRespawnPoint,deathSource,resolveSanctuaryRespawn,resurrectionSicknessMs,resurrectionVitals,sanctuaryPrayerFee,sanctuarySite } from './map-sanctuary.js';
 import { BalanceSandboxManager,parseSandboxHash } from './map-balance-sandbox.js';
 import { mountBalanceConsole } from './map-balance-console.js';
 import { AutoPotionManager,combatAutoSlots } from './map-auto-combat.js';
@@ -188,6 +189,10 @@ if(slotSession){
   try{cachedResearch=slotSession.research;activeResearch=researchEffects(cachedResearch.accountResearchLevels);}catch{ /* Report the unavailable save in the lab. */ }
 }
 let fieldGuide;
+let respawnPoint=canonicalRespawnPoint(slotSession?.data.respawnPoint,getRegion);
+let outlawRespawnPoint=slotSession?.data.outlawRespawnPoint??null;
+let soulWeaknessUntil=slotSession?.data.soulWeaknessUntil??0,lastWeakness=Date.now()<soulWeaknessUntil;
+let deathReport=slotSession?.data.deathReport??null,pendingDeath=null;
 const localSave=sandbox?.storage??slotSession?.storage??(saveMode?undefined:browserStorage);
 const bossRegistry=createBossRegistry(localSave,{worldRegions:regions});
 const heroSaveKey=activeHeroKey;
@@ -197,7 +202,8 @@ const regionRadar=byId('region-map'),regionRadarCanvas=byId('region-map-canvas')
 const skillLoadouts=createSkillLoadouts(localSave,(role,id)=>loot.knowsSkill(role.id,id));
 let npcXpFor=()=>0,gearFor=()=>undefined,tomesFor=()=>null, manualsFor=()=>({}), skillRank=()=>0, resetReceiptFor=()=>0, payForReset=()=>({status:'funds'}),hardStats=()=>({alignment:0}),haste=()=>0;
 const progression=createHeroProgression(localSave,id=>manualsFor(id),(role,id)=>skillRank(role,id),{
-  alignmentFor:()=>hardStats().alignment,hasteFor:()=>haste(),minimumTomeLevel:sandbox?35:0,researchFor:()=>activeResearch,npcXpFor:id=>npcXpFor(id),gearFor:id=>gearFor(id),tomesFor:id=>tomesFor(id),receiptFor:id=>resetReceiptFor(id),payReset:(id,method,receipt)=>payForReset(id,method,receipt),
+  alignmentFor:()=>hardStats().alignment,hasteFor:()=>haste(),weaknessFor:()=>Date.now()<soulWeaknessUntil,
+  minimumTomeLevel:sandbox?35:0,researchFor:()=>activeResearch,npcXpFor:id=>npcXpFor(id),gearFor:id=>gearFor(id),tomesFor:id=>tomesFor(id),receiptFor:id=>resetReceiptFor(id),payReset:(id,method,receipt)=>payForReset(id,method,receipt),
 });
 let heroRole = defaultHeroRole;
 try { heroRole = getHeroRole(localSave?.getItem(heroSaveKey)) ?? defaultHeroRole; } catch { /* Use the default role. */ }
@@ -403,6 +409,8 @@ for(const key of ['empty','weight']){
 const restButton = byId('combat-rest');
 const prayerButton = byId('combat-prayer');
 const respawnButton = byId('combat-respawn');
+const deathDialog=byId('sanctuary-death');
+let townSupplyReady=0;
 const portraitHud=mountPortraitHud(scene.closest('.game'),{useSupply:usePortraitSupply,paintSkill:paintIcon,changed:requestFrame,
   modeChanged(){if(region){combatPanelKey='';updateCameraScale();requestFrame();}}});
 const syncSkillBar=mountSkillBar(slot=>castSkill(slot),toggleAutoSkill,{
@@ -843,7 +851,9 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   const trialTrail = startNearBoss === 'world' ? combat?.worldTarget :
     startNearBoss === 'grand' ? combat?.grandTarget : startNearBoss ? combat?.bossTarget : null;
   if (trialTrail) at = trialTrail;
-  const initial = layout.getCell(at.x, at.y).blocked ? next.spawn : at;
+  const legal=zoneManager.permitsSanctuaryEntry(layout,at,hardStats().alignment);
+  const initial=legal&&!layout.getCell(at.x,at.y).blocked?at:
+    !legal&&layout.sanctuary?layout.sanctuary.entry:next.spawn;
   player = { x: initial.x, y: initial.y };
   bossOption = grandOption = worldOption = null;
   combatPanel.hidden = !combat;
@@ -1469,7 +1479,7 @@ function drawScene(now) {
         ctx.setLineDash([7,4]);ctx.beginPath();ctx.arc(0,0,19,0,Math.PI*2);ctx.stroke();
         ctx.restore();
       }
-      paintHero(ctx,heroRole,node.sx,node.sy,{facing:heroFacing,action,frame,pose,hit,gait,opacity,appearance,fallen:combat?.player.hp===0});
+      paintHero(ctx,heroRole,node.sx,node.sy,{facing:heroFacing,action,frame,pose,hit,gait,opacity,appearance,fallen:(combat?.player.hp??townVitals?.hp)===0});
       if(combat?.player.hp)vfx?.paintSustained(ctx,supportState,node.sx,node.sy,heroFacing,now);
       if(combat?.skills.afflictions.protectedBy(now).length)paintProtection(ctx,node.sx,node.sy,now);
       continue;
@@ -1572,6 +1582,10 @@ function drawScene(now) {
     if(combat)paintBattleEffects();
   }
   for(const {npc,sx:npcX,sy:npcY} of npcLabels)paintNpcMarker(ctx,npc,npcX,npcY,npcMarker(npc),visualTime);
+  if(!surveyingCapital&&!carriage.onBoard&&!deathDialog?.open&&layout.sanctuaryAt?.(explorer.x,explorer.y)){
+    ctx.save();ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.fillStyle='#ffe4a3';
+    ctx.shadowColor='#e0b663';ctx.shadowBlur=10;ctx.fillText('✚',sx,sy-91);ctx.restore();
+  }
   if(returnChannel.channel)paintReturnLight(ctx,sx,sy,returnChannel.progress(now),now);
   if(regionTransit?.ritual&&!regionTransit.switched)paintReturnLight(ctx,sx,sy,Math.min(1,(now-regionTransit.start)/650),now);
   if(combat){
@@ -1587,7 +1601,7 @@ function drawScene(now) {
 
 function radarData(now,overview=false){
   return {region,layout:overview?layout:(districtView??harborView??layout),localLayout:layout,
-    hero:displayedPlayer(now),now,overview,units:combat?.units??[],resources:activeResources,fieldNpcs,
+    hero:displayedPlayer(now),now,overview,soulAnchor:respawnPoint,units:combat?.units??[],resources:activeResources,fieldNpcs,
     allies:[...(combat?.skills.summons??[]),...(combat?.teammates??[])],bossRoster:combat?.bossRoster??[],positionAt};
 }
 
@@ -1620,21 +1634,20 @@ function adoptTownRole(profile){
 }
 
 function recoverInTown(now,profile){
-  if(!townVitals)return;
+  if(!townVitals?.hp)return;
   if(townVitals.maxHp!==profile.maxHp||townVitals.maxMp!==profile.maxMp)adoptTownRole(profile);
   const elapsed=Math.min(1,Math.max(0,now-townVitals.stamp)/1000);
   townVitals.stamp=now;
-  const multiplier=zoneManager.recovery(region)*movementLoad[loot.load.state].recovery;
+  const healing=zoneManager.recovery(region,layout,player),multiplier=healing*movementLoad[loot.load.state].recovery;
   const hp=Math.floor(townVitals.hp),mp=Math.floor(townVitals.mp);
   const guard=layout.npcs.find(npc=>npc.id==='guard');
-  if(region===mainTown&&hardStats().alignment<0&&guard&&now>=nextGuardHit&&
+  if(region===mainTown&&hardStats().alignment<0&&guard&&now>=nextGuardHit&&!layout.sanctuaryAt(player.x,player.y)&&
       Math.hypot(player.x-region.spawn.x,player.y-region.spawn.y)>1&&withinNpcReach(player,guard,4)){
     nextGuardHit=now+1400;
     townVitals.hp=Math.max(0,townVitals.hp-Math.max(8,Math.ceil(profile.maxHp*.13)));
     gameAudio.play('hammer',120);
     if(!townVitals.hp){
-      recordDeath(player);
-      transitTo(mainTown,mainTown.spawn,layout,'你被潮汐港守衛擊倒，已返回廣場。',true);
+      recordDeath(player,deathSource({...guard,kind:'guard'}));
       return;
     }
     setStatus('潮汐港守衛正在攻擊紅名角色。');
@@ -1643,7 +1656,7 @@ function recoverInTown(now,profile){
   townVitals.mp=Math.min(profile.maxMp,townVitals.mp+profile.manaRegen*elapsed*multiplier);
   if(hp!==Math.floor(townVitals.hp)||mp!==Math.floor(townVitals.mp))
     syncPlayerHud(heroRole,profile,Math.floor(townVitals.hp),Math.floor(townVitals.mp),
-      region===mainTown?'安全區回復 ×4':'安全區');
+      healing>1?'安全區回復 ×'+healing:'安全區');
 }
 
 function transitTo(next,at,nextLayout,message,revive=false,ritual=false){
@@ -1690,7 +1703,7 @@ function advanceReturnChannel(now){
   if(result.result==='interrupted'){setStatus('受到攻擊，卷軸讀條中斷。');return;}
   const returning=result.itemId==='return_scroll';
   const next=returning?mainTown:region, nextLayout=returning?createLayout(next):layout;
-  const landing=returning?mainTown.spawn:randomScrollLanding(region,layout,player,combat.units);
+  const landing=returning?mainTown.spawn:randomScrollLanding(region,layout,player,combat.units,Math.random,permitsSanctuary);
   if(!landing||nextLayout.getCell(landing.x,landing.y).blocked){setStatus('找不到可傳送的落點。');return;}
   const status=loot.consumeTravelScroll(result.key,result.itemId);
   if(status!=='success'){setStatus(status==='storage'?'存檔失敗，卷軸未使用。':'背包中已無這張卷軸。');return;}
@@ -1717,7 +1730,7 @@ function drawRegionBossRadar(){
   if(!regionRadar.open)return;
   const time=performance.now();
   const stamp=bossRegistry.time();
-  const data=inspectedMap?{region:inspectedMap.region,layout:inspectedMap.layout,hero:null,now:time,overview:true,
+  const data=inspectedMap?{region:inspectedMap.region,layout:inspectedMap.layout,hero:null,now:time,overview:true,soulAnchor:respawnPoint,
     bossRoster:bossRegistry.coreSlots(inspectedMap.region.id).map(slot=>({name:slot.name,tier:slot.tier,
       seconds:Math.max(0,Math.ceil((slot.readyAt-stamp)/1000)),hp:Number(!slot.readyAt||slot.readyAt<=stamp)}))}:radarData(time,true);
   if(!inspectedMap)combat?.observeCarriageTravel(displayedPlayer(time),time);
@@ -1740,7 +1753,8 @@ function openRegionRadar(target=region){
   held.clear();stopHunt();stopManualAttack();joystick.cancel();
   inspectedMap=target===region?null:{region:target,layout:createLayout(target)};
   byId('region-map-title').textContent=target.name;
-  byId('region-map-rule').textContent=coreZoneLabel(target)+(target===mainTown?' · HP／MP 回復 ×4':'');
+  const site=sanctuarySite(target);
+  byId('region-map-rule').textContent=coreZoneLabel(target)+(site?' · '+site.name+' · HP／MP 自然回復 ×6':'');
   byId('region-map-status').textContent=target===region?'點擊可走地面開始尋路。':'點擊地面設定目的地。跨島路線會先前往交通站。';
   updateNpcNavLists();
   regionRadar.showModal();
@@ -1842,6 +1856,17 @@ function tick(now) {
     hardcoreHud.textContent=mood.label+' '+hard.alignment+' · 活力 '+hard.vitality+'/'+vitalityCap;
     hardcoreHud.style.color=heroNameplate.style.color=mood.color;
     updateStrainHud(heroRole.id,combat?.skills.strain??0,now);
+    const seconds=Math.max(0,Math.ceil((soulWeaknessUntil-Date.now())/1000)), weakness=seconds>0;
+    const label=byId('soul-weakness');
+    if(label){
+      label.hidden=!weakness||Boolean(deathDialog?.open);
+      if(weakness)label.textContent='靈魂虛弱 · 六項素質 −10% · '+seconds+' 秒';
+    }
+    if(weakness!==lastWeakness){
+      lastWeakness=weakness;
+      combat?.refreshStats();
+      if(!weakness){soulWeaknessUntil=0;flushCharacter();}
+    }
   }
   if(!sandbox&&now>=lastBossWarning){
     lastBossWarning=now+1000;
@@ -1929,7 +1954,9 @@ function tick(now) {
   if(!controlsBlocked&&pathJob)advancePath(156,performance.now()+1.55);
   if (!controlsBlocked && canMove && !step && now >= actionUntil && (!combat || combat.player.hp)) {
     const next = points.shift() ?? manualStep();
-    if (next) {
+    if(next&&!permitsSanctuary(next)){
+      points=[];destination=null;setStatus('聖殿守衛拒絕紅名角色進入。');
+    }else if (next) {
       combat?.stand();
       if (next.x + next.y !== player.x + player.y) heading = Math.sign(next.x + next.y - player.x - player.y);
       const distance = Math.hypot(next.x - player.x, next.y - player.y);
@@ -1970,7 +1997,7 @@ function tick(now) {
   const inMotion=(combat?.heroStrike?.ends??-Infinity)>now||(combat?.skills.motion?.lock??-Infinity)>now;
   const animateBiome=region.core&&!controlsBlocked&&!document.hidden&&!reducedMotion.matches;
   if(animateBiome||pathJob&&!controlsBlocked||carriage.active||regionTransit||returnChannel.channel||step||canMove&&points.length || (!controlsBlocked&&!document.hidden&&!reducedMotion.matches&&(contact||inMotion||gaitPose?.settling||now<tpDustUntil))) requestFrame();
-  else if ((combat||townVitals&&(townVitals.hp<townVitals.maxHp||townVitals.mp<townVitals.maxMp)|| ((!surveyingCapital && (region.capital || workingStreet || gaitPose) || portraitWorker) && !reducedMotion.matches)) &&
+  else if ((combat||soulWeaknessUntil>0||townVitals&&(townVitals.hp<townVitals.maxHp||townVitals.mp<townVitals.maxMp)|| ((!surveyingCapital && (region.capital || workingStreet || gaitPose) || portraitWorker) && !reducedMotion.matches)) &&
     !document.hidden && streetTimer === undefined) {
     streetTimer = setTimeout(() => {
       streetTimer = undefined;
@@ -1984,7 +2011,9 @@ function moveTo(target,attackTarget=null,automatic=false){
   return moveToAny([target],attackTarget,automatic);
 }
 function moveToAny(targets,attackTarget=null,automatic=false){
-  if(!targets.length||carriage.onBoard||regionTransit||returnChannel.channel||combat&&!combat.player.hp)return false;
+  if(!targets.length||carriage.onBoard||regionTransit||returnChannel.channel||deathDialog?.open||(combat?.player.hp??townVitals?.hp)===0)return false;
+  targets=targets.filter(permitsSanctuary);
+  if(!targets.length){setStatus('紅名角色無法進入正規聖殿。');return false;}
   const origin=step??player;
   pathJob={targets:[...targets],attackTarget,automatic,origin,region,kind:automatic?(huntAnchor?'hunt':'attack'):null};
   const accepted=advancePath(72,performance.now()+1.1);
@@ -2007,6 +2036,7 @@ function advancePath(nodes,deadline){
       const crosses=districtView&&(districtView.owner(start.x,start.y)!==region||districtView.owner(target.x,target.y)!==region);
       const search=crosses?districtView:layout;
       const canEnter=(x,y)=>{
+        if(!permitsSanctuary({x,y}))return false;
         if(crosses&&(x<Math.min(start.x,target.x)-80||x>Math.max(start.x,target.x)+80||
           y<Math.min(start.y,target.y)-80||y>Math.max(start.y,target.y)+80))return false;
         const gate=crosses?districtView.portalAt(districtView.owner(x,y),x,y):gates.get(sortedKey(x,y));
@@ -2137,7 +2167,7 @@ function refreshCombatPanel(now) {
   restButton.title=hero.resting?'起身':'坐下休息';
   restButton.setAttribute('aria-label',restButton.title);
   huntButton.disabled=!hero.hp;
-  respawnButton.hidden = hero.hp > 0;
+  respawnButton.hidden = Boolean(!sandbox&&deathDialog)||hero.hp>0;
 }
 
 function tomeSafety(){
@@ -2296,13 +2326,24 @@ function releaseGroundAim(slot,x,y){
 }
 
 function useQuickPotion(kind,now=performance.now(),key){
-  if(!combat?.canDrink(kind,now))return false;
+  if(combat?!combat.canDrink(kind,now):
+    !townVitals?.hp||now<townSupplyReady||!layout.sanctuaryAt?.(player.x,player.y)||townVitals[kind]>=townVitals[kind==='hp'?'maxHp':'maxMp'])
+    return false;
   const stock=loot.potionStock(kind);
   const chosen=key?stock.find(stack=>lootStackKey(stack)===key):
     stock.find(stack=>stack.id===(kind==='hp'?'red_potion':'blue_potion'))??stock[0];
   if(!chosen)return false;
   const item=loot.takePotion(kind,lootStackKey(chosen));
   if(!item)return false;
+  if(!combat){
+    const profile=progression.profile(heroRole),limit=kind==='hp'?townVitals.maxHp:townVitals.maxMp;
+    const ratio=item.effectData?.ratio??(kind==='hp'?.45:.35);
+    townVitals[kind]=Math.min(limit,townVitals[kind]+Math.ceil(limit*ratio*(1+(profile.tomes.potion??0))*
+      potionResearch(profile.research)*(profile.alignmentPotion??1)));
+    townSupplyReady=now+1800;
+    syncPlayerHud(heroRole,profile,Math.floor(townVitals.hp),Math.floor(townVitals.mp),'聖光庇護 ×6');
+    setStatus('喝下 '+item.name+'。');flushCharacter();requestFrame();return true;
+  }
   const used=combat.drinkFromBag(kind,item,displayedPlayer(now),now);
   requestFrame();
   return used;
@@ -2558,10 +2599,11 @@ prayerButton.addEventListener('click', () => {
   requestFrame();
 });
 respawnButton.addEventListener('click',()=>{
-  if(combat?.player.hp!==0)return;
-  if(sandbox){enterBalanceArena();return;}
-  transitTo(mainTown,mainTown.spawn,createLayout(mainTown),'已在潮汐港鎮復活',true);
+  if(sandbox&&combat?.player.hp===0)enterBalanceArena();
+  else if(!deathDialog&&(townVitals?.hp??combat?.player.hp)===0)reviveAtChurch();
 });
+deathDialog?.addEventListener('cancel',event=>event.preventDefault());
+byId('sanctuary-revive')?.addEventListener('click',reviveAtChurch);
 
 function showTownNpc(npc) {
   if(!canTalkTo(npc,2)){setStatus('請靠近仍在此處的 NPC。');return false;}
@@ -2593,6 +2635,7 @@ function showTownNpc(npc) {
   economyPane.show(npc);
   npcEvents.show(npc,region);
   if(npc.id==='warehouse')warehousePane.show(region);else warehousePane.hide();
+  if(npc.sanctuary)mountSanctuaryActions(npc,actions);
   if(npc.id==='confessor'){
     const donate=document.createElement('button');
     donate.type='button';donate.textContent='捐獻 '+penitence.cost+' 潮紋幣贖罪';
@@ -2649,6 +2692,55 @@ function showTownNpc(npc) {
   }
   npcDialog.showModal();
   requestFrame();
+}
+
+function mountSanctuaryActions(npc,actions){
+  const site=layout.sanctuary,reply=byId('npc-reply');
+  const available=()=>canTalkTo(npc,2)&&layout.sanctuaryAt(player.x,player.y)===site&&permitsSanctuary(player);
+  const add=(label,callback)=>{
+    const button=document.createElement('button');
+    button.type='button';button.textContent=label;button.addEventListener('click',()=>{
+      if(available())callback();
+      else reply.textContent='請走入庇護範圍，靠近祭司後再試。';
+    });
+    actions.append(button);return button;
+  };
+  if(!site.arrivalOnly){
+    const bind=add('儲存此教堂為復活點 · 免費',()=>{
+      const next=site.respawnPoint;
+      try{slotSession?.bindSanctuary(next);}catch(error){reply.textContent=error.message;return;}
+      respawnPoint=next;
+      if(site.outlaw)outlawRespawnPoint=next;
+      const text='你的靈魂印記已綁定至【'+next.churchName+'】。';
+      reply.textContent=text;announceCarriage(text);currentMini='';renderAtlas();requestFrame();
+    });
+    bind.id='sanctuary-bind';
+  }
+  const cure=add('聖光祈禱 · '+sanctuaryPrayerFee+' 潮紋幣',()=>{
+    const profile=progression.profile(heroRole,undefined,false);
+    const vitals={hp:profile.maxHp,mp:profile.maxMp};
+    const write=slotSession?next=>slotSession.commitSanctuaryPrayer(next,vitals):null;
+    const result=loot.paySanctuaryPrayer(sanctuaryPrayerFee,write);
+    if(result.status!=='success'){
+      reply.textContent=result.status==='funds'?'潮紋幣不足。':'祈禱未完成，潮紋幣未扣除。';return;
+    }
+    soulWeaknessUntil=0;lastWeakness=false;
+    if(combat){combat.refreshStats();combat.player.hp=combat.player.maxHp;combat.skills.restoreFullMana();}
+    else townVitals={...townVitals,...vitals,maxHp:profile.maxHp,maxMp:profile.maxMp};
+    syncPlayerHud(heroRole,profile,vitals.hp,vitals.mp);
+    const badge=byId('soul-weakness');if(badge)badge.hidden=true;
+    reply.textContent='靈魂虛弱已解除，生命與法力已回滿。';
+    gameAudio.play('quest',180);requestFrame();
+  });
+  cure.id='sanctuary-prayer';
+  const donate=add('捐獻贖罪 · '+penitence.cost+' 潮紋幣',()=>{
+    const result=loot.donateForAbsolution();
+    reply.textContent=result.status==='success'?'贖罪完成。正義值 '+result.alignment:
+      result.status==='neutral'?'你的正義值已不為負。':'潮紋幣不足，或存檔未完成。';
+    if(result.status==='success')combat?.refreshStats();
+    requestFrame();
+  });
+  donate.id='sanctuary-penitence';
 }
 
 function currentBookmarkPoint() {
@@ -2818,12 +2910,22 @@ function manualStep() {
   if (!sx && !sy) return undefined;
   const dx = Math.sign(sx - sy), dy = Math.sign(sx + sy);
   const x = player.x + dx, y = player.y + dy;
+  if(!permitsSanctuary({x,y})){setStatus('聖殿守衛拒絕紅名角色進入。');return undefined;}
   if (canStep(districtView ?? layout, player.x, player.y, x, y)) return { x, y };
   return undefined;
 }
 
+function permitsSanctuary(point){
+  return zoneManager.permitsSanctuaryEntry(layout,point,hardStats().alignment);
+}
+
 function renderAtlas() {
   updateNpcNavLists();
+  const anchor=byId('atlas-soul-anchor');
+  if(anchor){
+    anchor.hidden=Boolean(sandbox);
+    anchor.textContent='✚ 復活點 · '+respawnPoint.churchName;
+  }
   const filter=atlasDistrict.value,query=atlasSearch.value.trim().toLocaleLowerCase();
   const level=Number(/^(?:lv\.?\s*(\d+)|(\d+)\s*級)$/i.exec(query)?.slice(1).find(Boolean));
   const bossOnly=Boolean(byId('atlas-boss-only')?.checked);
@@ -2833,7 +2935,7 @@ function renderAtlas() {
     if(current.id===worldBossMapId)bosses.push(...pantheonWorldBosses.map(boss=>boss.name));
     return (!filter||current.district===Number(filter))&&(!bossOnly||bosses.length>0)&&
       (!query||(level?level>=current.core.levels[0]&&level<=current.core.levels[1]:
-        [current.name,current.area,current.core.feature,...(current.cultures??[]).map(key=>civilizations[key]?.name),...bosses]
+        [current.name,current.area,current.core.feature,sanctuarySite(current)?.name,...(current.cultures??[]).map(key=>civilizations[key]?.name),...bosses]
           .join(' ').toLocaleLowerCase().includes(query)));
   });
   byId('atlas-summary').textContent=results.length+' 張地圖 · 選取後自動尋路';
@@ -2842,6 +2944,13 @@ function renderAtlas() {
     button.type='button';button.className='atlas-row';button.dataset.region=current.id;
     button.dataset.current=String(current.id===region.id);
     name.textContent=current.name;kind.textContent=coreZoneLabel(current);
+    const church=sanctuarySite(current);
+    if(church){
+      const label=document.createElement('small');label.className='atlas-small-boss sanctuary-label';
+      label.textContent=(current.id===respawnPoint.zoneId?'✚ 復活點 · ':'')+church.name;
+      if(current.id===respawnPoint.zoneId)label.dataset.soulAnchor='true';
+      name.append(label);
+    }
     const travelTypes=localServices(current.id).filter(kind=>kind!=='smuggler');
     if(stationId(current.id))travelTypes.push('carriage');
     if(travelTypes.length){
@@ -2983,6 +3092,9 @@ atlasResults.addEventListener('click', event => {
   chooseCoreRoute(next,button.dataset.bossTier);
 });
 byId('atlas-toggle').addEventListener('click',()=>toggleAtlas(atlas.dataset.open!=='true'));
+byId('atlas-soul-anchor')?.addEventListener('click',()=>{
+  toggleAtlas(false);openRegionRadar(getRegion(respawnPoint.zoneId));
+});
 byId('minimap-toggle').addEventListener('click',()=>openRegionRadar());
 byId('cancel-return').addEventListener('click',()=>clearReturnChannel('已取消卷軸讀條。'));
 regionRadarCanvas.addEventListener('click',event=>{
@@ -3205,19 +3317,86 @@ new ResizeObserver(() => {
   requestFrame();
 }).observe(scene);
 function flushCharacter(){
-  if(!slotSession||!region)return;
+  if(!slotSession||!region||pendingDeath)return;
   try{slotSession.flush();}catch{ /* Save indicator reports the storage error. */ }
 }
 
-function recordDeath(at){
-  if(sandbox)return;
-  const loss=progression.penalizeDeath(heroRole,hardStats().alignment);
-  const origin=carriage.current?.lastPort;
-  const dropRegion=origin?getRegion(origin.region):region, dropLayout=origin?createLayout(dropRegion):layout;
-  const result=loot.deathDrop(dropRegion.id,origin?.at??at,
-    (from,to)=>!dropRegion.portals.some(gate=>gate.x===to.x&&gate.y===to.y)&&canStep(dropLayout,from.x,from.y,to.x,to.y));
-  setStatus('死亡 · 經驗 −'+loss+' · 掉落 '+(result.count??0)+' 件');
-  flushCharacter();
+function showDeathDialog(){
+  const {alignment}=hardStats();
+  const target=resolveSanctuaryRespawn(respawnPoint,alignment,getRegion,outlawRespawnPoint);
+  if(!deathDialog){
+    if(!combat)combatPanel.hidden=false;
+    respawnButton.hidden=false;
+    setStatus('你已陣亡。即將返回【'+target.churchName+'】。');
+    return;
+  }
+  const report=deathReport;
+  const labels={monster:'怪物',guard:'守衛',player:alignmentStatus(report?.killerAlignment??0).label+'玩家',unknown:'傷害來源'};
+  byId('death-killer').textContent=report?report.killer+' · '+labels[report.kind]:pendingDeath?.source.name??'舊存檔未記錄';
+  byId('death-xp').textContent=report?'−'+report.xpLoss.toLocaleString()+' XP':pendingDeath?'結算待存檔':'舊存檔未記錄';
+  const change=report?.alignmentChange??0;
+  byId('death-alignment').textContent=alignmentStatus(alignment).label+' '+alignment.toLocaleString()+
+    (change?' · 變動 '+(change>0?'+':'')+change:' · 死亡未扣正義值');
+  byId('death-drops').textContent=report?report.drops.map(item=>item.name+(item.worn?'（穿戴中）':'')).join('、')||'沒有掉落':
+    pendingDeath?'結算待存檔':'舊存檔未記錄';
+  byId('death-anchor').textContent='已綁定【'+respawnPoint.churchName+'】';
+  byId('death-destination').textContent=(target.exiled?'正規聖殿拒絕紅名，將放逐至':'即將返回復活點')+'【'+target.churchName+'】';
+  byId('death-error').hidden=!pendingDeath;
+  if(pendingDeath)byId('death-error').textContent='死亡結算尚未寫入。選擇返回教堂會再試一次。';
+  if(!deathDialog.open){
+    for(const other of document.querySelectorAll('dialog[open]'))other.close();
+    deathDialog.showModal();
+  }
+}
+
+function settlePendingDeath(){
+  if(!pendingDeath)return true;
+  const {zone,board,point,source,alignment}=pendingDeath;
+  const canLand=(from,to)=>!zone.portals.some(gate=>gate.x===to.x&&gate.y===to.y)&&canStep(board,from.x,from.y,to.x,to.y);
+  const report=(xpLoss,result)=>({killer:source.name,kind:source.kind,killerAlignment:source.alignment??0,
+    alignment,alignmentChange:0,xpLoss,drops:result.drops});
+  let nextReport;
+  if(slotSession){
+    const result=progression.settleDeath(heroRole,alignment,(loss,progress)=>loot.deathDrop(zone.id,point,canLand,(next,details)=>{
+      const entry=report(loss,details);
+      slotSession.commitDeath(next,progress,entry);nextReport=entry;
+    }));
+    if(result.status!=='success')return false;
+  }else{
+    const result=loot.deathDrop(zone.id,point,canLand);
+    if(result.status!=='success')return false;
+    nextReport=report(progression.penalizeDeath(heroRole,alignment),result);
+  }
+  deathReport=nextReport;pendingDeath=null;
+  return true;
+}
+
+function recordDeath(at,source=deathSource()){
+  if(sandbox||pendingDeath||deathReport)return;
+  const port=carriage.current?.lastPort, zone=port?getRegion(port.region):region;
+  pendingDeath={zone,board:port?createLayout(zone):layout,point:port?.at??at,source,alignment:hardStats().alignment};
+  worldNavigation=null;stopHunt();stopManualAttack();clearGroundAim();clearReturnChannel();joystick.cancel();
+  held.clear();points=[];step=destination=pathJob=null;
+  toggleAtlas(false);settlePendingDeath();showDeathDialog();requestFrame();
+}
+
+function reviveAtChurch(){
+  if((deathDialog&&!deathDialog.open)||!settlePendingDeath())return;
+  const target=resolveSanctuaryRespawn(respawnPoint,hardStats().alignment,getRegion,outlawRespawnPoint);
+  const next=getRegion(target.zoneId), board=createLayout(next);
+  const vitals=resurrectionVitals(progression.profile(heroRole,undefined,true));
+  try{slotSession?.reviveAtSanctuary(vitals);}catch(error){
+    const status=byId('death-error');
+    if(status){status.textContent=error.message;status.hidden=false;}else setStatus(error.message);
+    return;
+  }
+  deathReport=null;soulWeaknessUntil=slotSession?.data.soulWeaknessUntil??Date.now()+resurrectionSicknessMs;
+  lastWeakness=true;carriage.cancel();syncCarriageHud();deathDialog?.close();respawnButton.hidden=true;
+  setupRegion(next,target,board,false,false,vitals);
+  setStatus('已在【'+target.churchName+'】復活。靈魂虛弱持續 60 秒。');
+  const badge=byId('soul-weakness');
+  if(badge){badge.textContent='靈魂虛弱 · 六項素質 −10% · 60 秒';badge.hidden=false;}
+  requestFrame();
 }
 
 function useAdventureSupply(key,item){
@@ -3231,7 +3410,7 @@ function useAdventureSupply(key,item){
 }
 
 function persistAdventure(){
-  if(!slotSession||!region)return;
+  if(!slotSession||!region||pendingDeath)return;
   if(!region.transit||region.transit.layover)
     loot.stampAdventure(region.id,layout.isSafeArea(player.x,player.y),Boolean(huntAnchor&&combat?.player.hp));
   flushCharacter();
@@ -3279,9 +3458,9 @@ if(sandbox){
 }else if(slotSession){
   const saved=slotSession.data, dead=saved.currentHP===0;
   const candidate=getRegion(saved.currentZoneId);
-  const startRegion=dead||!candidate?mainTown:candidate;
+  const startRegion=candidate??mainTown;
   const startLayout=createLayout(startRegion);
-  const at=dead||startRegion!==candidate?startRegion.spawn:{x:saved.gridX,y:saved.gridY};
+  const at=startRegion!==candidate?startRegion.spawn:{x:saved.gridX,y:saved.gridY};
   const targetLevel=startRegion.core?Math.min(60,Math.max(startRegion.core.levels[0],Math.min(saved.level,startRegion.core.levels[1]))):
     1;
   const offline=loot.settleAbsence(startRegion.id,{safe:dead||startLayout.isSafeArea(at.x,at.y),level:saved.level,
@@ -3292,9 +3471,10 @@ if(sandbox){
     const savedZone=port?.region??(region.transit&&!region.transit.layover?mainTown.id:region.id);
     const pos=port?.at??(savedZone!==region.id?mainTown.spawn:player);
     return {currentZoneId:savedZone,gridX:pos.x,gridY:pos.y,currentHP:combat?.player.hp??townVitals?.hp,
-      currentMP:combat?.skills.mp??townVitals?.mp};
+      currentMP:combat?.skills.mp??townVitals?.mp,respawnPoint,outlawRespawnPoint,deathReport,soulWeaknessUntil};
   });
-  setupRegion(startRegion,at,startLayout,false,dead,{hp:saved.currentHP,mp:saved.currentMP});
+  setupRegion(startRegion,at,startLayout,false,false,{hp:saved.currentHP,mp:saved.currentMP});
+  if(dead)showDeathDialog();
   if(offline.kills)setStatus('離線結算 · '+offline.minutes+' 分鐘 · '+offline.xp+' XP · '+offline.gold+' 潮紋幣 · '+offline.material+' 強化粉末');
   mountSaveSettings(saveManager,slotSession);
   fieldGuide=mountFirstSteps(slotSession,{currentRegion:()=>region?.id,openBag:()=>byId('loot-open').click(),

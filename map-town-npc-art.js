@@ -17,6 +17,7 @@ const looks={
   auction:['alchemist','#ac9362','#4f3d4d','#edd794'],
   blackmarket:['ninja','#465470','#222837','#85b6b0'],
   scout:['greatsword','#916458','#3f4a4c','#b6aa84'],
+  'sanctuary-priest':['priest','#a78555','#4d455c','#f0cc87'],
 };
 const npcSprites=new Map(),markerSprites=new Map();
 function paintNpcPose(ctx,kind,heading,x,y,scale){
@@ -24,7 +25,7 @@ function paintNpcPose(ctx,kind,heading,x,y,scale){
   const step=new HeroGait().advance(role,0,{heading,reduced:true});
   const grips=step.config.weaponPose;
   const left={...grips.left,type:kind==='guard'?'shield':null};
-  const keep=['smith','healer','teleporter','guard'].includes(kind);
+  const keep=['smith','healer','teleporter','guard','sanctuary-priest'].includes(kind);
   const right={...grips.right,type:keep?grips.right.type:null};
   const gait={...step,config:{...step.config,weaponPose:{left,right}}};
   const display=scale*.76,size=display*.93;

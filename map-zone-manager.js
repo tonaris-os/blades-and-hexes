@@ -4,6 +4,7 @@ import { ZoneFlag } from './map-isometric-tilemap.js';
 import { worldNumber } from './map-world-regions.js';
 import { linkedCarriageStations,stationId } from './map-carriage-stations.js';
 import { boardingRule,serviceNpcId,transportDirection } from './map-transport-routes.js';
+import { sanctuaryRecovery } from './map-sanctuary.js';
 
 export const scrollChannelMs=1500;
 const zoneKey='xuanchao-zone-progress-v1';
@@ -69,9 +70,17 @@ export class ZoneManager {
     if(!region.core||this.visited.has(region.id))return;
     this.visited.add(region.id);this.save();
   }
-  recovery(region){return region.id===mainTownId?4:1;}
+  recovery(region,layout,point){
+    if(point&&layout?.sanctuaryAt?.(point.x,point.y))return sanctuaryRecovery;
+    return region.id===mainTownId?4:1;
+  }
+  permitsSanctuaryEntry(layout,point,alignment){
+    const site=layout.sanctuaryAt?.(point.x,point.y);
+    return !site||site.outlaw||alignment>=0;
+  }
   canPvP(layout,a,b){
     return [a,b].every(point=>{
+      if(layout.sanctuaryAt?.(point.x,point.y))return false;
       const flags=layout.getFlags(Math.floor(point.x),Math.floor(point.y));
       return (flags&ZoneFlag.SAFE_ZONE)===0&&(flags&ZoneFlag.PVP_BOSS_ZONE)!==0&&(flags&ZoneFlag.WALKABLE)!==0;
     });

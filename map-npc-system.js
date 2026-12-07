@@ -14,6 +14,18 @@ export const harborServices=Object.freeze({
 });
 export const carterProfile={name:'成吉思・老車輪',title:'驛站車伕',culture:'steppe',origin:'歐亞草原驛站使者',mark:'車'};
 export const blackMarketProfile={name:'黑鬍子・灰帆',title:'黑市走私商',culture:'atlantic',origin:'加勒比海與大西洋海盜',mark:'錢'};
+const sanctuaryPriests={
+  cathedral:['安布羅斯','聖殿大主教','medieval'],shrine:['白澤・澄明','渡口神官','east'],
+  abbey:['伊蕾娜','修道院主祭','celtic'],'sun-temple':['奇拉・耀砂','太陽聖殿祭司','maya'],
+  anubis:['納芙蕾・金秤','阿努比斯聖堂祭司','egypt'],
+  outcast:['灰燼・渡魂人','流放祭壇祭司','atlantic'],'black-altar':['無面・銅燭','黑市祭壇祭司','atlantic'],
+};
+export function sanctuaryWarden(site){
+  const [name,title,culture]=sanctuaryPriests[site.style];
+  return {...site.warden,id:'sanctuary-priest',name:site.style==='cathedral'?'聖殿大主教・'+name:name,title,culture,
+    origin:site.name,mark:'✚',facing:16,sanctuary:true,approach:{x:site.warden.x,y:site.warden.y+1},
+    reply:'在此綁定靈魂印記，或祈禱解除復活後的靈魂虛弱。'};
+}
 export function transportNpc(kind,region){
   if(kind==='ship')return region==='core-crypt'?
     {name:'黑鬍子・灰帆',title:'遠洋船長',culture:'atlantic',mark:'帆'}:

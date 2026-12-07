@@ -3,6 +3,8 @@ import { makeCarriageStation,atCarriageCamp } from './map-carriage-stations.js';
 import { placeTownPeople } from './map-town-npcs.js';
 import { zoneCivilizations } from './map-civilizations.js';
 import { transportFacilities,transportInfrastructure } from './map-transport-layout.js';
+import { insideSanctuary,sanctuarySite } from './map-sanctuary.js';
+import { sanctuaryWarden } from './map-npc-system.js';
 
 export const coreZoneIds=['core-harbor','core-bamboo','core-crypt','core-lava','core-abyss'];
 export const mainTownId=coreZoneIds[0];
@@ -49,6 +51,8 @@ export function createCoreLayout(region){
   const key=(x,y)=>x+','+y;
   const cached=new Map(), layoutNpcs=new Map(), roads=[];
   const facilities=transportFacilities(region);
+  const sanctuary=sanctuarySite(region);
+  const sanctuaryAt=(x,y)=>insideSanctuary(sanctuary,x,y)?sanctuary:null;
   for(const portal of region.portals)roads.push(portal);
   function onRoad(x,y){
     const dx=x-mid,dy=y-mid;
@@ -61,6 +65,15 @@ export function createCoreLayout(region){
     const road=onRoad(x,y), landmark=region.landmarks[0];
     let terrain=core.terrain,prop=null,blocked=false,bridge=null,shallow=false;
     if(x<1||y<1||x>=width-1||y>=height-1)return border;
+    if(sanctuaryAt(x,y)){
+      const building=x===sanctuary.building.x&&y===sanctuary.building.y;
+      const cell={terrain:'plaza',height:0,blocked:building,prop:building?'core-sanctuary-'+sanctuary.style:null};
+      return {...cell,flags:tileFlags(cell,core.zone,true)};
+    }
+    if(sanctuary&&Math.abs(x-sanctuary.x)<=1&&y>=Math.min(sanctuary.y,mid)&&y<=Math.max(sanctuary.y,mid)){
+      const cell={terrain:'road',height:0,blocked:false,prop:null};
+      return {...cell,flags:tileFlags(cell,core.zone)};
+    }
     const infrastructure=transportInfrastructure(facilities,spawn,x,y);
     if(infrastructure)return {...infrastructure,flags:tileFlags(infrastructure,core.zone)};
     if(map==='harbor'){
@@ -148,12 +161,13 @@ export function createCoreLayout(region){
     if(!cached.has(id))cached.set(id,ground(x,y));
     return cached.get(id);
   }
-  const {npcs,workers}=safe?placeTownPeople(region,raw,(x,y)=>onRoad(x,y)||raw(x,y).bridge):{npcs:[],workers:[]};
+  const {npcs,workers}=safe?placeTownPeople(region,raw,(x,y)=>onRoad(x,y)||raw(x,y).bridge||sanctuaryAt(x,y)):{npcs:[],workers:[]};
   npcs.push(...facilities.map(facility=>facility.npc));
+  if(sanctuary)npcs.push(sanctuaryWarden(sanctuary));
   const station=makeCarriageStation(region,raw,[...npcs,...workers]);
   if(station)npcs.push(station.carter);
   for(const npc of [...npcs,...workers])layoutNpcs.set(key(npc.x,npc.y),npc);
-  const isSafeArea=(x,y)=>safe||atCarriageCamp(station,x,y)||facilities.some(({kind,anchor})=>
+  const isSafeArea=(x,y)=>safe||Boolean(sanctuaryAt(x,y))||atCarriageCamp(station,x,y)||facilities.some(({kind,anchor})=>
     kind!=='smuggler'&&Math.abs(anchor.x-x)<=3&&Math.abs(anchor.y-y)<=2);
   const flagsAt=(cell,x,y)=>tileFlags(cell,core.zone,isSafeArea(x,y));
   function getCell(x,y){
@@ -168,7 +182,7 @@ export function createCoreLayout(region){
       raw(lx,ly+1).height*(1-xf)*yf+raw(lx+1,ly+1).height*xf*yf;
   };
   return {width,height,getCell,getHeight,getFlags:(x,y)=>flagsAt(getCell(x,y),x,y),
-    getNaturalTerrain:(x,y)=>getCell(x,y).terrain,isSafeArea,npcs,workers,station,facilities,
+    getNaturalTerrain:(x,y)=>getCell(x,y).terrain,isSafeArea,sanctuaryAt,sanctuary,npcs,workers,station,facilities,
     walks:['bamboo','crypt'].includes(map)?[[{x:fordX-3,y:mid},{x:fordX+3,y:mid}]]:[],
     waypoints:region.landmarks,bossAnchors:region.landmarks,
     terrainOriginX:0,terrainOriginY:0};

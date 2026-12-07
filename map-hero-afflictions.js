@@ -65,7 +65,7 @@ export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,
   function protectedBy(time){return [...wards].filter(([,until])=>until>time);}
   function wouldCleanse(group,time){return group&&active(time).some(([type])=>includes(group,type));}
 
-  function apply(item,time,damage,{forced=false,sourceSpi,baseHit=.90}={}){
+  function apply(item,time,damage,{forced=false,sourceSpi,baseHit=.90,source}={}){
     const {type}=item, def=conditions[type];
     if(!forced&&protectedBy(time).some(([group])=>includes(group,type)))return 'immune';
     const family=statusFamily(type,def), factor=statusDiminishing(history,family,time);
@@ -80,7 +80,7 @@ export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,
     const next={value:power,damage:amount,weight:item.weight??0};
     if(!preferStatus(running?previous:null,next))return 'kept';
     const tied=running&&previous.damage===amount&&previous.value===power&&previous.weight===next.weight;
-    effects.set(type,{...next,duration,until:tied?Math.max(previous.until,until):until,
+    effects.set(type,{...next,source,duration,until:tied?Math.max(previous.until,until):until,
       next:running?previous.next:time+1000});
     statusDiminishing(history,family,time,until);
     return 'applied';
@@ -98,7 +98,7 @@ export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,
   function advance(time,damage){
     for(const [type,entry] of effects){
       while(entry.damage&&entry.next<=time&&entry.next<=entry.until){
-        if(damage(type,entry.damage)===false)return;
+        if(damage(type,entry.damage,entry.source)===false)return;
         entry.next+=1000;
       }
       if(entry.until<=time)effects.delete(type);

@@ -33,7 +33,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
   loadoutAt=()=>skillsFor(roleAt()),rankAt=()=>1,initialMp,onHeavy=()=>{},onRelease=()=>{},random=()=>Math.random(),
   onThreat=()=>{}, onControl=()=>false, onStrainHit=()=>{}, strainZone=()=>false, strainByRole=new Map(),
   sandboxRules,damageSelf=damage=>{player.hp=Math.max(0,player.hp-damage);return damage;},onManaSkill=()=>{},
-  enemyStatusState=createEnemyStatusState(),alliesAt=()=>[],overloaded=()=>false,recoveryRate=()=>1}) {
+  enemyStatusState=createEnemyStatusState(),alliesAt=()=>[],overloaded=()=>false,recoveryRate=()=>1,sheltered=()=>false}) {
   const buffs=new Map(), cooldowns=new Map(), supportCredit=new Map();
   const visuals = [], summons = [], supportEffects = [], traps=[];
   const {effects:statuses,resistance:mobResistance}=enemyStatusState;
@@ -554,13 +554,14 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       notify(hero,time,'感到不祥的耳語','#df8af3');
       present('backlash',time,hero,{role:roleAt().id,color:'#be89e1',duration:1050});
     }else if(state.value<karmaLimit()*.75)state.warned=false;
-    if(player.hp)afflictions.advance(time,(type,damage)=>{
-      damageSelf(damage,time);
+    if(player.hp)afflictions.advance(time,(type,damage,source)=>{
+      if(sheltered(hero))return true;
+      damageSelf(damage,time,source);
       notify(hero,time,'−'+damage+' '+conditions[type].name,conditions[type].color);
       return player.hp>0;
     });
     if(!player.hp) { pending=renewal=backlash=null; traps.length=0; summons.length=0; supportEffects.length=0; buffs.clear(); clearOwnedStatuses(); supportCredit.clear(); afflictions.clear(); return; }
-    mp=Math.min(maxMp(),mp+dt*(player.profile?.manaRegen??10)*recoveryRate()/1000);
+    mp=Math.min(maxMp(),mp+dt*(player.profile?.manaRegen??10)*recoveryRate(hero)/1000);
     for(let i=supportEffects.length-1;i>=0;i--) if(supportEffects[i].until<=time) supportEffects.splice(i,1);
     for(const [id,entry] of buffs){
       if(entry.until>time)continue;
@@ -805,6 +806,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     selfCondition(time){return backlash?.until>time?backlash:null;},
     get mp(){return sandboxRules?.infiniteMana?maxMp():Math.floor(mp);},
     get maxMp(){return maxMp();},
+    restoreFullMana(){mp=maxMp();},
     supportSkills(time){return [...supportCredit].filter(([,end])=>end>time).map(([id])=>id);},
     adjustMana(previous,mode) {
       const limit=maxMp();

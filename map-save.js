@@ -16,8 +16,10 @@ import { cleanTradeMarket } from './map-player-trade.js';
 import { cleanTomeLibrary } from './map-universal-tomes.js';
 import { cleanAccountResearch,ResearchQueueManager } from './map-research.js';
 import { releaseVersion } from './map-dev08.js';
+import { canonicalOutlawPoint,canonicalRespawnPoint,cleanDeathReport,insideSanctuary,resolveSanctuaryRespawn,resurrectionSicknessMs,sanctuarySite } from './map-sanctuary.js';
 
-export const saveVersion=8;
+export const saveVersion=9;
+const checksummedSaveVersion=8;
 const accountKey='xuanchao-account-v1';
 export const autosaveMs=30_000;
 export const slotIds=Object.freeze([1,2,3,4]);
@@ -76,7 +78,7 @@ function saveRecord(input, slot, now){
     return Math.max(0,uint(source.baseStats?.[key],baseline)-baseline);
   });
   const olderRelease=source.version==null
-    ? Number.isInteger(source.saveVersion)&&source.saveVersion<saveVersion
+    ? Number.isInteger(source.saveVersion)&&source.saveVersion<checksummedSaveVersion
     : /^0\.[67](?:\.|$)/.test(String(source.version));
   const raw=picked??{statVersion,xp:uint(source.exp??source.xp),spent:source.baseStats?spending:undefined,
     xpCurveVersion:olderRelease?2:xpCurveVersion,legacyBonusAP:source.legacyBonusAP,legacyFreeReset:source.legacyFreeReset};
@@ -145,12 +147,18 @@ function saveRecord(input, slot, now){
   const gridX=uint(source.gridX,zone.spawn.x), gridY=uint(source.gridY,zone.spawn.y);
   const validPosition=Boolean(savedZone)&&!legacyWorldId(savedZoneId)&&gridX<zone.width&&gridY<zone.height;
   const profile=heroProfile(role,progress,{},()=>0,savedLoot,Object.fromEntries(Object.entries(equippedItems).map(([slot,item])=>[slot,lootItem(item)])));
+  const weaknessUntil=uint(source.soulWeaknessUntil);
   return {
     saveVersion,version:releaseVersion,skillLearningVersion,slotId:slot,tradeIdentity:typeof source.tradeIdentity==='string'&&/^[a-z0-9-]{1,80}$/.test(source.tradeIdentity)?source.tradeIdentity:'legacy-'+slot,
     characterName,classId:id,level:profile.level,exp:profile.xp,gold:savedLoot.wallet,
     availableAP:profile.remaining,baseStats:profile.baseAttributes,statVersion:statLayoutVersion,
     legacyBonusAP:profile.legacyBonusAP,legacyFreeReset:profile.legacyFreeReset,currentHP:vitals(source.currentHP,profile.maxHp),
-    currentMP:vitals(source.currentMP,profile.maxMp),learnedSkills,hotbarSlots,autoCombatSettings,audioSettings,impactMode,equippedItems,
+    currentMP:vitals(source.currentMP,profile.maxMp),
+    respawnPoint:canonicalRespawnPoint(source.respawnPoint,getRegion),
+    outlawRespawnPoint:canonicalOutlawPoint(source.outlawRespawnPoint??source.respawnPoint,getRegion),
+    deathReport:source.currentHP===0?cleanDeathReport(source.deathReport):null,
+    soulWeaknessUntil:weaknessUntil>now?Math.min(weaknessUntil,now+resurrectionSicknessMs):0,
+    learnedSkills,hotbarSlots,autoCombatSettings,audioSettings,impactMode,equippedItems,
     unlockedTomes:savedLoot.unlockedTomes,equippedTomeSlots:savedLoot.equippedTomeSlots,npcProgress:savedLoot.npcProgress,
     hardRules:savedLoot.hardRules,alignment:savedLoot.hardRules.alignment,vitality:savedLoot.hardRules.vitality,
     trainingPity:savedLoot.hardRules.trainingPity,achievements:savedLoot.hardRules.achievements,
@@ -343,6 +351,33 @@ export class SaveManager {
       commitResearch(next,research,revision){return commit({...data.modules,[lootKey]:JSON.stringify(next)},{},{research,revision});},
       commitCarriageTravel(next,currentZoneId,at){return commit({...data.modules,[lootKey]:JSON.stringify(next)},
         {currentZoneId,gridX:at.x,gridY:at.y});},
+      bindSanctuary(point){
+        const site=sanctuarySite(getRegion(point.zoneId));
+        const state={...data,...capture()};
+        if(!site||site.arrivalOnly||!state.currentHP||state.currentZoneId!==point.zoneId||
+          !insideSanctuary(site,state.gridX,state.gridY))fail('請在可綁定的聖殿內與祭司交談。');
+        if(data.alignment<0&&!site.outlaw)fail('正規聖殿拒絕紅名角色綁定。');
+        return commit(data.modules,{respawnPoint:site.respawnPoint,
+          outlawRespawnPoint:site.outlaw?site.respawnPoint:data.outlawRespawnPoint});
+      },
+      commitDeath(next,progress,report){
+        if(data.deathReport)fail('死亡結算已寫入。');
+        return commit({...data.modules,[lootKey]:JSON.stringify(next),[progressKey(data.classId)]:JSON.stringify(progress)},
+          {currentHP:0,deathReport:report});
+      },
+      reviveAtSanctuary({hp,mp}){
+        if(data.currentHP>0)fail('角色已復活。');
+        const point=resolveSanctuaryRespawn(data.respawnPoint,data.alignment,getRegion,data.outlawRespawnPoint);
+        return commit(data.modules,{currentZoneId:point.zoneId,gridX:point.x,gridY:point.y,currentHP:hp,currentMP:mp,
+          soulWeaknessUntil:thisManager.now()+resurrectionSicknessMs,deathReport:null});
+      },
+      commitSanctuaryPrayer(next,{hp,mp}){
+        const state={...data,...capture()};
+        const site=sanctuarySite(getRegion(state.currentZoneId));
+        if(!state.currentHP||!insideSanctuary(site,state.gridX,state.gridY)||data.alignment<0&&!site.outlaw)
+          fail('請在允許進入的聖殿內祈禱。');
+        return commit({...data.modules,[lootKey]:JSON.stringify(next)},{currentHP:hp,currentMP:mp,soulWeaknessUntil:0});
+      },
       bind(fn){capture=fn;},flush(){return commit();},
       setTutorialStep(step){return commit(data.modules,{tutorialStep:Math.max(data.tutorialStep,cleanTutorialStep(step))});},
       dismissTutorial(){return commit(data.modules,{tutorialStep:tutorialLength,tutorialSeen:true});},
@@ -364,7 +399,7 @@ export class SaveManager {
       if(typeof input.payload!=='string'||!(/^[a-f0-9]{64}$/u).test(input.sha256??'')||
         input.sha256!==await backupChecksum(input.payload))fail('存檔校驗碼不符。');
       input=decode(input.payload);
-    }else if((input?.saveVersion??0)>=saveVersion||input?.version===releaseVersion)fail('此版本存檔缺少校驗碼。');
+    }else if((input?.saveVersion??0)>=checksummedSaveVersion||input?.version===releaseVersion)fail('此版本存檔缺少校驗碼。');
     return saveRecord(checked(input),slot,this.now());
   }
 

@@ -162,6 +162,7 @@
       </aside>
       <canvas id="scene" aria-label="2D 等角探索場景" draggable="false"></canvas>
       <p id="hero-nameplate" hidden></p>
+      <p id="soul-weakness" role="status" aria-label="靈魂虛弱" hidden></p>
       <section class="hero-hud" aria-label="角色狀態">
         <button type="button" id="hero-open" title="更換職業" aria-label="更換職業" aria-haspopup="dialog">
           <canvas id="hero-hud-portrait" width="96" height="96" aria-hidden="true"></canvas>
@@ -299,6 +300,7 @@
         <div>
           <h2 id="atlas-title">世界地圖</h2>
           <p id="atlas-summary"></p>
+          <button type="button" id="atlas-soul-anchor" class="atlas-soul-anchor" hidden></button>
           <details class="npc-navigation"><summary>主城 NPC 快速導航</summary><div id="atlas-npc-navigation"></div></details>
         </div>
         <button class="atlas-close" id="atlas-close" type="button" aria-label="關閉世界地圖">×</button>
@@ -756,6 +758,20 @@
       <p id="warehouse-status" class="shop-status" role="status"></p>
     </section>
     <form method="dialog"><button id="npc-close" autofocus>結束對話</button></form>
+  </dialog>
+  <dialog id="sanctuary-death" class="save-dialog sanctuary-death" aria-labelledby="sanctuary-death-title">
+    <p class="sanctuary-death-mark" aria-hidden="true">✚</p>
+    <h2 id="sanctuary-death-title">你已陣亡</h2>
+    <dl>
+      <dt>擊殺者</dt><dd id="death-killer"></dd>
+      <dt>經驗損失</dt><dd id="death-xp"></dd>
+      <dt>正義值</dt><dd id="death-alignment"></dd>
+      <dt>死亡掉落</dt><dd id="death-drops"></dd>
+    </dl>
+    <p id="death-anchor"></p>
+    <p id="death-destination"></p>
+    <p id="death-error" role="status" hidden></p>
+    <button type="button" id="sanctuary-revive">返回教堂復活</button>
   </dialog>
   <dialog id="delete-character" class="save-dialog" aria-labelledby="delete-character-title">
     <header class="loot-heading">

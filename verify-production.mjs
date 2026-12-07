@@ -343,6 +343,104 @@ try{
   assert.ok(await desktop.locator('[data-market-offer]').count()>0);
   assert.deepEqual(desktopErrors,[]);
   await desktop.close();
+
+  const chapel=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const chapelErrors=[];
+  chapel.on('pageerror',error=>chapelErrors.push(error.message));
+  await chapel.addInitScript(()=>{Math.random=()=>.04;});
+  await chapel.goto(origin+'/');
+  const location=await chapel.evaluate(async assets=>{
+    const {SaveManager}=await import(assets+'map-save.js');
+    const {getRegion}=await import(assets+'map-world.js');
+    const {createLayout}=await import(assets+'map-layout.js');
+    const {heroXpAt,statLayoutVersion,xpCurveVersion}=await import(assets+'map-hero-progression.js');
+    const manager=new SaveManager(localStorage);
+    manager.create(1,'knight','聖殿實測');
+    manager.create(2,'knight','紅名流放');
+    const valid=manager.open(1), red=manager.open(2);
+    const zone=getRegion('core-crypt'),plan=createLayout(zone);
+    const priest=plan.npcs.find(npc=>npc.sanctuary);
+    valid.bind(()=>({currentZoneId:zone.id,gridX:priest.approach.x,gridY:priest.approach.y}));
+    valid.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:100,bag:[]}));
+    const progress={xp:heroXpAt(3)+140,spent:[],statVersion:statLayoutVersion,xpCurveVersion};
+    valid.storage.setItem('xuanchao-role-progress-v1-knight',JSON.stringify(progress));
+    valid.dismissTutorial();
+    red.commitDeath({wallet:0,bag:[],hardRules:{alignment:-4000}},progress,{killer:'流亡巡兵',kind:'player',killerAlignment:-800,
+      xpLoss:40,alignment:-4000,drops:[{name:'稀有塔盾 +7',worn:true}]});
+    return plan.sanctuary.respawnPoint;
+  },region);
+  let visit=0;
+  const enterSlot=slot=>chapel.goto(origin+'/play/sanctuary?visit='+(++visit)+'#play-'+slot);
+  const row=slot=>chapel.evaluate(slot=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:'+slot)),slot);
+  const drawer=chapel.locator('#hud-drawer-toggle');
+  const openDrawer=async()=>{
+    if(await drawer.getAttribute('aria-expanded')!=='true')await drawer.tap();
+  };
+  const approachPriest=async()=>{
+    await openDrawer();
+    await chapel.locator('.hud-navigation summary').tap();
+    await chapel.locator('#exit-select').selectOption('npc-sanctuary-priest');
+    await chapel.locator('#route-exit').click();
+    await chapel.locator('#sanctuary-prayer').waitFor({state:'visible',timeout:10000});
+  };
+  await enterSlot(1);
+  await approachPriest();
+  await chapel.locator('#sanctuary-bind').tap();
+  assert.deepEqual((await row(1)).respawnPoint,location);
+  await chapel.locator('#npc-close').tap();
+  await openDrawer();
+  await chapel.locator('#atlas-toggle').tap();
+  assert.match(await chapel.locator('#atlas-soul-anchor').textContent(),/聖殿修道院/);
+  await chapel.locator('#atlas-soul-anchor').tap();
+  assert.match(await chapel.locator('#region-map-rule').textContent(),/自然回復 ×6/);
+  await chapel.getByRole('button',{name:'關閉區域地圖'}).tap();
+  await chapel.goto(origin+'/');
+  await chapel.evaluate(async assets=>{
+    const {SaveManager}=await import(assets+'map-save.js');
+    const {getRegion}=await import(assets+'map-world.js');
+    const {createLayout}=await import(assets+'map-layout.js');
+    const {createMonsterPopulation}=await import(assets+'map-monsters.js');
+    const {traceWalkable}=await import(assets+'map-path.js');
+    const map=getRegion('core-crypt'), layout=createLayout(map);
+    const mobs=createMonsterPopulation(map,layout).entry;
+    const combinations=mobs.flatMap(mob=>mob.aggro?[[1,0],[0,1],[-1,0],[0,-1]].map(([dx,dy])=>({mob,x:mob.x+dx,y:mob.y+dy})):[]);
+    const point=combinations.find(at=>!layout.isSafeArea(at.x,at.y)&&!layout.getCell(at.x,at.y).blocked&&
+      traceWalkable(layout,at,at.mob)&&!mobs.some(mob=>mob.x===at.x&&mob.y===at.y));
+    if(!point)throw new Error('No walkable live encounter');
+    const session=new SaveManager(localStorage).open(1);
+    session.bind(()=>({currentZoneId:map.id,gridX:point.x,gridY:point.y,currentHP:1,currentMP:0}));
+    session.flush();
+  },region);
+  await enterSlot(1);
+  const death=chapel.locator('#sanctuary-death');
+  await death.waitFor({state:'visible',timeout:18000});
+  assert.match(await chapel.locator('#death-killer').textContent(),/怪物/);
+  assert.match(await chapel.locator('#death-xp').textContent(),/−[1-9][0-9,]* XP/);
+  assert.equal((await row(1)).currentHP,0);
+  await enterSlot(1);
+  await death.waitFor({state:'visible'});
+  assert.match(await chapel.locator('#death-destination').textContent(),/聖殿修道院/);
+  await chapel.locator('#sanctuary-revive').tap();
+  const restored=await row(1);
+  assert.deepEqual([restored.currentZoneId,restored.gridX,restored.gridY],[location.zoneId,location.x,location.y]);
+  assert.ok(restored.currentHP>0&&restored.soulWeaknessUntil>Date.now());
+  assert.equal(restored.deathReport,null);
+  await approachPriest();
+  await chapel.locator('#sanctuary-prayer').tap();
+  const healed=await row(1);
+  assert.equal(healed.gold,75);
+  assert.equal(healed.soulWeaknessUntil,0);
+  assert.ok(healed.currentHP>restored.currentHP&&healed.currentMP>restored.currentMP);
+  await enterSlot(2);
+  await death.waitFor({state:'visible'});
+  assert.match(await chapel.locator('#death-killer').textContent(),/紅名玩家/);
+  assert.match(await chapel.locator('#death-drops').textContent(),/稀有塔盾 \+7（穿戴中）/);
+  assert.match(await chapel.locator('#death-destination').textContent(),/墮落者荒野祭壇/);
+  await chapel.locator('#sanctuary-revive').tap();
+  assert.equal((await row(2)).currentZoneId,'pantheon-002');
+  assert.equal((await row(2)).respawnPoint.zoneId,'core-harbor');
+  assert.deepEqual(chapelErrors,[]);
+  await chapel.close();
   if(process.env.XUANCHAO_VFX_QA){
     const effectsPage=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
     const effectsErrors=[];
@@ -466,7 +564,7 @@ try{
     console.log('DPR 2 portrait Canvas VFX benchmark',JSON.stringify(stats));
     await effectsPage.close();
   }
-  console.log('Production HTTP/PWA, the Pantheon title and codex, 201-map atlas, real two-gate navigation, 320/390/430px portrait HUD and 1.3× zoom, target hold, skill grid swipe/hold/aim/collapse, saved impact modes, landscape restoration, save reload and book/auction flows verified.');
+  console.log('Production HTTP/PWA, world travel, mobile combat HUD, save and economy, live death, pending-death reload, church binding, resurrection and cure, and red-name exile verified.');
 }finally{
   await phone?.close();
   await browser?.close();

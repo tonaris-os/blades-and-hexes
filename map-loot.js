@@ -294,11 +294,12 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
 
   const slotLimit=()=>baseBagSlots+(researchAt().slots??0);
   const fitsBag=next=>next.bag.length<=Math.max(slotLimit(),state.bag.length);
-  function commit(next,shared=null) {
+  function commit(next,shared=null,write=null) {
     next={...next,bag:settleTomeCopies(next.bag,next.unlockedTomes)};
     if(!fitsBag(next))return false;
     try {
-      if(shared)accountVault.commitShared(next,shared.items,shared.revision);
+      if(write)write(next);
+      else if(shared)accountVault.commitShared(next,shared.items,shared.revision);
       else storage?.setItem(storageKey, JSON.stringify(next));
     } catch {
       return false;
@@ -326,14 +327,14 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       Math.hypot(drop.x - hero.x, drop.y - hero.y) <= pickupRange;
   }
 
-  function changeMarket(plan){
+  function changeMarket(plan,write=null){
     const stored=canSync?fetch():null;
     if(stored)state=stored;
     const draft=marketDraft(state), result=plan(draft);
     if(!['success','shattered','protected','downgraded','awakened'].includes(result.status))return result;
     draft.bag=draft.bag.filter(stack=>stack.quantity>0);
     if(!fitsBag(draft)||!draft.bag.every(validItem))return {status:'capacity'};
-    return commit(draft)?result:{status:'storage'};
+    return commit(draft,null,write&&((next)=>write(next,result)))?result:{status:'storage'};
   }
 
   return {
@@ -880,30 +881,40 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       save();
       return blessed;
     },
-    deathDrop(region,point,canLand){
+    deathDrop(region,point,canLand,write){
       return changeMarket(draft=>{
         const rules=deathConsequence(draft.hardRules.alignment);
         draft.hardRules=incrementAchievement(draft.hardRules,'deaths');
-        if(random()>=rules.dropChance)return {status:'success',count:0};
+        if(random()>=rules.dropChance)return {status:'success',count:0,drops:[]};
         const available=draft.bag.filter(row=>!row.favoriteLocked&&!soulbound(row)&&
           (rules.materialOnly?lootItems[row.id]?.kind==='material':Boolean(lootItems[row.id])));
         const count=Math.min(available.length,1+Math.floor(random()*rules.maxDrops));
-        if(!count)return {status:'success',count};
+        if(!count)return {status:'success',count,drops:[]};
         const positions=scatterDrop(point,count,canLand);
+        const drops=[];
         draft.ground=draft.ground.slice();
         const stamp=now(),token=instance+'-death-'+(++serial);
         for(let i=0;i<count;i++){
           const index=Math.min(available.length-1,Math.floor(random()*available.length));
           const [stack]=available.splice(index,1);
           const dropped={...stack,quantity:1};
+          drops.push({name:lootItems[stack.id].name+(stack.enchant?' +'+stack.enchant:''),
+            worn:Boolean(stack.uid&&Object.values(draft.equipped).some(items=>Object.values(items).includes(stack.uid)))});
           stack.quantity--;
           if(stack.uid)for(const items of Object.values(draft.equipped))
             for(const slot of Object.keys(items))if(items[slot]===stack.uid)delete items[slot];
           draft.ground.push({...positions[i],id:token+'-'+i,region,source:'死亡掉落',
             from:{x:point.x,y:point.y},fellAt:stamp,items:[dropped]});
         }
-        return {status:'success',count};
-      });
+        return {status:'success',count,drops};
+      },write);
+    },
+    paySanctuaryPrayer(fee,write){
+      return changeMarket(draft=>{
+        if(draft.wallet<fee)return {status:'funds'};
+        draft.wallet-=fee;
+        return {status:'success'};
+      },write);
     },
     now,
     refresh: updateFromStorage,

@@ -6,6 +6,7 @@ import { equipmentBonus } from './map-equipment-system.js';
 import { equipmentAppearance } from './map-equipment-appearance.js';
 import { deathConsequence, vitalityBonus } from './map-dev08.js';
 import { classMoveFactors,hasteBonus,movementFactor } from './map-hero-movement.js';
+import { resurrectionPenalty } from './map-sanctuary.js';
 
 export const maxHeroLevel = 60;
 export const heroStatKeys = ['str','vit','agi','dex','int','spi'];
@@ -206,7 +207,7 @@ function normalize(role,record) {
     npcXpReceipt:Number.isSafeInteger(record?.npcXpReceipt)?Math.max(0,record.npcXpReceipt):0};
 }
 
-export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loadout,minimumTomeLevel=0,research={}) {
+export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loadout,minimumTomeLevel=0,research={},soulWeakness=false) {
   const build=builds[role.id]??builds.knight;
   const state=normalize(role,record);
   const grown=state.level-1;
@@ -219,7 +220,7 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
   gear.glow=equipmentAppearance(loadout).main?.glow??null;
   const attributes=Object.fromEntries(heroStatKeys.map(key=>{
     const raw=baseAttributes[key]+(bookStats[key]??0)+(tomes[key]??0)+(gear[key]??0);
-    return [key,Math.round(raw*(1+(tomes.resonance[key]??0))*100)/100];
+    return [key,Math.round(raw*(1+(tomes.resonance[key]??0))*(soulWeakness?1-resurrectionPenalty:1)*100)/100];
   }));
   const {str,vit,agi,dex,int,spi}=attributes;
   const attackFactor=1+(research.attack??0),defenseFactor=1+(research.defense??0),manaFactor=1+(research.mana??0);
@@ -298,7 +299,7 @@ export function heroExpReward(mob, level) {
 }
 
 export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>0,
-  {receiptFor=()=>0,payReset=()=>({status:'funds'}),tomesFor=()=>null,gearFor=()=>undefined,npcXpFor=()=>0,minimumTomeLevel=0,researchFor=()=>({}),alignmentFor=()=>0,hasteFor=()=>0}={}) {
+  {receiptFor=()=>0,payReset=()=>({status:'funds'}),tomesFor=()=>null,gearFor=()=>undefined,npcXpFor=()=>0,minimumTomeLevel=0,researchFor=()=>({}),alignmentFor=()=>0,hasteFor=()=>0,weaknessFor=()=>false}={}) {
   const cache=new Map();
   function load(id) {
     if(!cache.has(id)) {
@@ -318,13 +319,19 @@ export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>
     if(reward>state.npcXpReceipt)state=save(id,{...state,xp:Math.min(cap,state.xp+reward-state.npcXpReceipt),npcXpReceipt:reward});
     return state;
   }
+  const progressRecord=state=>({xpCurveVersion,statVersion:statLayoutVersion,xp:state.xp,
+    spent:state.spent,legacyBonusAP:state.legacyBonusAP,legacyFreeReset:state.legacyFreeReset,
+    resetReceipt:state.resetReceipt,npcXpReceipt:state.npcXpReceipt});
+  function deathPenalty(role,alignment){
+    const before=load(role.id),basis=heroXpForNext(before.level)||heroXpForNext(before.level-1);
+    const loss=Math.min(before.xp-thresholds[before.level-1],Math.ceil(basis*deathConsequence(alignment).xp));
+    return {after:normalize(role,{...before,xp:before.xp-loss}),loss};
+  }
   function save(id, record,requireCommit=false) {
     const normalized=normalize(id,record);
     const previous=cache.get(id);
     cache.set(id,normalized);
-    try {storage?.setItem(storageRoot+id,JSON.stringify({xpCurveVersion,statVersion:statLayoutVersion,xp:normalized.xp,
-      spent:normalized.spent,legacyBonusAP:normalized.legacyBonusAP,legacyFreeReset:normalized.legacyFreeReset,
-      resetReceipt:normalized.resetReceipt,npcXpReceipt:normalized.npcXpReceipt}));} catch {
+    try {storage?.setItem(storageRoot+id,JSON.stringify(progressRecord(normalized)));} catch {
       if(requireCommit){cache.set(id,previous);return null;}
       // Keep the session progress for ordinary offline changes.
     }
@@ -332,8 +339,8 @@ export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>
   }
   return {
     level(role){return load(role.id).level;},
-    profile(role,equipment=gearFor(role.id)){
-      const profile=heroProfile(role,load(role.id),manualsFor(role.id),id=>skillRank(role.id,id),tomesFor(role.id),equipment,minimumTomeLevel,researchFor());
+    profile(role,equipment=gearFor(role.id),soulWeakness=weaknessFor()){
+      const profile=heroProfile(role,load(role.id),manualsFor(role.id),id=>skillRank(role.id,id),tomesFor(role.id),equipment,minimumTomeLevel,researchFor(),soulWeakness);
       if(alignmentFor()>=10000){profile.armor+=2;profile.magicArmor+=2;profile.alignmentPotion=1.05;}
       profile.hasteStages=hasteFor();
       const boost=hasteBonus(profile.hasteStages), passive=profile.passives.haste??0;
@@ -349,10 +356,15 @@ export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>
       return {xp,levels:after.level-before.level};
     },
     penalizeDeath(role,alignment){
-      const before=load(role.id), basis=heroXpForNext(before.level)||heroXpForNext(before.level-1);
-      const loss=Math.min(before.xp-thresholds[before.level-1],Math.ceil(basis*deathConsequence(alignment).xp));
-      if(loss>0)save(role.id,{...before,xp:before.xp-loss});
+      const {after,loss}=deathPenalty(role,alignment);
+      if(loss>0)save(role.id,after);
       return loss;
+    },
+    settleDeath(role,alignment,write){
+      const {after,loss}=deathPenalty(role,alignment);
+      const result=write(loss,progressRecord(after));
+      if(result.status==='success')cache.set(role.id,after);
+      return result;
     },
     spend(role,key) {
       const state=load(role.id);

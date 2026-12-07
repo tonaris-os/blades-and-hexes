@@ -5,16 +5,68 @@ import { lootItems } from './map-loot-catalog.js';
 const stroke=(c,points,color,width)=>path(c,points,color,width);
 const poly=(c,points,color,border='#181d19')=>path(c,points,border,1,color);
 
+const sanctuaryColors={
+  cathedral:['#b7aca1','#695b59','#685e82','#e7c488'],shrine:['#ac5748','#523b38','#303e43','#eac37d'],
+  abbey:['#9c9694','#646369','#4a5965','#d3bc91'],'sun-temple':['#a78a57','#605045','#4f655c','#efbb67'],
+  anubis:['#ae9272','#5b5361','#485a6e','#efc57b'],outcast:['#715b61','#39383d','#62444d','#ca9b79'],
+  'black-altar':['#80727d','#453f50','#544363','#e3958d'],
+};
 const propSizes={'core-research-lab':{width:125,height:95,cut:51},'core-shrine':{width:124,height:94,cut:56},
   'core-pantheon-altar':{width:78,height:64,cut:37},'core-torii':{width:100,height:80,cut:48},
   'core-pyramid':{width:122,height:88,cut:55},'core-megalith':{width:50,height:70,cut:35},'core-bamboo':{width:70,height:82,cut:41},
   'core-chain':{width:37,height:84,cut:47},'core-wreck':{width:75,height:63,cut:35}};
-export function corePropSize(prop){return propSizes[prop];}
+export function corePropSize(prop){
+  return prop?.startsWith('core-sanctuary-')?{width:122,height:92,cut:59}:propSizes[prop];
+}
+
+function paintSanctuaryBuilding(c,style){
+  const [stone,shade,roof,gold]=sanctuaryColors[style];
+  poly(c,[[-57,-3],[-17,-23],[57,-6],[21,12],[-42,8]],shade);
+  for(let i=0;i<3;i++)poly(c,[[-29+i*4,1-i*4],[14+i*4,7-i*4],[32+i*3,0-i*4],[-10+i*3,-7-i*4]],stone);
+  if(style==='shrine'){
+    for(const x of [-34,32])poly(c,[[x-4,1],[x-4,-60],[x+5,-58],[x+5,-1]],stone);
+    poly(c,[[-56,-57],[-36,-75],[28,-77],[55,-60],[40,-48],[-44,-47]],roof);
+    stroke(c,[[-46,-47],[42,-48]],gold,2);
+    poly(c,[[-12,-18],[-12,-46],[12,-46],[12,-18]],shade);
+  }else if(style==='sun-temple'||style==='anubis'){
+    const tierCount=style==='sun-temple'?4:2;
+    for(let i=0;i<tierCount;i++){
+      const x=49-i*9,y=-8-i*13;
+      poly(c,[[-x,y],[-x,y-15],[x,y-17],[x,y-1],[5,y+8]],stone);
+      poly(c,[[5,y+8],[x,y-1],[x,y-17],[5,y-8]],shade);
+      stroke(c,[[-x+3,y-14],[x-2,y-16]],gold,1.3);
+    }
+    const height=style==='anubis'?-60:-76;
+    poly(c,[[-18,-36],[-14,height],[15,height],[19,-35]],roof);
+    stroke(c,[[0,height-7],[0,height+17]],gold,2);
+  }else if(style==='outcast'||style==='black-altar'){
+    for(const side of [-1,1]){
+      const x=side*33;
+      poly(c,[[x-9,0],[x-8,-42],[x+3,-50],[x+9,-39],[x+7,2]],stone);
+      stroke(c,[[x,-34],[x,-13]],gold,2);
+    }
+    poly(c,[[-20,-4],[-20,-24],[2,-32],[22,-22],[22,-4],[1,5]],roof);
+    stroke(c,[[-12,-23],[0,-28],[14,-21]],gold,2);
+  }else{
+    poly(c,[[-48,-5],[-47,-55],[35,-62],[52,-45],[49,-8],[15,5]],stone);
+    poly(c,[[15,5],[49,-8],[52,-45],[20,-35]],shade);
+    poly(c,[[-52,-55],[-29,-75],[21,-79],[52,-53],[26,-39],[-49,-43]],roof);
+    poly(c,[[-24,-19],[-24,-66],[-9,-85],[6,-66],[6,-14]],shade);
+    stroke(c,[[-9,-93],[-9,-77]],gold,2.4);
+    stroke(c,[[-14,-88],[-4,-88]],gold,2.3);
+    for(const x of [-37,22,37]){
+      c.fillStyle=gold;c.beginPath();c.ellipse(x,-37,3,7,0,0,TAU);c.fill();
+    }
+  }
+  stroke(c,[[-16,-11],[0,-18],[16,-11]],gold,1.6);
+}
 
 export function paintCoreProp(c,prop,x,y,seed,time,lights=true){
   if(!prop?.startsWith('core-'))return false;
   c.save();c.translate(x,y);
-  if(prop==='core-bamboo'){
+  if(prop.startsWith('core-sanctuary-')){
+    paintSanctuaryBuilding(c,prop.slice('core-sanctuary-'.length));
+  }else if(prop==='core-bamboo'){
     const noise=i=>{const wave=Math.sin(seed*.007+i*12.9898)*43758.545;return wave-Math.floor(wave);};
     c.fillStyle='#24382041';c.beginPath();c.ellipse(0,1,15,3.7,0,0,TAU);c.fill();
     for(let i=0;i<6;i++){
