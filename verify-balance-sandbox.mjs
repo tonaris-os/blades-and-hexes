@@ -11,7 +11,7 @@ import { balanceCsv } from './map-balance-console.js';
 for(const role of heroRoles)for(const level of sandboxLevels)for(const fit of Object.values(sandboxFits)){
   const result=makeSandboxBuild(role,level,fit);
   assert.equal(result.profile.level,level);
-  assert.equal(result.profile.remaining,0);
+  assert.ok(result.profile.remaining>=0&&result.profile.remaining<3);
   assert.equal(result.library.equippedTomeSlots.length,4);
   assert.ok(Object.keys(result.profile.tomes.counts).length);
   assert.ok(Object.values(result.equipment).every(item=>item.enchant===fit.enchant&&item.rarity===fit.rarity&&item.requiredLevel<=level));

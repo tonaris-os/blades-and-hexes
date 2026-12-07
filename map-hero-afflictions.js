@@ -46,7 +46,7 @@ const attacks={
 
 export const attackAfflictions=kind=>attacks[kind]??[];
 
-export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,spirit=()=>0,random=Math.random}={}){
+export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,bonusResistance=()=>0,spirit=()=>0,random=Math.random}={}){
   const effects=new Map(), wards=new Map(), history=new Map();
 
   function value(type,time){
@@ -69,7 +69,7 @@ export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,
     const {type}=item, def=conditions[type];
     if(!forced&&protectedBy(time).some(([group])=>includes(group,type)))return 'immune';
     const family=statusFamily(type,def), factor=statusDiminishing(history,family,time);
-    const chance=sourceSpi===undefined?resistChance():1-statusHitChance(baseHit,sourceSpi,spirit());
+    const chance=sourceSpi===undefined?resistChance():Math.min(1,1-statusHitChance(baseHit,sourceSpi,spirit())+bonusResistance());
     if(!forced&&(factor===0||chance>0&&random()<chance))return 'immune';
     const reduction=def.control?(passives().controlResist??0):def.dot?(passives().dotResist??0):0;
     const combined=1-(1-reduction)*(1-resistance());

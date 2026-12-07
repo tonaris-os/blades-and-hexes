@@ -87,52 +87,131 @@ const builds = {
   berserker: { hp:8, mp:2, attack:'physical', primary:'str',secondary:['vit'], identity:'低血爆發與重槌擊飛' },
   ninja: { hp:5, mp:3, attack:'physical', primary:'agi',secondary:['dex','int'], identity:'高速閃避與火毒忍術' },
 };
-export const statLayoutVersion=3;
+export const statLayoutVersion=4;
 export const maxBaseAttribute=99;
-export const startAttribute=5;
+export const legacyStartAttribute=5;
+export const legacyCompensationAP=45;
 export const pointsPerLevel=5;
 export const statResetRules=Object.freeze({freeBefore:30,coins:3000,potion:'forget_potion'});
+
+const startingStats=Object.freeze({
+  greatsword:[18,16,11,12,8,10],
+  samurai:[16,12,17,14,8,8],
+  knight:[15,18,11,11,8,12],
+  berserker:[18,17,10,12,8,10],
+  ninja:[13,11,18,16,9,8],
+  archer:[11,12,15,18,9,10],
+  taoist:[9,11,10,11,16,18],
+  hexer:[8,12,10,11,17,17],
+  alchemist:[10,13,11,15,16,10],
+  mage:[8,10,10,10,19,18],
+  priest:[9,13,10,10,14,19],
+});
+
+export function startingAttributes(role){
+  const values=startingStats[role?.id??role]??startingStats.knight;
+  return Object.fromEntries(heroStatKeys.map((key,index)=>[key,values[index]]));
+}
+
+export const statMilestoneThresholds=Object.freeze([18,25,35,45]);
+const extraDamage=[2,4,7,10];
+const extraHp=[3,6,10,15];
+const moderateRate=[.01,.02,.03,.05];
+const evasionRate=[.02,.04,.07,.10];
+const manaSaving=[.03,.06,.10,.15];
+
+function statMilestoneBonuses(baseAttributes){
+  const ranks=Object.fromEntries(heroStatKeys.map(key=>[key,statMilestoneThresholds.findLastIndex(value=>baseAttributes[key]>=value)]));
+  const reward=(key,values)=>values[ranks[key]]??0;
+  return {
+    ranks,meleeDamage:reward('str',extraDamage),meleeAccuracy:reward('str',moderateRate),
+    hpPerLevel:reward('vit',extraHp),physicalMitigation:reward('vit',moderateRate),
+    evasion:reward('agi',evasionRate),attackSpeed:reward('agi',moderateRate),
+    rangedDamage:reward('dex',extraDamage),physicalCritical:reward('dex',moderateRate),
+    magicCritical:reward('int',moderateRate),manaReduction:reward('int',manaSaving),
+    mpPerLevel:reward('spi',extraDamage),statusResistance:reward('spi',moderateRate),
+  };
+}
 
 export function attributePointCost(current){
   if(current>=maxBaseAttribute)return 0;
   return current>=60?3:current>=30?2:1;
 }
 
-function paidPoints(increase){
-  const end=startAttribute+increase;
-  return increase+Math.max(0,end-30)+Math.max(0,end-60);
+function paidPoints(start,increase){
+  const end=start+increase;
+  return increase+Math.max(0,end-30)-Math.max(0,start-30)+Math.max(0,end-60)-Math.max(0,start-60);
 }
 const tierXP = { normal:1, elite:2.1, small:5.5, grand:12, world:24, world2:31, world3:40 };
 const storageRoot = 'xuanchao-role-progress-v1-';
 const clamp=(value,low,high)=>Math.max(low,Math.min(high,value));
 
-function normalize(record) {
-  const xp=Number.isSafeInteger(record?.xp)?clamp(record.xp,0,cap):0;
-  const level=thresholds.findIndex(value=>value>xp);
-  const characterLevel=level===-1?maxHeroLevel:level;
-  const earned=(characterLevel-1)*pointsPerLevel;
-  let remaining=earned;
-  // Old allocations were STR/CON/DEX/INT/WIS/LUK. The old sixth slot is refunded.
-  const saved=record?.spent;
-  const requestedPoints=record?.statVersion>=2?saved:
-    [saved?.[0],saved?.[1],saved?.[2],0,saved?.[3],saved?.[4]];
-  const spent=heroStatKeys.map((_,index)=>{
-    const requested=requestedPoints?.[index];
-    let actual=Number.isSafeInteger(requested)?clamp(requested,0,Math.min(remaining,maxBaseAttribute-startAttribute)):0;
-    while(paidPoints(actual)>remaining)actual--;
-    remaining-=paidPoints(actual);
+function levelForXp(xp){
+  const index=thresholds.findIndex(value=>value>xp);
+  return index===-1?maxHeroLevel:index;
+}
+
+function allocateWithin(bases,requested,available){
+  return heroStatKeys.map((key,index)=>{
+    const base=bases[key];
+    const requestedPoints=requested?.[index];
+    let actual=Number.isSafeInteger(requestedPoints)?clamp(requestedPoints,0,Math.min(available,maxBaseAttribute-base)):0;
+    while(paidPoints(base,actual)>available)actual--;
+    available-=paidPoints(base,actual);
     return actual;
   });
-  return {xp,level:characterLevel,earned,remaining,spent,statVersion:statLayoutVersion,resetReceipt:Number.isSafeInteger(record?.resetReceipt)?Math.max(0,record.resetReceipt):0,
+}
+
+const legacyBases=Object.fromEntries(heroStatKeys.map(key=>[key,legacyStartAttribute]));
+
+export function migrateHeroStats(role,record,{legacyRelease=false,legacyBaseStats}={}){
+  if(!record||record.statVersion>=statLayoutVersion)return record;
+  const xp=Number.isSafeInteger(record.xp)?clamp(record.xp,0,cap):0;
+  const earned=(levelForXp(xp)-1)*pointsPerLevel;
+  // The earliest layout was STR/CON/DEX/INT/WIS/LUK; refund the removed stat.
+  const saved=record.spent;
+  const requested=record.statVersion>=2?saved:[saved?.[0],saved?.[1],saved?.[2],0,saved?.[3],saved?.[4]];
+  const previous=allocateWithin(legacyBases,requested,earned);
+  const rawBase=heroStatKeys.map(key=>legacyBaseStats?.[key]);
+  const hasBase=rawBase.every(value=>Number.isInteger(value)&&value>=legacyStartAttribute&&value<=maxBaseAttribute);
+  const canDetect=hasBase||Array.isArray(saved);
+  const legacyTotal=hasBase?rawBase.reduce((sum,value)=>sum+value,0):heroStatKeys.length*legacyStartAttribute+
+    previous.reduce((sum,value)=>sum+value,0);
+  const compensated=legacyRelease&&canDetect&&legacyTotal===heroStatKeys.length*legacyStartAttribute+earned;
+  const bases=startingAttributes(role);
+  // Keep each stat's AP investment. Points with a higher cost at the new
+  // starting value leave their unspent remainder available in the pool.
+  const spent=heroStatKeys.map((key,index)=>{
+    const budget=paidPoints(legacyStartAttribute,previous[index]);
+    let increase=previous[index];
+    while(increase>maxBaseAttribute-bases[key]||paidPoints(bases[key],increase)>budget)increase--;
+    return increase;
+  });
+  return {...record,statVersion:statLayoutVersion,spent,
+    legacyBonusAP:compensated?legacyCompensationAP:0,legacyFreeReset:compensated};
+}
+
+function normalize(role,record) {
+  record=migrateHeroStats(role,record);
+  const xp=Number.isSafeInteger(record?.xp)?clamp(record.xp,0,cap):0;
+  const level=levelForXp(xp);
+  const legacyBonusAP=record?.legacyBonusAP===legacyCompensationAP?legacyCompensationAP:0;
+  const earned=(level-1)*pointsPerLevel+legacyBonusAP;
+  const bases=startingAttributes(role);
+  const spent=allocateWithin(bases,record?.spent,earned);
+  const remaining=earned-heroStatKeys.reduce((sum,key,index)=>sum+paidPoints(bases[key],spent[index]),0);
+  return {xp,level,earned,remaining,spent,legacyBonusAP,legacyFreeReset:Boolean(legacyBonusAP&&record.legacyFreeReset===true),
+    statVersion:statLayoutVersion,resetReceipt:Number.isSafeInteger(record?.resetReceipt)?Math.max(0,record.resetReceipt):0,
     npcXpReceipt:Number.isSafeInteger(record?.npcXpReceipt)?Math.max(0,record.npcXpReceipt):0};
 }
 
 export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loadout,minimumTomeLevel=0,research={}) {
   const build=builds[role.id]??builds.knight;
-  const state=normalize(record);
+  const state=normalize(role,record);
   const grown=state.level-1;
-  const base=Object.fromEntries(heroStatKeys.map(key=>[key,startAttribute]));
-  const baseAttributes=Object.fromEntries(heroStatKeys.map((key,i)=>[key,startAttribute+state.spent[i]]));
+  const base=startingAttributes(role);
+  const baseAttributes=Object.fromEntries(heroStatKeys.map((key,i)=>[key,base[key]+state.spent[i]]));
+  const milestones=statMilestoneBonuses(baseAttributes);
   const allocationCost=Object.fromEntries(heroStatKeys.map(key=>[key,attributePointCost(baseAttributes[key])]));
   const bookStats=manualBonuses(manuals), passives=passiveEffectsFor(role,passiveRank);
   const tomes=tomeBonuses(library,Math.max(minimumTomeLevel,state.level),Boolean(research.extraTome)),gear=equipmentBonus(loadout);
@@ -145,31 +224,32 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
   const attackFactor=1+(research.attack??0),defenseFactor=1+(research.defense??0),manaFactor=1+(research.mana??0);
   const growth=(role.power??26)+state.level*1.38;
   const ranged=build.attack==='bow'||role.id==='alchemist';
-  const physicalPower=growth+2.5*(ranged?dex:str)+gear.attack;
+  const physicalPower=growth+2.5*(ranged?dex:str)+gear.attack+(ranged?milestones.rangedDamage:milestones.meleeDamage);
   const magicPower=growth+int*2.5+(passives.spell??0)+gear.magicAttack;
-  const power=build.attack==='magic'?growth+int*2.5+gear.magicAttack:physicalPower;
+  const power=build.attack==='magic'?growth+int*2.5+gear.magicAttack+(ranged?milestones.rangedDamage:0):physicalPower;
   const hpClass=role.id==='knight'||role.id==='berserker'?1.3:1;
   const armored=['knight','greatsword','berserker'].includes(role.id);
-  const attackSpeed=agi*.004+(tomes.attackSpeed??0)+(gear.attackSpeed??0);
+  const attackSpeed=agi*.004+(tomes.attackSpeed??0)+(gear.attackSpeed??0)+milestones.attackSpeed;
   const statusHitBonus=spi*.005+(tomes.statusChance??0)+(gear.statusChance??0)+(research.afflict??0);
   const vitalityReduction=1-(1-Math.min(.60,Math.floor(vit/10)*.03))*(1-(tomes.debuffReduction??0));
-  const statusResistance=Math.min(.95,spi*.004+(research.ward??0));
+  const statusResistance=Math.min(.95,spi*.004+(research.ward??0)+milestones.statusResistance);
+  const physicalCritical=Math.min(.80,.02+agi*.0025+(passives.critical??0)+(tomes.allCritical??0)+(gear.critical??0)+milestones.physicalCritical);
   const summonRole=role.id==='taoist'||role.id==='hexer';
   const summonBonus=summonRole?Math.floor(baseAttributes.spi/30):0;
   const castMilestones=role.id==='mage'||role.id==='taoist'?Math.floor(baseAttributes.dex/30):0;
   const poiseShieldMax=hpClass>1?Math.floor(baseAttributes.vit/30):0;
   return {
     ...state, base, baseAttributes, allocationCost, attributes, bookStats, passives, primary:build.primary, secondary:build.secondary,
-    identity:build.identity, attackType:build.attack, maxBaseAttribute,tomes,gear,research,
+    identity:build.identity, attackType:build.attack, maxBaseAttribute,tomes,gear,research,milestones,
     physicalPower:Math.round((physicalPower+(passives.power??0))*attackFactor),magicPower:Math.round(magicPower*attackFactor),
     summonBonus,castMilestones,poiseShieldMax,karmaLimit:Math.round((100+3*spi+(tomes.karmaLimit??0)+(gear.karmaLimit??0))*(1+(research.ward??0))),
     next:heroXpForNext(state.level), current:state.xp-thresholds[state.level-1],
-    maxHp:Math.round(((67+vit*25+grown*build.hp)*hpClass+(passives.hp??0)+(tomes.maxHp??0)+gear.hp)*defenseFactor),
-    maxMp:Math.round((30+int*15+grown*build.mp+(passives.mp??0)+(tomes.maxMp??0))*manaFactor),
-    hpGain:build.hp*hpClass, mpGain:build.mp,
+    maxHp:Math.round(((67+vit*25+grown*build.hp)*hpClass+grown*milestones.hpPerLevel+(passives.hp??0)+(tomes.maxHp??0)+gear.hp)*defenseFactor),
+    maxMp:Math.round((30+int*15+grown*(build.mp+milestones.mpPerLevel)+(passives.mp??0)+(tomes.maxMp??0))*manaFactor),
+    hpGain:build.hp*hpClass+milestones.hpPerLevel, mpGain:build.mp+milestones.mpPerLevel,
     power:Math.round((power+(passives.power??0))*attackFactor),
     spellPower:Math.round((build.attack==='magic'?magicPower:power+(passives.spell??0))*attackFactor),
-    thrownPower:Math.round((growth+dex*2.5+(passives.spell??0)+gear.attack)*attackFactor),
+    thrownPower:Math.round((growth+dex*2.5+(passives.spell??0)+gear.attack+milestones.rangedDamage)*attackFactor),
     dotPower:Math.round(magicPower*attackFactor),
     dotMultiplier:(1+int*.006)*(1+(tomes.dotDamage??0)+(gear.dotDamage??0))*(1+(research.afflict??0)),
     armor:(vit*1.2+grown*.30+(passives.armor??0)+(tomes.armor??0)+gear.armor)*defenseFactor,
@@ -179,13 +259,16 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
     cooldown:Math.round((role.cooldown??450)/(1+attackSpeed+(passives.haste??0))),
     castHaste:Math.min(.50,dex*.004+castMilestones*.10+(tomes.castHaste??0)+(gear.castHaste??0)),
     accuracyBonus:dex*.006+(tomes.accuracy??0),
-    evasion:Math.min(.75,agi*.0035+(passives.evade??0)+(tomes.evasion??0)),
+    meleeAccuracyBonus:milestones.meleeAccuracy,physicalMitigation:milestones.physicalMitigation,
+    manaReduction:milestones.manaReduction,statusMilestoneResistance:milestones.statusResistance,
+    evasion:Math.min(.75,agi*.0035+(passives.evade??0)+(tomes.evasion??0)+milestones.evasion),
     armorBreak:str*.5+(tomes.armorBreak??0),
     guardBonus:armored?Math.min(.12,(str-7)*.004):0,
     parryWindow:role.id==='samurai'?Math.min(340,95+dex*6):0,
     weaponLoadLimit:8+str*15+(research.weight??0),
-    critical:build.attack==='magic'?0:Math.min(.80,.02+agi*.0025+(passives.critical??0)+(tomes.allCritical??0)+(gear.critical??0)),
-    magicCritical:(tomes.allCritical??0)+(gear.critical??0),
+    critical:build.attack==='magic'&&role.id!=='alchemist'?0:physicalCritical,
+    throwCritical:physicalCritical,
+    magicCritical:Math.min(.8,(tomes.allCritical??0)+(gear.critical??0)+milestones.magicCritical),
     criticalDamage:1.55+dex*.005+(gear.criticalDamage??0),
     physicalCriticalDamage:1.55+dex*.005+(tomes.physicalCritDamage??0)+(gear.criticalDamage??0),
     auraPower:role.id==='knight'?Math.min(.28,Math.max(0,spi-8)*.014):0,
@@ -223,7 +306,7 @@ export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>
       }else if(Number.isSafeInteger(record?.xp)&&record.statVersion!==statLayoutVersion){
         save(id,record);
       }else{
-        cache.set(id,normalize(record));
+        cache.set(id,normalize(id,record));
       }
     }
     let state=cache.get(id);
@@ -232,10 +315,16 @@ export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>
     if(reward>state.npcXpReceipt)state=save(id,{...state,xp:Math.min(cap,state.xp+reward-state.npcXpReceipt),npcXpReceipt:reward});
     return state;
   }
-  function save(id, record) {
-    const normalized=normalize(record);
+  function save(id, record,requireCommit=false) {
+    const normalized=normalize(id,record);
+    const previous=cache.get(id);
     cache.set(id,normalized);
-    try {storage?.setItem(storageRoot+id,JSON.stringify({xpCurveVersion,statVersion:statLayoutVersion,xp:normalized.xp,spent:normalized.spent,resetReceipt:normalized.resetReceipt,npcXpReceipt:normalized.npcXpReceipt}));} catch { /* Keep the session progress. */ }
+    try {storage?.setItem(storageRoot+id,JSON.stringify({xpCurveVersion,statVersion:statLayoutVersion,xp:normalized.xp,
+      spent:normalized.spent,legacyBonusAP:normalized.legacyBonusAP,legacyFreeReset:normalized.legacyFreeReset,
+      resetReceipt:normalized.resetReceipt,npcXpReceipt:normalized.npcXpReceipt}));} catch {
+      if(requireCommit){cache.set(id,previous);return null;}
+      // Keep the session progress for ordinary offline changes.
+    }
     return normalized;
   }
   return {
@@ -265,7 +354,7 @@ export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>
       const state=load(role.id);
       const index=heroStatKeys.indexOf(key);
       if(index<0)return false;
-      const cost=attributePointCost(startAttribute+state.spent[index]);
+      const cost=attributePointCost(startingAttributes(role)[key]+state.spent[index]);
       if(!cost||state.remaining<cost)return false;
       const spent=[...state.spent];
       spent[index]++;
@@ -276,12 +365,15 @@ export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>
       const state=load(role.id);
       if(state.earned===state.remaining)return {status:'empty'};
       let receipt=state.resetReceipt;
-      if(state.level>=statResetRules.freeBefore){
+      const useLegacyReset=state.legacyFreeReset&&(method==='legacy'||method==='free'&&state.level>=statResetRules.freeBefore);
+      if(method==='legacy'&&!useLegacyReset)return {status:'used'};
+      if(!useLegacyReset&&state.level>=statResetRules.freeBefore){
         const paid=payReset(role.id,method,receipt);
         if(paid.status!=='success')return paid;
         receipt=paid.receipt;
       }
-      save(role.id,{...state,spent:[],resetReceipt:receipt});
+      const reset=save(role.id,{...state,spent:[],resetReceipt:receipt,legacyFreeReset:state.legacyFreeReset&&!useLegacyReset},useLegacyReset);
+      if(!reset)return {status:'storage'};
       return {status:'success',refunded:state.earned-state.remaining};
     },
   };

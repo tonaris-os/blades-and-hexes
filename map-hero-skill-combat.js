@@ -8,7 +8,7 @@ import { attackCritical, attackCritMultiplier, monsterStat, physicalHitChance } 
 import { conditions, skillBacklash, skillConditions, skillLuckyCondition } from './map-skill-conditions.js';
 import { counterFor, createAfflictions } from './map-hero-afflictions.js';
 import { castMotionOf } from './map-hero-cast-motion.js';
-import { accumulateStatus, actionTiming, lowHealthMultiplier, monsterBodyRadius, preferStatus, spiritualAffinity, statusDiminishing, statusFamily, statusHitChance } from './map-combat-mechanics.js';
+import { accumulateStatus, actionTiming, lowHealthMultiplier, monsterBodyRadius, preferStatus, skillManaCost, spiritualAffinity, statusDiminishing, statusFamily, statusHitChance } from './map-combat-mechanics.js';
 
 import { tomeDamageBonus } from './map-universal-tomes.js';
 
@@ -43,7 +43,8 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
   const skillAt=slot=>loadoutAt()[slot];
   const passives=()=>player.profile?.passives??{};
   const afflictions=createAfflictions(passives,()=>player.profile?.vitalityReduction??0,{
-    resistChance:()=>player.profile?.statusResistance??0,spirit:()=>player.profile?.attributes?.spi??0,random,
+    resistChance:()=>player.profile?.statusResistance??0,bonusResistance:()=>player.profile?.statusMilestoneResistance??0,
+    spirit:()=>player.profile?.attributes?.spi??0,random,
   });
   function clearOwnedStatuses(){
     for(const [mob,entries] of statuses){
@@ -410,7 +411,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     const found=targets(cast,time).filter(mob=>{
       if(!skill.power||!profile?.attackType||(magic&&!skill.throwable))return true;
       if(cast.accuracy.has(mob))return cast.accuracy.get(mob);
-      const hit=random()<physicalHitChance(profile,mob);
+      const hit=random()<physicalHitChance(profile,mob,role.distance==='近距離'&&!skill.throwable&&skill.range<=3.5);
       cast.accuracy.set(mob,hit);
       if(!hit)notify(positionAt(mob,time),time,'未命中','#d0d1c9');
       return hit;
@@ -434,11 +435,11 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
         const armor=Math.max(0,defense*(1-status(mob,'fracture',time))-(magic?0:profile?.armorBreak??0));
         const swing=Math.max(5,power-armor*shell*(skill.armor??1)*(1-Math.min(.8,penetration)));
         const execute=skill.execute&&mob.rank==='normal'&&mob.hp<=.16*mob.attrs.hp;
-        const critical=Boolean(execute||(profile?.attackType&&attackCritical(profile,buff('crit',time),random)));
+        const critical=Boolean(execute||(profile?.attackType&&attackCritical(profile,buff('crit',time),random,skill.throwable)));
         const ninjutsuPower=skill.ninjutsu?profile?.ninjutsuPower??1:1;
         const focused=skill.focused&&found.length===1?1.20:1;
         const multiplier=ninjutsuPower*focused*
-          (critical?attackCritMultiplier(profile??{},magic):1)*lowHealthMultiplier(role,player)*
+          (critical?attackCritMultiplier(profile??{},magic&&!skill.throwable):1)*lowHealthMultiplier(role,player)*
           tomeDamageBonus(profile?.tomes,{marked:Boolean(status(mob,'exposed',time)||status(mob,'fracture',time)),
             distance:gap(origin,positionAt(mob,time)),hpRatio:player.hp/player.maxHp});
         const strength=(1+buff('power',time))*(1-afflictions.value('weaken',time));
@@ -629,10 +630,13 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     const ranged=scaled.range>=5&&['line','target','fan'].includes(scaled.kind);
     const range=scaled.range+(ranged?tomes?.range??0:0);
     const cooldown=Math.round(scaled.cooldown*(1-Math.min(.65,(tomes?.cooldown??0)+(player.profile?.gear?.cooldown??0))));
-    const spec=windup===scaled.windup&&!aura&&range===scaled.range&&cooldown===scaled.cooldown?
-      scaled:{...scaled,windup,radius,range,cooldown};
+    const mp=skillManaCost(scaled,player.profile);
+    const spec=windup===scaled.windup&&!aura&&range===scaled.range&&cooldown===scaled.cooldown&&mp===scaled.mp?
+      scaled:{...scaled,windup,radius,range,cooldown,mp};
     return {role,spec,clip,windup,recovery};
   }
+
+  const canPayMana=cost=>Boolean(sandboxRules?.infiniteMana)||mp+1e-9>=cost;
 
   function cast(slot,hero,time,auto,aimPoint){
     if(overloaded())return {error:'背包超重，無法施放技能。'};
@@ -646,7 +650,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     if(!player.hp || !emergency&&(time<(headingCast?.lock??0) || time<(player.attackLockedUntil??0) || pending))
       return {error:'目前還在施放技能。'};
     if(safe(hero) && (spec.kind!=='self'||spec.retreat)) return { error:'請走出安全區再施放攻擊技能。' };
-    if(!sandboxRules?.infiniteMana&&mp<spec.mp) return { error:'法力不足。' };
+    if(!canPayMana(spec.mp)) return { error:'法力不足。' };
     if(!sandboxRules?.noCooldown&&time<(cooldowns.get(spec.id)??0)) return { error:'技能冷卻中。' };
     if(spec.consume && !summons.some(pet=>pet.hp&&pet.expires>time)) return {error:'御靈術需要一隻召喚中的殭屍。'};
     if(spec.summon && safe(hero)) return {error:'請在野外召喚使魔。'};
@@ -708,7 +712,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     const freeCast=player.profile?.tomes?.freeCast??0;
     if(sandboxRules?.infiniteMana)mp=maxMp();
     else if(spec.mp>0&&freeCast>0&&random()<freeCast)notify(hero,time,'等價法典 · 免耗魔','#c3d6ff');
-    else mp-=spec.mp;
+    else mp=Math.max(0,mp-spec.mp);
     cooldowns.set(spec.id,time+spec.cooldown);
     return {spec,origin,target,unit};
   }
@@ -716,7 +720,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
   function boons(time){return [...buffs.values()].filter(entry=>entry.until>time);}
 
   return {
-    update,cast,specAt:slot=>effectiveCast(slot)?.spec,visuals,summons,supportEffects,status,buff,boons,afflictions,afflict,respond,interrupt,
+    update,cast,canPayMana,specAt:slot=>effectiveCast(slot)?.spec,visuals,summons,supportEffects,status,buff,boons,afflictions,afflict,respond,interrupt,
     restoreTomeMana(hero,time,amount){
       const before=mp;
       mp=Math.min(maxMp(),mp+amount);

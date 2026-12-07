@@ -162,8 +162,8 @@ assert.equal(bossCurse.engine.status(bossCurse.monsters[0],'exposed',7000),.28);
     assert.equal(h.engine.motion.releaseAt,100+cast.spec.windup);
     return cast.spec.windup;
   }
-  assert.equal(meteor(0),Math.round(780*.98));
-  assert.equal(meteor(25),Math.round(780*.78));
+  assert.equal(meteor(0),Math.round(780*.96));
+  assert.equal(meteor(25),Math.round(780*.76));
 }
 
 const cursedState=new Map([['hexer',{value:96}]]);

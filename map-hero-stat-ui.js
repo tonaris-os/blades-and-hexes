@@ -1,10 +1,19 @@
-import { heroStatKeys, heroStatInfo, heroXpAt, heroXpForNext, maxHeroLevel, statResetRules } from './map-hero-progression.js';
+import { heroStatKeys, heroStatInfo, heroXpAt, heroXpForNext, maxHeroLevel, statResetRules,
+  statMilestoneThresholds } from './map-hero-progression.js';
 
 import { poiseLimit } from './map-combat-mechanics.js';
 
 const number=new Intl.NumberFormat('zh-TW');
 const fmt=value=>number.format(value);
 const percent=new Intl.NumberFormat('zh-TW',{style:'percent',maximumFractionDigits:2});
+const milestoneEffect={
+  str:bonus=>'近戰打擊 +'+bonus.meleeDamage+' · 近戰命中 +'+percent.format(bonus.meleeAccuracy),
+  vit:bonus=>'每級 HP +'+bonus.hpPerLevel+' · 物理減傷 +'+percent.format(bonus.physicalMitigation),
+  agi:bonus=>'物理閃避 +'+percent.format(bonus.evasion)+' · 攻速 +'+percent.format(bonus.attackSpeed),
+  dex:bonus=>'遠程及投擲打擊 +'+bonus.rangedDamage+' · 物理暴擊 +'+percent.format(bonus.physicalCritical),
+  int:bonus=>'魔法暴擊 +'+percent.format(bonus.magicCritical)+' · 技能耗魔 −'+percent.format(bonus.manaReduction),
+  spi:bonus=>'每級 MP +'+bonus.mpPerLevel+' · 異常抗性 +'+percent.format(bonus.statusResistance),
+};
 function heroXpLabel(profile) {
   return profile.next ? '經驗 '+fmt(profile.current)+' / '+fmt(profile.next) : '已達上限 Lv.'+maxHeroLevel;
 }
@@ -12,9 +21,11 @@ function heroXpLabel(profile) {
 export function showStartingStats(list, profile) {
   list.replaceChildren(...heroStatKeys.map(key=>{
     const cell=document.createElement('div'),label=document.createElement('dt'),figure=document.createElement('dd');
+    const bar=document.createElement('meter');
     label.textContent=heroStatInfo[key][0];
+    bar.max=25;bar.value=profile.base[key];bar.setAttribute('aria-label',label.textContent);
     figure.textContent=profile.base[key];
-    cell.append(label,figure);
+    cell.append(label,figure,bar);
     return cell;
   }));
 }
@@ -37,32 +48,36 @@ export function mountHeroStats({ current, progress, onSpend, beforeOpen, resourc
   const rows = heroStatKeys.map(key=>{
     const [name, effect]=heroStatInfo[key];
     const item=document.createElement('li'), description=document.createElement('div'), attr=document.createElement('strong'),
-      text=document.createElement('small'), total=document.createElement('output'), add=document.createElement('button');
+      text=document.createElement('small'), reward=document.createElement('small'), total=document.createElement('output'), add=document.createElement('button');
     attr.textContent=name; text.textContent=effect;
     const label=name.split(' ')[0];
     add.type='button'; add.textContent='+1'; add.setAttribute('aria-label',label+'加1');
     total.setAttribute('aria-label',label);
-    description.append(attr,text);
+    reward.dataset.statMilestone=key;
+    description.append(attr,text,reward);
     item.append(description,total,add); stats.append(item);
     add.addEventListener('click',()=>{
       if(!progress.spend(current(),key))return;
       onSpend();
       render();
     });
-    return {key,total,add};
+    return {key,total,add,reward};
   });
 
   function render() {
     const role=current(), profile=progress.profile(role);
     heading.textContent=role.name+'　Lv.'+profile.level;
-    points.textContent='可分配 '+profile.remaining+' AP ／ '+profile.earned+' AP';
+    points.textContent='可分配 '+profile.remaining+' AP ／ '+profile.earned+' AP'+(profile.legacyBonusAP?' · 含舊版補償 '+profile.legacyBonusAP+' AP':'');
     xp.textContent=heroXpLabel(profile)+'　累計 '+fmt(profile.xp);
     progressBar.max=profile.next||1;
     progressBar.value=profile.next?profile.current:1;
-    rows.forEach(({key,total,add},i)=>{
+    rows.forEach(({key,total,add,reward},i)=>{
       const added=profile.spent[i];
       const fromBooks=profile.bookStats[key]??0;
       total.textContent=fmt(profile.attributes[key])+(added?' (+'+added+')':'')+(fromBooks?'　書 +'+fromBooks:'');
+      const tier=profile.milestones.ranks[key], next=statMilestoneThresholds[tier+1];
+      reward.textContent=(tier<0?'':'基礎 '+statMilestoneThresholds[tier]+' · '+milestoneEffect[key](profile.milestones)+'。')+
+        (next?'下階 '+next:'已達最終階段');
       const cost=profile.allocationCost[key];
       add.disabled=!cost||profile.remaining<cost;
       add.textContent=cost?'+1 · '+cost+' AP':'已滿';
@@ -115,15 +130,15 @@ export function mountHeroStats({ current, progress, onSpend, beforeOpen, resourc
     if(['taoist','hexer'].includes(role.id))roleRewards.push('基礎 SPI 每 30 點增加 1 個使魔名額（已解鎖 +'+profile.summonBonus+'）');
     if(['mage','taoist'].includes(role.id))roleRewards.push('基礎 DEX 每 30 點再縮短 10% 前搖（已解鎖 '+percent.format(profile.castMilestones*.10)+'）');
     if(['knight','berserker'].includes(role.id))roleRewards.push('基礎 VIT 每 30 點增加 1 層霸體護盾（已解鎖 '+profile.poiseShieldMax+' 層）');
-    milestones.textContent=roleRewards.join('。');
-    milestones.hidden=!roleRewards.length;
+    milestones.textContent=['素質門檻以出身加配點計算。',...roleRewards].join(' ');
     const free=profile.level<statResetRules.freeBefore, spent=profile.earned-profile.remaining;
     const {coins,potions}=resources();
-    resetDetails.textContent='可退回 '+spent+' AP。'+(free?'Lv.30 前可免費洗點。':
-      '可用 '+fmt(statResetRules.coins)+' 潮紋幣或 1 瓶忘卻藥水。持有 '+fmt(coins)+' 幣、'+potions+' 瓶。');
+    resetDetails.textContent='可退回 '+spent+' AP，並恢復職業出身值。'+(free?'Lv.30 前可免費洗點。':
+      '可用 '+fmt(statResetRules.coins)+' 潮紋幣或 1 瓶忘卻藥水。持有 '+fmt(coins)+' 幣、'+potions+' 瓶。')+
+      (profile.legacyFreeReset?' 舊版補償免費洗點尚有 1 次。':'');
     for(const control of reset.querySelectorAll('[data-reset-method]')){
       const method=control.dataset.resetMethod;
-      control.hidden=free!==(method==='free');
+      control.hidden=method==='legacy'?!profile.legacyFreeReset:free!==(method==='free');
       control.disabled=!spent||(method==='coins'&&coins<statResetRules.coins)||(method==='potion'&&!potions);
     }
     refreshStatus(profile);
@@ -150,7 +165,7 @@ export function mountHeroStats({ current, progress, onSpend, beforeOpen, resourc
     if(!method)return;
     const result=progress.reset(current(),method);
     resetFeedback.textContent=result.status==='success'?'已退回 '+result.refunded+' AP。':
-      ({funds:'潮紋幣不足。',potion:'背包沒有忘卻藥水。',storage:'無法儲存這次洗點。',stale:'角色資料已更新，請確認配點。'}[result.status]??'目前無法洗點。');
+      ({funds:'潮紋幣不足。',potion:'背包沒有忘卻藥水。',storage:'無法儲存這次洗點。',stale:'角色資料已更新，請確認配點。',used:'已用完舊版補償免費洗點。'}[result.status]??'目前無法洗點。');
     if(result.status==='success')onSpend();
     render();
   });

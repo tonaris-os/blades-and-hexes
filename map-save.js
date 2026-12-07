@@ -2,7 +2,8 @@ import { cleanTutorialStep,tutorialLength } from './map-first-steps.js';
 import { audioSettingsKey,cleanAudioSettings } from './map-audio-settings.js';
 import { getHeroRole, heroRoles, defaultHeroRole } from './map-hero-roles.js';
 import { getRegion, mainTown } from './map-world.js';
-import { heroProfile, heroStatKeys, startAttribute, statLayoutVersion, xpCurveVersion, createHeroProgression } from './map-hero-progression.js';
+import { heroProfile, heroStatKeys, startingAttributes, legacyStartAttribute, statLayoutVersion, xpCurveVersion,
+  migrateHeroStats, migrateHeroXp } from './map-hero-progression.js';
 import { createSkillLoadouts } from './map-skill-loadout.js';
 import { skillsFor } from './map-hero-skills.js';
 import { masteryState } from './map-skill-mastery.js';
@@ -66,11 +67,23 @@ function saveRecord(input, slot, now){
   const characterName=cleanName(source.characterName??source.name??read(nk))||role.name;
 
   const picked=parse(read(pk));
-  const spending=heroStatKeys.map(key=>Math.max(0,uint(source.baseStats?.[key],startAttribute)-startAttribute));
-  const raw=picked??{statVersion:statLayoutVersion,xp:uint(source.exp??source.xp),spent:spending,
-    xpCurveVersion:(source.saveVersion??saveVersion)<saveVersion?2:xpCurveVersion};
-  const migrated=createHeroProgression({getItem:()=>JSON.stringify(raw),setItem(){}}).profile(role);
-  const progress={xpCurveVersion,statVersion:statLayoutVersion,xp:migrated.xp,spent:migrated.spent,resetReceipt:migrated.resetReceipt,npcXpReceipt:migrated.npcXpReceipt};
+  const statVersion=source.statVersion??(source.baseStats?3:statLayoutVersion);
+  const birth=startingAttributes(role);
+  const spending=heroStatKeys.map(key=>{
+    const baseline=statVersion>=statLayoutVersion?birth[key]:legacyStartAttribute;
+    return Math.max(0,uint(source.baseStats?.[key],baseline)-baseline);
+  });
+  const olderRelease=source.version==null
+    ? Number.isInteger(source.saveVersion)&&source.saveVersion<saveVersion
+    : /^0\.[67](?:\.|$)/.test(String(source.version));
+  const raw=picked??{statVersion,xp:uint(source.exp??source.xp),spent:source.baseStats?spending:undefined,
+    xpCurveVersion:olderRelease?2:xpCurveVersion,legacyBonusAP:source.legacyBonusAP,legacyFreeReset:source.legacyFreeReset};
+  const migrated=heroProfile(role,migrateHeroStats(role,{...raw,xp:migrateHeroXp(raw)},{
+    legacyRelease:olderRelease,legacyBaseStats:source.baseStats,
+  }));
+  const progress={xpCurveVersion,statVersion:statLayoutVersion,xp:migrated.xp,spent:migrated.spent,
+    legacyBonusAP:migrated.legacyBonusAP,legacyFreeReset:migrated.legacyFreeReset,
+    resetReceipt:migrated.resetReceipt,npcXpReceipt:migrated.npcXpReceipt};
 
   const legacyLoot=parse(read(lootKey));
   const items=Array.isArray(source.inventoryItems)?source.inventoryItems.map(lootItem):[];
@@ -118,7 +131,8 @@ function saveRecord(input, slot, now){
   return {
     saveVersion,version:releaseVersion,slotId:slot,tradeIdentity:typeof source.tradeIdentity==='string'&&/^[a-z0-9-]{1,80}$/.test(source.tradeIdentity)?source.tradeIdentity:'legacy-'+slot,
     characterName,classId:id,level:profile.level,exp:profile.xp,gold:savedLoot.wallet,
-    availableAP:profile.remaining,baseStats:profile.baseAttributes,currentHP:vitals(source.currentHP,profile.maxHp),
+    availableAP:profile.remaining,baseStats:profile.baseAttributes,statVersion:statLayoutVersion,
+    legacyBonusAP:profile.legacyBonusAP,legacyFreeReset:profile.legacyFreeReset,currentHP:vitals(source.currentHP,profile.maxHp),
     currentMP:vitals(source.currentMP,profile.maxMp),learnedSkills,hotbarSlots,autoCombatSettings,audioSettings,equippedItems,
     unlockedTomes:savedLoot.unlockedTomes,equippedTomeSlots:savedLoot.equippedTomeSlots,npcProgress:savedLoot.npcProgress,
     hardRules:savedLoot.hardRules,alignment:savedLoot.hardRules.alignment,vitality:savedLoot.hardRules.vitality,

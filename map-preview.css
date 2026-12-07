@@ -321,6 +321,7 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
 }
 .hero-starting-stats div { padding: 4px 0; background: #182119bd; border: 1px solid #626751; border-radius: 3px; }
 .hero-starting-stats dd { margin: 0; color: #f5d996; font-weight: 650; font-size: 14px; }
+.hero-starting-stats meter { display:block; width:80%; height:6px; margin:2px auto 0; }
 #hero-stats {
   width: min(510px, calc(100% - 26px)); max-height: min(91dvh, 738px); overflow: auto;
   box-sizing: border-box; padding: 14px; color: #f2e9d5; background: #1d2821;
@@ -342,6 +343,7 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
   padding: 4px 6px; border: 1px solid #51594a; border-radius: 4px; background: #202b24;
 }
 #hero-stat-attributes small { display: block; color: #bdbdac; font-size: 11px; }
+#hero-stat-attributes [data-stat-milestone] { color:#e5c789; }
 #hero-stat-attributes output { color: #f4db9a; font-variant-numeric: tabular-nums; }
 #hero-stat-attributes button { min-height: 42px; color: #ffde96; border-color: #8b754c; }
 #hero-stat-attributes button:disabled { opacity: .4; }
@@ -883,6 +885,8 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
 .creation-info h3 { margin:0; color:var(--lobby-gold); font-size:21px; }
 .creation-info h4 { margin:10px 0 4px; color:var(--lobby-gold); font-size:13px; }
 #creation-role-type { color:#abd7d9; margin:3px 0 7px; font-size:12px; }
+#creation-recommendation { color:#edcf91; margin:6px 0; font-size:12px; }
+.creation-stat-primary > span { color:#edcf91; font-weight:700; }
 #creation-profile { display:grid; gap:3px; margin-block:12px; }
 .creation-stat { display:grid; grid-template-columns:minmax(61px,1fr) minmax(38px,1fr) auto; gap:6px; align-items:center; font-size:11px; }
 .creation-stat meter { width:100%; min-width:0; accent-color:#7db8b9; }

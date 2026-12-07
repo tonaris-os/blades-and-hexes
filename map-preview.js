@@ -1941,7 +1941,7 @@ function refreshCombatPanel(now) {
     const rank=loot.skillProgress(heroRole.id,skill.id).rank;
     const counter=counterFor(skill), restrained=!afflictions.can('skill',now);
     const emergency=counter?.emergency&&afflictions.wouldCleanse('control',now);
-    const lowMp=combat.skills.mp<spec.mp;
+    const lowMp=!combat.skills.canPayMana(spec.mp);
     return {seconds,fraction,rank,lowMp,mp:spec.mp,auto:huntPreferences.enabled(skill.id),disabled:overloaded||!hero.hp||!emergency&&(restrained||locked||attackLocked)||seconds>0||needsPet||lowMp||
       (inSafety&&(skill.kind!=='self'||skill.summon||skill.retreat))};
   });

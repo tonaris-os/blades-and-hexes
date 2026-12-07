@@ -250,14 +250,17 @@ export function mountSaveLobby(manager,errorMessage=''){
     const profile=heroProfile(role), [story,passive]=details[role.id];
     byId('creation-role-name').textContent=role.name;
     byId('creation-role-type').textContent=profile.identity+' · '+role.distance;
+    const statName=key=>heroStatInfo[key][0].split(' ')[0];
+    byId('creation-recommendation').textContent='推薦主修 '+statName(profile.primary)+' · 副修 '+profile.secondary.map(statName).join('、');
     byId('creation-background').textContent=story;
     byId('creation-passive').textContent=passive;
     byId('creation-profile').replaceChildren(...heroStatKeys.map(key=>{
       const label=document.createElement('div');label.className='creation-stat';
       const namePart=document.createElement('span');namePart.textContent=heroStatInfo[key][0];
-      const bar=document.createElement('meter');bar.min=0;bar.max=10;bar.value=profile.baseAttributes[key];
+      const bar=document.createElement('meter');bar.min=0;bar.max=25;bar.value=profile.base[key];
       bar.setAttribute('aria-label',namePart.textContent);
-      const value=document.createElement('strong');value.textContent=profile.baseAttributes[key];
+      const value=document.createElement('strong');value.textContent=profile.base[key];
+      if(key===profile.primary)label.classList.add('creation-stat-primary');
       label.append(namePart,bar,value);return label;
     }));
     const skill=representative(role);

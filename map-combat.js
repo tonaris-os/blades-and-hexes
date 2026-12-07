@@ -456,7 +456,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       if(unit===player)hitPlayer(cast,time,point,power);
       else {
         const defense=move.elemental?(unit.profile?.magicArmor??0):(unit.profile?.armor??0);
-        const damage=Math.max(2,Math.round((pet?power*.72:power)-defense*.61));
+        const physical=move.elemental?1:1-(unit.profile?.physicalMitigation??0);
+        const damage=Math.max(2,Math.round(((pet?power*.72:power)-defense*.61)*physical));
         const dealt=Math.min(damage,unit.hp);
         unit.hp-=dealt;
         const hit={x:point.x,y:point.y,time,amount:damage,actualAmount:dealt,color:'#e5a48a',origin:cast.origin,height:55};
@@ -575,7 +576,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     const defense=cast.move.elemental?player.profile.magicArmor:player.profile.armor*(1-skills.afflictions.value('fracture',time));
     const resistance=(role.resistance??1)*(1-(player.profile.passives.resist??0))*(1+(skills.selfCondition(time)?.value??0)+skills.afflictions.value('exposed',time));
     const adjusted=power-defense*.61;
-    const elemental=cast.move.elemental?1-player.profile.elementalResistance:1;
+    const elemental=cast.move.elemental?1-player.profile.elementalResistance:1-(player.profile.physicalMitigation??0);
     const damage=Math.max(2,Math.round(adjusted*ward*resistance*elemental*(1-(player.profile.gear?.mitigation??0))));
     keepFighting(time);
     if(skillGuard>itemGuard)skills.guardContact(hero,cast.origin,time,Math.max(2,Math.round(adjusted*(1-itemGuard)*resistance))-damage);
@@ -831,14 +832,14 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       message=role.attack+'未命中。';
       return;
     }
-    if((player.profile.attackType!=='magic'||role.id==='alchemist')&&random()>=physicalHitChance(player.profile,mob)){
+    if((player.profile.attackType!=='magic'||role.id==='alchemist')&&random()>=physicalHitChance(player.profile,mob,role.distance==='近距離')){
       notify(position,time,'未命中','#d0d1c9');
       message=role.attack+'未命中。';
       return;
     }
     const power=(1+skills.buff('power',time))*(1-skills.afflictions.value('weaken',time))*lowHealthMultiplier(role,player)-1;
     const defense=player.profile.attackType==='magic'?(mob.attrs.magicArmor??mob.attrs.armor):mob.attrs.armor;
-    const {loss:base,critical,magic}=basicDamage(player.profile,defense,{crit:skills.buff('crit',time),
+    const {loss:base,critical,magic}=basicDamage(player.profile,defense,{crit:skills.buff('crit',time),throwing:role.id==='alchemist',
       fracture:skills.status(mob,'fracture',time),exposed:skills.status(mob,'exposed',time),power,random});
     const bonus=tomeDamageBonus(player.profile.tomes,{basic:true,
       marked:Boolean(skills.status(mob,'exposed',time)||skills.status(mob,'fracture',time)),

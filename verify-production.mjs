@@ -76,7 +76,11 @@ try{
 
   await page.locator('#title-start').tap();
   await page.locator('[data-slot="1"] .slot-card').tap();
+  await page.locator('[data-class-id="mage"]').tap();
+  assert.deepEqual(await page.locator('#creation-profile strong').allTextContents(),['8','10','10','10','19','18']);
+  assert.match(await page.locator('#creation-recommendation').textContent(),/推薦主修 智力/);
   await page.locator('[data-class-id="knight"]').tap();
+  assert.deepEqual(await page.locator('#creation-profile strong').allTextContents(),['15','18','11','11','8','12']);
   await page.locator('#creation-name').fill('港鎮試航');
   await page.locator('#create-character-form button[type=submit]').tap();
   await page.waitForFunction(()=>document.getElementById('region-name').textContent==='潮汐港鎮');
@@ -85,6 +89,9 @@ try{
   assert.match(await page.locator('#hardcore-hud').textContent(),/白名 0.*活力 120\/120/);
   assert.equal(await page.locator('#balance-version').textContent(),'DEV 0.8');
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')).classId),'knight');
+  await page.locator('#hero-stats-open').tap();
+  assert.match(await page.locator('[data-stat-milestone="vit"]').textContent(),/基礎 18.*每級 HP \+3.*下階 25/);
+  await page.locator('#hero-stats form button').tap();
   await page.locator('#atlas-toggle').tap();
   await page.locator('#atlas-search').fill('無盡裂隙・第 1 層');
   await page.locator('[data-region="zone-01-town"]').tap();

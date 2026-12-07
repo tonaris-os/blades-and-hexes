@@ -4,7 +4,7 @@ import { createLayout } from './map-layout.js';
 import { getRegion } from './map-world.js';
 import { armorClasses,armorTemplate,EquipmentGenerator,gearTemplate,handLocked } from './map-equipment-system.js';
 import { getHeroRole,heroRoles } from './map-hero-roles.js';
-import { heroProfile,heroXpAt,heroStatKeys,attributePointCost,startAttribute,pointsPerLevel,statLayoutVersion,xpCurveVersion } from './map-hero-progression.js';
+import { heroProfile,heroXpAt,heroStatKeys,attributePointCost,startingAttributes,pointsPerLevel,statLayoutVersion,xpCurveVersion } from './map-hero-progression.js';
 import { skillsFor } from './map-hero-skills.js';
 import { coreBossType } from './map-bosses.js';
 import { MonsterTier } from './map-monster-tiers.js';
@@ -52,16 +52,16 @@ export function balanceRandom(seed){
 export function buildLoadout(role){return skillChoices[role.id].map(index=>skillsFor(role)[index]);}
 function allocate(role,level){
   const priority=buildPriority[role.id];
-  const attrs=Object.fromEntries(heroStatKeys.map(id=>[id,startAttribute]));
+  const base=startingAttributes(role),attrs={...base};
   let remaining=(level-1)*pointsPerLevel;
   const weights=[5,3.6,2.6,2,1.7];
   while(remaining){
-    const ordered=priority.map((id,index)=>({id,score:weights[index]/(1+(attrs[id]-startAttribute)*.024),cost:attributePointCost(attrs[id])}))
+    const ordered=priority.map((id,index)=>({id,score:weights[index]/(1+(attrs[id]-base[id])*.024),cost:attributePointCost(attrs[id])}))
       .filter(entry=>entry.cost>0&&entry.cost<=remaining).sort((a,b)=>b.score/b.cost-a.score/a.cost);
     const next=ordered[0];if(!next)break;
     attrs[next.id]++;remaining-=next.cost;
   }
-  return heroStatKeys.map(id=>attrs[id]-startAttribute);
+  return heroStatKeys.map(id=>attrs[id]-base[id]);
 }
 
 export function makeSandboxBuild(role,level,{rarity,enchant,tomeRank=3,seed=benchmarkBaseline.seed}){

@@ -6,7 +6,7 @@ import { paintIcon } from './map-skill-ui.js';
 import { manualList,paintManualBook } from './map-skill-manuals.js';
 import { mountSkillPreview } from './map-skill-preview.js';
 import { castMotionOf } from './map-hero-cast-motion.js';
-import { actionTiming } from './map-combat-mechanics.js';
+import { actionTiming,skillManaCost } from './map-combat-mechanics.js';
 
 const byId=id=>document.getElementById(id);
 const num=new Intl.NumberFormat('zh-TW');
@@ -67,8 +67,8 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
         const hint=make('small',counterDescription(counter));
         hint.className='skill-condition positive-condition';text.append(hint);
       }
-      const {windup,recovery}=actionTiming(item,castMotionOf(role,item),profileFor(role));
-      text.append(make('small',item.mp+' MP　冷卻 '+(item.cooldown/1000)+' 秒　前搖 '+(windup/1000)+' 秒　收勢 '+(recovery/1000)+' 秒'));
+      const profile=profileFor(role), {windup,recovery}=actionTiming(item,castMotionOf(role,item),profile);
+      text.append(make('small',skillManaCost(item,profile)+' MP　冷卻 '+(item.cooldown/1000)+' 秒　前搖 '+(windup/1000)+' 秒　收勢 '+(recovery/1000)+' 秒'));
       const index=bar.indexOf(item);
       const button=make('button',index>=0?'第 '+(index+1)+' 格':'裝到第 '+(slot+1)+' 格');
       button.type='button';button.dataset.assignSkill=item.id;

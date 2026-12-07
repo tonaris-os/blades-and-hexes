@@ -47,6 +47,10 @@ export function actionTiming(skill,clip,profile){
   return {windup,recovery:skill.recovery??castRecovery[clip]??218};
 }
 
+export function skillManaCost(skill,profile){
+  return Math.round(skill.mp*(1-(profile?.manaReduction??0))*100)/100;
+}
+
 export function statusHitChance(base,sourceSpi,targetSpi){
   return Math.max(0,Math.min(1,base+sourceSpi*.005-targetSpi*.004));
 }

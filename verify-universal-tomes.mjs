@@ -95,7 +95,7 @@ const tank=profile('knight','oath','testudo','titan','baptism'), baseline=profil
 assert.ok(tank.maxHp>baseline.maxHp);
 assert.equal(tank.manaRegen,baseline.manaRegen);
 assert.ok(tank.armor>baseline.armor&&tank.magicArmor>baseline.magicArmor);
-assert.ok(Math.abs(tank.vitalityReduction-(1-(1-.03)*(1-.275)))<1e-9);
+assert.ok(Math.abs(tank.vitalityReduction-(1-(1-.09)*(1-.275)))<1e-9);
 assert.ok(poiseLimit(getHeroRole('knight'),tank)>poiseLimit(getHeroRole('knight'),baseline)+60);
 assert.ok(profile('hexer','taishang').karmaLimit>profile('hexer').karmaLimit);
 assert.ok(profile('archer','robin').accuracyBonus>profile('archer').accuracyBonus);

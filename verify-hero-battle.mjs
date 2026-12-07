@@ -237,7 +237,7 @@ function landMonsterMove(combat,target,kind,time){
   const before=combat.player.hp;
   combat.update(4100,origin);
   const ticks=combat.impacts.filter(hit=>String(hit.amount).includes('中毒'));
-  assert.equal(ticks.length,4);
+  assert.equal(ticks.length,3);
   assert.equal(combat.skills.afflictions.value('poison',4100),0);
   assert.ok(combat.player.hp<before);
 }
@@ -343,7 +343,7 @@ function landMonsterMove(combat,target,kind,time){
   const release=10+spell.spec.windup;
   assert.equal(combat.skills.motion.lock,release+actionTiming(spell.spec,'guard').recovery);
   combat.update(release,origin);
-  assert.equal(combat.skills.buff('guard',release),.55);
+  assert.ok(Math.abs(combat.skills.buff('guard',release)-.55*(1+combat.player.profile.auraPower))<1e-9);
   assert.ok(combat.player.poiseLoad>0);
   combat.update(release+1800,origin);
   assert.ok(combat.player.poiseLoad<100);
@@ -385,7 +385,7 @@ function landMonsterMove(combat,target,kind,time){
     dx:1,dy:0,move:{...monsterMoves.pool,size:.5},hitAt:time,ends:time+100};
   combat.update(time,origin);
   assert.ok(pet.hp<before);
-  combat.player.maxHp=500;
+  combat.player.maxHp=1400;
   combat.player.hp=240;
   const heal=combat.castSkill(9,origin,time+20);
   assert.ok(heal.spec);
@@ -401,6 +401,7 @@ function landMonsterMove(combat,target,kind,time){
     return arrangeCondition('samurai',()=>.5,{loadout:[defense],progression:createHeroProgression(storage)});
   }
   const one=duel(0), two=duel(12);
+  const contactDelay=Math.floor((one.combat.player.profile.parryWindow+two.combat.player.profile.parryWindow)/2);
   for(const [battle,expectParry] of [[one,false],[two,true]]){
     const {combat,target}=battle;
     const result=combat.castSkill(0,origin,10);
@@ -408,11 +409,11 @@ function landMonsterMove(combat,target,kind,time){
     assert.equal(combat.skills.visuals[0].release,release);
     combat.update(release,origin);
     const hp=combat.player.hp, foe=target.hp;
-    landMonsterMove(combat,target,'melee',release+170);
+    landMonsterMove(combat,target,'melee',release+contactDelay);
     if(expectParry){
       assert.equal(combat.player.hp,hp);
       assert.ok(target.hp<foe);
-      landMonsterMove(combat,target,'melee',release+175);
+      landMonsterMove(combat,target,'melee',release+contactDelay+5);
       assert.ok(combat.player.hp<hp);
     }else assert.ok(combat.player.hp<hp);
   }
