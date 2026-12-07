@@ -8,6 +8,7 @@ export const spriteWidth = 84;
 export const spriteHeight = 88;
 export const spriteAnchor = 69;
 export const spriteDirections = 32;
+export const monsterDeathMs=840;
 
 export const spriteActions = {
   idle: [0],
@@ -48,7 +49,7 @@ export function monsterSpriteMotion(mob, time) {
     const { starts, ends, distance, action } = mob.step;
     const progress = Math.min(1, Math.max(0, (time - starts) / (ends - starts)));
     const gait = action === 'chase' ? 1.37 : .91;
-    return { action, phase: ((mob.motionDistance + progress * distance) / gait) % 1 };
+    return { action:action==='chase'?'chase':'walk', phase: (((mob.motionDistance??0) + progress * (distance??1)) / gait) % 1 };
   }
   return { action: 'idle', phase: 0 };
 }

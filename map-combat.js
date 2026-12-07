@@ -1,6 +1,7 @@
 import { canStep,findPath,traceWalkable } from './map-path.js';
 import { createMonsterPopulation, monsterAttributes, monsterBodyMultipliers, monsterChunkSize, monsterFamilies } from './map-monsters.js';
 import { facingVector } from './map-monster-facing.js';
+import { monsterDeathMs } from './map-monster-sheets.js';
 import { MonsterAIController, MonsterState, monsterArenaRadius, patrolRadius, socialRadius } from './map-monster-ai.js';
 import { BossBehaviorProfile, dragonMoves, phaseOf } from './map-boss-behavior.js';
 import { placeWorldBoss } from './map-bosses.js';
@@ -85,7 +86,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   const player = { resting:false, poiseLoad:0, poiseShields:profile.poiseShieldMax, staggerUntil:0, hp:initialHp===undefined?profile.maxHp:Math.max(0,Math.min(profile.maxHp,initialHp)),maxHp:profile.maxHp,damageSerial:0, level:profile.level, profile, potions: 5,
     immuneUntil: 0, wardUntil: 0, wardReduction: .25,
     rollReady: 0, attackReady: 0, prayerReady: 0, supplyReady:0 };
-  const chunks = new Map(), casts = [], impacts = [], hazards=[], reinforcements=new Set(), escortEnemies=new Set();
+  const chunks = new Map(), casts = [], impacts = [], hazards=[], reinforcements=new Set(), escortEnemies=new Set(), fallen=[];
   const feedback=new HitFeedback({impactMode,canStain(x,y){
     const tx=Math.round(x),ty=Math.round(y), cell=layout.getCell(tx,ty);
     return !cell.blocked&&!cell.shallow&&!['water','lava'].includes(cell.terrain)&&!layout.isSafeArea(tx,ty);
@@ -1021,6 +1022,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       height:Math.round(mob.rank==='boss'?60*scale:30*scale),...effect,presentation};
     feedback.hit(mob,impact);impacts.push(impact);
     if (!mob.hp) {
+      fallen.push({...mob,...hitPoint,step:null,cast:null,deathAt:time});
+      if(fallen.length>64)fallen.shift();
       mob.ai.cancelCast(time);
       mob.ai.reset(time);
       mob.step=null;
@@ -1150,6 +1153,10 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     },
     stand,
     get units(){return active;},
+    fallenMonsters(time){
+      while(fallen.length&&time-fallen[0].deathAt>=monsterDeathMs)fallen.shift();
+      return fallen;
+    },
     get loadedChunks(){return chunks.size;},
     get teammates(){return alliesAt().filter(ally=>ally.player?.hp&&ally.position).map(ally=>ally.position);},
     canPvPAt(from,to){return Boolean(zoneManager?.canPvP(layout,from,to)&&lineClear(layout,from,to));},

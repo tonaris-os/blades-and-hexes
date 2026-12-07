@@ -8,6 +8,8 @@ import {createLayout} from './map-layout.js';
 import {createMonsterPopulation} from './map-monsters.js';
 import {createBossRegistry,placeWorldBoss} from './map-bosses.js';
 import {createCombat} from './map-combat.js';
+import {hasPaintedMonster,paintedMonsterPose} from './map-monster-raster.js';
+import {monsterDeathMs,monsterSpriteKeys} from './map-monster-sheets.js';
 import {createLootStore,lootRank} from './map-loot.js';
 import {LootTableRegistry} from './map-loot-table-registry.js';
 import {createHeroProgression,heroXpAt} from './map-hero-progression.js';
@@ -19,8 +21,16 @@ const {NORMAL,ELITE,MAP_BOSS,REGION_BOSS,WORLD_BOSS}=MonsterTier;
 const memory=()=>{const db=new Map();return {getItem:key=>db.get(key),setItem:(key,value)=>db.set(key,value)};};
 const role=getHeroRole('knight');
 assert.deepEqual(Object.values(MonsterTierConfig).map(tier=>[tier.size,tier.respawnMs]),[
-  [1,15000],[1.25,120000],[1.5,600000],[1.8,1800000],[2.4,7200000],
+  [1,15000],[1.2,120000],[1.45,600000],[1.75,1800000],[2.2,7200000],
 ]);
+const hasRaster=key=>hasPaintedMonster(key)||monsterSpriteKeys.includes(key)||key==='jiangshi-original';
+const mapBossArt=new Set(),regionalArt=new Set();
+for(const key of ['kappa','banshee','jaguar','jackal','yamata','huitzilopochtli']){
+  const pose=(action,phase)=>paintedMonsterPose(key,{action,phase}).index;
+  assert.equal(new Set([pose('idle',0),pose('walk',.2),pose('melee',.4),pose('melee',.64)]).size,4);
+}
+assert.equal(new Set(pantheonWorldBosses.map(boss=>boss.art)).size,3);
+assert.ok(pantheonWorldBosses.every(boss=>hasRaster(boss.art)));
 assert.equal(immovableMonster({tier:MAP_BOSS}),true);
 assert.equal(immovableMonster({tier:ELITE}),false);
 assert.equal(avoidsTier({tier:REGION_BOSS},true),true);
@@ -37,6 +47,7 @@ for(const [id,ecology] of Object.entries(ZoneSpawnRegistry)){
   const zone=getRegion(id),layout=createLayout(zone);
   const entries=createMonsterPopulation(zone,layout).entry,slots=registry.coreSlots(id);
   assert.deepEqual(new Set(entries.map(mob=>mob.name)),new Set([...ecology.normal,...ecology.elites].map(mob=>mob.name)));
+  assert.ok(entries.every(mob=>hasRaster(mob.art??mob.type.art)),id+' monster art');
   assert.ok(entries.every(unit=>!layout.getCell(unit.x,unit.y).blocked&&!layout.isSafeArea(unit.x,unit.y)));
   assert.deepEqual(slots.map(slot=>slot.tier),coreBossTiers.filter(tier=>ecology[tier]));
   for(const slot of slots){
@@ -44,7 +55,12 @@ for(const [id,ecology] of Object.entries(ZoneSpawnRegistry)){
     assert.ok(mob,'Spawn fits '+slot.name);
     assert.equal(mob.name,ecology[slot.tier].name);
     assert.equal(monsterTier(mob),slot.tier);
-    if(slot.tier===MAP_BOSS)assert.deepEqual(mob.type.moves.map(item=>item.bar),['physical','spell']);
+    assert.ok(hasRaster(mob.art??mob.type.art),mob.name+' boss art');
+    if(slot.tier===REGION_BOSS)regionalArt.add(mob.art??mob.type.art);
+    if(slot.tier===MAP_BOSS){
+      mapBossArt.add(mob.art??mob.type.art);
+      assert.deepEqual(mob.type.moves.map(item=>item.bar),['physical','spell']);
+    }
     const delay=MonsterTierConfig[slot.tier].respawnMs;
     assert.equal(registry.defeatCore(slot,mob).readyAt-wall,delay);
     assert.equal(registry.defeatCore(slot,mob),null);
@@ -56,6 +72,8 @@ for(const [id,ecology] of Object.entries(ZoneSpawnRegistry)){
     assert.equal(revived.readyAt,0);assert.equal(revived.revivedAt,wall);assert.notEqual(revived.seed,slot.seed);
   }
 }
+assert.equal(regionalArt.size,4);
+assert.equal(mapBossArt.size,40);
 
 function encounter(id){
   const zone=getRegion(id),layout=createLayout(zone), store=memory();
@@ -104,6 +122,11 @@ function encounter(id){
   scene.go(boss.approach,221);
   assert.equal(boss.phase,3);
   game.allyHit(attacker,boss,boss.hp,300);
+  const [fallen]=game.fallenMonsters(301);
+  assert.equal(fallen.id,boss.id);
+  assert.equal(fallen.deathAt,300);
+  assert.equal(fallen.cast,null);
+  assert.equal(game.fallenMonsters(300+monsterDeathMs).length,0);
   assert.equal(game.worldSeconds,7200);
   assert.equal(loot.bag.filter(item=>item.id.startsWith('world_cache_')).length,0);
   const worldGround=loot.ground(worldBossMapId).flatMap(drop=>drop.items);

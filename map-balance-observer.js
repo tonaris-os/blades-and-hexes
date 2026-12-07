@@ -54,7 +54,7 @@ export function balanceObserver(canvas,impactMode=()=> 'full'){
     if(!reduced.matches)effects.paintAfterimages(ctx,project,time,paintHero);
     for(const actor of crew){
       const [sx,sy]=project(actor.x,actor.y);
-      if(actor.mob)paintMonster(ctx,actor.mob,sx,sy,time,actor.mob===trial.boss,true,feedback.pose(actor.mob,time,reduced.matches));
+      if(actor.mob)paintMonster(ctx,actor.mob,sx,sy,time,actor.mob===trial.boss,true,feedback.pose(actor.mob,time,reduced.matches),0,reduced.matches);
       else if(actor.pet){
         paintHero(ctx,{id:'jiangshi'},sx,sy,{facing,marker:false,scale:.73,emerge:Math.min(1,(time-actor.pet.born)/610)});
         paintSupportPet(ctx,sx,sy,auras.find(entry=>entry.type==='summonPower'),time);

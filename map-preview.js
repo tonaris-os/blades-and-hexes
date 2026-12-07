@@ -78,7 +78,7 @@ import { questEventMatches } from './map-quest-system.js';
 import { villageRelation } from './map-village-network.js';
 import { createBossRegistry } from './map-bosses.js';
 import { monsterSpriteKeys } from './map-monster-sheets.js';
-import { loadMonsterArt, monsterDrawSize, paintMonster, paintMonsterWarnings, paintMonsterCastBar, paintMonsterBursts } from './map-monster-art.js';
+import { loadMonsterArt, monsterDrawSize,monsterHeadHeight,paintMonster, paintMonsterWarnings, paintMonsterCastBar, paintMonsterBursts } from './map-monster-art.js';
 
 import { lootItems,rareDropStyle } from './map-loot-catalog.js';
 import { duplicateBookPractice } from './map-skill-mastery.js';
@@ -1483,15 +1483,15 @@ function drawScene(now) {
       const [sx,sy]=battleProject(companion.x,companion.y);
       if(intersectsViewport(sx,sy,w,h,{side:44,above:94,below:10}))foreground.push({sx,sy,companion});
     }
-    for (const mob of combat.units) {
-      if(!mob.hp&&!combat.feedback.pose(mob,now,reducedMotion.matches)?.flash)continue;
+    for (const mob of [...combat.units,...combat.fallenMonsters(now)]) {
+      if(!mob.hp&&mob.deathAt==null)continue;
       const position = positionAt(mob, now);
       const [x, y] = battleProject(position.x, position.y);
       const size=monsterDrawSize(mob);
-      if(!intersectsViewport(x,y,w,h,{side:52*size,above:76*size+16,below:18*size}))continue;
+      if(!intersectsViewport(x,y,w,h,{side:(mob.deathAt==null?60:97)*size,above:monsterHeadHeight(mob)+18,below:27*size}))continue;
       foreground.push({sx:x,sy:y,monster:mob});
       const entries=combat.skills.supportMarks(mob,now);
-      if(mob.hp&&entries.length)subjects.push({...position,unit:mob,height:72*size+12,entries});
+      if(mob.hp&&entries.length)subjects.push({...position,unit:mob,height:monsterHeadHeight(mob)+12,entries});
     }
     vfx.paintGround(ctx,combat.skills.visuals,combat.skills.supportEffects,subjects,battleProject,now,reducedMotion.matches,battleViewport.quality);
     vfx.paintBasicGround(ctx,combat.heroStrike,battleProject,now);
@@ -1592,7 +1592,7 @@ function drawScene(now) {
       const step=node.monster.step;
       const lift=step?.lift&&!reducedMotion.matches?step.lift*Math.sin(Math.PI*Math.min(1,(now-step.starts)/(step.ends-step.starts))):0;
       paintMonster(ctx,node.monster,node.sx,node.sy-lift,now,node.monster===combat.selected,Boolean(node.monster.hp),
-        combat.feedback.pose(node.monster,now,reducedMotion.matches),fixedMonsterBar);
+        combat.feedback.pose(node.monster,now,reducedMotion.matches),fixedMonsterBar,reducedMotion.matches);
       if(node.monster.hp)visibleMonsters.push(node);
       continue;
     }
@@ -3401,7 +3401,7 @@ scene.addEventListener('pointerdown', event => {
   if(person){stopHunt();stopManualAttack();meetTownNpc(person.npc);return;}
   const clicked = visibleMonsters.findLast(node => {
     const size = monsterDrawSize(node.monster);
-    return Math.abs(node.sx - sx) <= 32 * size && sy >= node.sy - 58 * size && sy <= node.sy + 7;
+    return Math.abs(node.sx - sx) <= 40 * size && sy >= node.sy - monsterHeadHeight(node.monster) && sy <= node.sy + 7;
   });
   if (clicked) {
     const continuing=Boolean(manualFoe);

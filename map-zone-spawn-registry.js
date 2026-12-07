@@ -53,8 +53,9 @@ const tone={火:palettes.fire,闇:palettes.dark,冥:palettes.dark,亡靈:palette
 function localSpecies(entry,map,elite=false){
   const [key,family,name,element,culture]=entry;
   const impactMaterial=['gargoyle','salamander','inca-colossus'].includes(key)?'mineral':undefined;
+  const art=key==='boar'?'beast':key==='jiangshi'?'jiangshi-original':key;
   return species(elite?'exp-elite-'+map+'-'+key:'exp-'+map+'-'+key,family,name,element,tone[element]??palettes.earth,culture,
-    {impactMaterial,aggro:elite||!['boar','frog','dart-frog','kappa'].includes(key)});
+    {art,impactMaterial,aggro:elite||!['boar','frog','dart-frog','kappa'].includes(key)});
 }
 
 const mapLeaders={
@@ -80,25 +81,26 @@ const mapLeaders={
   ],
 };
 const regionalLeaders={
-  50:['tide-maw','九尾妖狐・玉藻前','warg',18,'火','east'],
-  100:['ghost-admiral','冥界死神男爵・薩麥迪','priest',34,'亡靈','atlantic'],
-  150:['ash-drake','焚天羽蛇炎龍・魁札爾科亞特爾','drake',48,'火','mexica'],
-  195:['cerberus','冥界三頭地獄犬・刻耳柏洛斯','warg',54,'亡靈','greek'],
+  50:['tide-maw','九尾妖狐・玉藻前','warg',18,'火','east','tamamo'],
+  100:['ghost-admiral','冥界死神男爵・薩麥迪','priest',34,'亡靈','atlantic','samedi'],
+  150:['ash-drake','焚天羽蛇炎龍・魁札爾科亞特爾','drake',48,'火','mexica','quetzal'],
+  195:['cerberus','冥界三頭地獄犬・刻耳柏洛斯','warg',54,'亡靈','greek','cerberus'],
 };
+const mapLeaderArt=(block,index)=>block==='east'&&index===2?'boss-small-crab':'map-'+block+'-'+index;
 const moveNames={crab:['spike','礁甲刺擊'],warg:['pounce','猛獸橫襲'],general:['hammerfall','碎地重擊'],
   priest:['crownThorns','冥棘穿刺'],drake:['dragonClaw','巨翼橫斬']};
-function expeditionLeader(id,name,family,level,element,culture){
+function expeditionLeader(id,name,family,level,element,culture,art){
   return leader(id,name,family,level,element,culture,moveNames[family],
-    [element==='火'?'flameBreath':'dirge',element==='火'?'祭壇焰息':'古印封咒']);
+    [element==='火'?'flameBreath':'dirge',element==='火'?'祭壇焰息':'古印封咒'],{art});
 }
 
 export const pantheonWorldBosses=Object.freeze([
   {id:'leviathan',name:'深海骸骨冥王・奧西里斯',level:58,element:'亡靈',familyKey:'drake',culture:'egypt',behavior:'abyssDragon',
-    sheet:'boss-world-leviathan',color:'#80e9ec',size:2.48,weight:1.13},
+    art:'boss-world-leviathan',sheet:'boss-world-leviathan',color:'#80e9ec',size:2.2,weight:1.13},
   {id:'yamata',name:'百鬼妖皇・八岐大蛇',level:58,element:'雷',familyKey:'drake',culture:'east',behavior:'yamata',
-    sheet:'boss-grand-drake-tempest',color:'#c2acff',size:2.48,weight:1.13},
+    art:'yamata',sheet:'boss-grand-drake-tempest',color:'#c2acff',size:2.2,weight:1.13},
   {id:'huitzilopochtli',name:'太陽神殿毀滅者・維齊洛波奇特利',level:58,element:'火',familyKey:'priest',culture:'mexica',behavior:'solarDestroyer',
-    sheet:'boss-world-astral',color:'#ffc170',size:2.48,weight:1.13},
+    art:'huitzilopochtli',sheet:'boss-world-astral',color:'#ffc170',size:2.2,weight:1.13},
 ]);
 export const pantheonBossFor=generation=>pantheonWorldBosses[(Math.max(1,generation??1)-1)%pantheonWorldBosses.length];
 
@@ -116,8 +118,9 @@ for(const block of worldBlocks){
     const zone={normal,elite:elites[0],elites};
     if(regularBossMap(map)){
       const priorMap=map===firstCampaignBossMap?15:map;
-      const [name,family,element,culture,bossLevel]=mapLeaders[block.id][(priorMap-block.first+1)/5-1];
-      zone[MAP_BOSS]=expeditionLeader('exp-map-boss-'+priorMap,name,family,bossLevel??Math.min(60,level+2),element,culture);
+      const index=(priorMap-block.first+1)/5-1;
+      const [name,family,element,culture,bossLevel]=mapLeaders[block.id][index];
+      zone[MAP_BOSS]=expeditionLeader('exp-map-boss-'+priorMap,name,family,bossLevel??Math.min(60,level+2),element,culture,mapLeaderArt(block.id,index));
     }
     if(regionalLeaders[map])zone[REGION_BOSS]=expeditionLeader(...regionalLeaders[map]);
     if(map===worldMapCount)zone[WORLD_BOSS]=pantheonWorldBosses[0];

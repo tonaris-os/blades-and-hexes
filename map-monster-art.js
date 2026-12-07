@@ -3,12 +3,12 @@ import { paintTierMarker } from './map-tier-markers.js';
 import { heroHeadingOf,paintHero } from './map-hero-art.js';
 import { getHeroRole } from './map-hero-roles.js';
 import { facingVector } from './map-monster-facing.js';
-import { monsterFamilies } from './map-monsters.js';
 import { attackAfflictions } from './map-hero-afflictions.js';
 import { conditions } from './map-skill-conditions.js';
 import { managedBasic } from './map-vfx-manager.js';
-import { additive,drawSprite,glow } from './map-vfx-drawing.js';
-import { monsterSpriteColumn, monsterSpriteMotion, spriteAnchor, spriteColumns, spriteDirections, spriteHeight, spriteWidth } from './map-monster-sheets.js';
+import { additive,drawSprite,glow,groundScale,TAU,crescentRibbon } from './map-vfx-drawing.js';
+import { monsterDeathMs,monsterSpriteColumn, monsterSpriteMotion, spriteAnchor, spriteColumns, spriteDirections, spriteHeight, spriteWidth } from './map-monster-sheets.js';
+import { getPaintedMonsterFrame,hasPaintedMonster,loadPaintedMonsterArt,monsterContactShadow,paintedAnchor,paintedCellSize } from './map-monster-raster.js';
 
 const sheets = new Map(), pendingSheets = new Map(), sheetSources = new Map();
 
@@ -21,39 +21,43 @@ function loadSheet(key) {
     if (image.naturalWidth !== spriteWidth * spriteColumns || image.naturalHeight !== spriteHeight * spriteDirections)
       throw new Error('Unexpected monster sprite dimensions: ' + key);
     if (key.startsWith('boss')) {
-      const discarded = [...sheets.keys()].filter(other => other.startsWith('boss')).slice(0, -1);
+      const discarded = [...sheets.keys()].filter(other => other.startsWith('boss')).slice(0, -2);
       for (const other of discarded) sheets.delete(other);
     }
     sheets.set(key, image);
-    pendingSheets.delete(key);
     return image;
-  });
+  }).finally(()=>pendingSheets.delete(key));
   pendingSheets.set(key, loading);
   return loading;
 }
 
 export async function loadMonsterArt(sources) {
   for (const [key, url] of sources) sheetSources.set(key, url);
-  await Promise.all(sources.filter(([key]) => !key.startsWith('boss')).map(([key]) => loadSheet(key)));
+  await Promise.all([
+    ...sources.filter(([key]) => !key.startsWith('boss')).map(([key]) => loadSheet(key)),
+    loadPaintedMonsterArt(new URL('./world-monster-painted.webp',import.meta.url).href),
+  ]);
 }
 
 export function monsterDrawSize(mob) {
-  if(mob.tier)return tierConfig(mob).size;
-  const drakeSize = mob.family === 'drake' && mob.rank !== 'boss' ? .85 : 1;
-  const base = (mob.type?.size ?? monsterFamilies[mob.family].scale) * drakeSize *
-    (1 + Math.min(.11, (mob.level - 1) * .002));
-  return mob.rank === 'elite' ? Math.min(1.46, base * 1.20) : base;
+  return !mob.tier&&mob.rank==='normal'&&mob.type?.size<1?mob.type.size:tierConfig(mob).size;
 }
+const artOf=mob=>mob.trainingDummy?(mob.rank==='boss'?'armored-dummy':'dummy'):mob.art??mob.type?.art;
+const legacyBodyScale=key=>key==='boss-world-leviathan'?1.42:1;
+export const monsterHeadHeight=mob=>{
+  const art=artOf(mob)??mob.type?.sheet;
+  return (hasPaintedMonster(art)||legacyBodyScale(art)>1?82:65)*monsterDrawSize(mob);
+};
 
 function paintTierAura(c,mob,x,y,size,time){
   const tier=monsterTier(mob);
   if(tier===MonsterTier.NORMAL)return;
-  const radius=24*size,phase=time*.0018,color=tierConfig(mob).color;
-  c.save();c.translate(x,y);c.scale(1,.5);c.globalCompositeOperation='lighter';
+  const radius=24*size,phase=time*.0018,color=tierConfig(mob).aura;
+  c.save();c.translate(x,y);c.scale(1,groundScale);c.globalCompositeOperation='lighter';
   c.lineWidth=1.25;c.strokeStyle=color;c.fillStyle=color;
   c.globalAlpha=.29;c.beginPath();c.arc(0,0,radius,0,Math.PI*2);c.stroke();
   if(tier===MonsterTier.ELITE){
-    c.rotate(phase);c.globalAlpha=.84;
+    c.rotate(phase);c.globalAlpha=.44;
     for(let i=0;i<3;i++){c.beginPath();c.arc(0,0,radius,i*2.094,i*2.094+1.13);c.stroke();}
   }else if(tier===MonsterTier.MAP_BOSS){
     for(let i=0;i<9;i++){
@@ -83,98 +87,122 @@ function paintTierAura(c,mob,x,y,size,time){
   c.restore();
 }
 
-function paintDragonPhase(c,mob,x,y,size,time){
-  if(!mob.behavior||mob.phase<2)return;
-  const rage=mob.phase===3,color=rage?'#ff7750':'#b67dfa';
-  const sides=Math.sin(time*(rage?.007:.0032))*(rage?5:3),height=rage?53:44;
-  c.save();c.translate(x,y-26*size);c.scale(size,size);
-  c.globalAlpha=.62;c.fillStyle=rage?'#741d30':'#36234f';c.strokeStyle=color;c.lineWidth=1.2;
-  for(const facing of [-1,1]){
-    c.save();c.scale(facing,1);c.beginPath();c.moveTo(5,5);
-    c.quadraticCurveTo(23,-height,43,-height+sides);
-    c.quadraticCurveTo(34,-height*.51,48,-5+sides);
-    c.quadraticCurveTo(31,-13,26,1);c.quadraticCurveTo(21,-7,5,5);c.fill();c.stroke();
-    c.globalCompositeOperation='lighter';c.globalAlpha=.52;
-    c.beginPath();c.moveTo(7,1);c.quadraticCurveTo(26,-31,43,-height+sides);
-    c.moveTo(11,0);c.quadraticCurveTo(26,-16,44,-7+sides);c.stroke();c.restore();
+function paintContactShadow(c,x,y,size,selected,opacity){
+  const radius=21*size;
+  c.save();
+  c.globalAlpha*=opacity;
+  c.drawImage(monsterContactShadow(),x-radius,y-radius*groundScale,radius*2,radius*2*groundScale);
+  if(selected){c.beginPath();c.ellipse(x,y,radius,radius*groundScale,0,0,TAU);c.lineWidth=1.25;c.strokeStyle='#d4ae75b0';c.stroke();}
+  c.restore();
+}
+
+function paintCastSigil(c,mob,x,y,size,time){
+  const cast=mob.cast;
+  if(!cast||cast.cancelled||cast.kind==='melee'||time>=cast.hitAt||mob.rank!=='boss')return;
+  const radius=30*size,charge=Math.max(0,(time-cast.starts)/Math.max(1,cast.hitAt-cast.starts));
+  c.save();c.translate(x,y);c.scale(1,groundScale);
+  c.fillStyle='#211229c9';c.beginPath();c.arc(0,0,radius,0,TAU);c.fill();
+  c.globalCompositeOperation='lighter';c.rotate(time*.0009);
+  c.strokeStyle=mob.phase===3?'#ca6130':tierConfig(mob).aura;
+  c.globalAlpha=.24+.50*charge;c.lineWidth=1.4;
+  c.beginPath();c.arc(0,0,radius,0,TAU);c.stroke();
+  c.beginPath();c.arc(0,0,radius*.78,0,TAU*charge);c.stroke();
+  for(let i=0;i<12;i++){
+    const angle=i*TAU/12;
+    c.save();c.rotate(angle);c.beginPath();c.moveTo(-2,-radius*.91);
+    c.lineTo(1,-radius*.83);c.lineTo(4,-radius*.92);c.stroke();c.restore();
   }
   c.restore();
 }
 
-export function paintMonster(ctx, mob, x, y, time, selected, showOverlay = true, feedback, hudZoom=0) {
-  if(mob.trainingDummy){
-    const armored=mob.rank==='boss', scale=armored?1.18:1;
-    ctx.save();ctx.translate(x+(feedback?.x??0),y+(feedback?.y??0));ctx.scale(scale,scale);
-    ctx.fillStyle='#0d1113a0';ctx.beginPath();ctx.ellipse(0,0,22,6,0,0,Math.PI*2);ctx.fill();
-    if(selected){ctx.strokeStyle='#edbf74';ctx.lineWidth=1.5;ctx.stroke();}
-    if(feedback?.flash)ctx.filter='brightness(0) invert(1)';
-    ctx.fillStyle='#795336';ctx.fillRect(-6,-48,12,48);
-    ctx.fillStyle='#ba8454';ctx.fillRect(-21,-36,42,6);
-    ctx.fillStyle=armored?'#7b9296':'#c89a62';ctx.beginPath();ctx.ellipse(0,-30,15,19,0,0,Math.PI*2);ctx.fill();
-    ctx.strokeStyle=armored?'#afc3c4':'#62422c';ctx.lineWidth=3;ctx.stroke();
-    ctx.fillStyle='#713729';ctx.beginPath();ctx.arc(0,-30,7,0,Math.PI*2);ctx.fill();
-    ctx.filter='none';ctx.fillStyle='#f7cf8d';ctx.textAlign='center';ctx.font='600 11px sans-serif';ctx.fillText(mob.name,0,-57);
-    ctx.restore();return;
+function paintAsh(ctx,x,y,size,age,facing){
+  const t=(age-190)/(monsterDeathMs-190);
+  if(t<=0||t>=1)return;
+  ctx.save();ctx.globalAlpha=.68*(1-t);
+  for(let i=0;i<13;i++){
+    const scatter=Math.sin(i*17+facing), drift=Math.cos(i*3.17+facing), decay=(.5+(i%6)/8)*t;
+    const px=x+scatter*(9+22*t)*size,py=y+(drift*8-(i%5+8)*decay*3)*size;
+    ctx.fillStyle=i%3===0?'#5c5368':i%3===1?'#1f1829':'#3b2c46';
+    ctx.fillRect(Math.round(px),Math.round(py),(2+i%3)*(1-t)*size+1,Math.max(1,(2-t)*size));
   }
+  ctx.restore();
+}
+
+function paintMonsterBody(ctx,mob,x,y,size,time,feedback,reduced){
+  const art=artOf(mob),painted=hasPaintedMonster(art),facing=((mob.facing??0)%spriteDirections+spriteDirections)%spriteDirections;
+  const key=painted?(mob.type?.sheet??mob.family):(art??mob.type?.sheet??(mob.family==='drake'&&mob.rank==='boss'?'boss':mob.family));
+  const robe=art==='jiangshi-original';
   const robber=mob.escortBandit&&mob.element!=='亡靈';
-  const key = mob.type?.sheet ?? (mob.family === 'drake' && mob.rank === 'boss' ? 'boss' : mob.family);
-  const sheet = sheets.get(key);
-  if (!sheet&&!robber) {
-    if (sheetSources.has(key) && !pendingSheets.has(key)) void loadSheet(key).catch(error => console.error(error));
+  const sheet=sheets.get(key);
+  const sinceHit=time-(mob.lastHit??-Infinity),hold=mob.recoil?.hold??0;
+  const pose=monsterSpriteMotion(mob,feedback?.time??(sinceHit>=0&&sinceHit<hold?mob.lastHit:time));
+  const raster=painted?getPaintedMonsterFrame(art,pose):null;
+  if(!raster&&!sheet&&!robe&&!robber){
+    if(sheetSources.has(key)&&!pendingSheets.has(key))void loadSheet(key).catch(error=>console.error(error));
     return;
   }
-
-  const size = monsterDrawSize(mob);
-  const tier=monsterTier(mob),elite=tier===MonsterTier.ELITE;
-  if(mob.enraged)paintEnrage(ctx,x,y,size,time);
-  if(tier===MonsterTier.WORLD_BOSS)paintDragonPhase(ctx,mob,x,y,size,time);
-  if(mob.solarShield)additive(ctx,layer=>{
-    glow(layer,x,y-45*size,27*size,'#ffb964',.30);
-    layer.beginPath();layer.ellipse(x,y-21*size,28*size,31*size,0,Math.PI,TAU);
-    layer.strokeStyle='#ffda8b';layer.lineWidth=1.8;layer.stroke();
-  });
-  const sinceHit=time-mob.lastHit;
-  const hold=mob.recoil?.hold??0;
-  const motionTime=feedback===undefined&&sinceHit>=0&&sinceHit<hold?mob.lastHit:feedback?.time??time;
-  const { action, phase } = monsterSpriteMotion(mob, motionTime);
-  const frame = monsterSpriteColumn(action, phase);
-  const facing = mob.facing ?? 0;
-  ctx.save();
-  ctx.fillStyle = '#131715a8';
-  ctx.beginPath();
-  ctx.ellipse(x, y, 24 * size, 7.4 * size, 0, 0, Math.PI * 2);
-  ctx.fill();
-  if (selected || (showOverlay && elite)) {
-    ctx.strokeStyle = selected ? '#efc37b' : '#bfac70b8';
-    ctx.lineWidth = selected ? 1.45 : 1;
-    ctx.stroke();
+  const flash=feedback?.flash??(sinceHit>=0&&sinceHit<50);
+  const death=mob.deathAt==null?0:Math.max(0,time-mob.deathAt);
+  const fall=death?Math.min(1,death/285):0;
+  const fade=death>220?Math.max(0,(monsterDeathMs-death)/(monsterDeathMs-220)):1;
+  if(!reduced)paintAsh(ctx,x,y,size,death,facing);
+  ctx.save();ctx.translate(x+(feedback?.x??0),y+(feedback?.y??0));ctx.imageSmoothingEnabled=false;
+  ctx.globalAlpha*=fade;
+  if(fall>.04){
+    const side=facing>=8&&facing<24?-1:1;
+    ctx.rotate(side*(reduced?1.37:1.37*(1-(1-fall)**2)));
   }
-  paintTierAura(ctx,mob,x,y,size,time);
-  if(robber){
-    const aim=facingVector(facing);
-    const motion=mob.cast?'attack':mob.step?'walk':'idle';
-    const index=motion==='attack'?Math.min(4,Math.floor(phase*5)):motion==='walk'?Math.floor(phase*4):0;
-    paintHero(ctx,getHeroRole('samurai'),x,y,{facing:heroHeadingOf(aim.x,aim.y),action:motion,frame:index,scale:.83,marker:false,shadow:false,hit:feedback,
-      appearance:{body:{metal:'#877256',cloth:'#543922',trim:'#a27e4d'}}});
+  if(robe||robber){
+    const aim=facingVector(facing),action=pose.action==='idle'?'idle':pose.action==='walk'||pose.action==='chase'?'walk':pose.action==='melee'?'attack':'skill';
+    const cap=action==='idle'?3:action==='attack'?5:6;
+    paintHero(ctx,robe?{id:'jiangshi'}:getHeroRole('samurai'),0,0,{facing:heroHeadingOf(aim.x,aim.y),action,
+      frame:Math.min(cap-1,Math.floor(pose.phase*cap)),scale:size*(robe?.72:.75),marker:false,shadow:false,hit:{flash},
+      appearance:robe?null:{body:{metal:'#877256',cloth:'#543922',trim:'#a27e4d'}}});
+  }else if(raster){
+    if(!mob.trainingDummy&&(facing<8||facing>=24))ctx.scale(-1,1);
+    const unit=.83*size, dy=pose.action==='idle'&&!death&&!reduced?Math.round(Math.sin(time*.004+(facing*.21)))*size:0;
+    drawSprite(ctx,raster.image,flash,raster.sx,raster.sy,paintedCellSize,paintedCellSize,
+      -paintedCellSize*unit/2,-paintedAnchor*unit+dy,paintedCellSize*unit,paintedCellSize*unit);
   }else{
-  ctx.save();
-  const phaseHue=tier===MonsterTier.WORLD_BOSS?[0,0,47,-34][mob.phase??1]:0;
-  const hue=(mob.hue??0)+phaseHue;
-  const tint=hue?'hue-rotate('+hue+'deg)':'';
-  if(feedback)ctx.translate(feedback.x,feedback.y);
-  else if(feedback===undefined&&mob.recoil&&sinceHit>=0&&sinceHit<175){
-    const impact=mob.recoil.intensity??.75, recoil=(mob.rank==='boss'?2.8:6.5)*impact*(1-sinceHit/175)**2;
-    ctx.translate(mob.recoil.x*recoil,mob.recoil.y*recoil-recoil*.21);
+    const hue=(mob.hue??0)+(monsterTier(mob)===MonsterTier.WORLD_BOSS?([0,0,23,-34][mob.phase??1]??0):0);
+    if(hue&&!flash)ctx.filter='hue-rotate('+hue+'deg)';
+    const frame=monsterSpriteColumn(pose.action,pose.phase);
+    const unit=size*legacyBodyScale(key);
+    const dy=pose.action==='idle'&&!death&&!reduced?Math.round(Math.sin(time*.0035+facing*.12))*size:0;
+    drawSprite(ctx,sheet,flash,frame*spriteWidth,facing*spriteHeight,spriteWidth,spriteHeight,
+      -spriteWidth*unit/2,-spriteAnchor*unit+dy,spriteWidth*unit,spriteHeight*unit);
   }
-  if (feedback===undefined&&sinceHit >= 0 && sinceHit < 94) ctx.filter = 'brightness('+(1+.56*(1-sinceHit/94))+') saturate(0.78) ' + tint;
-  else if (tint) ctx.filter = tint;
-  drawSprite(ctx,sheet,feedback?.flash,frame*spriteWidth,facing*spriteHeight,spriteWidth,spriteHeight,
-    x - spriteWidth * size / 2, y - spriteAnchor * size, spriteWidth * size, spriteHeight * size);
   ctx.restore();
-  }
+}
 
-  if(showOverlay){
-    const bar=hudZoom?36/hudZoom:38*size+3, top=y-65*size-2;
+export function paintMonster(ctx, mob, x, y, time, selected, showOverlay = true, feedback, hudZoom=0, reduced=false) {
+  if(mob.trainingDummy){
+    const scale=mob.rank==='boss'?1.18:1;
+    paintContactShadow(ctx,x,y,scale,selected,1);
+    paintMonsterBody(ctx,mob,x,y,scale,time,feedback,true);
+    ctx.save();ctx.fillStyle='#f7cf8d';ctx.textAlign='center';ctx.font='600 11px sans-serif';ctx.fillText(mob.name,x,y-82*scale);
+    ctx.restore();return;
+  }
+  const size=monsterDrawSize(mob), tier=monsterTier(mob), elite=tier===MonsterTier.ELITE;
+  const death=mob.deathAt==null?0:time-mob.deathAt;
+  if(death>=monsterDeathMs)return;
+  ctx.save();
+  paintContactShadow(ctx,x,y,size,selected&&mob.hp>0,Math.max(0,1-death/monsterDeathMs));
+  if(mob.hp>0){
+    paintTierAura(ctx,mob,x,y,size,reduced?0:time);
+    paintCastSigil(ctx,mob,x,y,size,reduced?mob.cast?.starts??time:time);
+    if(mob.enraged)paintEnrage(ctx,x,y,size,time);
+    if(mob.behavior&&mob.phase===2)additive(ctx,layer=>glow(layer,x,y-28*size,37*size,'#613caf',.22));
+    if(mob.solarShield)additive(ctx,layer=>{
+      glow(layer,x,y-45*size,27*size,'#ffb964',.30);
+      layer.beginPath();layer.ellipse(x,y-21*size,28*size,31*size,0,Math.PI,TAU);
+      layer.strokeStyle='#ffda8b';layer.lineWidth=1.8;layer.stroke();
+    });
+  }
+  paintMonsterBody(ctx,mob,x,y,size,time,feedback,reduced);
+
+  if(showOverlay&&mob.hp>0){
+    const bar=hudZoom?36/hudZoom:38*size+3, top=y-monsterHeadHeight(mob)-2;
     const border=hudZoom ? .65/hudZoom : 1, barHeight=hudZoom?4/hudZoom-border*2:3;
     const frame=elite?'#c3d3eb':tier===MonsterTier.MAP_BOSS?'#ecc266':'#211b20';
     const track=hudZoom?bar-border*2:bar;
@@ -300,7 +328,7 @@ export function paintMonsterWarnings(ctx,casts,project,time,hazards=[]) {
 export function paintMonsterCastBar(ctx,mob,x,y,time) {
   const cast=mob.cast;
   if(mob.rank==='normal'||!cast?.bar||cast.hit||cast.cancelled||time>=cast.hitAt)return;
-  const width=Math.max(56,54*monsterDrawSize(mob)), top=y-65*monsterDrawSize(mob)-49;
+  const width=Math.max(56,54*monsterDrawSize(mob)), top=y-monsterHeadHeight(mob)-49;
   const progress=Math.max(0,(time-cast.starts)/(cast.hitAt-cast.starts));
   ctx.save();
   ctx.textAlign='center';
@@ -512,6 +540,15 @@ export function paintMonsterBursts(ctx, combat, project, time, drawNumbers=true)
     }
     const t=(time-cast.hitAt)/Math.max(1,cast.ends-cast.hitAt);
     const { shape, size } = cast.move;
+    if(cast.kind==='melee'){
+      const [sx,sy]=project(cast.origin.x,cast.origin.y);
+      const [ex,ey]=project(cast.origin.x+cast.dx,cast.origin.y+cast.dy);
+      const scale=monsterDrawSize(cast.mob),tint=cast.mob.color??'#c9ae8b';
+      additive(ctx,layer=>{
+        layer.globalAlpha*=Math.max(0,1-t*1.3)*.68;
+        crescentRibbon(layer,sx,sy-20*scale,Math.atan2(ey-sy,ex-sx),26*scale,Math.PI*.66,tint,5*scale,true,t);
+      });
+    }
     if (cast.mob.type && cast.kind !== 'melee') paintBossBurst(ctx, cast, project, t);
     ctx.fillStyle = cast.kind==='renew'?'#a0ebba':cast.mob.color;
     ctx.strokeStyle = ctx.fillStyle;
