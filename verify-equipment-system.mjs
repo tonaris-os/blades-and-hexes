@@ -3,8 +3,9 @@ import { createRequire } from 'node:module';
 import {
   EquipmentRegistry,EquipmentGenerator,EquipmentSlots,EquipmentRarity,armorClasses,
   tierFor,itemEquipmentStats,equipStatus,handLocked,normalizeEquipmentStack,legacyEquipment,
-  equipmentSets,equipmentBonus,equipmentSetProgress,mitigateMythicPvp,pvpRetaliation,
+  equipmentSets,equipmentBonus,equipmentSetProgress,mitigateMythicPvp,pvpRetaliation,vocationArmorStyles,equipmentPartName,
 } from './map-equipment-system.js';
+import { gearLabel } from './map-equipment-rules.js';
 import { createLootStore } from './map-loot.js';
 import { SaveManager } from './map-save.js';
 import { heroProfile,heroXpAt } from './map-hero-progression.js';
@@ -27,6 +28,24 @@ assert.equal(heroRoles.length,11);
 assert.equal(legacyEquipment.filter(item=>item.slot==='weapon').length,11);
 assert.deepEqual([1,2,3,4,5,6].map(tier=>equipmentSets.filter(set=>set.tier===tier).length),[3,6,9,11,11,22]);
 for(const role of heroRoles){
+  const vocation=vocationArmorStyles[role.id];
+  assert.ok(vocation.head&&vocation.body&&vocation.feet);
+  for(const tier of [1,2,3,4,5,6]){
+    const set=equipmentSets.find(set=>set.tier===tier&&(set.role===role.id||!set.role&&set.armorClass===armorClasses[role.id]));
+    const pieces=Object.fromEntries(['head','body','feet'].map(slot=>{
+      const id=set.parts.find(id=>EquipmentRegistry[id].slot===slot),item=EquipmentRegistry[id];
+      const stack=make(id,60,set.rarity,role.id);
+      assert.equal(item.armorClass,armorClasses[role.id]);
+      assert.equal(equipStatus(item,stack,role.id,60),'success');
+      assert.equal(gearLabel(stack,role.id),equipmentPartName(item,tier,role.id));
+      assert.equal(gearLabel(stack,role.id).includes(vocation[slot]),tier>=3);
+      return [slot,stack];
+    }));
+    const appearance=equipmentAppearance(pieces,role.id);
+    assert.equal(appearance.body.vocation,tier>=3?role.id:null);
+    assert.equal(appearance.head.vocation,appearance.body.vocation);
+    assert.equal(appearance.feet.vocation,appearance.body.vocation);
+  }
   const sets=equipmentSets.filter(set=>set.role===role.id);
   assert.equal(sets.length,4);
   for(const set of sets.filter(set=>set.route)){
@@ -62,6 +81,11 @@ for(const role of heroRoles){
   const item=make(legendary.parts[0],40,'legendary',role.id);
   assert.equal(equipmentBonus({weapon:item}).skillRanks[item.skillEnhancement.skillId],1);
 }
+const sharedRobe=equipmentSets.find(set=>set.tier===3&&set.armorClass==='ROBE');
+const shawl=make(sharedRobe.parts.find(id=>EquipmentRegistry[id].slot==='body'),20,'rare','taoist');
+assert.match(gearLabel(shawl,'taoist'),/八卦寬袖道袍/);
+assert.match(gearLabel(shawl,'mage'),/星象符文長袍/);
+assert.ok(!gearLabel(shawl,'knight').includes(vocationArmorStyles.knight.body));
 for(const role of heroRoles){
   const weapon=make('gear_weapon_'+role.id);
   assert.equal(equipStatus(EquipmentRegistry[weapon.id],weapon,role.id,1),'success');

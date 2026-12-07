@@ -189,7 +189,7 @@ export function mountLootPane({
     const item = lootItems[stack.id], rarity = rarityInfo[stack.rarity];
     detail.hidden = false;
     const title = document.createElement('strong');
-    title.textContent=(gearLabel(stack)??item.name)+'　'+rarity.name+'　×'+stack.quantity;
+    title.textContent=(gearLabel(stack,roleAt())??item.name)+'　'+rarity.name+'　×'+stack.quantity;
     title.style.color = scrollTint(stack.id)??rarity.color;
     const description = document.createElement('p');
     description.textContent = item.description;
@@ -216,7 +216,7 @@ export function mountLootPane({
         field.append(selection);
         detail.append(field);
       }
-      detail.append(requirements,equipmentComparison(stack,worn[selectedCompare],selectedCompare),...equipmentNotes(stack));
+      detail.append(requirements,equipmentComparison(stack,worn[selectedCompare],selectedCompare,'背包選擇',role),...equipmentNotes(stack));
       const wornHere=owner===role&&wornSlot===selectedCompare;
       const action=document.createElement('button');
       action.type='button';action.dataset.action=wornHere?'unequip':'equip';action.dataset.slot=selectedCompare;
@@ -252,10 +252,10 @@ export function mountLootPane({
       const value=prefs[control.dataset.filter];
       if(control.type==='checkbox')control.checked=value;else control.value=value;
     }
-    const worn=loot.gear(roleAt());
+    const role=roleAt(),worn=loot.gear(role);
     byId('loot-equipped').replaceChildren(...Object.entries(equipmentSlots).map(([slot,name])=>{
       const item=worn[slot], slotNode=document.createElement(item?'button':'span');
-      slotNode.textContent=name+' · '+(item?gearLabel(item):slot==='offhand'&&handLocked(worn)?'雙手鎖定':'空');
+      slotNode.textContent=name+' · '+(item?gearLabel(item,role):slot==='offhand'&&handLocked(worn)?'雙手鎖定':'空');
       if(item){slotNode.type='button';slotNode.onclick=()=>{selected=item.uid;compareSlot=slot;showBag();};}
       return slotNode;
     }));
@@ -271,7 +271,7 @@ export function mountLootPane({
       card.dataset.item = key;
       card.setAttribute('aria-pressed', String(selected === key));
       card.style.setProperty('--loot-rarity', scrollTint(stack.id)??rarityInfo[stack.rarity].color);
-      name.textContent=gearLabel(stack)??item.name;
+      name.textContent=gearLabel(stack,role)??item.name;
       subtype.textContent = rarityInfo[stack.rarity].name + ' · ' + kindLabels[item.kind] + ' ×' + stack.quantity;
       labels.append(name, subtype);
       card.append(lootIcon(item.id,stack), labels);
@@ -279,7 +279,7 @@ export function mountLootPane({
       const shell=document.createElement('div'),favorite=document.createElement('button');
       shell.className='loot-lock-card';
       favorite.type='button';favorite.dataset.favorite=stack.uid;
-      favorite.setAttribute('aria-label',(stack.favoriteLocked?'解除鎖定 ':'鎖定 ')+gearLabel(stack));
+      favorite.setAttribute('aria-label',(stack.favoriteLocked?'解除鎖定 ':'鎖定 ')+gearLabel(stack,role));
       favorite.setAttribute('aria-pressed',String(Boolean(stack.favoriteLocked)));
       favorite.title=stack.favoriteLocked?'已上鎖':'保護裝備';favorite.textContent=stack.favoriteLocked?'🔒':'🔓';
       shell.append(card,favorite);return shell;
@@ -386,7 +386,7 @@ export function mountLootPane({
     }
     if(['epic_cache','village_cache'].includes(item?.effect)){
       const result=item.effect==='village_cache'?loot.openVillageCache(roleAt()):loot.openEpicCache(roleAt());
-      feedback.textContent=result.status==='success'?'已取得 '+gearLabel(result.gear)+'。':
+      feedback.textContent=result.status==='success'?'已取得 '+gearLabel(result.gear,roleAt())+'。':
         result.status==='weight'?'背包負重不足。':economyMessage(result);
       if(result.status==='success')openRewardBox?.();
       showBag();refreshScene();return;

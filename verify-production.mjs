@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createReadStream} from 'node:fs';
-import {readFile,readdir} from 'node:fs/promises';
+import {readFile,readdir,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {createRequire} from 'node:module';
 import {extname} from 'node:path';
@@ -491,6 +491,10 @@ try{
   await forgePhone.locator('#npc-close').tap();
   await navigateNpc('steward');
   await forgePhone.locator('[data-village-tab=forge]').tap();
+  await forgePhone.locator('#village-forge-tier').selectOption('3');
+  const parts=await forgePhone.locator('#village-forge-part').textContent();
+  assert.match(parts,/十字桶盔/);
+  assert.match(parts,/銀白聖殿板甲與披風/);
   await forgePhone.locator('#village-forge-tier').selectOption('4');
   assert.match(await forgePhone.locator('#village-forge-materials').textContent(),/瑪雅大祭司核心魂石/);
   assert.equal(await forgePhone.locator('#village-forge-submit').isDisabled(),true);
@@ -547,6 +551,74 @@ try{
   }
   assert.deepEqual(mythicErrors,[]);
   await mythicPhone.close();
+
+  const armorPage=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const armorErrors=[];
+  armorPage.on('pageerror',error=>armorErrors.push(error.message));
+  await armorPage.goto(origin+'/');
+  const armorFrames=await armorPage.evaluate(async ({assets,proof})=>{
+    const [{heroRoles},{equipmentAppearance},{armorClasses,equipmentSets,gearTemplate},{loadHeroArt,paintHero,heroAtlas}]=await Promise.all(
+      ['map-hero-roles.js','map-equipment-appearance.js','map-equipment-system.js','map-hero-art.js'].map(file=>import(assets+file)));
+    await loadHeroArt(assets+'world-heroes.webp',heroRoles.length);
+    const canvas=document.createElement('canvas');canvas.width=144;canvas.height=120;
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    const drawImage=ctx.drawImage.bind(ctx);
+    let trace;
+    ctx.drawImage=(image,...args)=>{
+      if(image===heroAtlas()){
+        const {a,b,c,d}=ctx.getTransform();trace=[a,b,c,d,args[6]/args[7]];
+      }
+      drawImage(image,...args);
+    };
+    function style(role,tier,route){
+      const set=equipmentSets.find(row=>row.tier===tier&&
+        (row.role===role||!row.role&&row.armorClass===armorClasses[role])&&(!route||route===row.route));
+      return equipmentAppearance(Object.fromEntries(['head','body','feet','weapon','neck','ring1'].map(slot=>{
+        const id=set.parts.find(id=>gearTemplate(id).slot===slot&&(!gearTemplate(id).role||gearTemplate(id).role===role));
+        return [slot,{id,rarity:set.rarity,tier,level:60}];
+      })),role);
+    }
+    function frame(role,facing,action,cel,appearance){
+      ctx.clearRect(0,0,144,120);
+      paintHero(ctx,role,72,103,{facing,action,frame:cel,appearance,time:1150,marker:false,shadow:false});
+      const [a,b,c,d,ratio]=trace;
+      if(Math.abs(a)!==1||b!==0||c!==0||d!==1||Math.abs(ratio-144/112)>1e-9)throw Error('Stretched base sprite');
+      return ctx.getImageData(0,0,144,120).data;
+    }
+    let count=0;
+    for(const role of heroRoles){
+      const steel=style(role.id,3);
+      for(let direction=0;direction<64;direction+=8){
+        for(const [action,cel] of [['idle',0],['walk',2],['attack',2]]){
+          const original=frame(role,direction,action,cel),dressed=frame(role,direction,action,cel,steel);
+          if(!dressed.some((value,index)=>value!==original[index]))throw Error('Missing armor for '+role.id+' '+direction);
+          count++;
+        }
+      }
+    }
+    if(!proof)return {count};
+    const board=document.createElement('canvas');board.width=850;board.height=1550;
+    const context=board.getContext('2d');
+    context.fillStyle='#151a24';context.fillRect(0,0,board.width,board.height);
+    context.fillStyle='#f3e1b8';context.font='bold 24px "Microsoft JhengHei", sans-serif';
+    context.fillText('萬神紀元：刃與咒｜十一職裝備紙娃娃',20,33);
+    context.font='15px "Microsoft JhengHei", sans-serif';
+    const columns=[['T2 青銅',2,null,8],['T3 精鋼正面',3,null,8],['T3 精鋼背面',3,null,48],
+      ['T5 龍骨',5,null,8],['T6 獵神',6,'pve',8],['T6 霸主',6,'pvp',8]];
+    for(const [index,[label]] of columns.entries())context.fillText(label,120+index*119,62);
+    for(const [index,role] of heroRoles.entries()){
+      const y=75+index*133;
+      context.fillStyle=index%2?'#1c2430':'#202a36';context.fillRect(12,y,824,126);
+      context.fillStyle='#f3e1b8';context.font='bold 15px "Microsoft JhengHei", sans-serif';context.fillText(role.name,20,y+62);
+      for(const [column,[,tier,route,facing]] of columns.entries())
+        paintHero(context,role,149+column*119,y+111,{facing,appearance:style(role.id,tier,route),scale:1.20,marker:false,time:1500});
+    }
+    return {count,sheet:board.toDataURL('image/png').split(',')[1]};
+  },{assets:region,proof:Boolean(process.env.XUANCHAO_ARMOR_QA)});
+  assert.equal(armorFrames.count,264);
+  assert.deepEqual(armorErrors,[]);
+  if(armorFrames.sheet)await writeFile(process.env.XUANCHAO_ARMOR_QA,Buffer.from(armorFrames.sheet,'base64'));
+  await armorPage.close();
 
   const rts=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   const rtsErrors=[];

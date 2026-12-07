@@ -33,14 +33,14 @@ function action(label,handler){
 }
 const format=(key,value)=>percentStats.has(key)?percent.format(value):number.format(value);
 
-function itemHeading(stack,side){
+function itemHeading(stack,side,role){
   const section=node('div',undefined,'gear-compare-card');
   section.append(node('small',side));
   if(!stack){section.append(node('strong','空欄位'));return section;}
   const rarity=rarityInfo[stack.rarity], tier=tierOf(stack);
   section.style.setProperty('--gear-grade',rarity.color);
   const header=node('div',undefined,'gear-compare-name');
-  header.append(lootIcon(stack.id,stack),node('strong',gearLabel(stack)));
+  header.append(lootIcon(stack.id,stack),node('strong',gearLabel(stack,role)));
   section.append(header,node('p',rarity.name+' · T'+tier.tier+' · 需求 Lv.'+(stack.requiredLevel??tier.requiredLevel)));
   return section;
 }
@@ -64,10 +64,10 @@ export function equipmentNotes(stack){
   return entries;
 }
 
-export function equipmentComparison(stack,worn,selectedSlot,sourceLabel='背包選擇'){
+export function equipmentComparison(stack,worn,selectedSlot,sourceLabel='背包選擇',role){
   const wrapper=node('div',undefined,'gear-comparison');
   const headers=node('div',undefined,'gear-compare-headers');
-  headers.append(itemHeading(stack,sourceLabel),itemHeading(worn,'已穿戴 · '+equipmentSlots[selectedSlot]));
+  headers.append(itemHeading(stack,sourceLabel,role),itemHeading(worn,'已穿戴 · '+equipmentSlots[selectedSlot],role));
   const selected=itemEquipmentStats(stack), current=itemEquipmentStats(worn);
   const keys=[...new Set([...baseStats,...Object.keys(selected),...Object.keys(current)])]
     .filter(key=>key==='attack'||key==='magicAttack'||selected[key]||current[key]);
@@ -127,7 +127,7 @@ export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,
   function render(){
     role=roleAt();
     const gear=loot.gear(role.id), locked=handLocked(gear);
-    appearance=equipmentAppearance(gear);
+    appearance=equipmentAppearance(gear,role.id);
     byId('gear-role').textContent='Lv.'+profileAt().level+' '+role.name;
     slots.replaceChildren(...Object.entries(equipmentSlots).map(([slot,label])=>{
       const stack=gear[slot], blocked=slot==='offhand'&&locked;
@@ -138,7 +138,7 @@ export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,
       button.dataset.gearSlot=slot;
       button.setAttribute('aria-pressed',String(slot===selected));
       if(blocked)button.dataset.locked='true';
-      button.title=stack?label+' · '+gearLabel(stack):label;
+      button.title=stack?label+' · '+gearLabel(stack,role.id):label;
       if(stack){
         button.style.setProperty('--gear-grade',rarityInfo[stack.rarity].color);
         button.dataset.rarity=stack.rarity;
@@ -149,7 +149,7 @@ export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,
     }));
     const stack=gear[selected];
     if(stack){
-      const strip=itemHeading(stack,equipmentSlots[selected]);
+      const strip=itemHeading(stack,equipmentSlots[selected],role.id);
       const remove=action('卸下',()=>{
         const result=loot.equip(role.id,stack.uid,false);
         feedback.textContent=result.status==='success'?'已卸下，裝備仍在背包。':economyMessage(result);

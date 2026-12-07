@@ -1,6 +1,7 @@
 import { paintEnchantEdge } from './map-economy-fx.js';
 import { drawSprite } from './map-vfx-drawing.js';
 import { paintMythicAura } from './map-hit-feedback.js';
+import { paintArmorLayer } from './map-paperdoll-art.js';
 
 let original, summoned;
 const fullTurn = Math.PI * 2;
@@ -44,9 +45,7 @@ function originalFrame(facing, action, frame) {
   return { column: (back ? 3 : 0) + (swing ? 2 : walking ? 1 : 0), mirror };
 }
 
-// The source atlas is flattened. These small, independent accents sit over its
-// authored cels; they do not claim to remove or replace its baked equipment.
-function paintPaperdoll(ctx,appearance,facing,size,pass,action,frame,role){
+function paintPaperdoll(ctx,appearance,facing,size,pass,action,frame,role,column,time,reduced){
   if(!appearance)return;
   const direction=((Math.round(facing/8)%8)+8)%8;
   const back=direction>=5||direction===4;
@@ -54,6 +53,7 @@ function paintPaperdoll(ctx,appearance,facing,size,pass,action,frame,role){
   const hand=[[-12,-38,false],[-12,-39,false],[-11,-40,false],[-10,-41,true],
     [-9,-42,true],[-10,-41,true],[-11,-40,false],[-12,-39,false]][direction];
   ctx.save();ctx.scale(size,size);
+  paintArmorLayer(ctx,appearance,role.id,direction,column,pass,time,reduced);
   const off=appearance.offhand;
   if(off&&hand[2]===(pass==='back')){
     ctx.save();ctx.translate(hand[0],hand[1]);
@@ -74,16 +74,19 @@ function paintPaperdoll(ctx,appearance,facing,size,pass,action,frame,role){
     const head=appearance.head,body=appearance.body,feet=appearance.feet;
     // Greatsword's source cel is taller than the other ten roles.
     const headY=role.id==='greatsword'?-69:-63;
-    if(head){
+    if(head&&!head.vocation){
       ctx.fillStyle=head.metal;ctx.strokeStyle=head.trim;ctx.lineWidth=.8;
       ctx.beginPath();ctx.ellipse(0,headY,5,3,0,Math.PI,fullTurn);ctx.lineTo(5,headY+1);ctx.lineTo(-5,headY+1);ctx.closePath();ctx.fill();ctx.stroke();
     }
-    if(body){
-      ctx.strokeStyle=body.trim;ctx.lineWidth=1.5;
+    if(body&&!body.vocation){
+      ctx.fillStyle=body.armorClass==='ROBE'?body.cloth:body.metal;
+      ctx.strokeStyle=body.trim;ctx.lineWidth=.8;
+      ctx.beginPath();ctx.moveTo(-6,-51);ctx.lineTo(5,-51);ctx.lineTo(7,-46);ctx.lineTo(4,-36);
+      ctx.lineTo(-5,-36);ctx.lineTo(-7,-45);ctx.closePath();ctx.fill();ctx.stroke();
+      ctx.strokeStyle=body.cloth;ctx.lineWidth=1.3;
       ctx.beginPath();ctx.moveTo(-5,-47);ctx.lineTo(0,back?-44:-42);ctx.lineTo(5,-47);ctx.stroke();
-      ctx.fillStyle=body.metal;ctx.fillRect(-1.5,-45,3,4);
     }
-    if(feet){
+    if(feet&&!feet.vocation){
       const stride=action==='walk'&&(frame===1||frame===2||frame===4||frame===5)?2:0;
       ctx.fillStyle=feet.metal;ctx.strokeStyle=feet.trim;ctx.lineWidth=.7;
       for(const [x,y] of [[-5,-4-stride],[5,-4+stride]]){
@@ -136,10 +139,10 @@ export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame 
   ctx.globalAlpha*=opacity;
   if(source.mirror)ctx.scale(-1,1);
   ctx.imageSmoothingEnabled=true;
-  if(!pet&&!hit?.flash)paintPaperdoll(ctx,appearance,facing,size,'back',action,frame,role);
+  if(!pet&&!hit?.flash)paintPaperdoll(ctx,appearance,facing,size,'back',action,frame,role,source.column,time,reduced);
   drawSprite(ctx,sheet,hit?.flash,source.column*width,row*height,width,height,
     -width*size/2,-anchor*size,width*size,height*size);
-  if(!pet&&!hit?.flash)paintPaperdoll(ctx,appearance,facing,size,'front',action,frame,role);
+  if(!pet&&!hit?.flash)paintPaperdoll(ctx,appearance,facing,size,'front',action,frame,role,source.column,time,reduced);
   const glow=appearance?.main?.glow??weaponGlow;
   if(glow&&!fallen&&!pet){
     const swing=action==='attack'?Math.min(1,frame/6):0;

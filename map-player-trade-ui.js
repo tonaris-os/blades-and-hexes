@@ -72,7 +72,7 @@ export function mountPlayerTrade({loot,roleAt,prepare,onChange,sound}){
     const gear=gearTemplate(item.id), worn=loot.gear(roleAt()), slots=slotsFor(gear);
     const slot=slots.find(id=>!worn[id])??slots[0];
     box.append(el('p','穿戴限制 · '+roleRequirement(item)),
-      equipmentComparison(item,worn[slot],slot,'市場裝備'),...equipmentNotes(item));
+      equipmentComparison(item,worn[slot],slot,'市場裝備',roleAt()),...equipmentNotes(item));
     return box;
   }
   function browse(market){

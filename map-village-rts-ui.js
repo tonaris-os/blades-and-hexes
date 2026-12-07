@@ -2,7 +2,7 @@ import { canAffordVillage,canPlaceVillageBuilding,createVillage,advanceVillage,h
   villagePopulation,villageSquads,villageUnitStats } from './map-village-rts.js';
 import { VillageScene } from './map-village-rts-art.js';
 import { mountVillageCommunity } from './map-village-community-ui.js';
-import { armorClasses,armorLabels,blacksmithAgeByLevel,blacksmithUpgradeCost,eligibleVillageForge,equipmentBlueprint,
+import { armorClasses,armorLabels,blacksmithAgeByLevel,blacksmithUpgradeCost,eligibleVillageForge,equipmentBlueprint,equipmentPartName,
   equipmentSets,equipmentSlots,equipmentTiers,equipStatus,forgeCores,gearTemplate,mythicSetText } from './map-equipment-system.js';
 import { gearLabel } from './map-equipment-rules.js';
 import { lootItems,rarityInfo } from './map-loot-catalog.js';
@@ -335,9 +335,11 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
     }
     choice('village-forge-tier','裝備階級',equipmentTiers.map(t=>[t.tier,'T'+t.tier+' · '+t.name]),forgeTier,id=>{forgeTier=Number(id);forgeSet=forgePart='';});
     choice('village-forge-set','套裝',sets.map(s=>[s.id,s.name]),set.id,id=>{forgeSet=id;forgePart='';});
-    choice('village-forge-part','部位',parts.map(item=>[item.id,equipmentSlots[item.slot]+' · '+item.name]),part.id,id=>{forgePart=id;});
+    choice('village-forge-part','部位',parts.map(item=>[item.id,equipmentSlots[item.slot]+' · '+equipmentPartName(item,forgeTier,role)]),
+      part.id,id=>{forgePart=id;});
     const recipe=equipmentBlueprint(part.id,forgeTier);
-    row(part.name,set.id+' · '+armorLabels[set.armorClass]+' · '+rarityInfo[recipe.rarity].name+' · Lv.'+recipe.requiredLevel+' 穿戴');
+    row(equipmentPartName(part,forgeTier,role),set.id+' · '+armorLabels[set.armorClass]+' · '+
+      rarityInfo[recipe.rarity].name+' · Lv.'+recipe.requiredLevel+' 穿戴');
     if(set.route)for(const [amount,description] of Object.entries(mythicSetText[set.route]))row(amount+' 件共鳴',description);
     const list=element('ul');list.id='village-forge-materials';
     for(const {id,count} of recipe.materials)list.append(element('li',lootItems[id].name+' '+number(loot.countItem(id))+'／'+count+
@@ -349,7 +351,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,s
     command('鍛造裝備',()=>{
       if(!canForge()||!persist())return;
       const result=loot.forgeEquipment(part.id,forgeTier);
-      tradeMessage=result.status==='success'?'已鍛造 '+gearLabel(result.gear)+'。':
+      tradeMessage=result.status==='success'?'已鍛造 '+gearLabel(result.gear,role)+'。':
         {funds:'潮紋幣不足。',materials:'鍛造素材不足。',capacity:'背包格數不足。',weight:'背包負重不足。'}[result.status]??'鍛造未完成。';
       if(result.status==='success')sound?.('click');
       render();

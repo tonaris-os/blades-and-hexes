@@ -1,4 +1,4 @@
-import { equipmentItems,tierOf,weaponMaterials } from './map-equipment-system.js';
+import { equipmentItems,equipmentPartName,tierOf,weaponMaterials } from './map-equipment-system.js';
 export { equipmentItems,equipmentSlots,EquipmentSlots,EquipmentRegistry,EquipmentGenerator,equipmentBonus,affixLabels,cleanAffixes } from './map-equipment-system.js';
 
 const material=(id,name,icon,weight,description)=>({id,name,kind:'material',icon,weight,description});
@@ -67,10 +67,10 @@ export function enchantOutcome(stack,quote,protectedAttempt,random){
   return {status:'shattered',powder:2+Math.floor(stack.enchant/4)};
 }
 
-export function gearLabel(stack){
+export function gearLabel(stack,role){
   const item=equipmentItems[stack.id];
   return item?((stack.enchant?'+'+stack.enchant+' ':'')+(item.setId?'':tierOf(stack).name+'・')+
-    (weaponMaterials[stack.weaponMaterial]?.name??'')+item.name):null;
+    (weaponMaterials[stack.weaponMaterial]?.name??'')+equipmentPartName(item,tierOf(stack).tier,role)):null;
 }
 export const repairCost=stack=>Math.ceil((100-(stack.durability??100))*(tierOf(stack).tier+1)/2);
 

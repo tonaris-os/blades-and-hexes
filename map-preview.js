@@ -1478,7 +1478,7 @@ function drawScene(now) {
       const opacity=supportState.some(entry=>entry.id==='ninja-cast-7')?.66:1;
       const hit=combat?.feedback.pose(combat.player,now,reducedMotion.matches);
       const gait=(action==='walk'||action==='idle')&&!step?.forced?gaitPose:null;
-      const appearance=equipmentAppearance(loot.gear(heroRole.id));
+      const appearance=equipmentAppearance(loot.gear(heroRole.id),heroRole.id);
       const relicColor=(combat?.player.profile??progression.profile(heroRole)).tomes?.relicColor;
       if(relicColor&&combat?.player.hp!==0){
         ctx.save();

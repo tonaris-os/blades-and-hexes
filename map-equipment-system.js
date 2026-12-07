@@ -14,6 +14,20 @@ export const armorClasses=Object.freeze({
   taoist:'ROBE',hexer:'ROBE',mage:'ROBE',priest:'ROBE',
 });
 export const armorLabels={HEAVY:'重甲',LIGHT:'輕甲',ROBE:'法袍'};
+export const vocationArmorStyles=Object.freeze({
+  taoist:Object.freeze({head:'鎮符道冠',body:'陰陽八卦寬袖道袍',feet:'雲紋法履'}),
+  hexer:Object.freeze({head:'白骨羽冠',body:'南洋巫鈴蠱祭服',feet:'蠱紋纏足靴'}),
+  mage:Object.freeze({head:'尖頂奧術帽',body:'星象符文長袍',feet:'星圖法靴'}),
+  priest:Object.freeze({head:'聖金主祭冠',body:'銀白聖金十字袍',feet:'明光禮靴'}),
+  samurai:Object.freeze({head:'新月兜盔',body:'陣羽織大鎧',feet:'金縁脛甲'}),
+  ninja:Object.freeze({head:'遮面忍巾',body:'暗影夜行忍裝',feet:'無聲足袋'}),
+  archer:Object.freeze({head:'遊俠風帽',body:'硬化皮甲與連帽披風',feet:'荒野皮靴'}),
+  alchemist:Object.freeze({head:'黃銅煉金護目鏡',body:'多袋工匠皮袍',feet:'耐蝕工靴'}),
+  knight:Object.freeze({head:'十字桶盔',body:'銀白聖殿板甲與披風',feet:'聖殿板甲靴'}),
+  greatsword:Object.freeze({head:'黑鐵角盔',body:'黑鐵重鋒戰鎧',feet:'重鋒鐵靴'}),
+  berserker:Object.freeze({head:'荒獸角盔',body:'雷紋獸骨重甲',feet:'獸骨護脛'}),
+});
+const vocationPart=(item,role)=>item.armorClass===armorClasses[role]?vocationArmorStyles[role]?.[item.slot]:undefined;
 export const equipmentTiers=Object.freeze([
   {tier:1,requiredLevel:1,name:'粗製',scale:1,metal:'#87908a',cloth:'#5f6153',trim:'#b3a182'},
   {tier:2,requiredLevel:10,name:'潮汐青銅',scale:1.85,metal:'#ae8054',cloth:'#595243',trim:'#e4c191'},
@@ -97,7 +111,7 @@ export const equipmentSets=Object.freeze([...sharedSets,...classSets].map(set=>{
     const id='gear_'+set.id+'_'+item.id.slice(5);
     const base={...item.base};
     for(const [key,value] of Object.entries(set.specialty??{}))base[key]=(base[key]??0)+value;
-    const piece={...item,id,base,role:item.role??set.role,name:set.name+'・'+item.name.split('・').at(-1),
+    const piece={...item,id,base,role:item.role??set.role,name:set.name+'・'+(vocationPart(item,set.role)??item.name.split('・').at(-1)),
       setId:set.id,setTier:set.tier,route:set.route,rarity:grades[set.tier-1],
       requiredLevel:set.tier===6?mythicWear[item.slot]:equipmentTiers[set.tier-1].requiredLevel};
     setParts.set(id,Object.freeze(piece));
@@ -149,6 +163,11 @@ export function slotsFor(item){return item?.slots??(item?[item.slot]:[]);}
 export function armorTemplate(armorClass,slot){return armors.find(item=>item.armorClass===armorClass&&item.slot===slot);}
 export function tierFor(level){return equipmentTiers.findLast(tier=>level>=tier.requiredLevel)??equipmentTiers[0];}
 export function tierOf(stack){return equipmentTiers[(gearTemplate(stack?.id)?.setTier??stack?.tier)-1]??tierFor(stack?.level??1);}
+export function equipmentPartName(item,tier,role){
+  if(tier<3||item.role)return item.name;
+  const part=vocationPart(item,role);
+  return part?(item.setId?equipmentSet(item.setId).name+'・':'')+part:item.name;
+}
 export function equipStatus(item,stack,role,level){
   if(!item||!Object.hasOwn(armorClasses,role))return 'class';
   if(item.role&&item.role!==role||item.armorClass&&item.armorClass!==armorClasses[role])return 'class';

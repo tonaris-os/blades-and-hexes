@@ -379,7 +379,7 @@ export class SaveManager {
         return {slot:rowSlot,id:row.tradeIdentity,name:row.characterName,zone:territoryHomeMap(rowSlot),role:row.classId,
           gear:{pvpMitigation:stats.pvpMitigation,pvpControl:stats.pvpControl,pvpDuration:stats.pvpDuration,pvpPierce:stats.pvpPierce,
             pvpTrueDamage:stats.pvpTrueDamage,pvpRetaliation:stats.pvpRetaliation,pvpShield:stats.pvpShield,siegeArmor:stats.armor,skillRanks:stats.skillRanks},
-          appearance:equipmentAppearance(worn),
+          appearance:equipmentAppearance(worn,row.classId),
           level:row.level,learned:row.learnedSkills,village:rowSlot===slot&&includeVillage!==undefined?structuredClone(includeVillage):row.villageRTS,
           wallet:loot.wallet,bag:loot.bag,bagCapacity:loot.bagCapacity,row,loot,expected:thisManager.raw(rowSlot)};
       });
