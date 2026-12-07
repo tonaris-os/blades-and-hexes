@@ -5,6 +5,7 @@ import { tomeBonuses } from './map-universal-tomes.js';
 import { equipmentBonus } from './map-equipment-system.js';
 import { equipmentAppearance } from './map-equipment-appearance.js';
 import { deathConsequence, vitalityBonus } from './map-dev08.js';
+import { classMoveFactors,hasteBonus,movementFactor } from './map-hero-movement.js';
 
 export const maxHeroLevel = 60;
 export const heroStatKeys = ['str','vit','agi','dex','int','spi'];
@@ -238,6 +239,8 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
   const summonBonus=summonRole?Math.floor(baseAttributes.spi/30):0;
   const castMilestones=role.id==='mage'||role.id==='taoist'?Math.floor(baseAttributes.dex/30):0;
   const poiseShieldMax=hpClass>1?Math.floor(baseAttributes.vit/30):0;
+  const agilityMoveBonus=Math.min(.15,Math.floor(agi/20)*.01);
+  const baseMovementFactor=(classMoveFactors[role.id]??1)*(1+agilityMoveBonus+(tomes.moveSpeed??0)+(gear.moveSpeed??0));
   return {
     ...state, base, baseAttributes, allocationCost, attributes, bookStats, passives, primary:build.primary, secondary:build.secondary,
     identity:build.identity, attackType:build.attack, maxBaseAttribute,tomes,gear,research,milestones,
@@ -255,7 +258,7 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
     armor:(vit*1.2+grown*.30+(passives.armor??0)+(tomes.armor??0)+gear.armor)*defenseFactor,
     magicArmor:(int+grown*.26+(passives.magicArmor??0)+(tomes.magicArmor??0)+gear.magicArmor)*defenseFactor,
     attackSpeed,
-    moveSpeed:1+Math.floor(agi/20)*.01+(tomes.moveSpeed??0)+(gear.moveSpeed??0),
+    agilityMoveBonus,baseMovementFactor,hasteStages:0,moveSpeed:movementFactor({baseMovementFactor}),
     cooldown:Math.round((role.cooldown??450)/(1+attackSpeed+(passives.haste??0))),
     castHaste:Math.min(.50,dex*.004+castMilestones*.10+(tomes.castHaste??0)+(gear.castHaste??0)),
     accuracyBonus:dex*.006+(tomes.accuracy??0),
@@ -278,7 +281,7 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
     craftBonus:Math.min(.65,dex*.024),
     healthRegen:.9+vit*.10,
     restingHealthRegen:(.9+vit*.10)*2.5,
-    manaRegen:((5.1+spi*.24+(passives.manaRegen??0))*(1+(passives.manaRate??0))+(tomes.manaRegen??0))*manaFactor,
+    manaRegen:((5.1+spi*.24+(passives.manaRegen??0))*(1+(passives.manaRate??0))+(tomes.manaRegen??0))*manaFactor*(1+(gear.manaRegenRate??0)),
     elementalResistance:Math.min(.28,Math.max(0,int-7)*.0065),
     vitalityReduction,statusResistance,statusHitBonus,
     support:(1+spi*.008+(passives.support??0))*(1+(tomes.healing??0))*(1+(research.healing??0)),
@@ -295,7 +298,7 @@ export function heroExpReward(mob, level) {
 }
 
 export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>0,
-  {receiptFor=()=>0,payReset=()=>({status:'funds'}),tomesFor=()=>null,gearFor=()=>undefined,npcXpFor=()=>0,minimumTomeLevel=0,researchFor=()=>({}),alignmentFor=()=>0,boostsFor=()=>0}={}) {
+  {receiptFor=()=>0,payReset=()=>({status:'funds'}),tomesFor=()=>null,gearFor=()=>undefined,npcXpFor=()=>0,minimumTomeLevel=0,researchFor=()=>({}),alignmentFor=()=>0,hasteFor=()=>0}={}) {
   const cache=new Map();
   function load(id) {
     if(!cache.has(id)) {
@@ -332,10 +335,11 @@ export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>
     profile(role,equipment=gearFor(role.id)){
       const profile=heroProfile(role,load(role.id),manualsFor(role.id),id=>skillRank(role.id,id),tomesFor(role.id),equipment,minimumTomeLevel,researchFor());
       if(alignmentFor()>=10000){profile.armor+=2;profile.magicArmor+=2;profile.alignmentPotion=1.05;}
-      const boost=boostsFor();
-      profile.cooldown=Math.round(profile.cooldown*(1+profile.attackSpeed)/(1+profile.attackSpeed+boost));
-      profile.attackSpeed+=boost;
-      profile.moveSpeed*=1+boost;
+      profile.hasteStages=hasteFor();
+      const boost=hasteBonus(profile.hasteStages), passive=profile.passives.haste??0;
+      profile.attackSpeed+=(1+profile.attackSpeed+passive)*boost;
+      profile.cooldown=Math.round((role.cooldown??450)/(1+profile.attackSpeed+passive));
+      profile.moveSpeed=movementFactor(profile);
       return profile;
     },
     award(role,mob,blessed=false) {

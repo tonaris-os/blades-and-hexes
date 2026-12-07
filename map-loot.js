@@ -25,6 +25,7 @@ import { cleanTradeMarket,receiveTradeItem,soulbound } from './map-player-trade.
 import { cleanHardRules, cleanAlignment, deathConsequence, incrementAchievement, monsterAlignment,
   offlineRewards, pantheonPrayer, penitence, replenishVitality, trainingPityLimit, vitalityBonus, vitalityCap } from './map-dev08.js';
 import { gatheringIds,gatheringNodeMap,pvpLootBonus,worldBlocks } from './map-world-regions.js';
+import { hasteStages } from './map-hero-movement.js';
 
 export const lootRankNames=Object.fromEntries(Object.values(MonsterTierConfig).map(row=>[row.loot,row.label]));
 export const lootRarities = Object.keys(rarityInfo);
@@ -774,9 +775,9 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
     get automatic() { return state.automatic; },
     get revision() { return revision; },
     get hardRules(){return {...state.hardRules,achievements:{...state.hardRules.achievements}};},
-    combatBoosts(){
+    hasteStages(){
       const stamp=now(),rules=state.hardRules;
-      return (rules.swiftUntil>stamp ? .15 : 0)+(rules.braveUntil>stamp ? .12 : 0);
+      return (rules.swiftUntil>stamp ? hasteStages.first : 0)|(rules.braveUntil>stamp ? hasteStages.second : 0);
     },
     settleAbsence(regionId,{safe,level,experience,coin,material}){
       return changeMarket(draft=>{

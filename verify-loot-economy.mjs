@@ -158,7 +158,7 @@ assert.deepEqual([6,7,10,15].map(n=>enchantGlow(n)?.tier??0),[0,1,2,3]);
     for(const mob of game.units)mob.nextAction=Infinity;
     return {store,game};
   };
-  const heavy=rounds('heavy',100,81), free=rounds('free',100,80), overloaded=rounds('over',100,101);
+  const heavy=rounds('heavy',100,50), free=rounds('free',100,49), overloaded=rounds('over',100,83);
   assert.equal(free.store.load.state,'normal');
   assert.equal(heavy.store.load.state,'heavy');
   assert.equal(overloaded.store.load.state,'overloaded');

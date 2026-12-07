@@ -45,6 +45,7 @@ import { createCombat, positionAt } from './map-combat.js';
 import { defaultHeroRole, getHeroRole, heroRoles } from './map-hero-roles.js';
 import { facingOf,facingVector } from './map-monster-facing.js';
 import { HeroGait } from './map-class-gait.js';
+import { advanceWalkStep,movementFactor,movementLoad } from './map-hero-movement.js';
 import { BalanceSandboxManager,parseSandboxHash } from './map-balance-sandbox.js';
 import { mountBalanceConsole } from './map-balance-console.js';
 import { AutoPotionManager,combatAutoSlots } from './map-auto-combat.js';
@@ -194,9 +195,9 @@ const zoneManager=new ZoneManager(localSave),returnChannel=new ReturnChannel();
 const mapFade=byId('map-fade'),returnReadout=byId('return-channel'),returnProgress=byId('return-progress');
 const regionRadar=byId('region-map'),regionRadarCanvas=byId('region-map-canvas');
 const skillLoadouts=createSkillLoadouts(localSave,(role,id)=>loot.knowsSkill(role.id,id));
-let npcXpFor=()=>0,gearFor=()=>undefined,tomesFor=()=>null, manualsFor=()=>({}), skillRank=()=>0, resetReceiptFor=()=>0, payForReset=()=>({status:'funds'}),hardStats=()=>({alignment:0}),boosts=()=>0;
+let npcXpFor=()=>0,gearFor=()=>undefined,tomesFor=()=>null, manualsFor=()=>({}), skillRank=()=>0, resetReceiptFor=()=>0, payForReset=()=>({status:'funds'}),hardStats=()=>({alignment:0}),haste=()=>0;
 const progression=createHeroProgression(localSave,id=>manualsFor(id),(role,id)=>skillRank(role,id),{
-  alignmentFor:()=>hardStats().alignment,boostsFor:()=>boosts(),minimumTomeLevel:sandbox?35:0,researchFor:()=>activeResearch,npcXpFor:id=>npcXpFor(id),gearFor:id=>gearFor(id),tomesFor:id=>tomesFor(id),receiptFor:id=>resetReceiptFor(id),payReset:(id,method,receipt)=>payForReset(id,method,receipt),
+  alignmentFor:()=>hardStats().alignment,hasteFor:()=>haste(),minimumTomeLevel:sandbox?35:0,researchFor:()=>activeResearch,npcXpFor:id=>npcXpFor(id),gearFor:id=>gearFor(id),tomesFor:id=>tomesFor(id),receiptFor:id=>resetReceiptFor(id),payReset:(id,method,receipt)=>payForReset(id,method,receipt),
 });
 let heroRole = defaultHeroRole;
 try { heroRole = getHeroRole(localSave?.getItem(heroSaveKey)) ?? defaultHeroRole; } catch { /* Use the default role. */ }
@@ -248,6 +249,7 @@ const heroDialog = byId('hero-roster');
 const heroStats=mountHeroStats({current:()=>heroRole, progress:progression,resources:()=>({
   coins:loot.wallet,potions:loot.bag.reduce((n,item)=>n+(item.id==='forget_potion'?item.quantity:0),0),
 }),
+  movement:displayMovement,
   onSpend() {combat?.refreshStats();syncPlayerHud(heroRole,progression.profile(heroRole),combat?.player.hp,combat?.skills.mp);flushCharacter();requestFrame();},
   beforeOpen() {held.clear();points=[];destination=null;},
 });
@@ -286,7 +288,7 @@ const loot = createLootStore(localSave,{onRareDrop({source,items}){
   tomeContextAt:()=>({level:sandbox?Math.max(35,progression.profile(heroRole).level):progression.profile(heroRole).level,safe:tomeSafety()}),
   initialBag,...(trialSaveKey?{storageKey:trialSaveKey,initialWallet:scrollTrial||bookmarkTrial?60:teleportTrial?100:40}:{})});
 hardStats=()=>loot.hardRules;
-boosts=()=>loot.combatBoosts();
+haste=()=>loot.hasteStages();
 manualsFor=id=>loot.learnedManuals(id);
 tomesFor=()=>loot.tomeLibrary;
 gearFor=id=>loot.gear(id);
@@ -358,7 +360,7 @@ rivalButton.addEventListener('click',()=>{
   requestFrame();
 });
 const lastWorldWarnings=new Map();
-let lastHardcoreHud=0,lastBossWarning=0,lastBoost=0,nextGuardHit=0;
+let lastHardcoreHud=0,lastBossWarning=0,nextGuardHit=0;
 mountBountyBoard(loot,{canClaim:()=>region===mainTown&&!sandbox,onReward(claimed){
   if(claimed)gameAudio.play('quest',170);
   const profile=progression.profile(heroRole);
@@ -426,6 +428,7 @@ const lootPane = mountLootPane({
   },getBookmarkPoint: currentBookmarkPoint, bookmarkMapName: id => getRegion(id)?.name ?? '未知地圖', walkToBookmark,
 });
 mountEquipmentSheet({loot,roleAt:()=>heroRole,profileAt:()=>progression.profile(heroRole),
+  movement:displayMovement,
   beforeOpen(){held.clear();points=[];destination=null;stopManualAttack();},
   onChanged:refreshHeroLoadout,openBag:()=>byId('loot-open').click(),
 });
@@ -974,11 +977,17 @@ function unproject(sx,sy,camera){return isoTilemap.screenToWorld(sx,sy,camera.pr
 function displayedPlayer(now) {
   if(carriage.riding)return carriage.current.position;
   if (!step) return player;
-  const fraction = Math.min(1, (now - step.began) / step.duration);
+  const fraction=step.locomotion?step.progress:Math.max(0,Math.min(1,(now-step.began)/step.duration));
   return {
     x: player.x + (step.x - player.x) * fraction,
     y: player.y + (step.y - player.y) * fraction,
   };
+}
+function displayMovement(profile,now=performance.now()){
+  const load=loot.load.state;
+  const slow=combat?.skills.afflictions.value('slow',now)??0;
+  const stages=combat?.skills.speedStages(now)??0;
+  return {factor:movementFactor(profile,load,slow,stages),recovery:movementLoad[load].recovery};
 }
 
 function drawGateway(node,now) {
@@ -1435,11 +1444,11 @@ function drawScene(now) {
     }
     if (node.explorer) {
       const cast=combat?.skills.motion, strike=combat?.heroStrike;
-      const action=step?.forced?'idle':cast&&now<cast.lock?'skill':strike&&now<strike.ends?'attack':step?.locomotion?'walk':'idle';
+      const action=step?.forced?'idle':cast&&now<cast.lock?'skill':strike&&now<strike.ends?'attack':step?.locomotion&&gaitPose?.moving?'walk':'idle';
       const activeStrike=action==='skill'?cast:action==='attack'?strike:null;
       const poseTime=activeStrike?combat.feedback.actorTime(now,activeStrike.time,reducedMotion.matches):now;
       const frame=activeStrike?heroMotionFrame(action,poseTime-activeStrike.time,(activeStrike.lock??activeStrike.ends)-activeStrike.time):
-        heroMotionFrame(action,now,action==='walk'?(heroRole.motion[0]+heroRole.motion[1])*2:1760);
+        action==='walk'?gaitPose.walkFrame:heroMotionFrame(action,now,1760);
       const hold=action==='idle'&&heroRole.id==='knight'&&supportState.some(entry=>entry.style==='dome');
       let pose=action==='attack'?actionAnimator.sampleBasic(poseTime,strike,battleProject,reducedMotion.matches):
         actionAnimator.sample(poseTime,action==='skill'?cast:null,battleProject,hold,reducedMotion.matches);
@@ -1610,13 +1619,12 @@ function adoptTownRole(profile){
     maxHp:profile.maxHp,maxMp:profile.maxMp,stamp:old.stamp};
 }
 
-function recoverInTown(now){
+function recoverInTown(now,profile){
   if(!townVitals)return;
-  const profile=progression.profile(heroRole);
   if(townVitals.maxHp!==profile.maxHp||townVitals.maxMp!==profile.maxMp)adoptTownRole(profile);
   const elapsed=Math.min(1,Math.max(0,now-townVitals.stamp)/1000);
   townVitals.stamp=now;
-  const multiplier=zoneManager.recovery(region)*(loot.load.state==='normal'?1:.5);
+  const multiplier=zoneManager.recovery(region)*movementLoad[loot.load.state].recovery;
   const hp=Math.floor(townVitals.hp),mp=Math.floor(townVitals.mp);
   const guard=layout.npcs.find(npc=>npc.id==='guard');
   if(region===mainTown&&hardStats().alignment<0&&guard&&now>=nextGuardHit&&
@@ -1833,8 +1841,6 @@ function tick(now) {
     hardcoreHud.hidden=Boolean(sandbox);
     hardcoreHud.textContent=mood.label+' '+hard.alignment+' · 活力 '+hard.vitality+'/'+vitalityCap;
     hardcoreHud.style.color=heroNameplate.style.color=mood.color;
-    const boost=boosts();
-    if(boost!==lastBoost){lastBoost=boost;combat?.refreshStats();}
     updateStrainHud(heroRole.id,combat?.skills.strain??0,now);
   }
   if(!sandbox&&now>=lastBossWarning){
@@ -1850,15 +1856,17 @@ function tick(now) {
   }
   if(carriage.riding)combat?.observeCarriageTravel(displayedPlayer(now),now);
   if(now>=resourceUpdate){resourceUpdate=now+250;activeResources=gatherNodes(region,layout,loot,loot.now());}
-  let walkedDistance=0;
+  if(combat&&(combat.player.profile.hasteStages??0)!==haste())combat.refreshStats();
+  const walkRegion=region;
+  let walkedDistance=0,stepFinishedAt=now,townProfile;
+  const walkingProfile=()=>combat?.player.profile??(townProfile??=progression.profile(heroRole));
   if(step?.locomotion){
-    const progress=Math.max(0,Math.min(1,(now-step.began)/step.duration));
-    walkedDistance=(progress-step.gaitProgress)*step.length;
-    step.gaitProgress=progress;
+    const pace=combat?.skills.afflictions.can('move',now)===false?0:displayMovement(walkingProfile(),now).factor;
+    walkedDistance=advanceWalkStep(step,now,pace);
   }
-  if (step && now - step.began >= step.duration) {
+  if(step&&(step.locomotion?step.progress===1:now-step.began>=step.duration)){
     player = { x: step.x, y: step.y };
-    if(step.locomotion){discoverCarriageStation();fieldGuide?.advance('move');}
+    if(step.locomotion){stepFinishedAt=step.sampledAt;discoverCarriageStation();fieldGuide?.advance('move');}
     step = null;
     const crossed = crossBoundary();
     const gate = crossed ? null : gates.get(sortedKey(player.x, player.y));
@@ -1881,10 +1889,7 @@ function tick(now) {
     if(!combat){requestFrame();return;}
     gameAudio.syncCombat(combat,now);
     if(fieldGuide?.step===4&&region.id==='core-bamboo'&&combat.impacts.some(hit=>hit.confirmed&&hit.actualAmount>0&&now-hit.time<170))fieldGuide.advance('hit');
-    if(step&&!step.forced&&!combat.skills.afflictions.can('move',now)){
-      if(step.queued)points.unshift({x:step.x,y:step.y});
-      step=null;
-    }
+    if(step&&!step.locomotion&&!step.forced&&!combat.skills.afflictions.can('move',now))step=null;
     const dash=combat.skills.takeMove(now);
     if(dash&&combat.player.hp&&(dash.forced||combat.skills.afflictions.can('move',now))) {
       const x=Math.round(dash.x),y=Math.round(dash.y), start=displayedPlayer(now);
@@ -1920,20 +1925,18 @@ function tick(now) {
   }
   const actionUntil = Math.max(combat?.heroStrike?.ends??-Infinity,combat?.skills.motion?.lock??-Infinity,combat?.player.staggerUntil??0);
   const canMove=!returnChannel.channel&&!regionTransit&&(combat?.skills.afflictions.can('move',now)??true);
-  if(!combat){recoverInTown(now);advanceReturnChannel(now);}
+  if(!combat){recoverInTown(now,walkingProfile());advanceReturnChannel(now);}
   if(!controlsBlocked&&pathJob)advancePath(156,performance.now()+1.55);
   if (!controlsBlocked && canMove && !step && now >= actionUntil && (!combat || combat.player.hp)) {
-    const queued=points.length>0;
     const next = points.shift() ?? manualStep();
     if (next) {
       combat?.stand();
       if (next.x + next.y !== player.x + player.y) heading = Math.sign(next.x + next.y - player.x - player.y);
       const distance = Math.hypot(next.x - player.x, next.y - player.y);
       heroFacing=heroHeadingOf(next.x-player.x,next.y-player.y,heroFacing);
-      const slow=combat?.skills.afflictions.value('slow',now)??0;
-      const movementProfile=combat?.player.profile??progression.profile(heroRole);
-      const duration=115*distance/((1-slow)*movementProfile.moveSpeed);
-      step={...next,began:now,duration,queued,locomotion:true,length:distance,gaitProgress:0};
+      const sampledAt=region===walkRegion?Math.max(now-40,stepFinishedAt):now;
+      step={...next,locomotion:true,length:distance,progress:0,sampledAt};
+      if(sampledAt<now)walkedDistance+=advanceWalkStep(step,now,displayMovement(walkingProfile(),now).factor);
     }
   }
   if(carriage.riding&&carriage.current.kind==='carriage'){
@@ -1947,7 +1950,7 @@ function tick(now) {
       gameAudio.step(walkedDistance,cell.shallow?'shallow-water':cell.terrain);
     }
   }
-  gaitPose=locomotion.advance(heroRole,now,{distance:walkedDistance,moving:Boolean(step?.locomotion),
+  gaitPose=locomotion.advance(heroRole,now,{distance:walkedDistance,moving:Boolean(step?.locomotion&&canMove),
     heading:heroFacing,reduced:reducedMotion.matches});
   if(!carriage.onBoard)lootPane.tick(now, region.id, displayedPlayer(now));
   refreshFieldQuest();

@@ -2,6 +2,7 @@ import { heroStatKeys, heroStatInfo, heroXpAt, heroXpForNext, maxHeroLevel, stat
   statMilestoneThresholds } from './map-hero-progression.js';
 
 import { poiseLimit } from './map-combat-mechanics.js';
+import { baseWalkTiles } from './map-hero-movement.js';
 
 const number=new Intl.NumberFormat('zh-TW');
 const fmt=value=>number.format(value);
@@ -30,7 +31,8 @@ export function showStartingStats(list, profile) {
   }));
 }
 
-export function mountHeroStats({ current, progress, onSpend, beforeOpen, resources=()=>({coins:0,potions:0}) }) {
+export function mountHeroStats({ current, progress, onSpend, beforeOpen, resources=()=>({coins:0,potions:0}),
+  movement=profile=>({factor:profile.moveSpeed,recovery:1}) }) {
   const byId=id=>document.getElementById(id);
   const dialog=byId('hero-stats'), button=byId('hero-stats-open'), badge=byId('hero-stat-badge');
   const heading=byId('hero-stats-title'), points=byId('hero-stat-points'), xp=byId('hero-stat-xp');
@@ -66,6 +68,7 @@ export function mountHeroStats({ current, progress, onSpend, beforeOpen, resourc
 
   function render() {
     const role=current(), profile=progress.profile(role);
+    const {factor,recovery}=movement(profile);
     heading.textContent=role.name+'　Lv.'+profile.level;
     points.textContent='可分配 '+profile.remaining+' AP ／ '+profile.earned+' AP'+(profile.legacyBonusAP?' · 含舊版補償 '+profile.legacyBonusAP+' AP':'');
     xp.textContent=heroXpLabel(profile)+'　累計 '+fmt(profile.xp);
@@ -89,14 +92,14 @@ export function mountHeroStats({ current, progress, onSpend, beforeOpen, resourc
       ['技能強度',profile.spellPower],
       ['物理防禦',profile.armor.toFixed(1)],
       ['魔法防禦',profile.magicArmor.toFixed(1)],
-      ['法力回復',profile.manaRegen.toFixed(1)+'／秒'],
-      ['站立回血',profile.healthRegen.toFixed(1)+'／秒'],
-      ['坐下回血',profile.restingHealthRegen.toFixed(1)+'／秒'],
+      ['自然回魔',(profile.manaRegen*recovery).toFixed(1)+'／秒'],
+      ['站立回血',(profile.healthRegen*recovery).toFixed(1)+'／秒'],
+      ['坐下回血',(profile.restingHealthRegen*recovery).toFixed(1)+'／秒'],
       ['普攻冷卻',(profile.cooldown/1000).toFixed(2)+' 秒'],
       ['物理命中加成','+'+percent.format(profile.accuracyBonus)],
       ['閃避率',percent.format(profile.evasion)],
       ['物理暴擊率',percent.format(profile.critical)],
-      ['移動速度',percent.format(profile.moveSpeed)],
+      ['移動速度',(baseWalkTiles*factor).toFixed(2)+' 格／秒 · '+percent.format(factor)],
       ['前搖縮短',percent.format(profile.castHaste)],
       ['持續傷害倍率',percent.format(profile.dotMultiplier)],
       ['治療倍率',percent.format(profile.support)],

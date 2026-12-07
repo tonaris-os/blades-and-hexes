@@ -160,8 +160,10 @@ try{
   assert.match(await page.locator('#radar-boss-roster').textContent(),/奧西里斯/);
   await page.getByRole('button',{name:'關閉區域地圖'}).tap();
   await page.locator('#atlas-search').fill('002');
+  const walkStarted=Date.now();
   await page.locator('[data-region="pantheon-002"]').tap();
-  await page.locator('#carriage-dialog').waitFor({state:'visible',timeout:15000});
+  await page.locator('#carriage-dialog').waitFor({state:'visible',timeout:23000});
+  assert.ok(Date.now()-walkStarted>=3200,'Walking to the captain uses the slower on-foot pace');
   assert.equal(await page.locator('#carriage-title').textContent(),'遠洋三桅帆船');
   assert.equal(await page.locator('#carriage-stations [data-station="core-bamboo"]').getAttribute('aria-pressed'),'true');
   assert.equal(await page.locator('#npc-teleport,#bookmark-confirm,#carriage-express').count(),0);
@@ -170,7 +172,7 @@ try{
   await page.waitForFunction(()=>document.getElementById('region-name').textContent==='遠洋三桅帆船',undefined,{timeout:10000});
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')).gold),225);
   await page.waitForFunction(()=>document.querySelector('#travel-progress').value>.15,undefined,{timeout:8000});
-  await page.waitForFunction(()=>document.getElementById('region-name').textContent.startsWith('002 青苔淺灘'),undefined,{timeout:35000});
+  await page.waitForFunction(()=>document.getElementById('region-name').textContent.startsWith('002 青苔淺灘'),undefined,{timeout:65000});
   await page.waitForFunction(()=>document.querySelector('#hero-skill-bar [data-skill-slot="1"]')?.getAttribute('aria-label')==='迴旋盾擊');
   assert.equal(await page.locator('#hero-skill-bar [data-skill-slot]:disabled').count(),5);
   await portraitDimensions(page);

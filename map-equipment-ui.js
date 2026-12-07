@@ -1,19 +1,20 @@
 import { rarityInfo } from './map-loot-catalog.js';
 import { lootIcon } from './map-loot-art.js';
 import { gearLabel } from './map-equipment-rules.js';
-import { equipmentSlots,gearTemplate,armorLabels,tierOf,itemEquipmentStats,affixLabels,printAffix,mythicEffect,handLocked } from './map-equipment-system.js';
+import { equipmentSlots,gearTemplate,armorLabels,tierOf,itemEquipmentStats,affixLabels,printAffix,mythicEffect,handLocked,inherentBootSpeed } from './map-equipment-system.js';
 import { skillsFor } from './map-hero-skills.js';
 import { paintHero } from './map-hero-art.js';
 import { HeroGait } from './map-class-gait.js';
 import { equipmentAppearance } from './map-equipment-appearance.js';
 import { economyMessage } from './map-economy-ui.js';
+import { baseWalkTiles } from './map-hero-movement.js';
 
 const byId=id=>document.getElementById(id);
 const number=new Intl.NumberFormat('zh-TW',{maximumFractionDigits:2});
 const percent=new Intl.NumberFormat('zh-TW',{style:'percent',maximumFractionDigits:1});
-const percentStats=new Set(['critical','criticalDamage','attackSpeed','castHaste','statusChance','dotDamage','mitigation','basicDamage','cooldown','moveSpeed']);
+const percentStats=new Set(['critical','criticalDamage','attackSpeed','castHaste','statusChance','dotDamage','mitigation','basicDamage','cooldown','moveSpeed','manaRegenRate']);
 const names={...affixLabels,attack:'物理攻擊',magicAttack:'魔法攻擊',hp:'最大生命',basicDamage:'普攻傷害',
-  mitigation:'減傷',cooldown:'技能冷卻縮短',moveSpeed:'移動速度',karmaLimit:'反噬抵抗'};
+  mitigation:'減傷',cooldown:'技能冷卻縮短',moveSpeed:'移動速度',karmaLimit:'反噬抵抗',manaRegenRate:'自然回魔倍率'};
 const baseStats=['attack','magicAttack','armor','magicArmor','hp'];
 
 function node(tag,text,className){
@@ -43,6 +44,8 @@ function itemHeading(stack,side){
 
 export function equipmentNotes(stack){
   const entries=[];
+  const bootSpeed=inherentBootSpeed(stack);
+  if(bootSpeed)entries.push(node('p','固有詞綴 · 移動速度 +'+percent.format(bootSpeed),'gear-perk'));
   if(stack.affixes.length)entries.push(node('p',stack.affixes.map(printAffix).join(' · ')));
   const skill=stack.skillEnhancement;
   if(skill){
@@ -83,11 +86,11 @@ export function equipmentComparison(stack,worn,selectedSlot,sourceLabel='背包�
 
 export function equipmentRequirements(stack){
   const item=gearTemplate(stack.id);
-  return [item.armorClass?armorLabels[item.armorClass]:null,item.twoHanded?'雙手武器':null,
+  return [item.towerShield?'塔盾':item.armorClass?armorLabels[item.armorClass]:null,item.twoHanded?'雙手武器':null,
     '需求 Lv.'+tierOf(stack).requiredLevel].filter(Boolean).join(' · ');
 }
 
-export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,openBag}){
+export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,openBag,movement=profile=>({factor:profile.moveSpeed})}){
   const dialog=byId('character-equipment'), slots=byId('gear-paper-slots');
   const canvas=byId('gear-paper-canvas'), ctx=canvas.getContext('2d');
   const portrait=new HeroGait(), reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -100,6 +103,7 @@ export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,
       ['總物攻',profile.physicalPower],['總魔攻',profile.magicPower],['最大生命',profile.maxHp],
       ['物理防禦',profile.armor],['魔法防禦',profile.magicArmor],['物理暴擊率',percent.format(profile.critical)],
       ['魔法暴擊率',percent.format(profile.magicCritical)],['攻速加成',percent.format(profile.attackSpeed)],
+      ['移動速度',number.format(baseWalkTiles*movement(profile).factor)+' 格／秒'],
     ];
     stats.replaceChildren(...rows.map(([title,value])=>{
       const row=node('div');
@@ -110,7 +114,7 @@ export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,
     meter.max=limit;meter.value=Math.min(limit,used);
     meter.dataset.weight=state;
     byId('gear-weight-text').textContent=number.format(used)+'／'+number.format(limit)+
-      (state==='overloaded'?' · 超重':state==='heavy'?' · 接近上限':'');
+      (state==='overloaded'?' · 超重，移速 −30%':state==='heavy'?' · 負重偏高，移速 −8%':'');
   }
 
   function render(){

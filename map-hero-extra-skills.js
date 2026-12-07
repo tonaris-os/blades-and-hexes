@@ -20,7 +20,7 @@ export const extraSkills = {
     row('燕返','arc','target',2.9,1.68,11,5300,'cleave',steel,'收刀返斬，對同一目標結算兩段命中。',{hits:2,windup:220}),
     row('焰牙突刺','rush','line',5.6,1.63,14,6600,'waves',red,'向前射出一線火刃，灼傷沿途目標。',{width:.7,...poison(.16,4000,red),dotStyle:'emberCoat'}),
     row('炎舞','fire','self',0,0,38,145000,'emberCoat',red,'火焰覆上武士刀，普攻和技能攻擊力提高 120%，持續兩分鐘。',buff('power',1.20,120000)),
-    row('水月返步','dash','self',0,0,13,7700,'smoke',violet,'向敵人的反方向撤步 2.8 格，短暫迴避。',{retreat:2.8,...buff('dodge',1,680)}),
+    row('水月返步','dash','self',0,0,13,7700,'smoke',violet,'向敵人的反方向撤步 2.8 格，短暫迴避，並獲得 5 秒第二段加速（移速與攻速 +12%）。',{retreat:2.8,...buff('dodge',1,680),swiftStep:5000}),
     row('朱雀破空','fire','line',7,2.06,22,11800,'waves',red,'三道交錯火刃沿直線穿過敵人。',{width:1.2,hits:3,windup:515}),
     row('居合守心','shield','self',0,0,12,9900,'bastion',steel,'收刀穩住重心，四秒內減傷 28%。起手可彈反一次近身攻擊，靈巧延長判定窗口。',{...buff('guard',.28,4000),parry:true}),
   ],
@@ -67,7 +67,7 @@ export const extraSkills = {
   alchemist: [
     row('瓶火引線','flask','line',7,1.48,12,5850,'forgeBurst',red,'拋出爆瓶，直線上的敵人著火四秒。',{width:.78,throwable:true,...poison(.16,4000,red),dotStyle:'emberCoat'}),
     row('晶礦爆鏈','stone','pool',6.3,1.84,19,8600,'forgeBurst',gold,'落點連續爆出三波晶石碎片，會累積反噬值。',{radius:2.65,hits:3,windup:490,volatile:true}),
-    row('速效煉劑','flask','self',0,0,12,8900,'manaWell',green,'八秒內普攻的間隔與動作時間縮短 18%。',buff('haste',.18,8000)),
+    row('速效煉劑','flask','self',0,0,12,8900,'manaWell',green,'獲得 8 秒第一段加速（移速與攻速 +20%），同段效果取其一。',buff('speed1',.20,8000)),
     row('黏滯藥池','flask','pool',6.6,.68,14,7400,'acid',green,'埋下維持 4.5 秒的黏滯陷阱，敵人踏入時觸發定身與減速。沒有目標時設在腳下。',{radius:2.6,throwable:true,trapDuration:4500,stagger:750,...weakness('slow',.43,5100)}),
     row('反應催化','fire','self',0,0,16,11200,'forgeBurst',red,'七秒內普攻與技能傷害提高 21%，會累積反噬值。',{volatile:true,...buff('power',.21,7000)}),
     row('回生藥劑','cross','self',0,0,15,12000,'heal',green,'回復最大生命的 24%，並在四秒內追加恢復。',{heal:.24,renew:.14,duration:4000}),

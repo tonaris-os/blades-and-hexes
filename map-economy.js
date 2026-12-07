@@ -11,8 +11,8 @@ export function registerLootWeights(items){
 }
 export const itemWeight=id=>weights.get(id)??0;
 export function encumbrance(used,limit){
-  const ratio=used/limit;
-  return ratio>1+1e-9?'overloaded':ratio>.8+1e-9?'heavy':'normal';
+  const ratio=used/limit+1e-9;
+  return ratio>=.83?'overloaded':ratio>=.50?'heavy':'normal';
 }
 
 const uncommonMaterials=['wisp_shard','wisp_essence','beast_fur','beast_fang','crawler_shell','crawler_shard',

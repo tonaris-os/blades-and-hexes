@@ -11,6 +11,7 @@ import { castMotionOf } from './map-hero-cast-motion.js';
 import { accumulateStatus, actionTiming, lowHealthMultiplier, monsterBodyRadius, preferStatus, skillManaCost, spiritualAffinity, statusDiminishing, statusFamily, statusHitChance } from './map-combat-mechanics.js';
 
 import { tomeDamageBonus } from './map-universal-tomes.js';
+import { attackRate,hasteStages } from './map-hero-movement.js';
 
 const gap = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
 const point = a => ({x:a.x,y:a.y});
@@ -152,6 +153,9 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     let strongest=0;
     for(const entry of buffs.values())if(entry.type===type&&entry.until>time)strongest=Math.max(strongest,entry.value);
     return strongest;
+  }
+  function speedStages(time){
+    return (buff('speed1',time)?hasteStages.first:0)|(buff('speed2',time)?hasteStages.second:0);
   }
   function status(mob,type,time) {
     const entries=statuses.get(mob);
@@ -370,6 +374,11 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
           for(const pet of summons)present('buff',time,pet,{...appearance,kind:entry.type});
         }else present('buff',time,hero,{...appearance,kind:entry.type});
       }
+      if(skill.swiftStep){
+        const entry={...appearance,type:'speed2',name:skill.name+' · 二段加速',value:.12,start:time,until:time+skill.swiftStep};
+        buffs.set(skill.id+'-swift-step',entry);
+        present('buff',time,hero,{...appearance,kind:entry.type,duration:800});
+      }
       const support=(player.profile?.support??1)*(1+(player.profile?.gear?.skills?.[skill.id]??0));
       const gift={heal:skill.heal,renew:skill.renew,duration:skill.duration,support,cleanseHeal:player.profile?.tomes?.cleanseHeal??0};
       if(skill.heal||skill.renew)blessing(appearance,hero,time,gift);
@@ -565,7 +574,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     if(renewal){
       const target=Math.floor(renewal.total*clamp((time-renewal.from)/renewal.duration,0,1));
       if(target>renewal.healed){
-        const restored=renewal.carry+(target-renewal.healed)*recoveryRate()*(1-afflictions.value('antiheal',time));
+        const restored=renewal.carry+(target-renewal.healed)*(1-afflictions.value('antiheal',time));
         const whole=Math.floor(restored+1e-7);
         renewal.carry=restored-whole;
         renewal.received+=recover(hero,time,whole,false,false,renewal.threat);
@@ -710,8 +719,8 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     }
     const flight=flying.has(spec.style)?Math.round(320*clamp(gap(origin,target)/Math.max(1,spec.range),.15,1)):0;
     const closeCombo=role.distance==='近距離'&&(spec.hits??1)>1&&!flying.has(spec.style);
-    const swingSpeed=(player.profile?.attackSpeed??0)+(passives().haste??0);
-    const hitInterval=closeCombo?Math.max(65,Math.round(defaultHitInterval/(1+swingSpeed))):defaultHitInterval;
+    const pace=attackRate(player.profile??{},speedStages(time));
+    const hitInterval=closeCombo?Math.max(65,Math.round(defaultHitInterval/pace)):defaultHitInterval;
     const tail=Math.max(740,(spec.hits??1)*hitInterval+390);
     const effect={...spec,role:role.id,strikeType:skillStrikeType(role.id,spec),origin,target:visualTarget,aimTarget:target,direction,starts:time,release:time+windup,pulses:[],
       flight, hitInterval, ends:time+windup+Math.max(spec.style==='emberCoat'?1600:spec.duration??tail,tail,(spec.trapDuration??0)+flight+200)};
@@ -732,7 +741,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
   function boons(time){return [...buffs.values()].filter(entry=>entry.until>time);}
 
   return {
-    update,cast,canPayMana,specAt:slot=>effectiveCast(slot)?.spec,visuals,summons,supportEffects,status,buff,boons,afflictions,afflict,respond,interrupt,
+    update,cast,canPayMana,specAt:slot=>effectiveCast(slot)?.spec,visuals,summons,supportEffects,status,buff,boons,speedStages,afflictions,afflict,respond,interrupt,
     restoreTomeMana(hero,time,amount){
       const before=mp;
       mp=Math.min(maxMp(),mp+amount);

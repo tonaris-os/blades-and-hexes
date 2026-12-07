@@ -23,7 +23,7 @@ const session=box.open(1);
 const loot=createLootStore(session.storage,{now:()=>now,random:()=>.05,huntingAt:()=>true,gearLevelAt:()=>60});
 const knight=getHeroRole('knight');
 const progression=createHeroProgression(session.storage,undefined,undefined,{npcXpFor:()=>loot.npcXp,
-  alignmentFor:()=>loot.hardRules.alignment,boostsFor:()=>loot.combatBoosts()});
+  alignmentFor:()=>loot.hardRules.alignment,hasteFor:()=>loot.hasteStages()});
 const neutral={alignment:0,level:1,purpleUntil:0};
 
 assert.equal(cleanAlignment(-90000),-32768);
@@ -61,7 +61,8 @@ const stackKey=id=>lootStackKey(loot.bag.find(row=>row.id===id));
 assert.equal(loot.useSwiftness(stackKey('swift_draught'),knight).status,'success');
 assert.equal(loot.useSwiftness(stackKey('brave_draught'),knight).status,'success');
 assert.equal(loot.useSwiftness(stackKey('ranger_biscuit'),knight).status,'role');
-assert.equal(loot.combatBoosts(),.27);
+assert.equal(loot.hasteStages(),3);
+assert.ok(Math.abs(progression.profile(knight).moveSpeed/progression.profile(knight).baseMovementFactor-1.32)<1e-9);
 
 assert.equal(regions.length,201);
 const town=createLayout(mainTown),entrance=mainTown.portals.find(portal=>portal.direction==='north');

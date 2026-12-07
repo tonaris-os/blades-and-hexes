@@ -97,6 +97,7 @@ export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame 
   const pet = role.id === 'jiangshi';
   const sheet=pet?summoned:original;
   if(!sheet)return;
+  if(action==='walk'&&gait?.walkFrame!==undefined)frame=gait.walkFrame;
   // Keep the authored head, body and equipment together as one cel.
   const source=pet?{column:offsets[action]+frame,mirror:false}:originalFrame(facing,action,frame);
   const row=pet?summonRow[Math.floor(facing/16)]:role.row;

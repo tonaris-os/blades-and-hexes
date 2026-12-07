@@ -19,6 +19,7 @@ import { potionResearch,researchDamage } from './map-research.js';
 import { weaponMonsterBonus } from './map-equipment-system.js';
 import { aggression,playerKillPenalty } from './map-dev08.js';
 import { tomeDamageBonus } from './map-universal-tomes.js';
+import { attackRate,movementLoad } from './map-hero-movement.js';
 
 export const monsterMoves = {
   ...dragonMoves,
@@ -74,8 +75,9 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   const telemetry=sandbox?.telemetry;
   let role = heroRole;
   function roleProfile(){return progression.profile(role,loot?.gear?.(role.id));}
-  const overloaded=()=>loot?.load?.state==='overloaded';
-  const recoveryRate=()=>{const state=loot?.load?.state;return state==='heavy'||state==='overloaded' ? .5 : 1;};
+  const loadState=()=>loot?.load?.state??'normal';
+  const overloaded=()=>loadState()==='overloaded';
+  const recoveryRate=()=>movementLoad[loadState()]?.recovery??1;
   const profile=roleProfile();
   const player = { resting:false, poiseLoad:0, poiseShields:profile.poiseShieldMax, staggerUntil:0, hp:initialHp===undefined?profile.maxHp:Math.max(0,Math.min(profile.maxHp,initialHp)),maxHp:profile.maxHp,damageSerial:0, level:profile.level, profile, potions: 5,
     immuneUntil: 0, wardUntil: 0, wardReduction: .25,
@@ -715,7 +717,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       const amount = Math.floor(regeneration.total * Math.max(0, fraction));
       if(livingHero){
         const before=player.hp;
-        const restored=(regeneration.carry??0)+(amount-regeneration.healed)*recoveryRate()*(1-skills.afflictions.value('antiheal',time));
+        const restored=(regeneration.carry??0)+(amount-regeneration.healed)*(1-skills.afflictions.value('antiheal',time));
         const whole=Math.floor(restored+1e-7);
         player.hp=Math.min(player.maxHp,player.hp+whole);
         regeneration.carry=restored-whole;
@@ -843,10 +845,11 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       return mob;
     }
     keepFighting(time);
-    const haste=skills.buff('haste',time);
+    const base=attackRate(player.profile), rate=attackRate(player.profile,skills.speedStages(time))+skills.buff('haste',time);
+    const haste=rate-base;
     recentHeroStrike=buildBasicStrike(role,player.profile,hero,struck,time,haste,basicSequence++%2);
     recentHeroStrike.enchantGlow=player.profile.gear?.glow;
-    player.attackReady=Math.max(time+(role.cooldown??450)/(1+player.profile.attackSpeed+(player.profile.passives.haste??0)+haste),recentHeroStrike.ends);
+    player.attackReady=Math.max(time+(role.cooldown??450)/rate,recentHeroStrike.ends);
     player.attackLockedUntil=recentHeroStrike.ends;
     pendingStrike={mob,strike:recentHeroStrike};
     return null;

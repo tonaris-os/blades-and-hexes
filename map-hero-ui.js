@@ -3,6 +3,7 @@ import { passivesFor, skillsFor } from './map-hero-skills.js';
 import { HeroGait, gaitDirection, gaitDirections } from './map-class-gait.js';
 import { heroStatInfo } from './map-hero-progression.js';
 import { showStartingStats } from './map-hero-stat-ui.js';
+import { baseWalkTiles,classMoveFactors } from './map-hero-movement.js';
 
 const distances = ['近距離', '中距離', '遠距離'];
 
@@ -75,14 +76,14 @@ export function mountHeroRoster({ roles, current, choose, beforeOpen, profileFor
 
   function animate(now) {
     canvas.clearRect(0, 0, preview.width, preview.height);
-    const [ready, walk]=candidate.motion;
     const facing=Number(angle.value),action=previewMotion.value;
-    const duration=action==='walk'?(ready+walk)*2:action==='attack'?710:action==='skill'?990:1900;
+    const duration=action==='attack'?710:action==='skill'?990:1900;
     const phase=reducedMotion.matches?duration*.48:(now-began)%duration;
     const cel=heroMotionFrame(action,phase,duration);
     const elapsed=previousFrame?Math.max(0,Math.min(80,now-previousFrame)):0;
     previousFrame=now;
-    const gait=previewGait.advance(candidate,now,{heading:facing,moving:action==='walk',distance:action==='walk'?elapsed/115:0,reduced:reducedMotion.matches});
+    const distance=action==='walk'?elapsed/1000*baseWalkTiles*classMoveFactors[candidate.id]:0;
+    const gait=previewGait.advance(candidate,now,{heading:facing,moving:action==='walk',distance,reduced:reducedMotion.matches});
     paintHero(canvas,candidate,preview.width/2,preview.height-27,{facing,scale:1.94,action,frame:cel,
       gait:action==='walk'||action==='idle'?gait:null});
     if (dialog.open) frame = requestAnimationFrame(animate);

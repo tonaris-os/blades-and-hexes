@@ -53,7 +53,7 @@ const weapons=Object.entries(kit).flatMap(([role,[name,twoHanded,damage,offhand]
   if(offhand){
     const offBase=role==='knight'?{armor:7,magicArmor:3,hp:16}:
       damage==='magic'?{attack:.5,magicAttack:4,magicArmor:2}:{attack:4,magicAttack:damage==='hybrid'?1.5:.5,armor:1};
-    entries.push(gear(role==='knight'?'gear_tide_buckler':'gear_offhand_'+role,offhand,'offhand',13,3,offBase,{role}));
+    entries.push(gear(role==='knight'?'gear_tide_buckler':'gear_offhand_'+role,offhand,'offhand',13,3,offBase,{role,towerShield:role==='knight'}));
   }
   return entries;
 });
@@ -208,12 +208,33 @@ export function normalizeEquipmentStack(stack){
   return assemble(template,stack.level,stack.rarity,tierOf(stack),{uid:stack.uid,uuid},seeded(uuid),stack);
 }
 
+const heavyPenalty={head:.025,body:.03,feet:.025};
+const platePoise={head:3,body:6,feet:3};
+const robePenalty={head:.005,body:.01,feet:.005};
+const lightBootSpeed={uncommon:.04,rare:.055,epic:.07,legendary:.085,mythic:.10};
+export function inherentBootSpeed(stack){
+  const template=gearTemplate(stack?.id);
+  return template?.armorClass==='LIGHT'&&template.slot==='feet'?(lightBootSpeed[stack.rarity]??0):0;
+}
+
 export function itemEquipmentStats(stack){
   const template=gearTemplate(stack?.id);
   if(!template)return {};
   const scale=tierOf(stack).scale*(EquipmentRarity[stack.rarity]?.multiplier??1)*(1+(stack.enchant??0)*.065);
   const values=Object.fromEntries(Object.entries(template.base).map(([key,value])=>[key,round(scale*value)]));
   for(const {id,amount} of cleanAffixes(stack.affixes))values[id]=round((values[id]??0)+amount);
+  if(template.armorClass==='HEAVY'||template.towerShield){
+    values.moveSpeed=-(template.towerShield ? .03 : heavyPenalty[template.slot]);
+    values.poise=(values.poise??0)+(template.towerShield?4:platePoise[template.slot]);
+  }else if(template.armorClass==='ROBE'){
+    const weight=robePenalty[template.slot];
+    values.moveSpeed=-weight;
+    values.castHaste=(values.castHaste??0)+weight*2;
+    values.manaRegenRate=weight*4;
+  }else{
+    const speed=inherentBootSpeed(stack);
+    if(speed)values.moveSpeed=speed;
+  }
   const bonus=stack.rarity==='mythic'?mythicEffect(template.slot):null;
   if(bonus)for(const [key,value] of Object.entries(bonus))if(typeof value==='number')values[key]=(values[key]??0)+value;
   return values;

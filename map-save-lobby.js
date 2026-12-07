@@ -1,7 +1,8 @@
 import { getHeroRole, heroRoles } from './map-hero-roles.js';
 import { getRegion } from './map-world.js';
 import { HeroGait } from './map-class-gait.js';
-import { heroMotionFrame, paintHero, paintHeroPortrait } from './map-hero-art.js';
+import { paintHero, paintHeroPortrait } from './map-hero-art.js';
+import { baseWalkTiles,classMoveFactors } from './map-hero-movement.js';
 import { heroProfile, heroStatKeys, heroStatInfo } from './map-hero-progression.js';
 import { skillsFor } from './map-hero-skills.js';
 import { mountSkillPreview } from './map-skill-preview.js';
@@ -160,10 +161,10 @@ export function mountSaveLobby(manager,errorMessage=''){
     if(screen==='creation'&&!canvas.hidden){
       paintStage(ctx,canvas.width,canvas.height,[canvas.width*.5,canvas.height*.71],reduced.matches?0:now);
       const elapsed=lastFrame===null?0:Math.min(80,Math.max(0,now-lastFrame));
-      const gait=stageGait.advance(role,now,{moving,heading,distance:moving?elapsed/115:0,reduced:reduced.matches});
+      const distance=moving?elapsed/1000*baseWalkTiles*classMoveFactors[role.id]:0;
+      const gait=stageGait.advance(role,now,{moving,heading,distance,reduced:reduced.matches});
       const action=moving&&!reduced.matches?'walk':'idle';
-      const cel=heroMotionFrame(action,now,(role.motion[0]+role.motion[1])*2);
-      paintHero(ctx,role,canvas.width*.5,canvas.height*.71,{facing:heading,scale:1.87,action,frame:cel,gait,marker:false});
+      paintHero(ctx,role,canvas.width*.5,canvas.height*.71,{facing:heading,scale:1.87,action,gait,marker:false});
     }
     if(screen==='roster'){
       for(const {art,hero,gait} of portraits){

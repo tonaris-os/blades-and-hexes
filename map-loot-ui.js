@@ -233,7 +233,8 @@ export function mountLootPane({
     walletDialog.textContent = loot.wallet.toLocaleString('zh-TW');
     const {used,limit,state}=loot.load;
     const weight=byId('loot-potion-load');
-    weight.textContent='背包負重 '+used.toLocaleString('zh-TW',{maximumFractionDigits:2})+' / '+limit;
+    weight.textContent='背包負重 '+used.toLocaleString('zh-TW',{maximumFractionDigits:2})+' / '+limit+
+      ' · '+(100*used/limit).toFixed(1)+'%';
     weight.dataset.weight=state;
     const slots=loot.bagSlots;
     byId('loot-bag-slots').textContent='背包格數 '+slots.used+' / '+slots.limit;
@@ -474,7 +475,8 @@ export function mountLootPane({
       const load=loot.load.state;
       if(weightWarning.dataset.weight!==load){
         weightWarning.dataset.weight=load;weightWarning.hidden=load==='normal';
-        weightWarning.textContent=load==='overloaded'?'超重 · 無法攻擊或施法':load==='heavy'?'負重偏高 · 回血回魔減半':'';
+        weightWarning.textContent=load==='overloaded'?'超重 ≥83% · 移速 −30% · 停止自然回復，無法攻擊或施法':
+          load==='heavy'?'負重 ≥50% · 移速 −8% · 停止自然回血回魔':'';
       }
     }
     if (time >= toastUntil) notice.hidden = true;

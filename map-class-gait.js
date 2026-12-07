@@ -1,5 +1,6 @@
 const TAU=Math.PI*2;
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
+const walkCadenceScale=2.5;
 
 // Directions are stored clockwise in screen space. Anatomical right remains local +x.
 export const gaitDirections=['E','SE','S','SW','W','NW','N','NE'];
@@ -33,7 +34,7 @@ export const ClassGaitConfig=Object.freeze({
 
 export class HeroGait {
   constructor(){this.reset();}
-  reset(){this.phase=0;this.blend=0;this.stamp=null;this.role=null;this.heading=8;this.dustAt=0;}
+  reset(){this.phase=0;this.blend=0;this.stamp=null;this.role=null;this.heading=8;this.dustAt=0;this.moving=false;}
 
   advance(role,now,{distance=0,moving=false,heading=this.heading,reduced=false}={}){
     const config=ClassGaitConfig[role.id];
@@ -42,7 +43,8 @@ export class HeroGait {
     const dt=this.stamp===null?16:clamp(now-this.stamp,0,110);
     this.stamp=now;
     this.heading=heading;
-    this.phase=(this.phase+TAU*config.strideFrequency*Math.max(0,distance))%TAU;
+    this.moving=moving;
+    this.phase=(this.phase+TAU*config.strideFrequency*walkCadenceScale*Math.max(0,distance))%TAU;
     const goal=moving?1:0;
     this.blend=reduced?0:this.blend+(goal-this.blend)*(1-Math.exp(-dt/(moving?60:83)));
     if(Math.abs(goal-this.blend)<.006||reduced)this.blend=reduced?0:goal;
@@ -55,7 +57,7 @@ export class HeroGait {
     const config=ClassGaitConfig[this.role], amp=this.blend, phase=this.phase;
     if(!config)return null;
     const footBeat=(1-Math.cos(2*phase))*.5;
-    return {config, amp, phase, index:gaitDirection(this.heading), reduced,dust,
+    return {config, amp, phase, index:gaitDirection(this.heading), reduced,dust,moving:this.moving,walkFrame:reduced?0:Math.floor(phase/TAU*6),
       bob:config.bodyBobAmp*footBeat*amp+(reduced?0:Math.sin(now/420)*.55*(1-amp)),
       settling:amp>0&&amp<1, now};
   }
