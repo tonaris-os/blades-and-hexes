@@ -2,7 +2,7 @@ import { passiveEffectsFor } from './map-hero-skills.js';
 import { manualBonuses } from './map-skill-manuals.js';
 
 import { tomeBonuses } from './map-universal-tomes.js';
-import { equipmentBonus } from './map-equipment-system.js';
+import { equipmentBonus,mythicPolymorph } from './map-equipment-system.js';
 import { equipmentAppearance } from './map-equipment-appearance.js';
 import { deathConsequence, vitalityBonus } from './map-dev08.js';
 import { classMoveFactors,hasteBonus,movementFactor } from './map-hero-movement.js';
@@ -217,7 +217,8 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
   const allocationCost=Object.fromEntries(heroStatKeys.map(key=>[key,attributePointCost(baseAttributes[key])]));
   const bookStats=manualBonuses(manuals), passives=passiveEffectsFor(role,passiveRank);
   const tomes=tomeBonuses(library,Math.max(minimumTomeLevel,state.level),Boolean(research.extraTome)),gear=equipmentBonus(loadout);
-  gear.glow=equipmentAppearance(loadout).main?.glow??null;
+  const polymorph=mythicPolymorph(loadout,role.id);
+  gear.glow=equipmentAppearance(loadout,role.id).main?.glow??null;
   const attributes=Object.fromEntries(heroStatKeys.map(key=>{
     const raw=baseAttributes[key]+(bookStats[key]??0)+(tomes[key]??0)+(gear[key]??0);
     return [key,Math.round(raw*(1+(tomes.resonance[key]??0))*(soulWeakness?1-resurrectionPenalty:1)*100)/100];
@@ -231,7 +232,9 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
   const power=build.attack==='magic'?growth+int*2.5+gear.magicAttack+(ranged?milestones.rangedDamage:0):physicalPower;
   const hpClass=role.id==='knight'||role.id==='berserker'?1.3:1;
   const armored=['knight','greatsword','berserker'].includes(role.id);
-  const attackSpeed=agi*.004+(tomes.attackSpeed??0)+(gear.attackSpeed??0)+milestones.attackSpeed;
+  const passiveHaste=passives.haste??0;
+  const baseAttackSpeed=agi*.004+(tomes.attackSpeed??0)+(gear.attackSpeed??0)+milestones.attackSpeed;
+  const attackSpeed=baseAttackSpeed+(1+baseAttackSpeed+passiveHaste)*(polymorph?.attackSpeed??0);
   const statusHitBonus=spi*.005+(tomes.statusChance??0)+(gear.statusChance??0)+(research.afflict??0);
   const vitalityReduction=1-(1-Math.min(.60,Math.floor(vit/10)*.03))*(1-(tomes.debuffReduction??0));
   const statusResistance=Math.min(.95,spi*.004+(research.ward??0)+milestones.statusResistance);
@@ -241,10 +244,12 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
   const castMilestones=role.id==='mage'||role.id==='taoist'?Math.floor(baseAttributes.dex/30):0;
   const poiseShieldMax=hpClass>1?Math.floor(baseAttributes.vit/30):0;
   const agilityMoveBonus=Math.min(.15,Math.floor(agi/20)*.01);
-  const baseMovementFactor=(classMoveFactors[role.id]??1)*(1+agilityMoveBonus+(tomes.moveSpeed??0)+(gear.moveSpeed??0));
+  const baseMovementFactor=(classMoveFactors[role.id]??1)*(1+agilityMoveBonus+(tomes.moveSpeed??0)+(gear.moveSpeed??0))*
+    (1+(polymorph?.moveSpeed??0));
+  const baseCastHaste=Math.min(.50,dex*.004+castMilestones*.10+(tomes.castHaste??0)+(gear.castHaste??0));
   return {
     ...state, base, baseAttributes, allocationCost, attributes, bookStats, passives, primary:build.primary, secondary:build.secondary,
-    identity:build.identity, attackType:build.attack, maxBaseAttribute,tomes,gear,research,milestones,
+    identity:build.identity, attackType:build.attack, maxBaseAttribute,tomes,gear,research,milestones,polymorph,
     physicalPower:Math.round((physicalPower+(passives.power??0))*attackFactor),magicPower:Math.round(magicPower*attackFactor),
     summonBonus,castMilestones,poiseShieldMax,karmaLimit:Math.round((100+3*spi+(tomes.karmaLimit??0)+(gear.karmaLimit??0))*(1+(research.ward??0))),
     next:heroXpForNext(state.level), current:state.xp-thresholds[state.level-1],
@@ -261,7 +266,7 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
     attackSpeed,
     agilityMoveBonus,baseMovementFactor,hasteStages:0,moveSpeed:movementFactor({baseMovementFactor}),
     cooldown:Math.round((role.cooldown??450)/(1+attackSpeed+(passives.haste??0))),
-    castHaste:Math.min(.50,dex*.004+castMilestones*.10+(tomes.castHaste??0)+(gear.castHaste??0)),
+    castHaste:baseCastHaste+(1-baseCastHaste)*(polymorph?.castHaste??0),
     accuracyBonus:dex*.006+(tomes.accuracy??0),
     meleeAccuracyBonus:milestones.meleeAccuracy,physicalMitigation:milestones.physicalMitigation+(gear.physicalMitigation??0),
     manaReduction:milestones.manaReduction,statusMilestoneResistance:milestones.statusResistance,

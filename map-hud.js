@@ -36,11 +36,13 @@ export function installHudGlyphs() {
 export function mountPlayerHud(paintPortrait) {
   const get=id=>document.getElementById(id);
   const portrait=get('hero-hud-portrait'), badge=get('hero-hud-level');
+  const polymorphBadge=get('hero-polymorph-status');
   const name=get('combat-role'), hp=get('combat-hp'), hpBar=get('combat-health');
   const mp=get('combat-mana'), mpBar=get('combat-mana-bar'), effects=get('hero-hud-effects');
   let key, roleId;
   return (role,profile,life=profile.maxHp,mana=profile.maxMp,condition='')=>{
-    const nextKey=[role.id,profile.level,life,profile.maxHp,mana,profile.maxMp,condition].join('|');
+    const shape=life>0?profile.polymorph?.route:undefined;
+    const nextKey=[role.id,profile.level,life,profile.maxHp,mana,profile.maxMp,condition,shape].join('|');
     if(key===nextKey)return;
     key=nextKey;
     if(roleId!==role.id){
@@ -58,6 +60,10 @@ export function mountPlayerHud(paintPortrait) {
     mpBar.nextElementSibling.textContent=mana+' / '+profile.maxMp;
     effects.hidden=!condition;
     effects.textContent=condition;
+    if(polymorphBadge){
+      polymorphBadge.hidden=!shape;
+      polymorphBadge.title=shape==='pvp'?'神話變身中 · 暗紅紫電魔神':'神話變身中 · 聖金日冕神格';
+    }
   };
 }
 

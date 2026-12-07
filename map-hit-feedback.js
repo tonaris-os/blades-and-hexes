@@ -20,17 +20,23 @@ export const impactLimits=Object.freeze({airborne:96,decals:120});
 const mythicPalette={
   pve:['#f5a74e','#ffe391','#fff4cf'],
   pvp:['#a43bff','#f25886','#efb5ff'],
-  ancient:['#54d8ba','#fbc778','#a0a2ff'],
 };
-export function paintMythicAura(ctx,x,y,scale,aura,time,reduced=false){
-  const colors=mythicPalette[aura.route]??mythicPalette.ancient;
-  const spin=reduced?0:time/900, radius=18+Math.min(6,aura.count)*1.8;
+export function paintMythicAura(ctx,x,y,scale,polymorph,time,reduced=false){
+  const colors=mythicPalette[polymorph.route];
+  const spin=reduced?0:time/1200, radius=27;
   ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);ctx.globalCompositeOperation='lighter';
   ctx.save();ctx.scale(1,groundScale);ctx.rotate(spin*.65);
-  ctx.lineWidth=1.1;ctx.globalAlpha=.32+aura.count*.045;
+  ctx.lineWidth=1.1;ctx.globalAlpha=.60;
   for(let i=0;i<3;i++){
     ctx.strokeStyle=colors[i];ctx.beginPath();
     ctx.arc(0,0,radius,i*TAU/3,i*TAU/3+1.82);ctx.stroke();
+  }
+  ctx.strokeStyle=colors[2];ctx.lineWidth=.65;ctx.beginPath();
+  ctx.arc(0,0,radius-7,0,TAU);ctx.stroke();
+  for(let i=0;i<6;i++){
+    const a=i*TAU/6,point=i%2?radius-8:radius-16;
+    const next=a+TAU/6,n=i%2?radius-16:radius-8;
+    ctx.beginPath();ctx.moveTo(Math.cos(a)*point,Math.sin(a)*point);ctx.lineTo(Math.cos(next)*n,Math.sin(next)*n);ctx.stroke();
   }
   ctx.strokeStyle=colors[1];ctx.beginPath();
   for(let i=0;i<8;i++){
@@ -41,15 +47,46 @@ export function paintMythicAura(ctx,x,y,scale,aura,time,reduced=false){
     ctx.lineTo(Math.cos(a+.10)*inner,Math.sin(a+.10)*inner);
   }
   ctx.stroke();ctx.restore();
-  if(!reduced)for(let i=0;i<Math.min(16,5+aura.count*2);i++){
+  if(!reduced)for(let i=0;i<13;i++){
     const age=(time/1700+i*.137)%1,angle=i*2.399+spin;
-    const px=Math.cos(angle)*(radius*.52+age*6),py=Math.sin(angle)*4-age*(29+aura.count*3);
-    ctx.globalAlpha=(1-age)*(.3+aura.count*.05);ctx.fillStyle=colors[i%3];
-    ctx.fillRect(px,py,1.3+(i%3)*.42,2.3+(i%4));
-    if(aura.route==='pvp'&&aura.count>=2&&i%5===0&&age<.4){
+    const px=Math.cos(angle)*(radius*.52+age*6),py=Math.sin(angle)*4-age*47;
+    ctx.globalAlpha=(1-age)*.62;ctx.fillStyle=colors[i%3];
+    ctx.beginPath();ctx.ellipse(px,py,1+(i%3)*.28,1.6+(i%4)*.6,0,0,TAU);ctx.fill();
+    if(polymorph.route==='pvp'&&i%5===0&&age<.4){
       ctx.strokeStyle=colors[2];ctx.beginPath();ctx.moveTo(px-4,py+6);ctx.lineTo(px+2,py+2);
       ctx.lineTo(px-1,py);ctx.lineTo(px+4,py-5);ctx.stroke();
     }
+  }
+  ctx.restore();
+}
+
+export function paintMythicWings(ctx,scale,route,facing,time,reduced=false){
+  const colors=mythicPalette[route];
+  const red=route==='pvp',angle=facing*TAU/64,sway=reduced?0:Math.sin(time/650)*3.5;
+  const near=Math.cos(angle)*.20;
+  const opacity=ctx.globalAlpha;
+  ctx.save();ctx.translate(Math.cos(angle)*3*scale,-45*scale);ctx.scale(scale,scale);
+  ctx.globalCompositeOperation='lighter';ctx.lineCap='round';
+  for(const direction of [-1,1]){
+    const span=(1+near*direction)*(red?44:41)+sway;
+    ctx.save();if(direction<0)ctx.scale(-1,1);
+    ctx.rotate((direction*Math.sin(angle))*.13);
+    const veil=ctx.createLinearGradient(0,12,span,-30);
+    veil.addColorStop(0,colors[2]+'05');veil.addColorStop(.49,colors[0]+'5c');veil.addColorStop(1,colors[1]+'06');
+    ctx.fillStyle=veil;ctx.beginPath();ctx.moveTo(0,10);
+    ctx.bezierCurveTo(8,-3,16,-29,span,-37);
+    ctx.bezierCurveTo(span*.81,-20,span*.95,-9,span-7,red?19:24);
+    ctx.bezierCurveTo(span*.44,19,10,13,0,10);
+    ctx.fill();
+    for(let i=0;i<7;i++){
+      const wing=span*(1-i*.075),crest=-34+i*6+sway*.34;
+      ctx.strokeStyle=colors[i%2];ctx.globalAlpha=opacity*(.42-i*.033);ctx.lineWidth=1.45-i*.12;
+      ctx.beginPath();ctx.moveTo(i*.9,9+i*.65);
+      ctx.bezierCurveTo(10+i*2,-4+i*.6,wing*.56,crest+4,wing,crest);
+      ctx.quadraticCurveTo(wing*.97,crest+11,wing*.82,crest+12.5);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
   ctx.restore();
 }

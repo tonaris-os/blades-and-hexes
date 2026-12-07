@@ -134,12 +134,16 @@ const armyDps=(side,other)=>{
 const siegeDps=side=>side.army.reduce((p,u)=>u.hp>0?p+(villageUnits[u.kind].buildingPower??0)*villageUnitStats(u).attack:p,0);
 const sideOf=(war,id)=>war.attacker===id?'attack':'defend';
 function walkSiegeHero(hero,side,gate){
+  hero.moving=false;
   if(hero.hp<=0||!hero.to||hero.staggerUntil>hero.clock)return;
   const x=side==='attack'&&gate>0?Math.min(62,hero.to.x):hero.to.x;
   const dx=x-hero.x,dy=hero.to.y-hero.y;
   const travel=Math.hypot(dx,dy);
-  if(travel<=2.7){hero.x=x;hero.y=hero.to.y;}
-  else{hero.x+=dx/travel*2.7;hero.y+=dy/travel*2.7;}
+  if(!travel)return;
+  const speed=2.7*(1+(hero.appearance?.polymorph?.moveSpeed??0));
+  hero.moving=true;hero.heading=[dx,dy];
+  if(travel<=speed){hero.x=x;hero.y=hero.to.y;}
+  else{hero.x+=dx/travel*speed;hero.y+=dy/travel*speed;}
 }
 function strikeSiegeHero(source,target,damage,second,control=false){
   if(source.hp<=0||target.hp<=0)return;
@@ -162,7 +166,7 @@ export function advanceVillageWar(war,now){
     walkSiegeHero(attack.hero,'attack',defend.gate);
     walkSiegeHero(defend.hero,'defend',defend.gate);
     const pressure=armyDps(attack,defend),response=armyDps(defend,attack);
-    const heroPower=side=>side.hero.hp>0?side.hero.power:0;
+    const heroPower=side=>side.hero.hp>0?side.hero.power*(1+(side.hero.appearance?.polymorph?.attackSpeed??0)):0;
     const stage=defend.gate>0?'gate':defend.tower>0?'tower':'center';
     const siege=siegeDps(attack);
     if(attack.target!=='army'||!defend.army.some(u=>u.hp>0)){
@@ -239,6 +243,10 @@ export function applyVillageNetwork(network,actors,self,action,now,zone){
     const war=active(network,self);
     if(!war)return fail('none');
     if(action.kind==='tick'&&stamp<=war.tick)return fail('none');
+    for(const side of ['attack','defend']){
+      const participant=actors.get(side==='attack'?war.attacker:war.defender);
+      if(participant)war.sides[side].hero.appearance=participant.appearance;
+    }
     advanceVillageWar(war,now);
     if(!war.result&&stamp>=war.at){
       const side=sideOf(war,self),unit=war.sides[side];

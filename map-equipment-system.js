@@ -364,6 +364,19 @@ export const mythicSetText={
   pvp:{2:'玩家傷害減免 25%，控制命中率額外降低 22 個百分點',4:'忽略玩家防禦 20%，追加 12% 真實傷害，受控時間 −25%',
     6:'生命低於 30% 時觸發 20% 最大生命護盾與 +25% 對玩家傷害，冷卻 60 秒'},
 };
+export const mythicPolymorphBonus=Object.freeze({scale:1.12,attackSpeed:.15,castHaste:.15,moveSpeed:.10});
+const mythicCoreSlots=['weapon','head','body','feet','neck'];
+export function mythicPolymorph(gear={},role){
+  const set=gearTemplate(gear.weapon?.id);
+  if(set?.setTier!==6||!set.route||role&&set.role!==role)return null;
+  const coreAt=(slot,templateSlot)=>{
+    const stack=gear[slot],template=gearTemplate(stack?.id);
+    return stack?.rarity==='mythic'&&stack.durability!==0&&template?.setId===set.setId&&template.slot===templateSlot;
+  };
+  if(!mythicCoreSlots.every(slot=>coreAt(slot,slot))||
+    !coreAt('ring1','ring1')&&!coreAt('ring2','ring1'))return null;
+  return {...mythicPolymorphBonus,setId:set.setId,route:set.route};
+}
 export function equipmentSetProgress(gear={}){
   const counts=new Map();
   for(const stack of Object.values(gear)){

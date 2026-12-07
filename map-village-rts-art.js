@@ -1,7 +1,7 @@
 import { footprint,siegeStructures,villageBuildingMax,villageReserve,villageTerrain,villageUnitStats } from './map-village-rts.js';
 import { resourceNodes,villageBuildings,villageCampaigns,villageCenter,villageFlag,villageSize,villageUnits } from './map-village-rts-data.js';
 import { getHeroRole } from './map-hero-roles.js';
-import { paintHero } from './map-hero-art.js';
+import { heroHeadingOf,heroMotionFrame,paintHero } from './map-hero-art.js';
 
 const variants=[
   ['#90745a','#a98e6b','#3d3b2f','#84644b','#ae8860'],
@@ -267,8 +267,12 @@ export class VillageScene{
     for(const avatar of state.avatars??[])plot(avatar,(x,y)=>{
       oval(c,x,y+2,17,6,avatar.enemy?'#cf6260aa':'#e3c77ebb');
       const casting=avatar.cast>=state.time-1;
-      paintHero(c,getHeroRole(avatar.role),x,y,{scale:.78,action:casting?'attack':'idle',time,reduced,appearance:avatar.appearance,
-        frame:casting?Math.floor(time/85)%4:0,marker:false,fallen:avatar.hp<=0});
+      const action=casting?'skill':avatar.moving?'walk':'idle',morph=avatar.appearance?.polymorph;
+      const facing=avatar.heading?heroHeadingOf(...avatar.heading):8;
+      const cycle=casting?420*(1-(morph?.castHaste??0)):620/(1+(morph?.moveSpeed??0));
+      const frame=action==='idle'||reduced?0:heroMotionFrame(action,casting?time%420:time,cycle);
+      paintHero(c,getHeroRole(avatar.role),x,y,{scale:.78,action,facing,time,reduced,appearance:avatar.appearance,
+        frame,marker:false,fallen:avatar.hp<=0});
       life(c,x,y-66,avatar.hp,avatar.max??avatar.hp,43);
     });
     rows.sort((a,b)=>a.y-b.y);

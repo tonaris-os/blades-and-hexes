@@ -541,13 +541,20 @@ try{
   },region);
   for(const [slot,word] of [[1,'獵神史詩'],[2,'萬神霸主']]){
     await mythicPhone.goto(origin+'/play/mythic?slot='+slot+'#play-'+slot);
+    const badge=mythicPhone.locator('#hero-polymorph-status');
+    await badge.waitFor({state:'visible'});
     await mythicPhone.locator('#hud-drawer-toggle').tap();
     await mythicPhone.locator('#gear-open').tap();
     const detail=mythicPhone.locator('#gear-paper-detail');
     await detail.getByText(new RegExp(word+' · 6 件')).waitFor();
     assert.match(await detail.textContent(),/已啟用 6 件/);
+    assert.match(await detail.textContent(),/神話變身中/);
     await mythicPhone.waitForFunction(()=>document.querySelector('#gear-paper-canvas').getContext('2d')
       .getImageData(12,12,200,220).data.some((value,i)=>i%4===3&&value>150));
+    await mythicPhone.locator('[data-gear-slot="neck"]').tap();
+    await mythicPhone.locator('#gear-unequip').tap();
+    assert.equal(await badge.evaluate(element=>element.hidden),true);
+    assert.doesNotMatch(await detail.textContent(),/神話變身中/);
   }
   assert.deepEqual(mythicErrors,[]);
   await mythicPhone.close();
@@ -565,33 +572,46 @@ try{
     const drawImage=ctx.drawImage.bind(ctx);
     let trace;
     ctx.drawImage=(image,...args)=>{
-      if(image===heroAtlas()){
-        const {a,b,c,d}=ctx.getTransform();trace=[a,b,c,d,args[6]/args[7]];
+      if(image===heroAtlas()||(args[2]===144&&args[3]===112)){
+        const {a,b,c,d}=ctx.getTransform();trace=[a,b,c,d,args[6],args[7]];
       }
       drawImage(image,...args);
     };
-    function style(role,tier,route){
+    function style(role,tier,route,partial=false){
       const set=equipmentSets.find(row=>row.tier===tier&&
         (row.role===role||!row.role&&row.armorClass===armorClasses[role])&&(!route||route===row.route));
-      return equipmentAppearance(Object.fromEntries(['head','body','feet','weapon','neck','ring1'].map(slot=>{
+      const slots=['head','body','feet','weapon','neck','ring1'].filter(slot=>!partial||slot!=='neck');
+      return equipmentAppearance(Object.fromEntries(slots.map(slot=>{
         const id=set.parts.find(id=>gearTemplate(id).slot===slot&&(!gearTemplate(id).role||gearTemplate(id).role===role));
         return [slot,{id,rarity:set.rarity,tier,level:60}];
       })),role);
     }
     function frame(role,facing,action,cel,appearance){
       ctx.clearRect(0,0,144,120);
-      paintHero(ctx,role,72,103,{facing,action,frame:cel,appearance,time:1150,marker:false,shadow:false});
-      const [a,b,c,d,ratio]=trace;
-      if(Math.abs(a)!==1||b!==0||c!==0||d!==1||Math.abs(ratio-144/112)>1e-9)throw Error('Stretched base sprite');
+      // Compare native sprite pixels to avoid browser-specific downsampling of Image and Canvas sources.
+      paintHero(ctx,role,72,103,{facing,action,frame:cel,appearance,scale:1/.93,time:1150,marker:false,shadow:false,reduced:true});
+      const [a,b,c,d,width,height]=trace;
+      const size=appearance?.polymorph?.scale??1;
+      if(Math.abs(a)!==1||b!==0||c!==0||d!==1||Math.abs(width-144*size)>1e-9||Math.abs(height-112*size)>1e-9)
+        throw Error('Stretched base sprite');
       return ctx.getImageData(0,0,144,120).data;
     }
     let count=0;
     for(const role of heroRoles){
-      const steel=style(role.id,3);
+      const outfits=[1,2,3,4,5].map(tier=>style(role.id,tier));
+      outfits.push(style(role.id,6,'pve',true));
+      const forms=['pve','pvp'].map(route=>style(role.id,6,route));
       for(let direction=0;direction<64;direction+=8){
-        for(const [action,cel] of [['idle',0],['walk',2],['attack',2]]){
-          const original=frame(role,direction,action,cel),dressed=frame(role,direction,action,cel,steel);
-          if(!dressed.some((value,index)=>value!==original[index]))throw Error('Missing armor for '+role.id+' '+direction);
+        for(const [action,cel] of [['idle',0],['walk',2],['attack',2],['skill',3]]){
+          const original=frame(role,direction,action,cel);
+          for(const outfit of outfits){
+            const dressed=frame(role,direction,action,cel,outfit);
+            if(dressed.some((value,index)=>index%4===3&&value!==original[index]))
+              throw Error('Changed silhouette for '+role.id+' '+direction+' '+action);
+            if(!dressed.some((value,index)=>value!==original[index]))
+              throw Error('Missing tint for '+role.id+' '+direction+' '+action);
+          }
+          for(const form of forms)frame(role,direction,action,cel,form);
           count++;
         }
       }
@@ -601,21 +621,22 @@ try{
     const context=board.getContext('2d');
     context.fillStyle='#151a24';context.fillRect(0,0,board.width,board.height);
     context.fillStyle='#f3e1b8';context.font='bold 24px "Microsoft JhengHei", sans-serif';
-    context.fillText('萬神紀元：刃與咒｜十一職裝備紙娃娃',20,33);
+    context.fillText('萬神紀元：刃與咒｜原畫格與神話變身',20,33);
     context.font='15px "Microsoft JhengHei", sans-serif';
-    const columns=[['T2 青銅',2,null,8],['T3 精鋼正面',3,null,8],['T3 精鋼背面',3,null,48],
-      ['T5 龍骨',5,null,8],['T6 獵神',6,'pve',8],['T6 霸主',6,'pvp',8]];
+    const columns=[['原畫格',0,null,8],['T3 精鋼',3,null,8],['T5 龍骨',5,null,8],
+      ['T6 散件',6,'pve',8,true],['T6 獵神變身',6,'pve',8],['T6 霸主變身',6,'pvp',8]];
     for(const [index,[label]] of columns.entries())context.fillText(label,120+index*119,62);
     for(const [index,role] of heroRoles.entries()){
       const y=75+index*133;
       context.fillStyle=index%2?'#1c2430':'#202a36';context.fillRect(12,y,824,126);
       context.fillStyle='#f3e1b8';context.font='bold 15px "Microsoft JhengHei", sans-serif';context.fillText(role.name,20,y+62);
-      for(const [column,[,tier,route,facing]] of columns.entries())
-        paintHero(context,role,149+column*119,y+111,{facing,appearance:style(role.id,tier,route),scale:1.20,marker:false,time:1500});
+      for(const [column,[,tier,route,facing,partial]] of columns.entries())
+        paintHero(context,role,149+column*119,y+111,{facing,appearance:tier?style(role.id,tier,route,partial):null,
+          scale:1.20,marker:false,time:1500});
     }
     return {count,sheet:board.toDataURL('image/png').split(',')[1]};
   },{assets:region,proof:Boolean(process.env.XUANCHAO_ARMOR_QA)});
-  assert.equal(armorFrames.count,264);
+  assert.equal(armorFrames.count,352);
   assert.deepEqual(armorErrors,[]);
   if(armorFrames.sheet)await writeFile(process.env.XUANCHAO_ARMOR_QA,Buffer.from(armorFrames.sheet,'base64'));
   await armorPage.close();

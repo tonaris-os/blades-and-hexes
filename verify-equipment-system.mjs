@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import {
   EquipmentRegistry,EquipmentGenerator,EquipmentSlots,EquipmentRarity,armorClasses,
   tierFor,itemEquipmentStats,equipStatus,handLocked,normalizeEquipmentStack,legacyEquipment,
-  equipmentSets,equipmentBonus,equipmentSetProgress,mitigateMythicPvp,pvpRetaliation,vocationArmorStyles,equipmentPartName,
+  equipmentSets,equipmentBonus,equipmentSetProgress,mitigateMythicPvp,pvpRetaliation,vocationArmorStyles,equipmentPartName,mythicPolymorph,
 } from './map-equipment-system.js';
 import { gearLabel } from './map-equipment-rules.js';
 import { createLootStore } from './map-loot.js';
@@ -14,6 +14,7 @@ import { skillsFor } from './map-hero-skills.js';
 import { equipmentAppearance } from './map-equipment-appearance.js';
 import { createHeroSkills } from './map-hero-skill-combat.js';
 import { equipGear } from './map-economy.js';
+import { actionTiming } from './map-combat-mechanics.js';
 
 const make=(id,level=1,rarity='common',role='knight',r=.17)=>
   EquipmentGenerator.generate(id,level,rarity,{role,random:()=>r});
@@ -63,7 +64,29 @@ for(const role of heroRoles){
     const bonus=equipmentBonus(worn);
     const two=equipmentBonus({head:worn.head,body:worn.body});
     const four=equipmentBonus({head:worn.head,body:worn.body,feet:worn.feet,neck:worn.neck});
-    assert.equal(equipmentAppearance(worn).aura.route,set.route);
+    assert.equal(equipmentAppearance(worn,role.id).polymorph.route,set.route);
+    assert.equal(mythicPolymorph(worn,'jiangshi'),null);
+    for(const slot of Object.keys(worn)){
+      const partial={...worn,[slot]:undefined};
+      assert.equal(mythicPolymorph(partial,role.id),null);
+      assert.equal(equipmentAppearance(partial,role.id).shimmer,true);
+      assert.equal(mythicPolymorph({...worn,[slot]:{...worn[slot],durability:0}},role.id),null);
+    }
+    const other=sets.find(piece=>piece.route&&piece.route!==set.route);
+    const otherNeck=other.parts.find(id=>EquipmentRegistry[id].slot==='neck');
+    assert.equal(mythicPolymorph({...five,neck:make(otherNeck,60,'mythic',role.id)},role.id),null);
+    assert.equal(mythicPolymorph({...five,ring2:worn.ring1},role.id),null);
+    assert.equal(mythicPolymorph({...worn,ring2:worn.ring1,ring1:null},role.id).setId,set.id);
+    const profile=gear=>heroProfile(role,{xp:heroXpAt(60)},{},()=>0,undefined,gear);
+    const transformed=profile(worn);
+    // Keep the same item stats and resonance while moving a core piece to an invalid slot.
+    const untransformed=profile({...five,offhand:neck});
+    assert.equal(untransformed.polymorph,null);
+    const speed=(value)=>1+value.attackSpeed+(value.passives.haste??0);
+    assert.ok(Math.abs(speed(transformed)/speed(untransformed)-1.15)<1e-9);
+    assert.ok(Math.abs(transformed.baseMovementFactor/untransformed.baseMovementFactor-1.10)<1e-9);
+    const windup=value=>actionTiming({windup:1000},'cast',value).windup;
+    assert.ok(Math.abs(windup(transformed)-windup(untransformed)*.85)<1);
     if(set.route==='pve'){
       assert.equal(two.bossDamage,.20);
       assert.equal(four.bossPoise,.35);
@@ -116,7 +139,7 @@ const low=make(sword,1);
 assert.equal(itemEquipmentStats(make(sword,1,'rare')).attack/itemEquipmentStats(low).attack,1.45);
 assert.ok(itemEquipmentStats(high).attack>itemEquipmentStats(low).attack*24);
 assert.ok(itemEquipmentStats({...low,enchant:20}).attack>itemEquipmentStats(low).attack*2);
-assert.notEqual(equipmentAppearance({weapon:high}).main.metal,equipmentAppearance({weapon:low}).main.metal);
+assert.ok(equipmentAppearance({weapon:high}).main.tier>equipmentAppearance({weapon:low}).main.tier);
 assert.ok(equipmentAppearance({weapon:{...low,enchant:7}}).main.glow);
 assert.ok(equipmentAppearance({weapon:make(sword,1,'epic')}).main.glow.tier>0);
 

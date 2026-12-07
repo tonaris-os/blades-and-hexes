@@ -161,11 +161,14 @@ export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,
       details.replaceChildren(strip);
     }else details.replaceChildren(node('p',selected==='offhand'&&locked?'雙手武器使用中，此欄位已鎖定。':
       equipmentSlots[selected]+'尚未穿戴裝備。'));
+    const polymorph=appearance.polymorph;
+    if(polymorph)details.append(node('p','✦ 神話變身中 · 攻速 +15% · 施法前搖 −15% · 移速 +10%','gear-mythic'));
     for(const set of equipmentSetProgress(gear).filter(row=>row.route)){
       const group=node('section',undefined,'gear-mythic');
       group.append(node('strong',set.name+' · '+set.count+' 件'));
       for(const [threshold,description] of Object.entries(mythicSetText[set.route]))
         group.append(node('p',(set.count>=Number(threshold)?'已啟用 ':'未啟用 ')+threshold+' 件 · '+description));
+      if(polymorph?.setId!==set.id)group.append(node('p','變身需同套主手、頭盔、胸甲、戰靴、項鍊與任一戒指。'));
       details.append(group);
     }
     renderStats(profileAt());
