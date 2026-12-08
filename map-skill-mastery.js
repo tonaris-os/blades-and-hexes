@@ -75,8 +75,10 @@ export const practiceReward=mob=>monsterTier(mob)===MonsterTier.NORMAL?1:2;
 export function scaleCast(skill,rank){
   if(!skill||rank<=1)return skill;
   const rate=1+(rank-1)*.06;
+  const scaleDot=dot=>({...dot,factor:(dot.factor??.1)*rate});
+  const dot=Array.isArray(skill.dot)?skill.dot.map(scaleDot):skill.dot?scaleDot(skill.dot):undefined;
   return {...skill,power:skill.power*rate,heal:skill.heal?skill.heal*rate:undefined,renew:skill.renew?skill.renew*rate:undefined,
-    mana:skill.mana?skill.mana*rate:undefined,dot:skill.dot?{...skill.dot,factor:skill.dot.factor*rate}:undefined,
+    mana:skill.mana?skill.mana*rate:undefined,dot,
     cooldown:Math.round(skill.cooldown*(1-(rank-1)*.02)),rank};
 }
 

@@ -225,6 +225,11 @@ export function paintSupportMarks(c,x,y,height,active,now,iconsOnly=false) {
     polygon(c,[[px-6,py-4],[px-3,py-7],[px+3,py-7],[px+6,py-4],[px+6,py+4],[px+3,py+7],[px-3,py+7],[px-6,py+4]],true);
     c.fill();c.stroke();
     glyph(c,shape,px,py,3.85,color);
+    if(entry.stacks>1){
+      c.fillStyle='#fff5d5';c.font='bold 8px system-ui';c.textAlign='right';
+      c.strokeStyle='#211726';c.lineWidth=2;c.strokeText(String(entry.stacks),px+8,py+6);
+      c.fillText(String(entry.stacks),px+8,py+6);
+    }
     if(entry.duration){
       const remaining=unit((entry.until-now)/entry.duration);
       c.strokeStyle=color;c.lineWidth=1;

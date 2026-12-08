@@ -5,14 +5,17 @@ import { heroProfile, heroXpAt, statLayoutVersion } from './map-hero-progression
 import { heroRoles } from './map-hero-roles.js';
 import { heroDirections, heroHeadingOf } from './map-hero-art.js';
 import { monsterAttributes } from './map-monster-stats.js';
+import { createAfflictions,counterFor } from './map-hero-afflictions.js';
+import { heroHitChance } from './map-basic-strike.js';
+import { skillConditions } from './map-skill-conditions.js';
 
 const hero={x:2,y:2};
-function harness(role,{safe=()=>false,clear=()=>true,count=3,initialMp,strainByRole,profile,alliesAt,random=()=>.5}={}) {
+function harness(role,{safe=()=>false,clear=()=>true,count=3,initialMp,strainByRole,profile,alliesAt,loadoutAt,random=()=>.5}={}) {
   const player={hp:111,maxHp:210,level:20,profile};
   const monsters=Array.from({length:count},(_,i)=>({x:4.15+i*.16,y:2+(i%3-1)*.21,hp:10000,attrs:{armor:12},family:'wisp',rank:'normal'}));
   const hits=[];
   const engine=createHeroSkills({player,roleAt:()=>role,selectedAt:()=>monsters[0],unitsAt:()=>monsters,
-    positionAt:mob=>mob,safe,clear,initialMp,strainByRole,alliesAt,random,notify(){},hurt(mob,amount,time,color){ mob.hp-=amount;hits.push([mob,amount,time,color]); }});
+    positionAt:mob=>mob,safe,clear,initialMp,strainByRole,alliesAt,loadoutAt,random,notify(){},hurt(mob,amount,time,color){ mob.hp-=amount;hits.push([mob,amount,time,color]); }});
   const run=(start,end,step=24)=>{
     for(let n=start;n<=end;n+=step) engine.update(n,hero);
   };
@@ -43,6 +46,99 @@ for(const role of heroRoles) {
     if(skill.summon) assert.equal(h.engine.summons.length,skill.summon);
     if(skill.consume) assert.equal(h.engine.summons.length,1);
   }
+}
+{
+  const afflictions=createAfflictions(()=>({}));
+  const forced={forced:true};
+  afflictions.apply({type:'armor',duration:1800,value:.14,stackMode:'stack',maxStacks:2},0,0,forced);
+  afflictions.apply({type:'armor',duration:1800,value:.14,stackMode:'stack',maxStacks:2},200,0,forced);
+  afflictions.apply({type:'armor',duration:1800,value:.12,stackMode:'stack',maxStacks:2},350,0,forced);
+  assert.equal(afflictions.value('fracture',900),.26);
+  assert.equal(afflictions.active(900).find(([type])=>type==='fracture')[1].stacks,2);
+  assert.equal(afflictions.value('armor',2150),0);
+  afflictions.apply({type:'accuracy',duration:1000,value:.18},2400,0,forced);
+  afflictions.apply({type:'accuracy',duration:1000,value:.12,stackMode:'refresh'},3100,0,forced);
+  assert.equal(afflictions.value('accuracy',3900),.12);
+  assert.equal(afflictions.value('accuracy',4100),0);
+  afflictions.apply({type:'poison',factor:.10,duration:2600,stackMode:'independent'},5000,100,forced);
+  afflictions.apply({type:'poison',factor:.20,duration:2600,stackMode:'independent'},5600,100,forced);
+  const ticks=[];
+  afflictions.advance(6300,(_,damage)=>ticks.push(damage));
+  assert.deepEqual(ticks,[10]);
+  afflictions.advance(7050,(_,damage)=>ticks.push(damage));
+  assert.deepEqual(ticks,[10,10,20]);
+  assert.equal(afflictions.active(7700).find(([type])=>type==='poison')[1].damage,20);
+  afflictions.apply({type:'root',duration:1200},7800,0,forced);
+  afflictions.apply({type:'silence',duration:1200},7800,0,forced);
+  afflictions.apply({type:'stun',duration:1200},7800,0,forced);
+  afflictions.apply({type:'healBlock',duration:1200,value:1},7800,0,forced);
+  assert.equal(afflictions.value('antiheal',7900),1);
+  for(const action of ['move','skill','melee'])assert.equal(afflictions.can(action,7900),false);
+  const priest=heroRoles.find(role=>role.id==='priest');
+  assert.equal(afflictions.respond(counterFor(skillsFor(priest)[8]),7900).length,5);
+  for(const action of ['move','skill','melee'])assert.equal(afflictions.can(action,7900),true);
+  assert.equal(afflictions.apply({type:'stun',duration:800},8000,0),'immune');
+  const source={level:10,accuracyBonus:.1},mob={level:10,attrs:{evasion:.27}};
+  assert.ok(heroHitChance(source,mob,true,false,{accuracy:.15})<heroHitChance(source,mob,true));
+  assert.ok(heroHitChance(source,mob,true,false,{evasion:.15})>heroHitChance(source,mob,true));
+  assert.equal(heroHitChance(source,mob,false,false,{accuracy:.15}),.85);
+}
+{
+  const mage=heroRoles.find(role=>role.id==='mage');
+  const frost=harness(mage);
+  assert.ok(frost.engine.cast(0,hero,100).spec);
+  frost.run(100,1150);
+  const [,mark]=frost.engine.supportMarks(frost.monsters[0],1130).find(([type])=>type==='attackSpeed');
+  assert.equal(mark.stacks,2);
+  assert.equal(mark.value,.20);
+  assert.equal(frost.engine.status(frost.monsters[0],'attackSpeed',5800),0);
+  const ninja=heroRoles.find(role=>role.id==='ninja');
+  const knives=harness(ninja);
+  assert.ok(knives.engine.cast(5,hero,100).spec);
+  knives.run(100,1600);
+  const poison=knives.engine.supportMarks(knives.monsters[0],1500).find(([type])=>type==='poison')[1];
+  assert.equal(poison.stacks,3);
+  assert.equal(new Set(poison.layers.map(entry=>entry.until)).size,3);
+  assert.deepEqual(skillConditions({dot:[{type:'burn',duration:1000,factor:.1},{type:'bleed',duration:1200,factor:.2}]}).map(item=>item.type),['burn','bleed']);
+  const warrior=heroRoles.find(role=>role.id==='greatsword');
+  const leap=harness(warrior);
+  assert.ok(leap.engine.cast(3,hero,100).spec);
+  leap.run(100,1300);
+  assert.equal(leap.engine.afflictions.value('armor',1250),.14);
+  assert.equal(leap.engine.selfCondition(1250)?.type,'fracture');
+  assert.ok(leap.engine.respond({cleanse:'all'},1250,hero).includes('fracture'));
+  assert.equal(leap.engine.afflictions.value('armor',1251),0);
+  const berserker=heroRoles.find(role=>role.id==='berserker');
+  const hammer=harness(berserker);
+  assert.ok(hammer.engine.cast(3,hero,100).spec);
+  hammer.run(100,1550);
+  assert.equal(hammer.player.hp,103);
+  assert.equal(hammer.engine.afflictions.value('moveSpeed',1500),.18);
+  const spell=harness(mage,{strainByRole:new Map([['mage',{value:85}]])});
+  assert.match(spell.engine.cast(1,hero,100,{fighting:true}).error,/反噬/);
+  assert.ok(spell.engine.cast(1,hero,100).spec);
+  spell.run(100,1400);
+  assert.ok(spell.player.hp<111);
+  assert.equal(spell.hits.length,0);
+  assert.equal(spell.engine.selfCondition(1350)?.type,'backlash');
+  assert.equal(spell.engine.afflictions.can('skill',1350),false);
+}
+{
+  const mage=heroRoles.find(role=>role.id==='mage'),base=skillsFor(mage)[4];
+  const damage=type=>{
+    const profile=heroProfile(mage,{xp:heroXpAt(20),statVersion:statLayoutVersion});
+    const casting=[{...base,id:'debuff-test',style:'prayer',kind:'target',power:0,mp:0,windup:100,
+      conditions:type?[{type,value:.55,duration:4000}]:[]},base];
+    const trial=harness(mage,{profile,count:1,loadoutAt:()=>casting,random:()=>.2});
+    trial.monsters[0].attrs={armor:240,magicArmor:240};
+    assert.ok(trial.engine.cast(0,hero,100).spec);
+    trial.run(100,650);
+    assert.ok(trial.engine.cast(1,hero,700).spec);
+    trial.run(700,1650);
+    return trial.hits[0][1];
+  };
+  assert.equal(damage('armor'),damage(null));
+  assert.ok(damage('magicArmor')>damage(null));
 }
 const tao=harness(heroRoles.find(role=>role.id==='taoist'));
 assert.match(tao.engine.cast(2,hero,0).error,/需要/);

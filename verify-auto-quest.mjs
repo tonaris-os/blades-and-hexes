@@ -31,7 +31,7 @@ try {
     console.error(await page.evaluate(()=>({journal:document.getElementById('quest-journal').open,nodes:Object.fromEntries(['hint','auto-navigation','quest-tracker','region-name','smart-guide'].map(id=>[id,{text:document.getElementById(id)?.innerText,hidden:document.getElementById(id)?.hidden}]))})));
     throw error;
   });
-  assert.match(await page.locator('#auto-navigation').innerText(),/任務/);
+  assert.match(await page.locator('#auto-navigation [role=status]').getAttribute('title'),/任務/);
   await page.keyboard.press('Escape');
   await page.locator('#auto-navigation').waitFor({state:'hidden'});
   if(process.env.XUANCHAO_QUEST_ARRIVAL==='1'){
@@ -41,7 +41,67 @@ try {
     await page.waitForFunction(()=>document.querySelector('#combat-auto').getAttribute('aria-pressed')==='true'||
       document.querySelector('#quest-auto-toast').textContent.includes('目標達成'),undefined,{timeout:45000});
   }
+  const start=await page.evaluate(async()=>{
+    const [{SaveManager},{mainTown,getRegion},{createLayout},{createMonsterPopulation},{heroXpAt,xpCurveVersion},{questRows,cleanQuestState}]=
+      await Promise.all(['map-save.js','map-world.js','map-layout.js','map-monsters.js','map-hero-progression.js','map-quest-system.js'].map(file=>import('./'+file)));
+    const saves=new SaveManager(localStorage),target=getRegion('pantheon-003');
+    const species=createMonsterPopulation(target,createLayout(target)).entry.find(mob=>mob.id==='exp-elite-3-tengu');
+    const ship=createLayout(mainTown).facilities.find(facility=>facility.kind==='ship');
+    const asQuest=(slot,questState,point,level)=>{
+      saves.create(slot,'samurai','任務傳送驗收 '+slot);
+      const session=saves.open(slot);
+      session.bind(()=>({currentZoneId:mainTown.id,gridX:point.x,gridY:point.y}));
+      session.storage.setItem('xuanchao-role-progress-v1-samurai',JSON.stringify({xp:heroXpAt(level),xpCurveVersion}));
+      session.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:500,bag:[{id:'return_scroll',quantity:2,rarity:'common',level:1}],questState}));
+      session.dismissTutorial();
+    };
+    const moment=Date.parse('2026-12-08T12:00:00.000Z');
+    const escortAt=Array.from({length:30},(_,i)=>moment+i*86400000).find(time=>
+      questRows(cleanQuestState(null,time,18),'daily',{level:18}).find(row=>row.id==='commission').steps[0].event==='escort');
+    const escort=cleanQuestState(null,escortAt,18);
+    escort.daily.rows.commission={count:0,claimed:false};escort.tracked='daily/commission';
+    asQuest(2,{seen:['echo-3'],sides:{'echo-3':{count:0,claimed:false}},tracked:'side/echo-3'},mainTown.spawn,5);
+    asQuest(3,{main:{first:2,next:2},tracked:'main/crossing'},ship.approach,18);
+    // The daily reset will select the fixed escort day when this slot is first written.
+    const escortSaves=new SaveManager(localStorage,{now:()=>escortAt});
+    escortSaves.create(4,'samurai','護送驗收');
+    const escortSession=escortSaves.open(4);
+    escortSession.bind(()=>({currentZoneId:mainTown.id,gridX:ship.approach.x,gridY:ship.approach.y}));
+    escortSession.storage.setItem('xuanchao-role-progress-v1-samurai',JSON.stringify({xp:heroXpAt(18),xpCurveVersion}));
+    escortSession.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:500,bag:[],questState:escort}));
+    escortSession.dismissTutorial();
+    return {source:mainTown.name,destination:target.name,monster:species?.name,escortAt};
+  });
+  assert.equal(start.monster,'天狗劍豪');
+  await page.goto('http://game.test/index.html?case=tengu#play-2');
+  await page.locator('#quest-tracker-action').filter({hasText:'天狗劍豪'}).waitFor();
+  await page.evaluate(()=>{
+    const zone=document.getElementById('region-name');
+    window.questVisited=[zone.textContent];
+    new MutationObserver(()=>window.questVisited.push(zone.textContent)).observe(zone,{childList:true});
+  });
+  await page.locator('#quest-tracker-action').click();
+  await page.waitForFunction(name=>document.getElementById('region-name').textContent===name,start.destination,{timeout:4000});
+  await page.waitForFunction(monster=>document.getElementById('combat-auto').getAttribute('aria-pressed')==='true'&&
+    document.getElementById('combat-target-name').textContent.includes(monster),start.monster,{timeout:55000}).catch(async error=>{
+      const state=await page.evaluate(()=>({maps:window.questVisited,dialog:document.querySelector('dialog[open]')?.id,
+        info:Object.fromEntries(['region-name','coordinates','hint','combat-log','combat-target-name','quest-tracker-action','auto-navigation'].map(id=>[id,document.getElementById(id)?.textContent])),
+        save:JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:2'))?.currentHP}));
+      throw Error('Tengu navigation did not reach AUTO: '+JSON.stringify(state),{cause:error});
+    });
+  assert.deepEqual(await page.evaluate(()=>[...new Set(window.questVisited)]),[start.source,start.destination]);
+  const direct=await page.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:2')));
+  assert.equal(direct.currentZoneId,'pantheon-003');
+  assert.equal(direct.gold,500);
+  assert.equal(direct.inventoryItems.find(item=>item.id==='return_scroll').quantity,2);
+  for(const [slot,time,name,kind] of [[3,Date.parse('2026-12-08T12:00:00.000Z'),'遠洋三桅帆船','arrive'],[4,start.escortAt,'護送馬車或帆船','escort']]){
+    await page.clock.setFixedTime(new Date(time));
+    await page.goto('http://game.test/index.html?case='+kind+'#play-'+slot);
+    await page.locator('#quest-tracker-action').filter({hasText:name}).waitFor();
+    await page.locator('#quest-tracker-action').click();
+    await page.waitForFunction(()=>document.getElementById('region-name').textContent==='遠洋三桅帆船',undefined,{timeout:20000});
+    assert.ok(await page.locator('#carriage-hud-title').isVisible());
+  }
   assert.deepEqual(errors,[]);
-  console.log('Verified quest categories, route launch, cancellation and approach radius.'+
-    (process.env.XUANCHAO_QUEST_ARRIVAL==='1'?' Verified overland travel and arrival auto-combat.':''));
+  console.log('Verified quest categories, cancellation, free direct transfer to pantheon-003, the Tengu approach and AUTO target, and physical boarding for arrival and escort quests.');
 } finally {await browser?.close();}

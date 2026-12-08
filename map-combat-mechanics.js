@@ -101,6 +101,67 @@ export function preferStatus(prior,next){
     (next.weight??0)>=(prior.weight??0);
 }
 
+const conditionStackMode=entry=>entry.stackMode==='independent'||entry.stackMode==='stack'?entry.stackMode:'refresh';
+
+export function canApplyCondition(entries,type,next,time){
+  if(next.stackMode==='refresh'||conditionStackMode(next)!=='refresh')return true;
+  const prior=entries.get(type)?.find(entry=>entry.until>time&&conditionStackMode(entry)==='refresh');
+  return preferStatus(prior,next);
+}
+
+export function storeCondition(entries,type,next,time){
+  const active=(entries.get(type)??[]).filter(entry=>entry.until>time);
+  const mode=conditionStackMode(next);
+  const same=active.filter(entry=>conditionStackMode(entry)===mode);
+  const other=active.filter(entry=>conditionStackMode(entry)!==mode);
+  const prior=same.at(-1);
+  const max=Math.max(1,Math.min(12,Math.floor(next.maxStacks)|| (mode==='independent'?12:3)));
+  if(mode==='independent'||mode==='stack'){
+    const kept=max>1?same.slice(1-max):[];
+    const until=mode==='stack'?Math.max(next.until,...kept.map(entry=>entry.until)):next.until;
+    const retained=mode==='stack'?kept.map(entry=>({...entry,until})):kept;
+    entries.set(type,[...other,...retained,{...next,until,next:time+1000}]);
+    return until;
+  }
+  const tied=prior&&prior.value===next.value&&prior.damage===next.damage&&(prior.weight??0)===(next.weight??0);
+  const until=tied&&next.stackMode!=='refresh'?Math.max(prior.until,next.until):next.until;
+  entries.set(type,[...other,{...next,until,next:prior?.next??time+1000}]);
+  return until;
+}
+
+export function activeCondition(entries,type,time){
+  const layers=entries?.get(type)?.filter(entry=>entry.until>time);
+  if(!layers?.length)return null;
+  if(layers.length===1)return layers[0];
+  const latest=layers.reduce((best,entry)=>entry.until>best.until?entry:best);
+  return {...latest,stacks:layers.length,layers,value:Math.min(1,layers.reduce((sum,entry)=>sum+entry.value,0)),
+    damage:layers.reduce((sum,entry)=>sum+(entry.damage??0),0)};
+}
+
+export function activeConditions(entries,time){
+  return entries?[...entries.keys()].flatMap(type=>{
+    const entry=activeCondition(entries,type,time);
+    return entry?[[type,entry]]:[];
+  }):[];
+}
+
+export function advanceConditions(entries,time,tick){
+  for(const [type,layers] of entries){
+    for(const entry of layers){
+      while(entry.damage&&entry.next<=time&&entry.next<=entry.until){
+        entry.next+=1000;
+        if(tick(type,entry)===false)return;
+      }
+    }
+    const remaining=(entries.get(type)??[]).filter(entry=>entry.until>time);
+    if(remaining.length)entries.set(type,remaining);
+    else entries.delete(type);
+  }
+}
+
+export function defensePenalty(valueAt,magic){return valueAt(magic?'magicArmor':'fracture');}
+export function conditionSpeed(penalty){return 1-Math.min(.85,Math.max(0,penalty));}
+
 export function spiritualAffinity(role,profile){
   if(!['taoist','hexer','alchemist'].includes(role.id))return 0;
   const {spi=8}=profile?.attributes??{};

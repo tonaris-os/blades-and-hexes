@@ -1,6 +1,10 @@
 export const conditions = {
   weaken:{name:'虛弱', detail:'攻擊力降低', color:'#cbb0fa', glyph:'down'},
-  fracture:{name:'破甲', detail:'護甲降低', color:'#ffbc82', glyph:'broken'},
+  fracture:{name:'破甲', detail:'物理防禦降低', color:'#ffbc82', glyph:'broken'},
+  magicArmor:{name:'破咒', detail:'魔法防禦降低', color:'#daaeff', glyph:'broken'},
+  attackSpeed:{name:'攻速削弱', detail:'攻擊速度降低', color:'#e5bb99', glyph:'hourglass'},
+  accuracy:{name:'命中削弱', detail:'命中率降低', color:'#c9aacb', glyph:'blind'},
+  evasion:{name:'閃避削弱', detail:'閃避率降低', color:'#dec59c', glyph:'anchor'},
   brokenGuard:{name:'破招易傷', detail:'承傷提高', color:'#ffcf75', glyph:'broken'},
   exposed:{name:'易傷', detail:'承傷提高', color:'#fab3ff', glyph:'broken'},
   slow:{name:'減速', detail:'移速降低', color:'#a8e6ff', glyph:'hourglass'},
@@ -20,6 +24,9 @@ export const conditions = {
   backlash:{name:'過載', detail:'承傷提高', color:'#f4a397', glyph:'bolt'},
 };
 
+const aliases={armor:'fracture',moveSpeed:'slow',stun:'stagger',healBlock:'antiheal'};
+export const conditionType=type=>Object.hasOwn(aliases,type)?aliases[type]:type;
+const asEffects=value=>Array.isArray(value)?value:value?[value]:[];
 const effect=(type,duration,value=1)=>({type,duration,value});
 const dot=(type,duration,factor)=>({type,duration,value:1,factor});
 
@@ -70,21 +77,21 @@ const colorsByDot={poison:'#b7eb7b',bleed:'#ff869b',burn:'#ff9a65'};
 
 export function skillConditions(skill) {
   const entries=new Map();
-  if(skill.debuff){
-    const {type,value,duration,slow}=skill.debuff;
-    entries.set(type,effect(type,duration,value));
-    if(slow)entries.set('slow',effect('slow',duration,slow));
+  const put=(item,rankScale)=>{
+    const type=conditionType(item.type);
+    if(!Object.hasOwn(conditions,type))return;
+    if(item.duration<=0){entries.delete(type);return;}
+    if(Number.isFinite(item.duration))entries.set(type,{value:1,...item,type,rankScale:rankScale??item.rankScale});
+  };
+  for(const debuff of asEffects(skill.debuff)){
+    put(debuff);
+    if(debuff.slow)put(effect('slow',debuff.duration,debuff.slow));
   }
-  if(skill.dot){
-    const type=skill.dotStyle?'burn':'poison';
-    entries.set(type,{...dot(type,skill.dot.duration,skill.dot.factor),color:skill.dot.color});
-  }
+  for(const wound of asEffects(skill.dot))
+    put({type:skill.dotStyle?'burn':'poison',value:1,...wound});
   if(skill.stagger)entries.set('stagger',effect('stagger',skill.stagger));
   if(skill.taunt)entries.set('taunt',effect('taunt',skill.taunt));
-  for(const item of [...(additions[skill.id]??[]),...(skill.conditions??[])]){
-    if(item.duration===0)entries.delete(item.type);
-    else entries.set(item.type,{value:1,...item,rankScale:1+((skill.rank??1)-1)*.06});
-  }
+  for(const item of [...(additions[skill.id]??[]),...asEffects(skill.conditions)])put(item,1+((skill.rank??1)-1)*.06);
   return [...entries.values()].map(item=>conditions[item.type].dot?{
     ...item,style:styleByDot[item.type],color:item.color??colorsByDot[item.type],
   }:item);
@@ -102,13 +109,23 @@ export function skillLuckyCondition(skill){
   return item&&{...item,chance:.04,style:styleByDot[item.type],color:colorsByDot[item.type]};
 }
 
-export function skillBacklash(skill) {return costs[skill.id];}
+export function skillCosts(skill){
+  const authored=[...asEffects(skill.selfDebuff),...asEffects(skill.costEffect)];
+  return (authored.length?authored:asEffects(costs[skill.id])).flatMap(item=>{
+    const type=conditionType(item.type), value=item.value??1;
+    if(!Number.isFinite(value)||value<=0)return [];
+    if(type==='strain'||type==='selfDamage')return [{...item,type,value}];
+    if(!Object.hasOwn(conditions,type)||!Number.isFinite(item.duration)||item.duration<=0)return [];
+    return [{...item,type,value}];
+  });
+}
 
 export function describeCondition(entry) {
+  if(entry.type==='strain')return '反噬值 +'+entry.value;
+  if(entry.type==='selfDamage')return '扣除自身最大生命 '+Math.round(entry.value*100)+'%';
   const def=conditions[entry.type], seconds=entry.duration/1000;
-  if(def.dot)return def.name+' · 每秒扣血，'+seconds+' 秒';
-  const amount=entry.value<1?' '+Math.round(entry.value*100)+'%':'';
-  const description=def.detail+amount;
-  return def.name+' · '+description+'，'+seconds+' 秒';
+  const amount=entry.value<1||entry.type==='antiheal'?' '+Math.round(entry.value*100)+'%':'';
+  const stacking=entry.stackMode==='stack'?' · 最多 '+(entry.maxStacks??3)+' 層':entry.stackMode==='independent'?' · 獨立計時':'';
+  return def.name+' · '+def.detail+(def.dot?'':amount)+'，'+seconds+' 秒'+stacking;
 }
 

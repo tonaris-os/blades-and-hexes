@@ -1,5 +1,5 @@
-import { conditions } from './map-skill-conditions.js';
-import { preferStatus, statusDiminishing, statusFamily, statusHitChance } from './map-combat-mechanics.js';
+import { conditions,conditionType } from './map-skill-conditions.js';
+import { activeCondition,activeConditions,advanceConditions,canApplyCondition,storeCondition,statusDiminishing,statusFamily,statusHitChance } from './map-combat-mechanics.js';
 
 const groups={
   control:['root','disarm','silence','stagger','petrify','fear','confusion'],
@@ -52,8 +52,7 @@ export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,
   const effects=new Map(), wards=new Map(), history=new Map();
 
   function value(type,time){
-    const entry=effects.get(type);
-    return entry?.until>time?entry.value:0;
+    return activeCondition(effects,conditionType(type),time)?.value??0;
   }
 
   function can(action,time){
@@ -63,28 +62,27 @@ export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,
       !(action==='skill'&&(value('silence',time)||value('confusion',time)));
   }
 
-  function active(time){return [...effects].filter(([,entry])=>entry.until>time);}
+  function active(time){return activeConditions(effects,time);}
   function protectedBy(time){return [...wards].filter(([,until])=>until>time);}
   function wouldCleanse(group,time){return group&&active(time).some(([type])=>includes(group,type));}
 
-  function apply(item,time,damage,{forced=false,sourceSpi,baseHit=.90,source,controlResist=0,controlDuration=0,dotMultiplier=1}={}){
-    const {type}=item, def=conditions[type];
+  function apply(item,time,damage,{forced=false,cost=false,sourceSpi,baseHit=.90,source,controlResist=0,controlDuration=0,dotMultiplier=1}={}){
+    const type=conditionType(item.type),def=conditions[type];
+    if(!Object.hasOwn(conditions,type)||!Number.isFinite(item.duration)||item.duration<=0)return 'invalid';
     if(!forced&&protectedBy(time).some(([group])=>includes(group,type)))return 'immune';
-    const family=statusFamily(type,def), factor=statusDiminishing(history,family,time);
+    const family=cost?null:statusFamily(type,def),factor=statusDiminishing(history,family,time);
     const baseChance=sourceSpi===undefined?resistChance():1-statusHitChance(baseHit,sourceSpi,spirit())+bonusResistance();
     const chance=Math.min(1,baseChance+(def.control?controlResist:0));
     if(!forced&&(factor===0||chance>0&&random()<chance))return 'immune';
     const reduction=def.control?(passives().controlResist??0):def.dot?(passives().dotResist??0):0;
     const combined=1-(1-reduction)*(1-resistance());
-    const duration=Math.round(item.duration*(forced?1:factor)*(1-Math.min(.65,combined))*(def.control?(1-controlDuration)*(1-controlReduction()):1));
-    const until=time+duration, previous=effects.get(type), running=previous?.until>time;
-    const amount=def.dot?Math.max(1,Math.round(damage*item.factor*dotMultiplier)):0;
-    const power=item.value??1;
-    const next={value:power,damage:amount,weight:item.weight??0};
-    if(!preferStatus(running?previous:null,next))return 'kept';
-    const tied=running&&previous.damage===amount&&previous.value===power&&previous.weight===next.weight;
-    effects.set(type,{...next,source,duration,until:tied?Math.max(previous.until,until):until,
-      next:running?previous.next:time+1000});
+    const duration=cost?item.duration:Math.round(item.duration*(forced?1:factor)*(1-Math.min(.65,combined))*(def.control?(1-controlDuration)*(1-controlReduction()):1));
+    if(duration<=0)return 'immune';
+    const amount=def.dot?Math.max(1,Math.round(damage*(item.factor??1)*dotMultiplier)):0;
+    const next={value:Math.max(0,Math.min(1,item.value??1)),damage:amount,weight:item.weight??0,
+      stackMode:item.stackMode,maxStacks:item.maxStacks,source,cost,duration,until:time+duration};
+    if(!canApplyCondition(effects,type,next,time))return 'kept';
+    const until=storeCondition(effects,type,next,time);
     statusDiminishing(history,family,time,until);
     return 'applied';
   }
@@ -99,13 +97,7 @@ export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,
   }
 
   function advance(time,damage){
-    for(const [type,entry] of effects){
-      while(entry.damage&&entry.next<=time&&entry.next<=entry.until){
-        if(damage(type,entry.damage,entry.source)===false)return;
-        entry.next+=1000;
-      }
-      if(entry.until<=time)effects.delete(type);
-    }
+    advanceConditions(effects,time,(type,entry)=>damage(type,entry.damage,entry.source));
     for(const [group,until] of wards)if(until<=time)wards.delete(group);
   }
 

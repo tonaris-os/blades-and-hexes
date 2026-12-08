@@ -59,6 +59,7 @@ import { autoHuntBoss,bossAssistTarget,bossBurstScore,bossConfirmRange,bossDange
   bossNoticeRange,bossInterruptTiming,nextBossHitDamage,threatenedOnRoute } from './map-boss-assist.js';
 import { heroBodyRadius } from './map-combat-mechanics.js';
 import { monsterArenaRadius } from './map-monster-ai.js';
+import { createMonsterPopulation } from './map-monsters.js';
 import { clampAim,groundTargetable,paintGroundTarget,paintTargetLock } from './map-ground-target.js';
 import { mountHeroJoystick } from './map-hero-joystick.js';
 import { heroHeadingOf, heroMotionFrame, loadHeroArt, loadSummonArt, paintHero, paintHeroPortrait } from './map-hero-art.js';
@@ -1537,7 +1538,6 @@ function drawScene(now) {
   const secondaryImpacts=!quiet?combat?.impacts.filter(fallbackImpact):null;
   if(combat&&!quiet&&!vfx){vfx=new VFXManager();battleVFX.set(combat,vfx);}
   const supportState=!quiet?combat?.skills.supportState(now)??[]:[];
-  const selfCondition=!quiet?combat?.skills.selfCondition(now):null;
   const petBoon=supportState.find(entry=>entry.type==='summonPower');
   if(!quiet&&gaitPose?.dust&&!surveyingCapital){
     const dust=vfx??(townDust??=new VFXManager());
@@ -1558,7 +1558,6 @@ function drawScene(now) {
         vfx.emitAfterimages(activeCast&&now<activeCast.lock?activeCast:strike,now,{role:heroRole,facing:heroFacing});
       }
       const entries=combat.skills.afflictions.active(now);
-      if(selfCondition)entries.push([selfCondition.type,selfCondition]);
       if(entries.length)subjects.push({...explorer,unit:combat.player,height:56,entries});
       combat.feedback.paintImpactGround(ctx,battleProject,now,battleViewport);
       paintSupportGround(ctx,combat.skills.supportEffects,supportState,battleProject,explorer,now);
@@ -2013,11 +2012,40 @@ function chooseCoreRoute(next,tier,point=null,walk=false,automatic=Boolean(tier)
   followWorldNavigation();
 }
 
+function questLanding(target,nextLayout,point,goal){
+  const alignment=hardStats().alignment;
+  const legal=at=>!nextLayout.getCell(at.x,at.y).blocked&&zoneManager.permitsSanctuaryEntry(nextLayout,at,alignment);
+  const sanctuary=sanctuarySite(target)?.respawnPoint;
+  if(sanctuary&&legal(sanctuary))return sanctuary;
+  const route=goal.route;
+  const npc=route.npcId&&nextLayout.npcs.find(entry=>entry.id===route.npcId);
+  const species=route.tier===MonsterTier.NORMAL||route.tier===MonsterTier.ELITE?
+    createMonsterPopulation(target,nextLayout).entry.find(mob=>questMobMatches(goal,{...mob,hp:mob.attrs.hp},target.id)):null;
+  const objective=point??route.point??npc?.approach??species??(route.tier||route.landmark?target.landmarks?.[0]:null)??target.spawn;
+  let landing,distance=Infinity;
+  for(const at of target.arrivals??[]){
+    if(!legal(at))continue;
+    const gap=Math.hypot(at.x-objective.x,at.y-objective.y);
+    if(gap<distance){landing=at;distance=gap;}
+  }
+  return landing??(legal(target.spawn)?target.spawn:null);
+}
+
 function followWorldNavigation(){
   if(!worldNavigation||worldNavigation.paused||!region||regionTransit||carriage.active||combat?.player.hp===0)return;
   const {id,tier,point,npcId,walk,quest,voyage,automatic,grind}=worldNavigation;
   if(automatic){
     const target=getRegion(id),trip=quest?.goal.route.trip;
+    if(!target){finishAutoNavigation('找不到任務目的地。');return;}
+    if(quest&&region.id!==target.id&&quest.goal.event!=='arrival'&&!quest.goal.route.transport&&!trip&&!voyage){
+      const nextLayout=createLayout(target);
+      const landing=questLanding(target,nextLayout,point,quest.goal);
+      if(!landing){finishAutoNavigation('任務地圖沒有可安全抵達的落點。');return;}
+      worldNavigation.leg=null;
+      navigationStatus('傳送前往 '+target.name);
+      transitTo(target,landing,nextLayout,'任務傳送 · 已抵達 '+target.name);
+      return;
+    }
     const goTo=trip?getRegion(trip.from):voyage?mainTown:target;
     if(trip&&region===goTo)return startAutoBoarding(trip);
     if(voyage&&region===mainTown){
@@ -2212,13 +2240,13 @@ function questLandmarkReach(goal){
   const mark=region?.landmarks?.[0];
   return Boolean(mark&&goal.route.zone===region.id&&!step&&Math.hypot(player.x-mark.x,player.y-mark.y)<=3.5);
 }
-function questMobMatches(goal,mob){
+function questMobMatches(goal,mob,zoneId=region.id){
   if(goal.event==='escort-combat')return Boolean(mob?.hp&&mob.escortBandit);
   if(!mob?.hp||mob.escortBandit||mob.localRival||mob.master||mob.trainingDummy)return false;
-  if(goal.route.trophyId)return trophyForMonster(mob,region.id)?.id===goal.route.trophyId;
+  if(goal.route.trophyId)return trophyForMonster(mob,zoneId)?.id===goal.route.trophyId;
   const tier=monsterTier(mob);
-  if(goal.event==='pickup')return tier===MonsterTier.NORMAL;
-  return questEventMatches(goal,{type:'kill',zone:region.id,tier,
+  if(goal.event==='pickup'||goal.event==='material')return tier===MonsterTier.NORMAL;
+  return questEventMatches(goal,{type:'kill',zone:zoneId,tier,
     species:mob.ecologyElite??String(mob.id).replace(/-ecology-\d+-\d+$/u,'')});
 }
 function navigationStatus(detail){
@@ -2816,12 +2844,10 @@ function refreshCombatPanel(now) {
   const staggerLocked=now<hero.staggerUntil;
   const attackLocked=now<(hero.attackLockedUntil??0);
   const boons=combat.skills.boons(now).map(entry=>entry.name);
-  const cost=combat.skills.selfCondition(now);
   const afflictions=combat.skills.afflictions;
   const playerStates=afflictions.active(now).map(([type,entry])=>conditions[type].name+' '+Math.ceil((entry.until-now)/1000)+' 秒');
   const ward=afflictions.protectedBy(now).sort((a,b)=>b[1]-a[1])[0];
   if(ward)boons.push(({control:'免控',wounds:'傷害狀態免疫',ward:'符咒免疫',mobility:'移動免控'}[ward[0]])+' '+Math.ceil((ward[1]-now)/1000)+' 秒');
-  if(cost)boons.push('過載 '+Math.ceil((cost.until-now)/1000)+' 秒');
   if(combat.skills.strain>=75)boons.push('反噬值偏高');
   const readiness=loadout.map((skill,slot)=>{
     if(!skill)return null;

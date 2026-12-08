@@ -2,7 +2,7 @@ import { basicChainLength,demoStrikeRange } from './map-action-timeline-runner.j
 import { heroHeadingOf, heroMotionFrame, paintHero } from './map-hero-art.js';
 import { createHeroSkills } from './map-hero-skill-combat.js';
 import { paintSkillEffects } from './map-skill-fx.js';
-import { conditions, skillBacklash, skillConditions } from './map-skill-conditions.js';
+import { conditions, skillCosts, skillConditions } from './map-skill-conditions.js';
 import { skillsFor } from './map-hero-skills.js';
 import { attackAfflictions, counterFor } from './map-hero-afflictions.js';
 import { paintProtection, paintSupportGround, paintSupportEffects, paintSupportMarks, paintSupportPet } from './map-support-fx.js';
@@ -129,7 +129,7 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
     const contacts=strikes.flatMap(strike=>strike.followHit?
       [{strike,at:strike.hitAt,weight:.39},{strike,at:strike.followHit,weight:.61,follow:true}]:[{strike,at:strike.hitAt,weight:1}]);
     const duration=isBasic?strikes.at(-1).ends-begin+850:Math.min(8000,Math.max(1450,engine.visuals.at(-1).ends-begin+900,
-      dotSpan?dotSpan+cast.spec.windup+850:0,skillBacklash(skill)?(cast.spec.hits??1)*(engine.motion?.hitInterval??112)+cast.spec.windup+1800:0));
+      dotSpan?dotSpan+cast.spec.windup+850:0,skillCosts(skill).length?(cast.spec.hits??1)*(engine.motion?.hitInterval??112)+cast.spec.windup+1800:0));
     let shake={x:0,y:0};
     const project=(x,y)=>[94+(x+y)*32+shake.x,147+(y-x)*16+shake.y];
     const direction=heroHeadingOf(monster.x,monster.y), start=performance.now();
@@ -177,10 +177,9 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
       const subjects=dummies.map(dummy=>({x:dummy.x,y:dummy.y,unit:dummy,height:45*dummy.scale,entries:engine.supportMarks(dummy,time)}));
       const self=engine.selfCondition(time);
       for(const subject of subjects)for(const [type] of subject.entries)seenConditions.add(conditions[type].name);
-      if(self)seenConditions.add('自身過載');
+      if(self)seenConditions.add('自身'+conditions[self.type].name);
       const petBoon=auras.find(entry=>entry.type==='summonPower');
       const current=engine.afflictions.active(time);
-      if(self)current.push([self.type,self]);
       if(current.length)subjects.push({...hero,unit:player,height:52,entries:current});
       const strike=strikes.findLast(item=>item.time<=time);
       const secondaryImpacts=impacts.filter(fallbackImpact);

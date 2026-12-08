@@ -17,7 +17,7 @@ import { basicChainLength,isCloseCombat } from './map-action-timeline-runner.js'
 import { attackCritMultiplier,basicDamage,buildBasicStrike,heroHitChance,physicalHitChance,universalWeakness } from './map-basic-strike.js';
 import { attackAfflictions } from './map-hero-afflictions.js';
 import { HitFeedback } from './map-hit-feedback.js';
-import { defenseReduction, heroBodyRadius, impactForce, lowHealthMultiplier, monsterBodyRadius, poiseLimit, swingImpactScale } from './map-combat-mechanics.js';
+import { conditionSpeed,defensePenalty,defenseReduction,heroBodyRadius,impactForce,lowHealthMultiplier,monsterBodyRadius,poiseLimit,swingImpactScale } from './map-combat-mechanics.js';
 
 import { potionResearch,researchDamage } from './map-research.js';
 import { hasReadiedShield,mitigateMythicPvp,mythicDefenseBypass,pvpRetaliation,weaponMonsterBonus } from './map-equipment-system.js';
@@ -420,9 +420,10 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     const bar=kind==='melee'?null:move.bar??(move.elemental||kind==='renew'?'spell':'physical');
     const haste=1+(mob.attrs.attackSpeed??0);
     const enrage=mob.enraged?mob.behavior.enrage.attackSpeed:1;
+    const pace=conditionSpeed(skills.status(mob,'attackSpeed',time));
     const speed=kind==='melee'?Math.max(haste,enrage):1;
     const recoverySpeed=bar==='spell'?1+(mob.attrs.castRecoverySpeed??0):speed===1?haste:speed;
-    const windup=move.windup/speed, recovery=move.recovery/recoverySpeed;
+    const windup=move.windup/(speed*(kind==='melee'?pace:1)),recovery=move.recovery/(recoverySpeed*pace);
     const { x: dx, y: dy } = facingVector(mob.facing);
     mob.ai.transition(bar?MonsterState.CASTING:MonsterState.ATTACK);
     mob.cast = { kind, move, bar, origin, target, dx, dy, starts: time,
@@ -433,7 +434,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
         .filter(at=>!layout.getCell(at.x,at.y).blocked&&!safe(at)).slice(0,3);
       if(!mob.cast.shelters.length)mob.cast.shelters.push({...target});
     }
-    mob.nextAction=mob.cast.ends+Math.max(100,mob.attrs.interval-move.windup)/Math.max(1,enrage/haste);
+    mob.nextAction=mob.cast.ends+Math.max(100,mob.attrs.interval-move.windup)/(Math.max(1,enrage/haste)*pace);
+    mob.actionPace=pace;
     if (kind !== 'melee') {
       mob.mp=Math.max(0,mob.mp-mob.maxMp*.12);
       if(kind!=='worldRoar')mob.specialIndex++;
@@ -446,8 +448,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   function movementPace(mob,time){
     if(mob.ai.returning)return .47;
     const speed=mob.enraged?Math.max(1,mob.behavior.enrage.moveSpeed*mob.attrs.stride/mob.baseAttrs.stride):1;
-    const slow=Math.min(.85,skills.status(mob,'slow',time));
-    return (mob.active ? .79 : 1)/(speed*(1-slow));
+    return (mob.active ? .79 : 1)/(speed*conditionSpeed(skills.status(mob,'slow',time)));
   }
 
   function retimeStep(mob,time){
@@ -587,6 +588,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     const attrs=mob.attrs;
     const power=monsterHitPower(cast,time);
     const blind=move.arena?0:skills.status(mob,'blind',time);
+    const accuracy=move.arena?0:skills.status(mob,'accuracy',time);
     for(const actor of actors.values()){
       const {point,unit,pet}=actor;
       if(actor.escort&&!mob.escortBandit)continue;
@@ -606,8 +608,10 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       const advantage=unit===player?monsterLevelAdvantage(suppressedLevelGap(player.level,mob)):1;
       const critChance=Math.min(.8,(attrs.critical??0)*advantage);
       let critical=false;
+      const afflictions=unit===player?skills.afflictions:actor.skills?.afflictions;
       if(!move.elemental){
-        const chance=physicalHitChance({level:mob.level,accuracyBonus:attrs.accuracyBonus},unit);
+        const chance=physicalHitChance({level:mob.level,accuracyBonus:attrs.accuracyBonus},unit,false,
+          {accuracy,evasion:afflictions?.value('evasion',time)??0});
         const roll=random();
         if(roll>=chance){
           if(unit===player){
@@ -618,12 +622,16 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
           continue;
         }
         critical=roll>=chance*(1-critChance);
-      }else if(advantage>1&&!move.dot)critical=random()<critChance;
+      }else{
+        if(accuracy&&random()<accuracy){notify(point,time,'未命中','#d0d1c9');continue;}
+        if(advantage>1&&!move.dot)critical=random()<critChance;
+      }
       const amount=power*(critical?attrs.criticalDamage:1);
       if(unit===player)hitPlayer(cast,time,point,amount,critical);
       else {
         const armor=move.elemental?unit.profile?.magicArmor:unit.profile?.armor;
-        const reduction=defenseReduction(armor??0,mob.level,{armorBreak:move.elemental?0:attrs.armorBreak});
+        const fracture=defensePenalty(type=>afflictions?.value(type,time)??0,move.elemental);
+        const reduction=defenseReduction(armor??0,mob.level,{fracture,armorBreak:move.elemental?0:attrs.armorBreak});
         const physical=move.elemental?1:1-(unit.profile?.physicalMitigation??0);
         const damage=Math.max(1,Math.round(amount*(pet?.72:1)*(1-reduction)*physical));
         const dealt=Math.min(damage,unit.hp);
@@ -694,6 +702,13 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       startCast(mob,profile.roar.move,foe,time,monsterMoves[profile.roar.move]);
       return;
     }
+    if(mob.actionPace&&time<mob.nextAction){
+      const pace=conditionSpeed(skills.status(mob,'attackSpeed',time));
+      if(pace!==mob.actionPace){
+        mob.nextAction=time+(mob.nextAction-time)*mob.actionPace/pace;
+        mob.actionPace=pace;
+      }
+    }
     if(mob.step||time<mob.nextAction)return;
     const gap=distance(mob,foe);
     const cycle=mob.type?.moves;
@@ -729,8 +744,9 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     const ward=1-Math.max(itemGuard,skillGuard);
     const magic=move.elemental;
     const reduction=defenseReduction(magic?profile.magicArmor:profile.armor,mob.level,
-      {fracture:magic?0:skills.afflictions.value('fracture',time),armorBreak:magic?0:mob.attrs.armorBreak});
-    const resistance=(role.resistance??1)*(1-(profile.passives.resist??0))*(1+(skills.selfCondition(time)?.value??0)+skills.afflictions.value('exposed',time));
+      {fracture:defensePenalty(type=>skills.afflictions.value(type,time),magic),armorBreak:magic?0:mob.attrs.armorBreak});
+    const resistance=(role.resistance??1)*(1-(profile.passives.resist??0))*
+      (1+skills.afflictions.value('backlash',time)+skills.afflictions.value('exposed',time));
     const adjusted=power*monsterLevelAdvantage(suppressedLevelGap(player.level,mob))*(1-reduction);
     const elemental=magic?1-profile.elementalResistance:1-(profile.physicalMitigation??0);
     const damage=Math.max(2,Math.round(adjusted*ward*resistance*elemental*(1-(profile.gear?.mitigation??0))));
@@ -1043,7 +1059,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     }
     keepFighting(time);
     const base=attackRate(player.profile), talent=talents.offense(time);
-    const rate=(attackRate(player.profile,skills.speedStages(time))+skills.buff('haste',time))*(1+talent.attack);
+    const rate=(attackRate(player.profile,skills.speedStages(time))+skills.buff('haste',time))*
+      (1+talent.attack)*conditionSpeed(skills.afflictions.value('attackSpeed',time));
     const haste=rate-base;
     recentHeroStrike=buildBasicStrike(role,player.profile,hero,struck,time,haste,basicSequence++%basicChainLength(role.id),role.id==='alchemist'&&rage.active(time));
     recentHeroStrike.stealth=talents.stealth(time);
@@ -1069,16 +1086,19 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       return;
     }
     const physical=player.profile.attackType!=='magic'||role.id==='alchemist';
-    if((physical||suppressedLevelGap(player.level,mob))&&random()>=heroHitChance(player.profile,mob,physical,role.distance==='近距離')){
+    const accuracy=skills.afflictions.value('accuracy',time),evasion=skills.status(mob,'evasion',time);
+    if((physical||accuracy||suppressedLevelGap(player.level,mob))&&
+      random()>=heroHitChance(player.profile,mob,physical,role.distance==='近距離',{accuracy,evasion})){
       notify(position,time,'未命中','#d0d1c9');
       message=role.attack+'未命中。';
       return;
     }
     const power=(1+skills.buff('power',time))*(1-skills.afflictions.value('weaken',time))*lowHealthMultiplier(role,player)-1;
-    const defense=(player.profile.attackType==='magic'?(mob.attrs.magicArmor??mob.attrs.armor):mob.attrs.armor)*
+    const magicDamage=player.profile.attackType==='magic';
+    const defense=(magicDamage?(mob.attrs.magicArmor??mob.attrs.armor):mob.attrs.armor)*
       (1-mythicDefenseBypass(player.profile.gear,mob,monsterTier(mob)!==MonsterTier.NORMAL));
     const {loss:base,critical,magic}=basicDamage(player.profile,defense,{crit:skills.buff('crit',time)+talents.offense(time).critical,throwing:role.id==='alchemist',
-      fracture:skills.status(mob,'fracture',time),exposed:skills.status(mob,'exposed',time),power,random,target:mob});
+      fracture:defensePenalty(type=>skills.status(mob,type,time),magicDamage),exposed:skills.status(mob,'exposed',time),power,random,target:mob});
     const bonus=tomeDamageBonus(player.profile.tomes,{basic:true,
       marked:Boolean(skills.status(mob,'exposed',time)||skills.status(mob,'fracture',time)),
       distance:distance(strike.origin,position),hpRatio:player.hp/player.maxHp});
@@ -1114,7 +1134,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     if(effect.condition||effect.proc&&!derived||effect.sourceUnit&&!effect.resolved){
       const magic=effect.condition?effect.condition!=='bleed':effect.magic;
       const defense=magic?mob.attrs.magicArmor??mob.attrs.armor:mob.attrs.armor;
-      const reduction=defenseReduction(defense,player.level,{fracture:skills.status(mob,'fracture',time),
+      const reduction=defenseReduction(defense,player.level,{fracture:defensePenalty(type=>skills.status(mob,type,time),magic),
         armorBreak:magic?0:player.profile.armorBreak,penetration:magic?player.profile.tomes?.magicPenetration:0});
       loss*= (1-reduction)*(1+skills.status(mob,'exposed',time));
     }

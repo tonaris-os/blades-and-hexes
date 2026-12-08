@@ -1,5 +1,5 @@
 import { academyOnly,academyGate,academyAdvanced,passivesFor,skillsFor } from './map-hero-skills.js';
-import { describeCondition, skillBacklash, skillConditions, skillLuckyCondition } from './map-skill-conditions.js';
+import { describeCondition,skillCosts,skillConditions,skillLuckyCondition } from './map-skill-conditions.js';
 import { counterDescription, counterFor } from './map-hero-afflictions.js';
 import { loadoutPresets,tacticalSkillIndex,supportSkillStart } from './map-skill-loadout.js';
 import { paintIcon } from './map-skill-ui.js';
@@ -74,7 +74,7 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
     ].filter(Boolean).join(' · ');
     if(category!=='passive'){
       const conditions=skillConditions(item);
-      const cost=skillBacklash(item);
+      const costs=skillCosts(item);
       for(const effect of conditions){
         const hint=make('small',describeCondition(effect));
         hint.className='skill-condition';text.append(hint);
@@ -84,8 +84,8 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
         const hint=make('small',Math.round(lucky.chance*100)+'%＋精神加成觸發 '+describeCondition(lucky));
         hint.className='skill-condition';text.append(hint);
       }
-      if(cost){
-        const hint=make('small','施展完畢後自身 '+describeCondition(cost));
+      for(const cost of costs){
+        const hint=make('small','施法代價 · '+describeCondition(cost));
         hint.className='skill-condition self-condition';text.append(hint);
       }
       const counter=counterFor(item);
