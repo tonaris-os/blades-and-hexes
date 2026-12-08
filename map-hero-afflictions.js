@@ -1,5 +1,5 @@
-import { conditions,conditionType } from './map-skill-conditions.js';
-import { activeCondition,activeConditions,advanceConditions,canApplyCondition,storeCondition,statusDiminishing,statusFamily,statusHitChance } from './map-combat-mechanics.js';
+import { conditions,conditionType,hardControl } from './map-skill-conditions.js';
+import { activeCondition,activeConditions,advanceConditions,canApplyCondition,storeCondition,statusDiminishing,statusFamily,statusHitChance,controlStreakAt,recordControlStreak } from './map-combat-mechanics.js';
 
 const groups={
   control:['root','disarm','silence','stagger','petrify','fear','confusion'],
@@ -49,7 +49,7 @@ const attacks={
 export const attackAfflictions=kind=>attacks[kind]??[];
 
 export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,bonusResistance=()=>0,spirit=()=>0,controlReduction=()=>0,random=Math.random}={}){
-  const effects=new Map(), wards=new Map(), history=new Map();
+  const effects=new Map(), wards=new Map(), history=new Map(),controlHistory=new Map();
 
   function value(type,time){
     return activeCondition(effects,conditionType(type),time)?.value??0;
@@ -64,13 +64,17 @@ export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,
 
   function active(time){return activeConditions(effects,time);}
   function protectedBy(time){return [...wards].filter(([,until])=>until>time);}
+  function controlImmunities(time){return [...controlHistory].flatMap(([type,entry])=>entry.immuneUntil>time?[[type,entry.immuneUntil]]:[]);}
   function wouldCleanse(group,time){return group&&active(time).some(([type])=>includes(group,type));}
 
   function apply(item,time,damage,{forced=false,cost=false,sourceSpi,baseHit=.90,source,controlResist=0,controlDuration=0,dotMultiplier=1}={}){
     const type=conditionType(item.type),def=conditions[type];
     if(!Object.hasOwn(conditions,type)||!Number.isFinite(item.duration)||item.duration<=0)return 'invalid';
     if(!forced&&protectedBy(time).some(([group])=>includes(group,type)))return 'immune';
-    const family=cost?null:statusFamily(type,def),factor=statusDiminishing(history,family,time);
+    const streak=!forced&&!cost&&hardControl(type)?controlStreakAt(controlHistory,type,time):null;
+    if(streak?.immuneUntil>time)return 'immune';
+    const family=cost||streak?null:statusFamily(type,def);
+    const factor=streak?(streak.hits.length?.5:1):statusDiminishing(history,family,time);
     const baseChance=sourceSpi===undefined?resistChance():1-statusHitChance(baseHit,sourceSpi,spirit())+bonusResistance();
     const chance=Math.min(1,baseChance+(def.control?controlResist:0));
     if(!forced&&(factor===0||chance>0&&random()<chance))return 'immune';
@@ -81,6 +85,10 @@ export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,
     const amount=def.dot?Math.max(1,Math.round(damage*(item.factor??1)*dotMultiplier)):0;
     const next={value:Math.max(0,Math.min(1,item.value??1)),damage:amount,weight:item.weight??0,
       stackMode:item.stackMode,maxStacks:item.maxStacks,source,cost,duration,until:time+duration};
+    if(streak&&!recordControlStreak(controlHistory,type,time,streak.hits)){
+      effects.delete(type);
+      return 'immune';
+    }
     if(!canApplyCondition(effects,type,next,time))return 'kept';
     const until=storeCondition(effects,type,next,time);
     statusDiminishing(history,family,time,until);
@@ -101,8 +109,8 @@ export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,
     for(const [group,until] of wards)if(until<=time)wards.delete(group);
   }
 
-  return {value,can,active,protectedBy,wouldCleanse,apply,respond,advance,
+  return {value,can,active,protectedBy,controlImmunities,wouldCleanse,apply,respond,advance,
     clearProtection(){wards.clear();},
-    clear(){effects.clear();wards.clear();history.clear();}};
+    clear(){effects.clear();wards.clear();history.clear();controlHistory.clear();}};
 }
 

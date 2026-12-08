@@ -74,6 +74,21 @@ export function statusFamily(type,condition){
 }
 
 const statusWindow=8000;
+const playerControlWindow=10_000, playerControlImmunity=5_000;
+
+export function controlStreakAt(history,type,time){
+  const last=history.get(type);
+  return {hits:(last?.hits??[]).filter(at=>at>time-playerControlWindow),immuneUntil:last?.immuneUntil??0};
+}
+
+export function recordControlStreak(history,type,time,hits){
+  if(hits.length>=2){
+    history.set(type,{hits:[],immuneUntil:time+playerControlImmunity});
+    return false;
+  }
+  history.set(type,{hits:[...hits,time],immuneUntil:0});
+  return true;
+}
 
 export function statusDiminishing(history,family,time,until=0){
   if(!family)return 1;

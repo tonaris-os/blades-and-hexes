@@ -94,6 +94,32 @@ assert.ok(game.player.attackLockedUntil<=time+45);
 for(let tick=time+60;tick<time+1530;tick+=20)game.update(tick,hero);
 assert.equal(interrupt.cancelled,true);
 assert.notEqual(boss.cast,interrupt);
+for(const tier of ['MAP_BOSS','REGION_BOSS','WORLD_BOSS']){
+  const root={...skills[3],id:'poise-root-test',kind:'target',style:'prayer',power:0,range:5,mp:0,windup:100,
+    conditions:[{type:'root',duration:1000}]};
+  const trial=createCombat(region,layout,0,null,null,role,{profile:()=>build.profile},()=>[root],
+    {random:()=>.1,sandbox:{targets:[{...spec,tier}],rules:{invincible:true}}});
+  trial.update(0,hero);
+  const target=trial.units.find(unit=>unit.id===spec.id);
+  target.nextSkill=target.nextAction=Infinity;
+  trial.select(target);
+  assert.ok(trial.castSkill(0,hero,25).spec);
+  trial.update(trial.skills.motion.impactAt,hero);
+  assert.ok(target.poise<target.poiseMax,tier);
+  assert.equal(trial.skills.status(target,'root',1000),0,tier);
+}
+const protectAt=time+1500;
+game.protectArrival(protectAt);
+assert.equal(game.player.immuneUntil,protectAt+2000);
+assert.equal(game.player.arrivalProtectedUntil,protectAt+2000);
+const incoming={...interrupt,cancelled:false,hit:false,origin:hero,target:hero,move:{...monsterMoves.dirge,shape:'ring',size:15,arena:true}};
+const exposed=createCombat(region,layout,0,null,null,role,{profile:()=>build.profile},()=>loadout,{random:()=>.43,sandbox:{targets:[spec],rules:{}}});
+exposed.update(0,hero);
+exposed.protectArrival(100);
+assert.ok(exposed.roll(101));
+assert.equal(exposed.player.immuneUntil,2100);
+assert.equal(exposed.forecastPlayerHit(incoming,hero,2099),0);
+assert.ok(exposed.forecastPlayerHit(incoming,hero,2100)>0);
 const recovery=time+1500;
 assert.equal(bossBurstScore(game.skills,2,hero,{...boss,poiseBrokenUntil:recovery+150},recovery),0);
 assert.ok(bossBurstScore(game.skills,2,hero,{...boss,poiseBrokenUntil:recovery+3000},recovery)>0);

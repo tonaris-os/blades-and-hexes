@@ -95,7 +95,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   const recoveryRate=point=>(movementLoad[loadState()]?.recovery??1)*(sheltered(point)?sanctuaryRecovery:1);
   const profile=roleProfile();
   const player = { resting:false, poiseLoad:0, poiseShields:profile.poiseShieldMax, staggerUntil:0, hp:initialHp===undefined?profile.maxHp:Math.max(0,Math.min(profile.maxHp,initialHp)),maxHp:profile.maxHp,damageSerial:0, level:profile.level, profile, potions: 5,
-    immuneUntil: 0, wardUntil: 0, wardReduction: .25,
+    immuneUntil: 0, arrivalProtectedUntil:0, wardUntil: 0, wardReduction: .25,
     rollReady: 0, attackReady: 0, prayerReady: 0, supplyReady:0 };
   const universal=()=>player.profile.universalPassives??{};
   rage.effects=universal;
@@ -302,6 +302,28 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     return true;
   }
 
+  function damageMonsterPoise(mob,loss,time){
+    if(!mob.hp||!(mob.poise>0)||!(loss>0))return false;
+    const boss=immovableMonster(mob);
+    mob.poise=Math.max(0,mob.poise-Math.round(loss));
+    if(!mob.poise){
+      const at=positionAt(mob,time);
+      mob.poiseBrokenUntil=time+(boss?poiseBreakMs:420);
+      if(boss||mob.cast?.bar!=='spell')mob.ai.interrupt(time);
+      mob.ai.stopStep(at,time);
+      notify(at,time,boss?'破防癱瘓！':'失衡','#ffe481');
+    }
+    return true;
+  }
+
+  function controlBossPoise(mob,type,time,duration){
+    if(!immovableMonster(mob))return false;
+    const loss=Math.min(28,Math.max(8,Math.round(duration/70)));
+    const changed=damageMonsterPoise(mob,loss*(1+(player.profile.gear?.bossPoise??0)+(universal().bossPoise??0)),time);
+    if(changed)notify(positionAt(mob,time),time,'控制轉為削韌','#ffe481');
+    return changed;
+  }
+
   function talentTarget(mob,time,origin){
     if(!mob.hp||mob.ai.returning||!allowHostileTarget(mob))return false;
     const target=positionAt(mob,time);
@@ -332,6 +354,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   }
 
   function damageSelf(damage,time,source){
+    if(source&&player.arrivalProtectedUntil>time)return 0;
     const loss=source&&lastHero?talents.incoming(null,damage,time,lastHero,false,false):damage;
     return takePlayerDamage(loss,time,damage-loss,source);
   }
@@ -340,7 +363,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     positionAt,safe,clear:(a,b)=>lineClear(layout,a,b),canTarget:allowHostileTarget,hurt,notify,random,initialMp,talents,
     onHeavy:(mob,time,actionStart)=>feedback.promote(mob,time,actionStart),
     onRelease:(effect,time)=>feedback.cast(effect,time),
-    onThreat:skillThreat,onControl:counterMonster,onStrainHit:(_hero,time)=>keepFighting(time),strainByRole,alliesAt,
+    onThreat:skillThreat,onControl:counterMonster,onBossControl:controlBossPoise,onStrainHit:(_hero,time)=>keepFighting(time),strainByRole,alliesAt,
     onPractice:practiceHit,
     onSupportPractice:(id,hero,time)=>practiceHit(id,active.find(mob=>mob.hp&&mob.active&&grantsMastery(mob)&&
       distance(hero,positionAt(mob,time))<=10)),
@@ -593,7 +616,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       const {point,unit,pet}=actor;
       if(actor.escort&&!mob.escortBandit)continue;
       if(actor.ancient&&!ancientCanFight(mob))continue;
-      if(!unit.hp||pet&&unit.expires<=time||!move.arena&&time<(unit.immuneUntil??0))continue;
+      if(!unit.hp||pet&&unit.expires<=time||time<(unit.arrivalProtectedUntil??0)||!move.arena&&time<(unit.immuneUntil??0))continue;
       const radius=pet ? .23 : unit===player ? heroBodyRadius(role) : .32;
       if(!strikeCovers(cast,point,radius)||!move.arena&&!lineClear(layout,cast.origin,point))continue;
       if(cast.shelters?.some(at=>distance(at,point)<=move.shelter)){
@@ -754,7 +777,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   }
 
   function forecastPlayerHit(cast,point,time){
-    if(sandbox?.rules?.invincible||sheltered(point)||!cast.mob.hp||cast.cancelled)return 0;
+    if(sandbox?.rules?.invincible||player.arrivalProtectedUntil>time||sheltered(point)||!cast.mob.hp||cast.cancelled)return 0;
     if(!cast.move.arena&&(player.immuneUntil>time||skills.buff('dodge',time)||!lineClear(layout,cast.origin,point)))return 0;
     if(cast.shelters?.some(at=>distance(at,point)<=cast.move.shelter)||!strikeCovers(cast,point,heroBodyRadius(role)))return 0;
     const critical=suppressedLevelGap(player.level,cast.mob)&&!cast.move.dot&&cast.mob.attrs.critical>0?
@@ -765,7 +788,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
 
   function hitPlayer(cast,time,hero,power,critical){
     const {mob}=cast;
-    if(sheltered(hero)||mercyUntil>time)return;
+    if(sheltered(hero)||mercyUntil>time||player.arrivalProtectedUntil>time)return;
     if(mob.localRival)pvpUntil=time+6500;
     if(!cast.move.arena&&skills.buff('dodge',time)){
       skills.dodgeContact(hero,cast.origin,time);
@@ -1193,13 +1216,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     if(mob.hp&&mob.poise>0&&(heavy||effect.armorBreak||bossBonus)){
       const poiseLoss=(heavy?22:0)+(effect.armorBreak?30:0)+Math.min(38,Math.floor(actualAmount*.10));
       const boss=mob.rank==='boss';
-      mob.poise=Math.max(0,mob.poise-Math.round(poiseLoss*(1+(boss?gearBonus?.bossPoise??0:0)+bossBonus)));
-      if(!mob.poise){
-        mob.poiseBrokenUntil=time+(boss?poiseBreakMs:420);
-        if(boss||mob.cast?.bar!=='spell')mob.ai.interrupt(time);
-        mob.ai.stopStep(hitPoint,time);
-        notify(hitPoint,time,boss?'破防癱瘓！':'失衡','#ffe481');
-      }
+      damageMonsterPoise(mob,poiseLoss*(1+(boss?gearBonus?.bossPoise??0:0)+bossBonus),time);
     }
     mob.lastHit = time;
     const pveDrain=advanced?gearBonus?.bossLifeSteal??0:0;
@@ -1291,6 +1308,10 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
 
   return {
     player, targets: population.targets, casts, hazards, impacts, feedback, skills, update,forecastPlayerHit,
+    protectArrival(time){
+      player.arrivalProtectedUntil=time+2000;
+      player.immuneUntil=Math.max(player.immuneUntil,player.arrivalProtectedUntil);
+    },
     talentEvents,awaken,rageView:time=>rage.view(time,role.id),battleTempo(time){
       const tempo=talents.offense(time);
       return {...tempo,move:tempo.move+(time<pvpUntil?(universal().pvpSpeed??0):0)};
@@ -1448,7 +1469,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     roll(time) {
       if (!player.hp || time < player.staggerUntil || time < player.rollReady || !skills.afflictions.can('move',time)) return false;
       stand();
-      player.immuneUntil = time + 430;
+      player.immuneUntil = Math.max(player.immuneUntil,time + 430);
       player.rollReady = time + 1430;
       message = '翻滾閃避';
       return true;

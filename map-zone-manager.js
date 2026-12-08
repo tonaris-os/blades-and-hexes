@@ -8,7 +8,7 @@ import { ZoneFlag } from './map-isometric-tilemap.js';
 import { worldNumber } from './map-world-regions.js';
 import { linkedCarriageStations,stationFare,stationId } from './map-carriage-stations.js';
 import { boardingRule,localServices,serviceNpcId,transportDirection,vehicleRoutes } from './map-transport-routes.js';
-import { sanctuaryRecovery } from './map-sanctuary.js';
+import { sanctuaryRecovery,sanctuarySite } from './map-sanctuary.js';
 
 export const scrollChannelMs=1500;
 const zoneKey='xuanchao-zone-progress-v1';
@@ -116,6 +116,18 @@ export function planAutoNavigation(from,to,world,{known=[],rule=()=>'',fare=rout
     }
   }
   return null;
+}
+
+export function nearestQuestLanding(region,layout,objective,permits){
+  const candidates=[sanctuarySite(region)?.respawnPoint,...(region.arrivals??[]),...(region.portals??[]),region.spawn];
+  let nearest=null, distance=Infinity;
+  for(const at of candidates){
+    if(!at||!Number.isFinite(at.x)||!Number.isFinite(at.y)||at.x<0||at.y<0||at.x>=region.width||at.y>=region.height||
+      layout.getCell(at.x,at.y).blocked||!permits(at))continue;
+    const gap=Math.hypot(at.x-objective.x,at.y-objective.y);
+    if(gap<distance){nearest=at;distance=gap;}
+  }
+  return nearest?{x:nearest.x,y:nearest.y}:null;
 }
 
 export class ZoneManager {

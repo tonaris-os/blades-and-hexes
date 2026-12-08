@@ -60,6 +60,15 @@ export function boardingRule(kind,to,{alignment=0,level=1,pass=false}={}){
   return '';
 }
 
+export function questBoardingRule(from,to,traveler){
+  const departure=transportDirection(from,to);
+  if(!departure)return '';
+  // A direct task transfer must pass both legs of a cross-civilization journey.
+  const inbound=transportDirection(capitalId,to);
+  return boardingRule(departure.kind,departure.to,traveler)||
+    (inbound?boardingRule(inbound.kind,inbound.to,traveler):'');
+}
+
 export function departureAt(now){
   return Math.ceil(now/departureInterval)*departureInterval;
 }

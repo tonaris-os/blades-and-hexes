@@ -4,10 +4,28 @@ import {readFile} from 'node:fs/promises';
 import {questApproaches,questArrivalRadius} from './map-auto-combat.js';
 import {questArrivalAction,questGroups} from './map-quest-system.js';
 import {MonsterTier} from './map-monster-tiers.js';
+import {createPathSearch,pathSearchLimit} from './map-path.js';
+import {questBoardingRule} from './map-transport-routes.js';
+import {nearestQuestLanding} from './map-zone-manager.js';
 const points=questApproaches({getCell:()=>({blocked:false})},{x:10,y:10},{x:0,y:0});
 assert.ok(points.length&&points.every(p=>Math.hypot(p.x-10,p.y-10)<=questArrivalRadius));
 assert.deepEqual(Object.keys(questGroups),['main','daily','side','weekly']);
 assert.equal(questArrivalAction({event:'kill',route:{tier:MonsterTier.MAP_BOSS}}),'boss');
+assert.equal(questBoardingRule('core-harbor','pantheon-181',{level:24}),'permit');
+assert.equal(questBoardingRule('pantheon-003','pantheon-181',{level:24}),'permit');
+assert.equal(questBoardingRule('core-harbor','pantheon-181',{level:24,pass:true}),'');
+assert.equal(questBoardingRule('core-harbor','pantheon-181',{level:25}),'');
+assert.equal(questBoardingRule('pantheon-052','pantheon-003',{alignment:-1,level:60,pass:true}),'red');
+assert.equal(questBoardingRule('core-bamboo','pantheon-003',{alignment:-1,level:1}),'');
+const sample={id:'demo',width:30,height:30,arrivals:[{x:9,y:9},{x:10,y:11},{x:2,y:2}],portals:[{x:10,y:12,to:'elsewhere'}],spawn:{x:14,y:14}};
+assert.deepEqual(nearestQuestLanding(sample,{getCell:(x,y)=>({blocked:x===9&&y===9})},{x:10,y:10},at=>at.y!==11),{x:10,y:12});
+{
+  const size=85,layout={getCell:(x,y)=>({blocked:x<0||y<0||x>=size||y>=size||x===size-5&&y<size-1})};
+  const search=limit=>{const p=createPathSearch(layout,{x:1,y:1},{x:size-3,y:1},()=>true,limit);
+    p.advance(pathSearchLimit+1,Infinity,()=>0);return p;};
+  assert.equal(search(4500).capped,true);
+  assert.equal(search(pathSearchLimit).result.length,168);
+}
 
 const {chromium}=createRequire(import.meta.url)(process.env.XUANCHAO_PLAYWRIGHT??'C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
 let browser;
@@ -15,7 +33,7 @@ try {
   browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
   const page=await browser.newPage({viewport:{width:1280,height:900}}), errors=[];
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack);});
-  await page.route('http://game.test/**',async route=>{try{const path=decodeURIComponent(new URL(route.request().url()).pathname).replace(/^\//,'')||'index.html';const body=await readFile(path);await route.fulfill({body,contentType:path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':path.endsWith('.html')?'text/html':'application/octet-stream'});}catch{await route.fulfill({status:404});}});
+  await page.route('http://game.test/**',async route=>{try{const path=decodeURIComponent(new URL(route.request().url()).pathname).replace(/^\//,'')||'index.html';let body=await readFile(path);if(path==='map-preview.js')body=body.toString()+'\nexport {combat as testCombat,player as testPosition,gameClock as testClock};';await route.fulfill({body,contentType:path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':path.endsWith('.html')?'text/html':'application/octet-stream'});}catch{await route.fulfill({status:404});}});
   await page.goto('http://game.test/index.html');
   await page.locator('#title-start').click();
   await page.locator('[data-slot="1"] .slot-card').click();
@@ -70,18 +88,32 @@ try {
     escortSession.storage.setItem('xuanchao-role-progress-v1-samurai',JSON.stringify({xp:heroXpAt(18),xpCurveVersion}));
     escortSession.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:500,bag:[],questState:escort}));
     escortSession.dismissTutorial();
-    return {source:mainTown.name,destination:target.name,monster:species?.name,escortAt};
+    const layout=createLayout(target);
+    const expected=[...target.arrivals,...target.portals,target.spawn].filter(p=>!layout.getCell(p.x,p.y).blocked)
+      .sort((a,b)=>Math.hypot(a.x-species.x,a.y-species.y)-Math.hypot(b.x-species.x,b.y-species.y))[0];
+    return {source:mainTown.name,destination:target.name,monster:species?.name,escortAt,landing:{x:expected.x,y:expected.y}};
   });
   assert.equal(start.monster,'天狗劍豪');
   await page.goto('http://game.test/index.html?case=tengu#play-2');
   await page.locator('#quest-tracker-action').filter({hasText:'天狗劍豪'}).waitFor();
-  await page.evaluate(()=>{
+  await page.evaluate(async()=>{
+    const scene=await import('./map-preview.js');
     const zone=document.getElementById('region-name');
     window.questVisited=[zone.textContent];
-    new MutationObserver(()=>window.questVisited.push(zone.textContent)).observe(zone,{childList:true});
+    new MutationObserver(()=>{
+      window.questVisited.push(zone.textContent);
+      if(!window.questLanded&&scene.testCombat){
+        const {arrivalProtectedUntil,immuneUntil}=scene.testCombat.player;
+        window.questLanded={position:{...scene.testPosition},arrivalProtectedUntil,immuneUntil,remaining:arrivalProtectedUntil-scene.testClock.now()};
+      }
+    }).observe(zone,{childList:true});
   });
   await page.locator('#quest-tracker-action').click();
   await page.waitForFunction(name=>document.getElementById('region-name').textContent===name,start.destination,{timeout:4000});
+  const landing=await page.evaluate(()=>window.questLanded);
+  assert.deepEqual(landing.position,start.landing);
+  assert.equal(landing.immuneUntil,landing.arrivalProtectedUntil);
+  assert.ok(landing.remaining>=1500&&landing.remaining<=2000,JSON.stringify(landing));
   await page.waitForFunction(monster=>document.getElementById('combat-auto').getAttribute('aria-pressed')==='true'&&
     document.getElementById('combat-target-name').textContent.includes(monster),start.monster,{timeout:55000}).catch(async error=>{
       const state=await page.evaluate(()=>({maps:window.questVisited,dialog:document.querySelector('dialog[open]')?.id,
@@ -103,5 +135,5 @@ try {
     assert.ok(await page.locator('#carriage-hud-title').isVisible());
   }
   assert.deepEqual(errors,[]);
-  console.log('Verified quest categories, cancellation, free direct transfer to pantheon-003, the Tengu approach and AUTO target, and physical boarding for arrival and escort quests.');
+  console.log('Verified quest cancellation, travel gates, 12000-node detour, nearest free landing in pantheon-003 with two seconds of protection, Tengu AUTO, and physical arrival/escort boarding.');
 } finally {await browser?.close();}

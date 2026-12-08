@@ -1,5 +1,5 @@
 import { academyOnly,academyGate,academyAdvanced,passivesFor,skillsFor } from './map-hero-skills.js';
-import { describeCondition,skillCosts,skillConditions,skillLuckyCondition } from './map-skill-conditions.js';
+import { conditions as conditionDefinitions,describeCondition,skillCombo,skillCosts,skillConditions,skillLuckyCondition } from './map-skill-conditions.js';
 import { counterDescription, counterFor } from './map-hero-afflictions.js';
 import { loadoutPresets,tacticalSkillIndex,supportSkillStart } from './map-skill-loadout.js';
 import { paintIcon } from './map-skill-ui.js';
@@ -87,6 +87,11 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
       for(const cost of costs){
         const hint=make('small','施法代價 · '+describeCondition(cost));
         hint.className='skill-condition self-condition';text.append(hint);
+      }
+      const combo=skillCombo(item);
+      if(combo){
+        const hint=make('small',combo.label+' · 對'+conditionDefinitions[combo.condition].name+'目標造成 ×'+combo.multiplier+' 傷害');
+        hint.className='skill-condition positive-condition';text.append(hint);
       }
       const counter=counterFor(item);
       if(counter){

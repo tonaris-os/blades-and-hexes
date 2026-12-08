@@ -9,7 +9,7 @@ import { skillStrikeType } from './map-strike-effects.js';
 import { attackCritical, attackCritMultiplier, heroHitChance, universalWeakness } from './map-basic-strike.js';
 import { isUnholyMonster,monsterFrostWeakness } from './map-monster-stats.js';
 import { rageRules } from './map-rage-awakening.js';
-import { conditions,conditionType,skillCosts,skillConditions,skillLuckyCondition } from './map-skill-conditions.js';
+import { conditions,conditionType,hardControl,bossReducedCondition,skillCosts,skillCombo,skillConditions,skillLuckyCondition } from './map-skill-conditions.js';
 import { counterFor, createAfflictions } from './map-hero-afflictions.js';
 import { castMotionOf } from './map-hero-cast-motion.js';
 import { accumulateStatus,actionTiming,activeCondition,activeConditions,advanceConditions,canApplyCondition,conditionSpeed,defensePenalty,
@@ -36,7 +36,7 @@ export function createEnemyStatusState(){
 
 export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,safe,clear,canTarget=()=>true,hurt,notify,
   loadoutAt=()=>skillsFor(roleAt()),rankAt=()=>1,initialMp,talents,onHeavy=()=>{},onRelease=()=>{},random=()=>Math.random(),
-  onThreat=()=>{}, onControl=()=>false,onPractice=()=>{},onSupportPractice=()=>{}, onStrainHit=()=>{}, strainZone=()=>false, strainByRole=new Map(),
+  onThreat=()=>{}, onControl=()=>false, onBossControl=()=>false,onPractice=()=>{},onSupportPractice=()=>{}, onStrainHit=()=>{}, strainZone=()=>false, strainByRole=new Map(),
   sandboxRules,damageSelf=damage=>{player.hp=Math.max(0,player.hp-damage);return damage;},onManaSkill=()=>{},
   enemyStatusState=createEnemyStatusState(),alliesAt=()=>[],overloaded=()=>false,recoveryRate=()=>1,sheltered=()=>false}) {
   const buffs=new Map(), cooldowns=new Map();
@@ -186,6 +186,9 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
   function hitChance(mob,physical,melee,time){
     return heroHitChance(player.profile,mob,physical,melee,{accuracy:afflictions.value('accuracy',time),evasion:status(mob,'evasion',time)});
   }
+  function bossStatusValue(mob,type,value){
+    return immovableMonster(mob)&&bossReducedCondition(type)?value*.5:value;
+  }
   function applyConditions(cast,mob,time,lucky,followup=false){
     if(mob.ai?.returning)return null;
     const location=point(positionAt(mob,time)), {skill,origin,role}=cast;
@@ -197,6 +200,14 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     for(const item of lucky?[...cast.inflict,lucky]:cast.inflict){
       if(followup&&!item.perHit)continue;
       const {type,factor=.1,style}=item,def=conditions[type],control=def.control;
+      if(immovableMonster(mob)&&hardControl(type)){
+        const weakened=onBossControl(mob,type,time,item.duration);
+        if(weakened){
+          applied++;
+          hardContact=true;
+        }
+        continue;
+      }
       if(control&&onControl(mob,type,time)){
         hardContact=true;
         continue;
@@ -207,7 +218,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       if(!cycle.scale){resisted=true;notify(location,time,'免疫控制','#d5d5d5');continue;} if(control&&cycle.scale<1)notify(location,time,'控制遞減 '+Math.round((1-cycle.scale)*100)+'%','#d5d5d5');
       const profile=player.profile;
       const boost=type==='fracture'?profile?.fractureBonus??0:skill.aura&&type==='weaken'?profile?.auraPower??0:0;
-      const value=Math.min(1,item.value*(1+(type==='weaken'?boost:0))+(type==='fracture'?boost:0))*(type==='blind'&&mob.rank==='boss'?.4:1);
+      const value=bossStatusValue(mob,type,Math.min(1,item.value*(1+(type==='weaken'?boost:0))+(type==='fracture'?boost:0)));
       const affinity=spiritualAffinity(role,player.profile);
       const potency=(player.profile?.statusHitBonus??.032)+affinity*.16;
       const resist=mob.profile?.vitalityReduction??mob.attrs?.debuffReduction??0;
@@ -221,7 +232,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       const damage=def.dot?Math.max(1,Math.round(basePower*dotMultiplier*ninjutsuPower*factor*(item.rankScale??1)*(1+(passives().dot??0))*(1+buff('power',time)))):0;
       const weight=(skill.rank??1)+affinity;
       const next={value,damage,weight,stackMode:item.stackMode,maxStacks:item.maxStacks,duration,until:time+duration,
-        style,color:item.color,skillId:skill.id,owner:statusOwner,tick:hurt};
+        style,color:item.color,skillId:skill.id,owner:statusOwner,tick:hurt,bossReduced:immovableMonster(mob)&&bossReducedCondition(type)};
       if(!canApplyCondition(entries,type,next,time))continue;
       const levelGap=Math.max(0,(mob.level??player.level)-player.level);
       const firmRite=role.id==='hexer'&&(profile?.attributes?.spi??0)>=21+Math.ceil(levelGap*.68)+(mob.rank==='boss'?4:0);
@@ -503,7 +514,8 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
         const marked=skill.markedBonus && (status(mob,'poison',time)||status(mob,'exposed',time)||status(mob,'fracture',time));
         const holyAmplified=Boolean(skill.holy&&isUnholyMonster(mob));
         const frost=['blizzard','frostBolt','frostRing'].includes(skill.style)?monsterFrostWeakness(mob):1;
-        const bonus=(marked?skill.markedBonus:1)*(holyAmplified?skill.holy:1)*frost;
+        const combo=cast.combo&&status(mob,cast.combo.condition,time)>0?cast.combo:null;
+        const bonus=(marked?skill.markedBonus:1)*(holyAmplified?skill.holy:1)*frost*(combo?.multiplier??1);
         const power=(skill.throwable?profile?.thrownPower:profile?.spellPower)??role.power+player.level*1.38;
         const penetration=(passives().penetration??0)+(passives().skillPenetration??0)+(magic?profile?.tomes?.magicPenetration??0:0)+
           (!magic&&mob.localRival?(profile?.universalPassives?.pvpPenetration??0):0);
@@ -539,6 +551,10 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
           heavy:Boolean(skill.push||skill.launch||cast.effect.strikeType?.finisher||cast.inflict.some(item=>item.type==='stagger')),
           armorBreak:cast.inflict.some(item=>item.type==='fracture'),
         });
+        if(combo&&!execute&&health>mob.hp&&!cast.comboShown.has(mob)){
+          cast.comboShown.add(mob);
+          notify(positionAt(mob,time),time,combo.label+' ×'+combo.multiplier,'#f5d88c');
+        }
         if(role.id==='hexer'&&first&&skill.style==='hexburst'&&marked&&!talents?.form(time)&&mob.hp){
           const entries=statuses.get(mob);
           for(const type of ['poison','exposed'])entries?.delete(type);
@@ -849,7 +865,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       flight, hitInterval, ends:time+windup+Math.max(spec.style==='emberCoat'?1600:spec.duration??tail,tail,(spec.trapDuration??0)+flight+200)};
     visuals.push(effect);
     pending={skill:spec,origin,target,direction,unit,role,permit,elementCombo:{used:false},stealth:talents?.stealth(time),refill:Boolean(auto?.fighting),nextHit:effect.release+flight,hitCount:0,effect,
-      inflict:skillConditions(spec),lucky:skillLuckyCondition(spec),accuracy:new Map(),
+      inflict:skillConditions(spec),lucky:skillLuckyCondition(spec),accuracy:new Map(),combo:skillCombo(spec),comboShown:new WeakSet(),
       costs,counter,counterUsed:emergency,strainCost,interrupt:enemyCast};
     headingCast={origin,target,time,releaseAt:effect.release,impactAt:effect.release+flight,role:role.id,
       lock:effect.release+flight+((spec.hits??1)-1)*hitInterval+recovery,spec,clip,hitInterval};
@@ -934,18 +950,25 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     knockbackTalent(mob,at,time,force){return push(mob,at,time,force);},
     applyTalentStatus(mob,type,time,value,duration){
       type=conditionType(type);
+      if(immovableMonster(mob)&&hardControl(type)){onBossControl(mob,type,time,duration);return;}
       const entries=states(mob),until=time+duration*(1-(mob.attrs?.debuffReduction??0));
-      const next={value,damage:0,duration,until,owner:statusOwner,skillId:roleAt().id+'-passive-1'};
+      const next={value:bossStatusValue(mob,type,value),damage:0,duration,until,owner:statusOwner,
+        bossReduced:immovableMonster(mob)&&bossReducedCondition(type),skillId:roleAt().id+'-passive-1'};
       if(!canApplyCondition(entries,type,next,time))return;
       storeCondition(entries,type,next,time);
       present('mark',time,positionAt(mob,time),{role:roleAt().id,mob,kind:type});
     },
     spreadTalentStatus(mob,curses,time){
       const entries=states(mob);
-      for(const [type,entry] of curses)for(const layer of entry.layers??[entry]){
-        const duration=Math.max(1500,Math.min(4200,layer.until-time));
-        const next={...layer,duration,until:time+duration};
-        if(canApplyCondition(entries,type,next,time))storeCondition(entries,type,next,time);
+      for(const [type,entry] of curses){
+        if(immovableMonster(mob)&&hardControl(type)){onBossControl(mob,type,time,entry.until-time);continue;}
+        for(const layer of entry.layers??[entry]){
+          const duration=Math.max(1500,Math.min(4200,layer.until-time));
+          const bossReduced=immovableMonster(mob)&&bossReducedCondition(type);
+          const baseValue=layer.bossReduced?layer.value*2:layer.value;
+          const next={...layer,value:bossStatusValue(mob,type,baseValue),bossReduced,duration,until:time+duration};
+          if(canApplyCondition(entries,type,next,time))storeCondition(entries,type,next,time);
+        }
       }
     },
     get strain(){return Math.floor(ritualState().value/karmaLimit()*100);},
@@ -979,7 +1002,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       return entries;
     },
     breakGuard(mob,time){
-      storeCondition(states(mob),'brokenGuard',{value:.25,damage:0,duration:2000,until:time+2000,skillId:'monster-interrupt'},time);
+      storeCondition(states(mob),'brokenGuard',{value:bossStatusValue(mob,'brokenGuard',.25),damage:0,duration:2000,until:time+2000,skillId:'monster-interrupt'},time);
     },
     clearEnemyStatuses(mob){statuses.delete(mob);mobResistance.delete(mob);},
     supportMarks(mob,time){return activeConditions(statuses.get(mob),time);},

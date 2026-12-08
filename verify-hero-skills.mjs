@@ -10,16 +10,16 @@ import { heroHitChance } from './map-basic-strike.js';
 import { skillConditions } from './map-skill-conditions.js';
 
 const hero={x:2,y:2};
-function harness(role,{safe=()=>false,clear=()=>true,count=3,initialMp,strainByRole,profile,alliesAt,loadoutAt,random=()=>.5}={}) {
+function harness(role,{safe=()=>false,clear=()=>true,count=3,initialMp,strainByRole,profile,alliesAt,loadoutAt,onBossControl,random=()=>.5}={}) {
   const player={hp:111,maxHp:210,level:20,profile};
   const monsters=Array.from({length:count},(_,i)=>({x:4.15+i*.16,y:2+(i%3-1)*.21,hp:10000,attrs:{armor:12},family:'wisp',rank:'normal'}));
-  const hits=[];
+  const hits=[], notices=[];
   const engine=createHeroSkills({player,roleAt:()=>role,selectedAt:()=>monsters[0],unitsAt:()=>monsters,
-    positionAt:mob=>mob,safe,clear,initialMp,strainByRole,alliesAt,loadoutAt,random,notify(){},hurt(mob,amount,time,color){ mob.hp-=amount;hits.push([mob,amount,time,color]); }});
+    positionAt:mob=>mob,safe,clear,initialMp,strainByRole,alliesAt,loadoutAt,onBossControl,random,notify(...args){notices.push(args);},hurt(mob,amount,time,color){ mob.hp-=amount;hits.push([mob,amount,time,color]); }});
   const run=(start,end,step=24)=>{
     for(let n=start;n<=end;n+=step) engine.update(n,hero);
   };
-  return {player,monsters,engine,hits,run};
+  return {player,monsters,engine,hits,notices,run};
 }
 for(const role of heroRoles) {
   const loadout=skillsFor(role);
@@ -140,6 +140,56 @@ for(const role of heroRoles) {
   assert.equal(damage('armor'),damage(null));
   assert.ok(damage('magicArmor')>damage(null));
 }
+{
+  const effects=createAfflictions(()=>({}),()=>0,{random:()=>.99});
+  const stun={type:'stun',duration:2000};
+  assert.equal(effects.apply(stun,100,0),'applied');
+  assert.equal(effects.active(100)[0][1].duration,2000);
+  assert.equal(effects.apply(stun,3500,0),'applied');
+  assert.equal(effects.active(3500)[0][1].duration,1000);
+  assert.equal(effects.apply(stun,8500,0),'immune');
+  assert.deepEqual(effects.controlImmunities(8500),[['stagger',13500]]);
+  assert.equal(effects.can('move',8500),true);
+  assert.equal(effects.apply(stun,10000,0),'immune');
+  assert.equal(effects.apply({type:'root',duration:1000},10000,0),'applied');
+  assert.equal(effects.apply(stun,13500,0),'applied');
+  assert.equal(effects.active(13500).find(([type])=>type==='stagger')[1].duration,2000);
+  assert.equal(effects.apply(stun,23600,0),'applied');
+  assert.equal(effects.active(23600)[0][1].duration,2000);
+}
+{
+  const role=heroRoles.find(role=>role.id==='mage');
+  const control={...skillsFor(role)[3],id:'test-control',kind:'target',style:'prayer',range:5,power:0,windup:100,stagger:0,
+    debuff:['armor','magicArmor','attackSpeed','moveSpeed','accuracyBonus','evasion'].map(type=>({type,value:.4,duration:2400})),
+    conditions:['stun','root'].map(type=>({type,duration:800}))};
+  for(const tier of ['NORMAL','MAP_BOSS','REGION_BOSS','WORLD_BOSS']){
+    const poise=[],h=harness(role,{count:1,loadoutAt:()=>[control],onBossControl:(_mob,type)=>{poise.push(type);return true;}});
+    const target=h.monsters[0];
+    target.tier=tier;
+    const cast=h.engine.cast(0,hero,100);
+    assert.ok(cast.spec);
+    // Boss status pressure normally builds over several casts. Talent-driven soft effects use the same boss scaling.
+    h.engine.update(h.engine.motion.impactAt,hero);
+    for(const {type} of control.debuff){
+      h.engine.applyTalentStatus(target,type,700,.4,2400);
+      assert.equal(h.engine.status(target,type,800),tier==='NORMAL'?.4:.2);
+    }
+    for(const type of ['stagger','root'])assert.equal(h.engine.status(target,type,800),tier==='NORMAL'?1:0);
+    assert.deepEqual(poise,tier==='NORMAL'?[]:['stagger','root']);
+  }
+  const combo={...skillsFor(role)[4],id:'test-combo',kind:'target',style:'prayer',range:5,windup:100,hits:1,
+    debuff:null,dot:null,conditions:[],bonusAgainst:{condition:'armor',multiplier:1.25,label:'裂甲測試'}};
+  const damage=(withCombo,marked)=>{
+    const h=harness(role,{count:1,loadoutAt:()=>[withCombo?combo:{...combo,bonusAgainst:undefined}]});
+    if(marked)h.engine.applyTalentStatus(h.monsters[0],'armor',90,.15,4000);
+    assert.ok(h.engine.cast(0,hero,100).spec);
+    h.engine.update(h.engine.motion.impactAt,hero);
+    assert.equal(h.notices.some(([, ,notice])=>notice==='裂甲測試 ×1.25'),withCombo&&marked);
+    return h.hits[0][1];
+  };
+  assert.equal(damage(true,false),damage(false,false));
+  assert.ok(Math.abs(damage(true,true)-damage(false,true)*1.25)<=1);
+}
 const tao=harness(heroRoles.find(role=>role.id==='taoist'));
 assert.match(tao.engine.cast(2,hero,0).error,/需要/);
 assert.ok(tao.engine.cast(1,hero,100).spec);
@@ -224,7 +274,7 @@ bossCurse.engine.update(100+firstMark.spec.windup,hero);
 assert.equal(bossCurse.engine.status(bossCurse.monsters[0],'exposed',900),0);
 const secondMark=bossCurse.engine.cast(0,hero,6200);
 bossCurse.engine.update(6200+secondMark.spec.windup,hero);
-assert.equal(bossCurse.engine.status(bossCurse.monsters[0],'exposed',7000),.28);
+assert.equal(bossCurse.engine.status(bossCurse.monsters[0],'exposed',7000),.14);
 
 {
   const profileWith=(role,key)=>heroProfile(role,{xp:heroXpAt(35),statVersion:statLayoutVersion,
@@ -248,7 +298,7 @@ assert.equal(bossCurse.engine.status(bossCurse.monsters[0],'exposed',7000),.28);
   Object.assign(expert.monsters[0],{rank:'boss',bossTier:'world'});
   const mark=expert.engine.cast(0,hero,100);
   expert.engine.update(100+mark.spec.windup,hero);
-  assert.equal(expert.engine.status(expert.monsters[0],'exposed',800),.28);
+  assert.equal(expert.engine.status(expert.monsters[0],'exposed',800),.14);
 }
 
 {

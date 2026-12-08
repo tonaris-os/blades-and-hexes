@@ -24,7 +24,10 @@ export const conditions = {
   backlash:{name:'過載', detail:'承傷提高', color:'#f4a397', glyph:'bolt'},
 };
 
-const aliases={armor:'fracture',moveSpeed:'slow',stun:'stagger',healBlock:'antiheal'};
+const aliases={armor:'fracture',moveSpeed:'slow',accuracyBonus:'accuracy',stun:'stagger',healBlock:'antiheal'};
+export const diminishingImmunityLabels={stagger:'暈眩免疫',root:'定身免疫',fear:'恐懼免疫',petrify:'石化免疫'};
+export const hardControl=type=>Object.hasOwn(diminishingImmunityLabels,type);
+export const bossReducedCondition=type=>['weaken','fracture','magicArmor','attackSpeed','slow','accuracy','blind','evasion','exposed','brokenGuard'].includes(type);
 export const conditionType=type=>Object.hasOwn(aliases,type)?aliases[type]:type;
 const asEffects=value=>Array.isArray(value)?value:value?[value]:[];
 const effect=(type,duration,value=1)=>({type,duration,value});
@@ -110,7 +113,7 @@ export function skillLuckyCondition(skill){
 }
 
 export function skillCosts(skill){
-  const authored=[...asEffects(skill.selfDebuff),...asEffects(skill.costEffect)];
+  const authored=[...asEffects(skill.selfDebuff),...asEffects(skill.costEffects??skill.costEffect)];
   return (authored.length?authored:asEffects(costs[skill.id])).flatMap(item=>{
     const type=conditionType(item.type), value=item.value??1;
     if(!Number.isFinite(value)||value<=0)return [];
@@ -118,6 +121,13 @@ export function skillCosts(skill){
     if(!Object.hasOwn(conditions,type)||!Number.isFinite(item.duration)||item.duration<=0)return [];
     return [{...item,type,value}];
   });
+}
+
+export function skillCombo(skill){
+  const entry=skill.bonusAgainst;
+  const condition=conditionType(entry?.condition);
+  if(!Object.hasOwn(conditions,condition)||!Number.isFinite(entry.multiplier)||entry.multiplier<=1)return null;
+  return {condition,multiplier:entry.multiplier,label:entry.label||conditions[condition].name+'聯動'};
 }
 
 export function describeCondition(entry) {
