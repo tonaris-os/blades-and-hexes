@@ -5,6 +5,7 @@ import { civilizations } from './map-civilizations.js';
 import { mountCivilizationAtlas } from './map-civilization-atlas.js';
 import { BiomeAtmosphere,daylightAt,multiplyNight,setDaylightMode } from './map-biome-light.js';
 import { visibleGridBounds,intersectsViewport,RenderBudget } from './map-render-viewport.js';
+import { advanceIdleRenderCredit,effectiveRenderFps,lowPowerDprLimit,mountRenderSettings,renderFrameDue } from './map-render-settings.js';
 import { isoTilemap,depthOrder,overheadOpacity } from './map-isometric-tilemap.js';
 import { paintCoreProp,corePropSize,paintFieldRune,paintReturnLight,paintCachedCoreProp } from './map-core-art.js';
 import { loadSceneSprites,paintSceneShadow,paintSceneSprite } from './map-scene-sprites.js';
@@ -79,6 +80,7 @@ import { paintProtection, paintSupportGround, paintSupportEffects, paintSupportM
 import { counterFor } from './map-hero-afflictions.js';
 import { conditions,diminishingImmunityLabels } from './map-skill-conditions.js';
 import { fallbackImpact, managedBasic, VFXManager } from './map-vfx-manager.js';
+import { setLowPowerEffects } from './map-vfx-drawing.js';
 import { ProceduralActionAnimator } from './map-procedural-action-animator.js';
 
 import { mountHeroRoster } from './map-hero-ui.js';
@@ -489,6 +491,10 @@ const powerIdle=mountPowerIdle({
     if(active){pickupFlights=[];townDust=null;}
     parkScene();requestFrame();
   },
+});
+const renderSettings=mountRenderSettings(byId('render-fps-cap'),byId('render-low-power'),localSave,{
+  coarse:matchMedia('(pointer: coarse)').matches,
+  onChange(){lastRenderFrame=-Infinity;requestFrame();},
 });
 for(const kind of ['hp','mp']){
   const input=byId('auto-potion-'+kind), output=byId('auto-potion-'+kind+'-value');
@@ -1357,7 +1363,8 @@ function drawScene(now) {
   const w = width / scale, h = height / scale;
   const battleText=portraitHud.matches?portraitBattleText:1;
   const fixedMonsterBar=portraitHud.matches?scale:0;
-  const quiet=powerIdle.active;
+  const quiet=powerIdle.active,lowPower=renderSettings.lowPowerRender;
+  setLowPowerEffects(ctx,lowPower);
   const core=Boolean(region.core), visualTime=quiet||reducedMotion.matches?0:now;
   const sailing=region.transit&&!region.transit.layover;
   const vesselMotion=sailing?vehicleMotion(carriage.current,visualTime):null;
@@ -1423,7 +1430,7 @@ function drawScene(now) {
         if(core&&region!==mainTown&&cell.npc.id==='smith'){
           const forge={sx:sx-26,sy:sy+3};
           foreground.push({...forge,prop:'core-forge',seed:0});
-          lights.push({...forge,kind:'forge'});
+          if(!lowPower)lights.push({...forge,kind:'forge'});
         }
       }
       const seed=candidate.seed??hash(x+(region.originX??0),y+(region.originY??0),owner.seed);
@@ -1452,7 +1459,7 @@ function drawScene(now) {
           prop: prop ?? (mark?.kind === 'landmark' ? worldPropName('column', owner) : null), gate: sharedGate ? null : gate, seed });
       }
       if(mark?.kind==='core')decals.push({sx,sy,rune:region.core.dress});
-      if(core){
+      if(core&&!lowPower){
         const kind=candidate.surface?(cell.terrain==='lava'?'lava':'water'):
           prop==='core-wisp'||prop==='core-wreck'||prop==='core-shrine'?'wisp':prop==='core-lantern'?'lantern':
           prop==='core-crystal'?'lava':prop==='core-forge'?'forge':
@@ -1493,8 +1500,8 @@ function drawScene(now) {
   const rageState=combat?.rageView(now);
   const rage=rageState?.form;
   const rageStrength=rage?Math.max(0,Math.min(1,rageState.remaining/380,(now-rageState.startedAt)/230)):0;
-  const battleViewport={width:w,height:h,quality:renderBudget.quality};
-  if(core&&visualTime&&!region.transit){
+  const battleViewport={width:w,height:h,quality:lowPower?0:renderBudget.quality};
+  if(!lowPower&&core&&visualTime&&!region.transit){
     atmosphere.track(riding?'carriage':'hero',explorer,layout,now,envView,riding?.66:.46);
     if(riding)atmosphere.trackCarriageDust(explorer,layout,now,envView);
     atmosphere.emit(now,envView,ambientSeeds,renderBudget.quality);
@@ -1549,10 +1556,12 @@ function drawScene(now) {
   if (combat) {
     if(vfx){
       vfx.sync(combat.skills.visuals,combat.impacts,combat.skills.supportEffects,now,combat.heroStrike);
-      battleViewport.quality=vfx.renderQuality(renderBudget.quality,combat.skills.visuals.length);
-      vfx.collectLights(combat.skills.visuals,combat.heroStrike,battleProject,now,battleViewport);
-      vfx.paintLights(ctx);
-      if(!reducedMotion.matches){
+      battleViewport.quality=vfx.renderQuality(battleViewport.quality,combat.skills.visuals.length);
+      if(!lowPower){
+        vfx.collectLights(combat.skills.visuals,combat.heroStrike,battleProject,now,battleViewport);
+        vfx.paintLights(ctx);
+      }
+      if(!lowPower&&!reducedMotion.matches){
         const activeCast=combat.skills.motion;
         const strike=combat.heroStrike;
         vfx.emitAfterimages(activeCast&&now<activeCast.lock?activeCast:strike,now,{role:heroRole,facing:heroFacing});
@@ -1566,7 +1575,7 @@ function drawScene(now) {
         return tile.shallow?'shallow-water':tile.terrain;
       });
     }
-    if(rage&&!quiet){
+    if(rage&&!quiet&&!lowPower){
       ctx.save();ctx.globalAlpha*=rageStrength;
       paintRageGround(ctx,rage,...battleProject(explorer.x,explorer.y),now,reducedMotion.matches);
       ctx.restore();
@@ -1600,9 +1609,9 @@ function drawScene(now) {
     }
     vfx?.paintGround(ctx,combat.skills.visuals,combat.skills.supportEffects,subjects,battleProject,now,reducedMotion.matches,battleViewport.quality);
     vfx?.paintBasicGround(ctx,combat.heroStrike,battleProject,now);
-    if(!reducedMotion.matches)vfx?.paintAfterimages(ctx,battleProject,now,paintHero,battleViewport.quality);
+    if(!lowPower&&!reducedMotion.matches)vfx?.paintAfterimages(ctx,battleProject,now,paintHero,battleViewport.quality);
   }
-  if(!core)addLighting(foreground,w,h);
+  if(!core&&!lowPower)addLighting(foreground,w,h);
   if(core)beginEnchantPass(ctx);
   ctx.fillStyle = '#edd9aeb5';
   for (const point of points.slice(0, 48)) {
@@ -1653,7 +1662,7 @@ function drawScene(now) {
       const hit=combat?.feedback.pose(combat.player,now,reducedMotion.matches);
       const gait=(action==='walk'||action==='idle')&&!step?.forced?gaitPose:null;
       const relicColor=(combat?.player.profile??progression.profile(heroRole)).tomes?.relicColor;
-      if(relicColor&&combat?.player.hp!==0){
+      if(!lowPower&&relicColor&&combat?.player.hp!==0){
         ctx.save();
         ctx.translate(node.sx,node.sy);ctx.scale(1,.5);ctx.globalCompositeOperation='lighter';
         ctx.globalAlpha=.42;ctx.strokeStyle=relicColor;ctx.lineWidth=1.5;
@@ -1666,7 +1675,7 @@ function drawScene(now) {
         paintRageAdornment(ctx,rage,node.sx,node.sy,now,{facing:heroFacing,reduced:reducedMotion.matches,layer:'back',action,frame:rageFrame});
         ctx.restore();
       }
-      paintHero(ctx,heroRole,node.sx,node.sy,{facing:heroFacing,action,frame,pose,hit,gait,opacity,appearance:heroOutfit,mythicGround:false,mythicEffects:!quiet,
+      paintHero(ctx,heroRole,node.sx,node.sy,{facing:heroFacing,action,frame,pose,hit,gait,opacity,appearance:heroOutfit,mythicGround:false,mythicEffects:!quiet&&!lowPower,
         rage:quiet?null:rage,rageStrength,rageFrame,time:now,reduced:reducedMotion.matches,fallen:(combat?.player.hp??townVitals?.hp)===0});
       if(rage&&!quiet&&heroRole.id!=='knight'){
         ctx.save();ctx.globalAlpha*=rageStrength;
@@ -1773,7 +1782,7 @@ function drawScene(now) {
   }
   if(core){
     multiplyNight(ctx,w,h,daylight);
-    if(!quiet&&!region.transit){
+    if(!quiet&&!lowPower&&!region.transit){
       atmosphere.paintFog(ctx,visualTime,envView);
       atmosphere.paintLights(ctx,visualTime,envView,lights,daylight,renderBudget.quality);
       if(visualTime)atmosphere.paintParticles(ctx,now,envView);
@@ -1785,7 +1794,7 @@ function drawScene(now) {
     }
     if(vfx)paintBattleEffects();
   }
-  vfx?.paintLights(ctx,true);
+  if(!lowPower)vfx?.paintLights(ctx,true);
   if(npcLabels.length){
     const nameWidth=Math.min(170,heroNameplate.textContent.length*12+12)/(2*scale);
     const nameTop=sy-79-20/scale;
@@ -1804,8 +1813,8 @@ function drawScene(now) {
     combat.feedback.paintImpactAir(ctx,battleProject,now,battleViewport);
     vfx.paintAir(ctx,combat.skills.visuals,subjects,battleProject,explorer,now,battleViewport);
     vfx.paintBasic(ctx,combat.heroStrike,battleProject,now,battleViewport.quality,explorer);
-    paintEnchantedBasic(ctx,combat.heroStrike,battleProject,now);
-    combat.feedback.paintLightningFlash(ctx,w,h,now,reducedMotion.matches);
+    if(!lowPower)paintEnchantedBasic(ctx,combat.heroStrike,battleProject,now);
+    combat.feedback.paintLightningFlash(ctx,w,h,now,lowPower||reducedMotion.matches);
     for(const subject of subjects)paintSupportMarks(ctx,...battleProject(subject.x,subject.y),subject.height,subject.entries,now,true);
     vfx.paintText(ctx,battleProject,now,battleText);
   }else if(!quiet&&townDust&&now<tpDustUntil)townDust.paintAir(ctx,[],[],battleProject,explorer,now);
@@ -2534,11 +2543,21 @@ function requestFrame() {
   frameRequested=true;
   if(powerIdle.active){
     powerIdleTimer=setTimeout(()=>tick(performance.now()),Math.max(0,powerIdleFrameMs-performance.now()+lastPowerFrame));
-  }else sceneAnimation=requestAnimationFrame(tick);
+  }else{
+    // The tick keeps simulation responsive even on animation frames that do not paint.
+    sceneAnimation=requestAnimationFrame(tick);
+  }
 }
 
 let powerIdleTimer=0,lastPowerFrame=-Infinity;
-let lastLabReadout=0,lastCombatHud=0,lastRenderFrame=0,lastWagonSound=null,questRevision=-1;
+let lastLabReadout=0,lastCombatHud=0,lastRenderFrame=-Infinity,idleFrameCredit=0,lastWagonSound=null,questRevision=-1;
+let lastPlayerInput=performance.now();
+function notePlayerInput(){
+  lastPlayerInput=performance.now();
+  requestFrame();
+}
+addEventListener('pointerdown',notePlayerInput,{capture:true,passive:true});
+addEventListener('keydown',notePlayerInput,{capture:true});
 const fieldQuest=byId('field-quest');
 function refreshFieldQuest(){
   if(questRevision===loot.revision||sandbox)return;
@@ -2562,7 +2581,7 @@ function parkScene(){
   if(groundAim)clearGroundAim();
   clearTimeout(streetTimer);streetTimer=undefined;
   clearTimeout(powerIdleTimer);powerIdleTimer=0;lastPowerFrame=-Infinity;
-  cancelAnimationFrame(sceneAnimation);sceneAnimation=0;frameRequested=false;lastRenderFrame=0;
+  cancelAnimationFrame(sceneAnimation);sceneAnimation=0;frameRequested=false;lastRenderFrame=-Infinity;idleFrameCredit=0;
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)parkScene();else requestFrame();});
 addEventListener('pagehide',parkScene);
@@ -2573,7 +2592,6 @@ function tick(realNow) {
   const now=gameClock.now(realNow);
   if(powerIdle.active)lastPowerFrame=realNow;
   const frameStart=performance.now();
-  resizeRenderSurface();
   advanceTransit(now);
   advanceCarriage(now);
   if(now>=lastHardcoreHud){
@@ -2710,7 +2728,18 @@ function tick(realNow) {
   gaitPose=locomotion.advance(heroRole,now,{distance:walkedDistance,moving:Boolean(step?.locomotion&&canMove),
     heading:heroFacing,reduced:reducedMotion.matches});
   if(!carriage.onBoard)lootPane.tick(now,region.id,displayedPlayer(now),(combat?.player.hp??townVitals?.hp)>0&&!deathDialog?.open);
-  drawScene(now);
+  const automatic=Boolean(huntAnchor||worldNavigation&&!worldNavigation.paused);
+  const renderFps=effectiveRenderFps(renderSettings.fpsCap,automatic,realNow-lastPlayerInput,powerIdle.active);
+  const smartIdle=renderFps===15&&!powerIdle.active;
+  if(!smartIdle)idleFrameCredit=0;
+  const previousRenderFrame=lastRenderFrame;
+  const rendered=powerIdle.active||renderFrameDue(realNow,previousRenderFrame,renderFps,idleFrameCredit);
+  if(rendered){
+    resizeRenderSurface();
+    drawScene(now);
+    if(smartIdle)idleFrameCredit=advanceIdleRenderCredit(realNow-previousRenderFrame,idleFrameCredit);
+    lastRenderFrame=realNow;
+  }
   if(!combat)rageGauge.advance(now);
   const rage=rageGauge.view(now,heroRole.id);
   updateRageHud(rage,rage.ready&&rageAllowed(displayedPlayer(now)));
@@ -2721,21 +2750,23 @@ function tick(realNow) {
   }
   if(!worldNavigation&&!autoQuest)paintMiniMapNavigation('');
   refreshFieldQuest();
-  drawMinimap(now);
+  if(rendered)drawMinimap(now);
   if(sandbox?.showTelemetry&&now>=lastLabReadout){
     lastLabReadout=now+180;
     updateLabReadout(now);
   }
-  if (portraitWorker && npcDialog.open) drawWorkerPortrait(now);
-  if((region.core||portraitHud.matches&&combat)&&simulate)
-    renderBudget.observe(performance.now()-frameStart,lastRenderFrame?now-lastRenderFrame:16.7);
-  lastRenderFrame=simulate?now:0;
+  if(rendered&&portraitWorker&&npcDialog.open)drawWorkerPortrait(now);
+  if(rendered&&(region.core||portraitHud.matches&&combat)&&simulate){
+    // Judge missed frames relative to the current cap, including intentional idle throttling.
+    const interval=Number.isFinite(previousRenderFrame)?(realNow-previousRenderFrame)*renderFps/60:1000/60;
+    renderBudget.observe(performance.now()-frameStart,interval);
+  }
   const workingStreet = visibleNpcs.some(node => node.sx >= -25 && node.sx <= width / scale + 25 &&
     node.sy <= height / scale + 60);
   const contact=now-(combat?.heroContact?.time??-Infinity)<180;
   const inMotion=(combat?.heroStrike?.ends??-Infinity)>now||(combat?.skills.motion?.lock??-Infinity)>now;
   const animateBiome=region.core&&simulate&&!document.hidden&&!reducedMotion.matches;
-  if(animateBiome||pathJob&&walkAllowed||carriage.active||regionTransit||returnChannel.channel||step||walkAllowed&&canMove&&points.length || (simulate&&!document.hidden&&!reducedMotion.matches&&(contact||inMotion||gaitPose?.settling||now<tpDustUntil))) requestFrame();
+  if(!rendered||animateBiome||pathJob&&walkAllowed||carriage.active||regionTransit||returnChannel.channel||step||walkAllowed&&canMove&&points.length || (simulate&&!document.hidden&&!reducedMotion.matches&&(contact||inMotion||gaitPose?.settling||now<tpDustUntil))) requestFrame();
   else if ((combat||soulWeaknessUntil>0||townVitals&&(townVitals.hp<townVitals.maxHp||townVitals.mp<townVitals.maxMp)|| ((!surveyingCapital && (region.capital || workingStreet || gaitPose) || portraitWorker) && !reducedMotion.matches)) &&
     !document.hidden && streetTimer === undefined) {
     streetTimer = setTimeout(() => {
@@ -4391,7 +4422,8 @@ else await Promise.all([heroArtReady,
     document.body.dataset.monsterPaintedArt ?? './world-monster-painted.webp'),
 ]);
 function resizeRenderSurface(){
-  ratio=region?.core||portraitHud.matches&&combat?renderBudget.resolution(width,height,devicePixelRatio):Math.min(devicePixelRatio,2.5);
+  const dpr=renderSettings.lowPowerRender||renderSettings.fpsCap===30?Math.min(devicePixelRatio,lowPowerDprLimit):devicePixelRatio;
+  ratio=region?.core||portraitHud.matches&&combat?renderBudget.resolution(width,height,dpr):Math.min(dpr,2.5);
   const pixelsX=Math.round(width*ratio),pixelsY=Math.round(height*ratio);
   if(scene.width!==pixelsX||scene.height!==pixelsY){scene.width=pixelsX;scene.height=pixelsY;}
 }
@@ -4400,7 +4432,7 @@ new ResizeObserver(() => {
   width = rect.width;
   height = rect.height;
   updateCameraScale();
-  resizeRenderSurface();
+  lastRenderFrame=-Infinity;
   requestFrame();
 }).observe(scene);
 function flushCharacter(){

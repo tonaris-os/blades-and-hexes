@@ -6,7 +6,7 @@ import { facingVector } from './map-monster-facing.js';
 import { attackAfflictions } from './map-hero-afflictions.js';
 import { conditions } from './map-skill-conditions.js';
 import { managedBasic } from './map-vfx-manager.js';
-import { additive,drawSprite,glow,groundScale,TAU,crescentRibbon } from './map-vfx-drawing.js';
+import { additive,drawSprite,glow,groundScale,TAU,crescentRibbon,useAdditiveBlend } from './map-vfx-drawing.js';
 import { monsterDeathMs,monsterSpriteColumn, monsterSpriteMotion, spriteAnchor, spriteColumns, spriteDirections, spriteHeight, spriteWidth } from './map-monster-sheets.js';
 import { getPaintedMonsterFrame,hasPaintedMonster,loadPaintedMonsterArt,monsterContactShadow,paintedAnchor,paintedCellSize } from './map-monster-raster.js';
 
@@ -53,7 +53,7 @@ function paintTierAura(c,mob,x,y,size,time){
   const tier=monsterTier(mob);
   if(tier===MonsterTier.NORMAL)return;
   const radius=24*size,phase=time*.0018,color=tierConfig(mob).aura;
-  c.save();c.translate(x,y);c.scale(1,groundScale);c.globalCompositeOperation='lighter';
+  c.save();c.translate(x,y);c.scale(1,groundScale);useAdditiveBlend(c);
   c.lineWidth=1.25;c.strokeStyle=color;c.fillStyle=color;
   c.globalAlpha=.29;c.beginPath();c.arc(0,0,radius,0,Math.PI*2);c.stroke();
   if(tier===MonsterTier.ELITE){
@@ -102,7 +102,7 @@ function paintCastSigil(c,mob,x,y,size,time){
   const radius=30*size,charge=Math.max(0,(time-cast.starts)/Math.max(1,cast.hitAt-cast.starts));
   c.save();c.translate(x,y);c.scale(1,groundScale);
   c.fillStyle='#211229c9';c.beginPath();c.arc(0,0,radius,0,TAU);c.fill();
-  c.globalCompositeOperation='lighter';c.rotate(time*.0009);
+  useAdditiveBlend(c);c.rotate(time*.0009);
   c.strokeStyle=mob.phase===3?'#ca6130':tierConfig(mob).aura;
   c.globalAlpha=.24+.50*charge;c.lineWidth=1.4;
   c.beginPath();c.arc(0,0,radius,0,TAU);c.stroke();

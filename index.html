@@ -470,6 +470,12 @@
       <form method="dialog"><button type="submit" aria-label="關閉戰鬥設定">×</button></form>
     </header>
     <button type="button" id="power-idle-setting">省電掛機</button>
+    <label for="render-fps-cap">畫面幀率上限</label>
+    <select id="render-fps-cap">
+      <option value="30">30 FPS（手機省電防燙）</option>
+      <option value="60">60 FPS（高流暢度）</option>
+    </select>
+    <label class="hunt-avoid"><input id="render-low-power" type="checkbox"> 手機防發熱畫質（低耗電渲染）</label>
     <p>AUTO 會巡邏當前地圖。世界首領須手動確認才會開戰。</p>
     <label class="hunt-avoid"><input id="auto-engage-bosses" type="checkbox" checked> 自動攻擊地圖首領與地區首領（五階世界首領除外）</label>
     <label class="hunt-avoid"><input id="adventure-pause" type="checkbox"> 遊戲暫停</label>

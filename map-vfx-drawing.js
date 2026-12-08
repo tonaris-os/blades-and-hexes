@@ -1,6 +1,18 @@
 import { offscreenSurface } from './map-render-viewport.js';
 
 const glowTextures=new Map();
+const lowPowerContexts=new WeakSet();
+
+export function setLowPowerEffects(c,enabled){
+  if(enabled)lowPowerContexts.add(c);
+  else lowPowerContexts.delete(c);
+}
+
+export const lowPowerEffects=c=>lowPowerContexts.has(c);
+
+export function useAdditiveBlend(c){
+  if(!lowPowerEffects(c))c.globalCompositeOperation='lighter';
+}
 
 export const TAU=Math.PI*2;
 export const unit=t=>Math.max(0,Math.min(1,t));
@@ -12,7 +24,7 @@ export function ground(c,x,y,draw){
 }
 
 export function additive(c,draw){
-  c.save();c.globalCompositeOperation='lighter';draw(c);c.restore();
+  c.save();useAdditiveBlend(c);draw(c);c.restore();
 }
 
 export function path(c,points,color,width=1,fill=null){
@@ -30,7 +42,10 @@ export function circle(c,x,y,r,color,width=1,start=0,end=TAU){
 export function glow(c,x,y,r,color,alpha=.55){
   c.save();
   c.globalAlpha*=alpha;
-  if(typeof OffscreenCanvas==='function'||typeof document!=='undefined'){
+  if(lowPowerEffects(c)){
+    c.globalAlpha*=.55;
+    fillOval(c,x,y,r*.24,r*.24,color,0);
+  }else if(typeof OffscreenCanvas==='function'||typeof document!=='undefined'){
     let sprite=glowTextures.get(color);
     if(!sprite){
       sprite=offscreenSurface(64,64);

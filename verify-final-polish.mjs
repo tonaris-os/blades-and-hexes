@@ -18,6 +18,62 @@ import {createSkillLoadouts} from './map-skill-loadout.js';
 import {cleanAudioSettings} from './map-audio-settings.js';
 import {audioScoreFor,beatScore,musicLowpassHz} from './map-audio-score.js';
 import {playEffect} from './map-audio-sfx.js';
+import {advanceIdleRenderCredit,effectiveRenderFps,renderFrameDue,renderSettingsKey,mountRenderSettings} from './map-render-settings.js';
+import {RenderBudget} from './map-render-viewport.js';
+import {setLowPowerEffects,useAdditiveBlend} from './map-vfx-drawing.js';
+
+for(const hz of [60,120]){
+  for(const fps of [15,30,60]){
+    let paints=0,last=-Infinity;
+    for(let index=0;index<hz;index++){
+      const time=index*1000/hz;
+      if(renderFrameDue(time,last,fps)){paints++;last=time;}
+    }
+    assert.equal(paints,fps, hz+' Hz at '+fps+' FPS');
+  }
+}
+{
+  let paints=0,last=-Infinity,credit=0;
+  for(let time=0;time<4000;time+=16){
+    if(renderFrameDue(time,last,15,credit)){
+      paints++;credit=advanceIdleRenderCredit(time-last,credit);last=time;
+    }
+  }
+  assert.equal(paints,60);
+  assert.equal(advanceIdleRenderCredit(45_000,1),0);
+}
+assert.equal(effectiveRenderFps(30,true,44_999,false),30);
+assert.equal(effectiveRenderFps(60,true,45_000,false),15);
+assert.equal(effectiveRenderFps(60,false,90_000,false),60);
+assert.equal(effectiveRenderFps(60,true,0,false),60);
+assert.equal(effectiveRenderFps(60,true,0,true),15);
+const thermalBudget=new RenderBudget();
+for(const fps of [30,15])for(let i=0;i<30;i++)thermalBudget.observe(4,(1000/fps)*fps/60);
+assert.equal(thermalBudget.quality,2);
+const blend={globalCompositeOperation:'source-over'};
+setLowPowerEffects(blend,true);useAdditiveBlend(blend);
+assert.equal(blend.globalCompositeOperation,'source-over');
+setLowPowerEffects(blend,false);useAdditiveBlend(blend);
+assert.equal(blend.globalCompositeOperation,'lighter');
+{
+  const memory=new Map(),storage={getItem:key=>memory.get(key),setItem:(key,value)=>memory.set(key,value)};
+  const fps=new EventTarget(),low=new EventTarget();
+  let refreshes=0;
+  const mobile=mountRenderSettings(fps,low,storage,{coarse:true,onChange(){refreshes++;}});
+  assert.equal(mobile.fpsCap,30);
+  assert.equal(mobile.lowPowerRender,true);
+  fps.value='60';fps.dispatchEvent(new Event('change'));
+  low.checked=false;low.dispatchEvent(new Event('change'));
+  assert.equal(refreshes,2);
+  assert.deepEqual(JSON.parse(memory.get(renderSettingsKey)),{fpsCap:60,lowPowerRender:false});
+  const loaded=mountRenderSettings(new EventTarget(),new EventTarget(),storage,{coarse:true,onChange(){}});
+  assert.equal(loaded.fpsCap,60);
+  assert.equal(loaded.lowPowerRender,false);
+  const desktop=mountRenderSettings(new EventTarget(),new EventTarget(),undefined,{coarse:false,onChange(){}});
+  assert.equal(desktop.fpsCap,60);
+  assert.equal(desktop.lowPowerRender,false);
+}
+console.log('Mobile FPS defaults, 60/120 Hz pacing, idle throttle, render budget and flat blending verified.');
 
 assert.equal(cleanAudioSettings().bgm,.35);
 assert.equal(cleanAudioSettings({bgm:.46}).bgm,.46);

@@ -1,6 +1,7 @@
 import { cleanTutorialStep,tutorialLength } from './map-first-steps.js';
 import { audioSettingsKey,cleanAudioSettings } from './map-audio-settings.js';
 import { impactSettingsKey,cleanImpactMode } from './map-impact-settings.js';
+import { renderSettingsKey } from './map-render-settings.js';
 import { getHeroRole, heroRoles, defaultHeroRole } from './map-hero-roles.js';
 import { getRegion, mainTown } from './map-world.js';
 import { legacyWorldId } from './map-world-regions.js';
@@ -65,7 +66,7 @@ export function cleanName(value){
 }
 function requireSlot(slot){if(!slotIds.includes(slot))fail('角色欄位須為 1～4。');}
 function ownsKey(key,id){
-  return [lootKey,huntKey,audioSettingsKey,impactSettingsKey,progressKey(id),hotbarKey(id),heroNameKey(id),activeHeroKey,...auxiliaryKeys].includes(key)||
+  return [lootKey,huntKey,audioSettingsKey,impactSettingsKey,renderSettingsKey,progressKey(id),hotbarKey(id),heroNameKey(id),activeHeroKey,...auxiliaryKeys].includes(key)||
     (key.startsWith(bossKey)&&Boolean(getRegion(key.slice(bossKey.length))));
 }
 function readable(key,modules){return Object.hasOwn(modules,key)?modules[key]:null;}

@@ -335,7 +335,7 @@ try{
   }
 
   await verifySpriteArt(browser,region);
-  const portrait=await browser.newPage({viewport:{width:320,height:568},isMobile:true,hasTouch:true});
+  const portrait=await browser.newPage({viewport:{width:320,height:568},deviceScaleFactor:2,isMobile:true,hasTouch:true});
   const portraitErrors=[];
   portrait.on('pageerror',error=>portraitErrors.push(error.message));
   await portrait.goto(origin+'/');
@@ -407,6 +407,18 @@ try{
   await autoRage.uncheck();
   const impactMode=portrait.getByLabel('戰鬥噴血與戰場血漬特效');
   const settingsDialog=portrait.locator('#hud-settings');
+  const fpsCap=portrait.locator('#render-fps-cap'),lowPowerRender=portrait.locator('#render-low-power');
+  assert.equal(await fpsCap.inputValue(),'30');
+  assert.ok(await lowPowerRender.isChecked());
+  const sceneScale=()=>{const canvas=document.getElementById('scene');
+    return canvas.width/canvas.getBoundingClientRect().width;};
+  await portrait.waitForFunction(()=>{const canvas=document.getElementById('scene');
+    return canvas.width>100&&canvas.width/canvas.getBoundingClientRect().width<=1.26;});
+  await lowPowerRender.uncheck();
+  assert.ok(await portrait.evaluate(sceneScale)<=1.26);
+  await fpsCap.selectOption('60');
+  await portrait.waitForFunction(()=>{const canvas=document.getElementById('scene');
+    return canvas.width/canvas.getBoundingClientRect().width>1.26;});
   assert.equal(await impactMode.inputValue(),'full');
   await impactMode.selectOption('off');
   await impactMode.selectOption('sparks');
@@ -417,6 +429,10 @@ try{
   await portrait.locator('#hud-settings-open').tap();
   assert.equal(await impactMode.inputValue(),'sparks');
   assert.equal(await autoRage.isChecked(),false);
+  assert.equal(await fpsCap.inputValue(),'60');
+  assert.equal(await lowPowerRender.isChecked(),false);
+  await fpsCap.selectOption('30');
+  await lowPowerRender.check();
   await impactMode.selectOption('full');
   await settingsDialog.getByRole('button',{name:'關閉戰鬥設定'}).tap();
   const projection=await portrait.locator('#scene').evaluate(canvas=>canvas.getContext('2d').getTransform().a/(canvas.width/canvas.clientWidth));

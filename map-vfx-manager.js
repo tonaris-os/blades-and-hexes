@@ -7,7 +7,7 @@ export { skillVFX };
 import { ActionTimelineRunner, weaponStep } from './map-action-timeline-runner.js';
 import { paintClassBody,paintClassGround,paintClassSustain,skyStrikePoint,visitFlyingBodies } from './map-class-vfx-art.js';
 import { boltStroke,energyStroke,fireBlastRadius,paintCastSigil,paintContactAir,paintContactGround } from './map-skill-impact-art.js';
-import { additive,circle,diamond,ease,energyTail,fillOval,glow,ground,path,TAU,unit } from './map-vfx-drawing.js';
+import { additive,circle,diamond,ease,energyTail,fillOval,glow,ground,lowPowerEffects,path,TAU,unit,useAdditiveBlend } from './map-vfx-drawing.js';
 import { impactLimits,isMeleeWeaponImpact } from './map-hit-feedback.js';
 import { isoTilemap } from './map-isometric-tilemap.js';
 
@@ -325,7 +325,7 @@ export class VFXManager {
       const t=(now-e.start)/(e.end-e.start);
       const [x,y]=project(e.x+(e.vx??0)*ease(t),e.y+(e.vy??0)*ease(t));
       c.save();c.globalAlpha=e.opacity*(1-t);
-      if(!e.spirit)c.globalCompositeOperation='lighter';
+      if(!e.spirit)useAdditiveBlend(c);
       if(e.color)glow(c,x,y-23,21,e.color,.57);
       paint(c,e.role,x,y,{action:e.spirit?'attack':'skill',frame:Math.min(4,Math.floor(t*5)),
         scale:e.spirit?.65:1,facing:e.facing,pose:e.pose,marker:false,shadow:false});
@@ -466,7 +466,7 @@ export class VFXManager {
         casts--;
         const line=this.timeline.sample(e,now);
         paintClassBody(c,e,profile,line,project,hero,now,false,quality);
-        additive(c,ctx=>paintClassBody(ctx,e,profile,line,project,hero,now,true,quality));
+        if(!lowPowerEffects(c))additive(c,ctx=>paintClassBody(ctx,e,profile,line,project,hero,now,true,quality));
         continue;
       }
       const style=profile?.body, phase=now-e.release;
@@ -575,7 +575,7 @@ export class VFXManager {
       if(viewport&&(px< -32||py< -40||px>viewport.width+32||py>viewport.height+40))return;
       room--;
       const size=e.size*(1-t*.65);
-      c.save();c.globalAlpha*=1-t;if(e.lit)c.globalCompositeOperation='lighter';
+      c.save();c.globalAlpha*=1-t;if(e.lit)useAdditiveBlend(c);
       if(e.shape==='smoke')glow(c,px,py,Math.max(1,e.size*(1.15+t*.70)),e.color,.67);
       else if(e.shape==='mote')glow(c,px,py,Math.max(1,size*2),e.color,.79);
       else if(e.shape==='flame'){
@@ -617,7 +617,7 @@ export class VFXManager {
     const [ox,oy]=project(strike.origin.x,strike.origin.y),[tx,ty]=project(strike.target.x,strike.target.y);
     const offset=weaponStep(strike,now,Math.hypot(tx-ox,ty-oy))??0;
     paintClassBody(c,strike,profile,line,project,actor??strike.origin,now,false,quality,offset);
-    additive(c,ctx=>paintClassBody(ctx,strike,profile,line,project,actor??strike.origin,now,true,quality,offset));
+    if(!lowPowerEffects(c))additive(c,ctx=>paintClassBody(ctx,strike,profile,line,project,actor??strike.origin,now,true,quality,offset));
   }
 
   paintSustained(c,auras,x,y,facing,now){
