@@ -1,6 +1,7 @@
 import { makeCoreRegions,mainTownId } from './map-core-zones.js';
-import { explorationName,regularBossMap,worldBlocks,worldMapId } from './map-world-regions.js';
+import { explorationLevels,explorationName,regularBossMap,worldBlocks,worldMapId } from './map-world-regions.js';
 import { getTransportStop } from './map-transport-routes.js';
+import { levelSuppressionGap } from './map-monster-tiers.js';
 
 export const regions=[];
 const byId=new Map();
@@ -43,11 +44,10 @@ for(const [blockIndex,block] of worldBlocks.entries()){
     const biome=number===200?'altar':block.biomes[row];
     const [dress,theme,terrain,feature]=terrainProfiles[biome];
     const size=offset===0?entry.width:number===200?110:72+(number%3)*8;
-    const level=block.min+Math.floor((block.max-block.min)*offset/49);
     const zone=number>=180?'PVP_BOSS_ZONE':'COMBAT_ZONE';
     const spawn={x:size>>1,y:size>>1};
     const boss=regularBossMap(number);
-    const core={dress,biome,terrain,feature,resources:block.resources,levels:[level,Math.min(block.max,level+2)],zone,boss};
+    const core={dress,biome,terrain,feature,resources:block.resources,levels:explorationLevels(number,block),zone,boss};
     const map={id,name,number,block:block.id,cultures:block.cultures,area:block.name,kind:biome==='abyss'||biome==='altar'?'dungeon':'field',
       width:size,height:size,spawn,seed:offset===0?entry.seed:129_799+number*7919,theme,core,
       district:blockIndex+2,originX:0,originY:0,portals:[],arrivals:[],
@@ -63,8 +63,9 @@ export const explorationMaps=regions.slice(1);
 export function mapDanger(map,{level,power},recommendedPower){
   if(map.core?.zone==='SAFE_ZONE')return 'safe';
   const levelGap=(map.core?.levels?.[0]??level)-level;
-  if(map.core?.zone==='PVP_BOSS_ZONE'||levelGap>5||power<recommendedPower*.75)return 'danger';
-  return power>=recommendedPower&&levelGap<=2?'suitable':'challenge';
+  const topGap=(map.core?.levels?.[1]??level)-level;
+  if(map.core?.zone==='PVP_BOSS_ZONE'||levelGap>=levelSuppressionGap||power<recommendedPower*.75)return 'danger';
+  return power>=recommendedPower&&topGap<levelSuppressionGap?'suitable':'challenge';
 }
 
 function grindingTravelSteps(current,map){
@@ -81,7 +82,8 @@ export function recommendedGrindingSpots({level,power,blocks,current,powerFor,ex
     const danger=mapDanger(map,{level,power},targetPower);
     if(danger==='danger')continue;
     const middleLevel=Math.round((map.core.levels[0]+map.core.levels[1])/2);
-    const xp=experienceFor(middleLevel);
+    if(middleLevel-level>=levelSuppressionGap)continue;
+    const xp=experienceFor(middleLevel,map.number);
     if(!xp)continue;
     const pressure=Math.min(1,targetPower/Math.max(1,power));
     const levelFit=1+Math.abs(level-middleLevel)*.07+Math.max(0,middleLevel-level)*.06;

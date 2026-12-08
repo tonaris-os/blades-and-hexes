@@ -305,11 +305,11 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
 }
 
 export function heroExpReward(mob, level, levelCap=maxHeroLevel) {
-  const difference=mob.level-Math.min(level,maxHeroLevel);
+  const difference=mob.level-level;
   if(difference<=-11||level>=validLevelCap(levelCap))return 0;
   const modifier=difference<0?Math.max(.10,1+difference*.085):1+Math.min(6,difference)*.043;
   const tier=mob.bodyTier??mob.bossTier??mob.rank;
-  return Math.max(1,Math.round((18+mob.level*3.3)*(tierXP[tier]??(mob.rank==='boss'?tierXP.small:1))*modifier*monsterKillXpMultiplier));
+  return Math.max(1,Math.round((18+mob.level*3.3+Math.max(0,(mob.mapNumber??1)-1)*.6)*(tierXP[tier]??(mob.rank==='boss'?tierXP.small:1))*modifier*monsterKillXpMultiplier));
 }
 
 function cpRank(value,cap){

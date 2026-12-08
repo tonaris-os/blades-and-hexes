@@ -1,7 +1,7 @@
 import { findPath } from './map-path.js';
 import { MonsterTier,MonsterTierConfig,monsterTier } from './map-monster-tiers.js';
 import { ZoneSpawnRegistry,coreBossTiers,pantheonBossFor } from './map-zone-spawn-registry.js';
-import { worldBossMapId } from './map-world-regions.js';
+import { worldBossMapId,worldNumber } from './map-world-regions.js';
 import { regionMonsterLevel } from './map-monsters.js';
 import { monsterBossAttributes } from './map-monster-stats.js';
 import { smallBossTemplate } from './map-small-boss-templates.js';
@@ -180,7 +180,7 @@ export function coreBossType(regionId,tier,generation=1){
   const config=rotating?pantheonBossFor(generation):ZoneSpawnRegistry[regionId]?.[tier];
   if(!config)return null;
   const base=tier===MonsterTier.WORLD_BOSS?worldBossTemplates[config.id]:bossTypes[config.familyKey];
-  return {...bossTypes[base?.familyKey??config.familyKey],...base,...config,hp:config.weight??base?.hp??base?.weight??1};
+  return {...bossTypes[base?.familyKey??config.familyKey],...base,...config,mapNumber:config.mapNumber??worldNumber(regionId),hp:config.weight??base?.hp??base?.weight??1};
 }
 
 function bossFor(region, rovingId) {
@@ -305,7 +305,7 @@ export function placeWorldBoss(region, layout, record, peers = [], rovingId = nu
       !gates.has(keyOf(x, y)))) ?? point;
   return { ...point, id: modern?type.id:rovingId ? tier + '-boss-' + rovingId : 'world-boss', group: null, type, seed: record.seed,
     tier:modern?record.tier:monsterTier({bossTier:tier}),coreSlot:modern?record:null,
-    bossTier: tier, bodyTier, rovingId, family: type.family, rank: 'boss', level, attrs,
+    bossTier: tier, bodyTier, rovingId, family: type.family, rank: 'boss', level, mapNumber:type.mapNumber, attrs,
     name:type.name,element:type.element,color:type.color,hue:type.hue??0,culture:type.culture,origin:type.origin,
     approach: { ...approach, label: type.name + '附近' } };
 }

@@ -1,12 +1,12 @@
 import { potionResearch } from './map-research.js';
-import { MonsterTier,monsterTier,immovableMonster } from './map-monster-tiers.js';
+import { MonsterTier,monsterTier,immovableMonster,suppressedLevelGap } from './map-monster-tiers.js';
 import { clampAim,groundTargetable } from './map-ground-target.js';
 import { skillTravelPoint } from './map-action-timeline-runner.js';
 import { skillsFor } from './map-hero-skills.js';
 import { scaleCast } from './map-skill-mastery.js';
 import { buffRefreshWindowMs,maintainedBuff } from './map-auto-combat.js';
 import { skillStrikeType } from './map-strike-effects.js';
-import { attackCritical, attackCritMultiplier, physicalHitChance, universalWeakness } from './map-basic-strike.js';
+import { attackCritical, attackCritMultiplier, heroHitChance, universalWeakness } from './map-basic-strike.js';
 import { isUnholyMonster,monsterFrostWeakness } from './map-monster-stats.js';
 import { rageRules } from './map-rage-awakening.js';
 import { conditions, skillBacklash, skillConditions, skillLuckyCondition } from './map-skill-conditions.js';
@@ -455,9 +455,12 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     const profile=player.profile;
     const magic=profile?.attackType==='magic';
     const found=targets(cast,time).filter(mob=>{
-      if(!skill.power||!profile?.attackType||(magic&&!skill.throwable))return true;
+      const suppressed=suppressedLevelGap(player.level,mob);
+      if(!profile?.attackType||!skill.power&&(!suppressed||!cast.inflict.length&&!skill.pull&&!skill.push&&!skill.purge))return true;
+      const physical=!magic||skill.throwable;
+      if(!physical&&!suppressed)return true;
       if(cast.accuracy.has(mob))return cast.accuracy.get(mob);
-      const hit=random()<physicalHitChance(profile,mob,role.distance==='近距離'&&!skill.throwable&&skill.range<=3.5);
+      const hit=random()<heroHitChance(profile,mob,physical,role.distance==='近距離'&&!skill.throwable&&skill.range<=3.5);
       cast.accuracy.set(mob,hit);
       if(!hit)notify(positionAt(mob,time),time,'未命中','#d0d1c9');
       return hit;
@@ -469,7 +472,9 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       if(foe&&(!cast.permit||cast.permit(foe))&&canReach(origin,foe,7,time)){
         const defense=defenseReduction(foe.attrs.armor,player.level,{armorBreak:profile?.armorBreak});
         const damage=Math.max(1,Math.round((profile?.power??role.power)*.55*(1-defense)));
-        hurt(foe,damage,time,skill.color,{style:'pierce',origin,skillId:skill.id,actor:false,magic:false});
+        if(!suppressedLevelGap(player.level,foe)||random()<heroHitChance(profile,foe,true))
+          hurt(foe,damage,time,skill.color,{style:'pierce',origin,skillId:skill.id,actor:false,magic:false});
+        else notify(positionAt(foe,time),time,'未命中','#d0d1c9');
       }
     }
     const support=first&&contacts.length===0&&skill.category==='support'&&
@@ -491,7 +496,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
         const reduction=defenseReduction(defense*(skill.armor??1),player.level,
           {fracture:status(mob,'fracture',time),armorBreak:magic?0:profile?.armorBreak,penetration});
         const swing=power*(1-reduction);
-        const execute=skill.execute&&mob.rank==='normal'&&mob.hp<=(typeof skill.execute==='number'?skill.execute:.16)*mob.attrs.hp;
+        const execute=skill.execute&&mob.rank==='normal'&&!suppressedLevelGap(player.level,mob)&&mob.hp<=(typeof skill.execute==='number'?skill.execute:.16)*mob.attrs.hp;
         const weak=universalWeakness(profile,mob);
         const critical=Boolean(execute||(profile?.attackType&&attackCritical(profile,buff('crit',time)+(talents?.offense(time).critical??0)+weak.chance,random,skill.throwable)));
         const rangedCrit=critical&&talents?.rangedCritical(origin,positionAt(mob,time)) ? .35 : 0;
@@ -590,7 +595,9 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
         pet.attackAt=time;
         pet.aim=direction;
         const force=1+(passives().pet??0)+buff('summonPower',time);
-        hurt(target,Math.max(5,Math.round((7+player.level*.44+pet.inheritedPower)*force*pet.tomeScale)),time,'#f4cb80',{style:'zombieHit',origin:pet,skillId:pet.skillId,sourceUnit:pet});
+        if(!suppressedLevelGap(player.level,target)||random()<heroHitChance(player.profile,target,true,true))
+          hurt(target,Math.max(5,Math.round((7+player.level*.44+pet.inheritedPower)*force*pet.tomeScale)),time,'#f4cb80',{style:'zombieHit',origin:pet,skillId:pet.skillId,sourceUnit:pet});
+        else notify(positionAt(target,time),time,'未命中','#d0d1c9');
         visuals.push({ style:'zombieHit', color:'#ffe5a6',origin:point(pet),target:point(goal),starts:time,ends:time+485 });
       }
     }

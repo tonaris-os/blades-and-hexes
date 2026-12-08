@@ -1,5 +1,5 @@
 import { MonsterTier } from './map-monster-tiers.js';
-import { firstCampaignBossMap,regularBossMap,worldBlocks,worldMapId,worldMapCount } from './map-world-regions.js';
+import { explorationLevels,firstCampaignBossMap,regularBossMap,worldBlocks,worldMapId,worldMapCount } from './map-world-regions.js';
 
 const {MAP_BOSS,REGION_BOSS,WORLD_BOSS}=MonsterTier;
 function species(id,family,name,element,color,culture,extra={}){
@@ -119,20 +119,21 @@ for(const block of worldBlocks){
   const pool=ecology[block.id];
   for(let offset=0;offset<50;offset++){
     const map=block.first+offset,id=worldMapId(map);
-    const level=block.min+Math.floor((block.max-block.min)*offset/49);
+    const [minimum,maximum]=explorationLevels(map,block);
     const normal=Array.from({length:3},(_,i)=>localSpecies(pool.normal[(offset+i)%pool.normal.length],map));
     const elites=Array.from({length:offset%3===2?2:1},(_,i)=>({
       ...localSpecies(pool.elite[(offset+i)%pool.elite.length],map,true),
-      level:Math.min(block.max,level+2),move:i?'hammerfall':'spike',attack:i?'守界震擊':'巡境破擊',
+      level:maximum,move:i?'hammerfall':'spike',attack:i?'守界震擊':'巡境破擊',
     }));
     const zone={normal,elite:elites[0],elites};
     if(regularBossMap(map)){
       const priorMap=map===firstCampaignBossMap?15:map;
       const index=(priorMap-block.first+1)/5-1;
       const [name,family,element,culture,bossLevel]=mapLeaders[block.id][index];
-      zone[MAP_BOSS]=expeditionLeader('exp-map-boss-'+priorMap,name,family,bossLevel??Math.min(60,level+2),element,culture,mapLeaderArt(block.id,index));
+      zone[MAP_BOSS]=expeditionLeader('exp-map-boss-'+priorMap,name,family,map===firstCampaignBossMap?bossLevel:Math.max(minimum,Math.min(maximum,bossLevel??maximum)),element,culture,mapLeaderArt(block.id,index));
     }
     if(regionalLeaders[map])zone[REGION_BOSS]=expeditionLeader(...regionalLeaders[map]);
+    for(const tier of [MAP_BOSS,REGION_BOSS])if(zone[tier])zone[tier].mapNumber=map;
     if(map===worldMapCount)zone[WORLD_BOSS]=pantheonWorldBosses[0];
     registry[id]=zone;
   }

@@ -263,11 +263,11 @@ assert.ok(strongRitual.engine.summons[0].maxHp>weakRitual.engine.summons[0].maxH
 }
 {
   const role=heroRoles.find(item=>item.id==='alchemist');
-  function arc(dex){
+  function arc(dex,level=23){
     const h=harness(role,{count:1,random:()=>.97,profile:{attackType:'magic',level:20,
       accuracyBonus:dex*.008,attributes:{dex}}});
     const mob=h.monsters[0];
-    Object.assign(mob,{rank:'elite',level:27});
+    Object.assign(mob,{rank:'elite',level});
     assert.ok(h.engine.cast(0,hero,100).spec);
     const {release,flight}=h.engine.visuals.at(-1);
     h.engine.update(release+flight,hero);
@@ -275,6 +275,7 @@ assert.ok(strongRitual.engine.summons[0].maxHp>weakRitual.engine.summons[0].maxH
   }
   assert.equal(arc(10),0);
   assert.equal(arc(22),1);
+  assert.equal(arc(22,27),0);
 }
 {
   const role=heroRoles.find(item=>item.id==='knight');

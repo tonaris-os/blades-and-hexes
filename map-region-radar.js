@@ -17,6 +17,34 @@ export function updateMapDangerBadge(badge,danger){
   badge.textContent=dangerLabels[danger];
 }
 
+const miniMapDanger={safe:'🟢 安全區',suitable:'🟢 適合',challenge:'🟡 挑戰',danger:'🔴 危險'};
+export function updateMiniMapLevel(readout,region,danger){
+  const levels=danger==='safe'?null:region.core?.levels;
+  const range=levels?'Lv.'+levels.join('–'):'';
+  const label=region.transit?'旅途中':miniMapDanger[danger]??'';
+  const text=[range,label].filter(Boolean).join(' · ');
+  if(readout.textContent!==text)readout.textContent=text;
+  readout.dataset.danger=danger;
+  readout.title=levels?'建議等級：Lv.'+levels[0]+' ～ Lv.'+levels[1]+' · '+label:label;
+}
+
+export function mountMiniMapNavigation(root,cancel){
+  const text=root.querySelector('[role=status]');
+  let previousDetail,previousDestination;
+  root.querySelector('button').addEventListener('click',cancel);
+  return (detail,destination)=>{
+    if(detail===previousDetail&&destination===previousDestination)return;
+    previousDetail=detail;previousDestination=destination;
+    root.hidden=!detail;
+    const short=destination?.replace(/^(\d{3}) .*・/u,'$1 ');
+    const label=detail?'🧭 '+(short?'前往 '+short:detail):'';
+    if(text.textContent!==label)text.textContent=label;
+    text.title=detail;
+    if(detail)text.setAttribute('aria-label',detail);
+    else text.removeAttribute('aria-label');
+  };
+}
+
 export function radarCamera(canvas,region,center,overview){
   const iso=new IsometricTilemap({width:overview?Math.min((canvas.width-25)/(region.width+region.height)*2,
     (canvas.height-25)/(region.width+region.height)*4):6});

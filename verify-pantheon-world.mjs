@@ -40,6 +40,14 @@ for(const block of worldBlocks){
   assert.equal(maps[0].core.levels[0],block.min);
   assert.equal(maps.at(-1).core.levels[1],block.max);
 }
+const anchors=new Map([[1,[1,2]],[2,[2,3]],[3,[3,4]],[50,[18,20]],[100,[35,37]],[150,[52,54]],[200,[68,70]]]);
+for(const [number,range] of anchors)assert.deepEqual(explorationMaps[number-1].core.levels,range);
+for(const [index,map] of explorationMaps.entries()){
+  const [minimum,maximum]=map.core.levels, previous=explorationMaps[index-1]?.core.levels;
+  assert.ok(maximum-minimum===1||maximum-minimum===2,map.name);
+  if(previous)assert.ok(minimum>=previous[0]&&maximum>=previous[1],map.name);
+  if(index>1)assert.ok([previous,explorationMaps[index-2].core.levels].some(row=>row[0]!==minimum||row[1]!==maximum),map.name);
+}
 const service=new ZoneManager(storage);
 assert.equal(service.toggleFavorite(worldMapId(12)),true);
 assert.equal(service.toggleFavorite('removed-map'),false);
@@ -80,6 +88,7 @@ for(const map of explorationMaps){
     assert.ok(map.core.resources.includes(item.id)||map.block==='east'&&item.id==='basic_ore',map.name);
   }
   const population=createMonsterPopulation(map,layout).entry;
+  assert.ok(population.every(mob=>mob.level>=map.core.levels[0]&&mob.level<=map.core.levels[1]),map.name);
   const normals=new Set(population.filter(mob=>mob.tier==='NORMAL').map(mob=>mob.name));
   assert.deepEqual(normals,new Set(spec.normal.map(mob=>mob.name)),map.name);
   assert.equal(population.filter(mob=>mob.tier===ELITE).length,spec.elites.length,map.name);
@@ -126,7 +135,7 @@ for(let i=0;i<4;i++){
 
 function activeFight(spec){
   // Keep the authored profile and isolate the time-based mechanics from spawn terrain.
-  const role=getHeroRole('knight'),build=makeSandboxBuild(role,50,sandboxFits.epic),point={x:20,y:20};
+  const role=getHeroRole('knight'),build=makeSandboxBuild(role,spec.level,sandboxFits.epic),point={x:20,y:20};
   const layout={width:60,height:60,isSafeArea:()=>false,getCell:(x,y)=>({blocked:x<1||x>=59||y<1||y>=59})};
   const map={...finalMap,portals:[],spawn:point};
   const hero={x:21,y:20};

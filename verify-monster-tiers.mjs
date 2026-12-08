@@ -24,7 +24,7 @@ const {NORMAL,ELITE,MAP_BOSS,REGION_BOSS,WORLD_BOSS}=MonsterTier;
 const memory=()=>{const db=new Map();return {getItem:key=>db.get(key),setItem:(key,value)=>db.set(key,value)};};
 const role=getHeroRole('knight');
 assert.deepEqual(Object.values(MonsterTierConfig).map(tier=>[tier.size,tier.respawnMs]),[
-  [1,15000],[1.2,120000],[1.45,600000],[1.75,1800000],[2.2,7200000],
+  [1,30000],[1.2,240000],[1.45,900000],[1.75,1800000],[2.2,7200000],
 ]);
 const hasRaster=key=>hasPaintedMonster(key)||monsterSpriteKeys.includes(key)||key==='jiangshi-original';
 const mapBossArt=new Set(),regionalArt=new Set();

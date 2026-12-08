@@ -207,7 +207,9 @@ try{
   await page.locator('#hud-drawer-toggle').tap();
   assert.ok(await page.locator('#hud-drawer #hud-settings-open').isVisible());
   assert.equal(await page.locator('#hud-drawer #balance-version').count(),1);
-  await page.locator('#atlas-toggle').tap();
+  await page.locator('#minimap-toggle').tap();
+  assert.equal(await page.locator('#minimap-toggle').getAttribute('aria-expanded'),'true');
+  assert.match(await page.locator('.location #minimap-level').textContent(),/安全區/);
   const recommended=page.locator('#atlas-results [data-grind]');
   assert.ok([1,2].includes(await recommended.count()),'A new Lv.1 hero gets a short list of recommendations');
   await page.locator('[data-atlas-tab=all]').tap();
@@ -310,7 +312,9 @@ try{
     await rookie.locator('#smart-guide-action').filter({hasText:/步驟 2.*教堂/}).waitFor();
     await rookie.locator('#smart-guide-action').tap();
     await rookie.locator('#auto-navigation').waitFor();
-    await rookie.locator('#auto-navigation button').tap();
+    const nav=rookie.locator('.location #auto-navigation');
+    assert.ok(await nav.isVisible());
+    await nav.getByRole('button',{name:'取消自動導航'}).tap();
     await rookie.locator('#auto-navigation').waitFor({state:'hidden'});
     await rookie.locator('#smart-guide-action').tap();
     await rookie.locator('#sanctuary-bind').waitFor({timeout:25000});
@@ -358,6 +362,7 @@ try{
   await portrait.reload();
   await portrait.waitForFunction(()=>document.querySelector('[data-skill-slot="1"]')?.getAttribute('aria-label')==='聖盾飛擲');
   await portraitDimensions(portrait);
+  assert.match(await portrait.locator('.location #minimap-level').textContent(),/Lv\.1–2/);
   assert.equal(await portrait.locator('.game').getAttribute('data-relic-civilization'),'east');
   assert.match(await portrait.locator('#hero-open').evaluate(node=>getComputedStyle(node,'::before').clipPath),/^polygon/);
   assert.equal(await portrait.locator('.relic-xp-track').evaluate(node=>getComputedStyle(node,'::before').animationName),'relic-stardust');

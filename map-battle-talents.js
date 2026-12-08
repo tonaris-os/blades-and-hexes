@@ -1,5 +1,5 @@
 import { facingVector } from './map-monster-facing.js';
-import { MonsterTier,monsterTier } from './map-monster-tiers.js';
+import { MonsterTier,monsterTier,suppressedDamage,suppressedLevelGap } from './map-monster-tiers.js';
 import { isUnholyMonster } from './map-monster-stats.js';
 import { attackCritMultiplier } from './map-basic-strike.js';
 import { rageRules,rageForms } from './map-rage-awakening.js';
@@ -28,10 +28,10 @@ export function createBattleTalents({player,roleAt,rankAt,gauge,skills,units,poi
     wardUntil=Math.max(wardUntil,time+life);
   }
 
-  function schedule(mob,amount,time,origin,kind,{magic=true,critical=false,onHit,skillId,radius=Infinity,scaled=true}={}) {
+  function schedule(mob,amount,time,origin,kind,{magic=true,critical=false,onHit,skillId,radius=Infinity,scaled=true,inheritedDamageScale=1}={}) {
     if(amount<=0||pending.length>=48||!canHit(mob,time,origin))return;
     const target=pointAt(mob,time);
-    pending.push({mob,amount,time,origin:{x:origin.x,y:origin.y},kind,magic,critical,onHit,skillId,radius,scaled});
+    pending.push({mob,amount,time,origin:{x:origin.x,y:origin.y},kind,magic,critical,onHit,skillId,radius,scaled,inheritedDamageScale});
     show(kind,origin,target,time);
   }
 
@@ -62,7 +62,7 @@ export function createBattleTalents({player,roleAt,rankAt,gauge,skills,units,poi
           const dest=blinkBehind(at,vector,hero,time);
           if(dest){
             const normal=monsterTier(mob)===MonsterTier.NORMAL&&!mob.localRival&&!mob.trainingDummy;
-            const execute=normal&&mob.hp<mob.attrs.hp*.45;
+            const execute=normal&&!suppressedLevelGap(player.level,mob)&&mob.hp<mob.attrs.hp*.45;
             show(execute?'execute':'backstab',hero,at,time,execute?'瞬殺！':'影襲瞬殺');
             return {loss:execute?mob.hp:loss*(effect.critical?3.5/Math.max(1,effect.critFactor??1.55):3.5),
               effect:{...effect,origin:dest,critical:true,execute,heavy:true}};
@@ -86,7 +86,8 @@ export function createBattleTalents({player,roleAt,rankAt,gauge,skills,units,poi
     if(!direct(effect))return;
     gauge.add(time,effect.critical?'critical':'hit');
     const later=time+105;
-    const option={magic:effect.magic,skillId:effect.skillId};
+    const inheritedDamageScale=suppressedDamage(suppressedLevelGap(player.level,mob));
+    const option={magic:effect.magic,skillId:effect.skillId,inheritedDamageScale};
     // Apply a real ticking poison, using the same status store as skill ailments.
     const poisonLevel=id==='ninja'?rank(6):id==='archer'?rank(8):0;
     if(poisonLevel&&time>=(poisoned.get(mob)??0)){
@@ -125,7 +126,7 @@ export function createBattleTalents({player,roleAt,rankAt,gauge,skills,units,poi
     if(level){
       if(id==='samurai')skills().recoverTomeHealth(hero,time,Math.max(1,Math.round(loss*rankScale(level,.08,.15)*(rank(7)&&skills().boons(time).some(boon=>boon.id==='samurai-cast-7')?1+rankScale(rank(7),.20,.40):1))));
       if(id==='greatsword'&&effect.basic&&chance(level,.25,.39))
-        schedule(mob,loss*rankScale(level,.44,.70),later,hero,'cleave',{magic:false});
+        schedule(mob,loss*rankScale(level,.44,.70),later,hero,'cleave',{...option,magic:false});
       if(id==='taoist'&&effect.rune&&chance(level,.25,.40))
         schedule(mob,loss*rankScale(level,.42,.68),later,at,'thunder',option);
       if(id==='berserker'&&effect.heavy&&chance(level,.22,.40)&&mob.hp){
@@ -137,36 +138,36 @@ export function createBattleTalents({player,roleAt,rankAt,gauge,skills,units,poi
         show('wind',hero,hero,time,'疾風步');
       }
       if(id==='alchemist'&&effect.skillId&&skills().supportMarks(mob,time).length&&chance(level,.24,.42))
-        area(at,loss*rankScale(level,.38,.63),later,'alchemy',{},mob);
-      if(id==='priest'&&undead(mob))schedule(mob,loss*.25,later,hero,'holy');
+        area(at,loss*rankScale(level,.38,.63),later,'alchemy',option,mob);
+      if(id==='priest'&&undead(mob))schedule(mob,loss*.25,later,hero,'holy',option);
     }
     if(id==='mage'&&effect.element&&effect.elementCombo&&!effect.elementCombo.used){
       effect.elementCombo.used=true;
       const alternate=lastElement&&lastElement!==effect.element&&time-lastElementAt<=7000;
       lastElement=effect.element;lastElementAt=time;
-      if(level&&alternate)schedule(mob,loss*rankScale(level,.35,.62),later,at,effect.element==='火'?'fire':'thunder');
+      if(level&&alternate)schedule(mob,loss*rankScale(level,.35,.62),later,at,effect.element==='火'?'fire':'thunder',option);
       if(active){
         for(const [index,element] of ['冰','火','雷'].entries()){
           if(element===effect.element)continue;
           const kind=element==='冰'?'ice':element==='火'?'fire':'thunder';
-          schedule(mob,loss*.32,later+index*55,at,kind);
-          area(at,loss*.16,later+index*55,kind,{},mob,1.9);
+          schedule(mob,loss*.32,later+index*55,at,kind,option);
+          area(at,loss*.16,later+index*55,kind,option,mob,1.9);
         }
       }
     }
     if(!active)return;
     if(id==='samurai'&&effect.basic){
-      schedule(mob,loss*.38,later,hero,'inferno',{magic:false});
-      schedule(mob,loss*.30,later+85,hero,'inferno',{magic:false});
+      schedule(mob,loss*.38,later,hero,'inferno',{...option,magic:false});
+      schedule(mob,loss*.30,later+85,hero,'inferno',{...option,magic:false});
     }
     if(id==='greatsword'&&effect.basic){
-      for(let i=0;i<6;i++)schedule(mob,loss*.115,later+i*36,hero,'blades',{magic:true});
+      for(let i=0;i<6;i++)schedule(mob,loss*.115,later+i*36,hero,'blades',{...option,magic:true});
     }
     if(id==='taoist'&&(effect.basic||effect.rune))schedule(mob,loss*.54,later,hero,'talisman',option);
     if(id==='berserker'&&(effect.basic||effect.pulse&&!effect.pulse.hammerWave)){
       if(effect.pulse)effect.pulse.hammerWave=true;
       show('quake',at,at,time);
-      area(at,loss*.47,later,'quake',{magic:false},null,2.45);
+      area(at,loss*.47,later,'quake',{...option,magic:false},null,2.45);
     }
     if(id==='archer'&&effect.basic){
       const dx=at.x-hero.x,dy=at.y-hero.y,length=Math.hypot(dx,dy)||1;
@@ -175,14 +176,14 @@ export function createBattleTalents({player,roleAt,rankAt,gauge,skills,units,poi
           .find(({point})=>{const x=point.x-hero.x,y=point.y-hero.y,dot=(x*dx+y*dy)/length;
             const across=(dx*y-dy*x)/length;
             return dot>0&&dot<=length+2&&Math.sign(across)===side&&Math.abs(across)<dot*.84;});
-        if(split)schedule(split.other,loss*.63,later,hero,'wind',{magic:false});
+        if(split)schedule(split.other,loss*.63,later,hero,'wind',{...option,magic:false});
         else show('wind',hero,{x:at.x-side*dy/length*1.65,y:at.y+side*dx/length*1.65},time);
       }
     }
     if(id==='alchemist'&&(effect.basic||effect.throwable)){
       if(effect.basic||effect.primary)show('alchemy',at,at,time);
       schedule(mob,loss,later,at,'alchemy',option);
-      if(effect.basic||effect.primary)area(at,loss*.52,later,'alchemy',{},mob,2.4);
+      if(effect.basic||effect.primary)area(at,loss*.52,later,'alchemy',option,mob,2.4);
     }
   }
 
@@ -270,7 +271,7 @@ export function createBattleTalents({player,roleAt,rankAt,gauge,skills,units,poi
         pending.splice(i,1);
         if(!canHit(effect.mob,time,effect.origin)||gap(effect.origin,pointAt(effect.mob,time))>effect.radius)continue;
         hit(effect.mob,effect.amount,time,rageForms[role()].color,{origin:effect.origin,proc:true,scaled:effect.scaled,
-          magic:effect.magic,critical:effect.critical,skillId:effect.skillId});
+          magic:effect.magic,critical:effect.critical,skillId:effect.skillId,inheritedDamageScale:effect.inheritedDamageScale});
         if(effect.mob.hp)effect.onHit?.(effect.mob);
       }
     },

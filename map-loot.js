@@ -1033,12 +1033,12 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       const stamp=now(),rules=state.hardRules;
       return (rules.swiftUntil>stamp ? hasteStages.first : 0)|(rules.braveUntil>stamp ? hasteStages.second : 0);
     },
-    settleAbsence(regionId,{safe,level,experience,coin,material}){
+    settleAbsence(regionId,{safe,level,experience,coin,material,huntEfficiency=1}){
       return changeMarket(draft=>{
         const stamp=now(),rules=draft.hardRules;
         const killRate=rules.onlineHuntMs>=60_000?Math.min(30,rules.onlineHuntKills*60_000/rules.onlineHuntMs):2;
         const rewards=offlineRewards(rules.offlineAt?stamp-rules.offlineAt:0,{
-          safe:safe||rules.offlineHunt!==regionId,level,killRate,experience,coin,material});
+          safe:safe||rules.offlineHunt!==regionId,level,killRate:killRate*huntEfficiency,experience,coin,material});
         draft.hardRules={...replenishVitality(rules,stamp,safe),offlineAt:stamp,offlineHunt:''};
         if(rewards.kills){
           draft.wallet=Math.min(maxCoinBalance,draft.wallet+rewards.gold);

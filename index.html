@@ -195,22 +195,21 @@
         <button id="smart-guide-action" type="button"></button>
         <button id="smart-guide-toggle" type="button" aria-label="展開或收合新手目標" aria-controls="smart-guide-action" aria-expanded="true">−</button>
       </aside>
-      <aside id="auto-navigation" aria-label="自動導航" hidden>
-        <span role="status"></span><button type="button">取消</button>
-      </aside>
       <aside id="quest-tracker" aria-label="任務追蹤" hidden>
         <button type="button" id="quest-tracker-action"></button>
         <button type="button" id="quest-tracker-toggle" aria-label="收合任務追蹤" aria-expanded="true">−</button>
       </aside>
       <aside class="location" aria-label="目前地圖">
-        <button type="button" id="minimap-toggle" title="開啟區域地圖" aria-label="區域地圖" aria-haspopup="dialog">
+        <button type="button" id="minimap-toggle" title="開啟世界地圖" aria-label="開啟世界地圖" aria-controls="atlas" aria-expanded="false">
           <canvas id="minimap" width="108" height="108" aria-hidden="true"></canvas>
           <span class="mini-map-badge"><canvas width="32" height="32" data-glyph="map" aria-hidden="true"></canvas></span>
         </button>
         <div class="location-meta">
           <h2 id="region-name">載入地圖</h2>
-          <p id="district"></p>
-          <div class="map-coordinates"><span id="coordinates"></span><time id="taipei-clock" title="台北時間" aria-label="台北時間"></time></div>
+          <p class="location-level" id="minimap-level"></p>
+          <div id="auto-navigation" aria-label="自動導航" hidden>
+            <span role="status"></span><button type="button" title="取消自動導航" aria-label="取消自動導航">×</button>
+          </div>
           <button type="button" id="atlas-toggle" aria-label="世界地圖" aria-controls="atlas" aria-expanded="false">世界圖</button>
           <button type="button" id="local-rival" hidden>本機交鋒</button>
           <p class="sr-only" id="region-detail"></p><span class="sr-only" id="map-count"></span>
@@ -231,6 +230,7 @@
         <div id="combat-target" class="combat-target" hidden>
           <button type="button" id="combat-target-toggle" aria-controls="combat-target-details" aria-expanded="false" aria-describedby="combat-target-hint">
             <span id="combat-target-name"></span>
+            <span id="combat-level-warning" hidden><span aria-hidden="true">☠</span><b>強敵越級</b></span>
             <span class="relic-target-meter">
               <progress id="combat-target-hp" max="1" value="0" aria-label="鎖定目標生命"></progress>
             </span>
@@ -345,6 +345,7 @@
         <div>
           <h2 id="atlas-title">世界地圖</h2>
           <p id="atlas-summary"></p>
+          <div class="map-coordinates"><span id="coordinates"></span><time id="taipei-clock" title="台北時間" aria-label="台北時間"></time></div>
           <button type="button" id="atlas-soul-anchor" class="atlas-soul-anchor" hidden></button>
           <details class="npc-navigation"><summary>主城 NPC 快速導航</summary><div id="atlas-npc-navigation"></div></details>
         </div>

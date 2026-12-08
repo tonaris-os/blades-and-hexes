@@ -1,4 +1,4 @@
-import { monsterTier,tierConfig,MonsterTier } from './map-monster-tiers.js';
+import { monsterTier,tierConfig,MonsterTier,suppressedLevelGap,suppressedDamage,monsterLevelAdvantage } from './map-monster-tiers.js';
 import { isUnholyMonster,monsterArchetypes,monsterFrostWeakness,monsterStatKeys } from './map-monster-stats.js';
 
 export const portraitMedia='(max-width: 767px) and (orientation: portrait)';
@@ -18,6 +18,7 @@ export function mountTargetBar(root,{drops=()=>[],navigate}={}){
   const button=root.querySelector('#combat-target-toggle');
   if(!button)return null;
   const hp=root.querySelector('#combat-target-hp'), name=root.querySelector('#combat-target-name');
+  const warning=root.querySelector('#combat-level-warning');
   const details=root.querySelector('#combat-target-details'), stats=root.querySelector('#combat-target-stats');
   const weakness=root.querySelector('#combat-scout-weakness'), list=root.querySelector('#combat-scout-drops');
   const attributes=root.querySelector('#combat-scout-attributes');
@@ -98,11 +99,16 @@ export function mountTargetBar(root,{drops=()=>[],navigate}={}){
   document.addEventListener('pointerdown',event=>{if(!root.contains(event.target)&&!details.hidden)show(false);});
   addEventListener('keydown',event=>{if(event.key==='Escape'&&!details.hidden){show(false);button.focus();}});
   addEventListener('blur',cancel);
-  return (target,detail)=>{
+  return (target,detail,heroLevel)=>{
     if(target!==current){current=target;paintedAttrs=null;lootFor=null;cancel();show(false);}
     root.hidden=!target;
     if(!target)return;
-    meta=detail;
+    const gap=suppressedLevelGap(heroLevel,target);
+    warning.hidden=!gap;
+    const penalty=gap?'強敵越級 +'+gap+' 級 · 命中 −'+gap*10+' 百分點 · 傷害 −'+Math.round((1-suppressedDamage(gap))*100)+'% · 敵方傷害與暴擊率 +'+Math.round((monsterLevelAdvantage(gap)-1)*100)+'%':'';
+    warning.title=penalty;
+    warning.setAttribute('aria-label',penalty);
+    meta=[detail,penalty].filter(Boolean).join(' · ');
     name.textContent='Lv.'+target.level+' '+target.name+' ｜ '+target.element+'屬性';
     hp.value=target.hp/target.attrs.hp;
     paint();

@@ -188,7 +188,7 @@ export class CarriageSystem {
     const sky=ride.kind==='airship',undead=!sky&&ride.route.endsAtCrypt;
     const roster=sky?[['石像鬼翼衛','sentinel','岩','spike'],['天狗突襲者','sentinel','風','pounce'],['羽蛇飛龍','drake','火','dragonClaw']]:
       [[undead?'幽靈海盜':'深海登船獸',undead?'sentinel':'crawler',undead?'亡靈':'潮','pounce'],['深海精英・幕浪使','wisp','潮','pool']];
-    level=Math.min(60,Math.max(1,level));
+    level=Math.min(70,Math.max(1,level));
     ride.cart=this.escortVehicle(ride,level);
     const start=Math.floor(this.random()*roster.length);
     const origins=[[-3,-1],[3,1],[2,-2]];
@@ -207,7 +207,7 @@ export class CarriageSystem {
   }
   makeAmbush(ride,leg,event,heroLevel){
     const [lo,hi]=leg.region.core.levels;
-    const level=Math.min(60,hi,Math.max(lo,heroLevel));
+    const level=Math.min(hi,Math.max(lo,heroLevel));
     ride.cart=this.escortVehicle(ride,level);
     const raised=['europe','abyss'].includes(leg.region.block);
     const count=3+Math.floor(this.random()*3), sites=event.sites.slice(), specs=[];

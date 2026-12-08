@@ -7,14 +7,14 @@ import { MonsterAIController, MonsterState, monsterArenaRadius, patrolRadius, so
 import { BossBehaviorProfile, dragonMoves, phaseOf } from './map-boss-behavior.js';
 import { placeWorldBoss } from './map-bosses.js';
 import { MonsterTier,MonsterTierConfig,monsterTier,tierConfig,regionBossPoise,poiseBreakMs,poiseBreakDamage,WorldBossContributions,
-  fieldDamageScale,limitSameLevelBurst,immovableMonster } from './map-monster-tiers.js';
+  fieldDamageScale,limitSameLevelBurst,immovableMonster,monsterLevelAdvantage,suppressedDamage,suppressedLevelGap } from './map-monster-tiers.js';
 import { ZoneSpawnRegistry } from './map-zone-spawn-registry.js';
 import { defaultCombatRole } from './map-hero-roles.js';
 import { createHeroSkills } from './map-hero-skill-combat.js';
 import { createHeroProgression, pointsPerLevel } from './map-hero-progression.js';
 import { basicStrikeType, strikeContact } from './map-strike-effects.js';
 import { basicChainLength,isCloseCombat } from './map-action-timeline-runner.js';
-import { attackCritMultiplier,basicDamage,buildBasicStrike,physicalHitChance,universalWeakness } from './map-basic-strike.js';
+import { attackCritMultiplier,basicDamage,buildBasicStrike,heroHitChance,physicalHitChance,universalWeakness } from './map-basic-strike.js';
 import { attackAfflictions } from './map-hero-afflictions.js';
 import { HitFeedback } from './map-hit-feedback.js';
 import { defenseReduction, heroBodyRadius, impactForce, lowHealthMultiplier, monsterBodyRadius, poiseLimit, swingImpactScale } from './map-combat-mechanics.js';
@@ -603,6 +603,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
         if(unit===player)message=mob.name+'因致盲而攻擊落空。';
         continue;
       }
+      const advantage=unit===player?monsterLevelAdvantage(suppressedLevelGap(player.level,mob)):1;
+      const critChance=Math.min(.8,(attrs.critical??0)*advantage);
       let critical=false;
       if(!move.elemental){
         const chance=physicalHitChance({level:mob.level,accuracyBonus:attrs.accuracyBonus},unit);
@@ -615,8 +617,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
           }
           continue;
         }
-        critical=roll>=chance*(1-(attrs.critical??0));
-      }
+        critical=roll>=chance*(1-critChance);
+      }else if(advantage>1&&!move.dot)critical=random()<critChance;
       const amount=power*(critical?attrs.criticalDamage:1);
       if(unit===player)hitPlayer(cast,time,point,amount,critical);
       else {
@@ -729,7 +731,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     const reduction=defenseReduction(magic?profile.magicArmor:profile.armor,mob.level,
       {fracture:magic?0:skills.afflictions.value('fracture',time),armorBreak:magic?0:mob.attrs.armorBreak});
     const resistance=(role.resistance??1)*(1-(profile.passives.resist??0))*(1+(skills.selfCondition(time)?.value??0)+skills.afflictions.value('exposed',time));
-    const adjusted=power*(1-reduction);
+    const adjusted=power*monsterLevelAdvantage(suppressedLevelGap(player.level,mob))*(1-reduction);
     const elemental=magic?1-profile.elementalResistance:1-(profile.physicalMitigation??0);
     const damage=Math.max(2,Math.round(adjusted*ward*resistance*elemental*(1-(profile.gear?.mitigation??0))));
     return {damage,itemGuard,skillGuard,adjusted,resistance};
@@ -739,7 +741,9 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     if(sandbox?.rules?.invincible||sheltered(point)||!cast.mob.hp||cast.cancelled)return 0;
     if(!cast.move.arena&&(player.immuneUntil>time||skills.buff('dodge',time)||!lineClear(layout,cast.origin,point)))return 0;
     if(cast.shelters?.some(at=>distance(at,point)<=cast.move.shelter)||!strikeCovers(cast,point,heroBodyRadius(role)))return 0;
-    const amount=playerHitDamage(cast,time,monsterHitPower(cast,time)).damage;
+    const critical=suppressedLevelGap(player.level,cast.mob)&&!cast.move.dot&&cast.mob.attrs.critical>0?
+      cast.mob.attrs.criticalDamage:1;
+    const amount=playerHitDamage(cast,time,monsterHitPower(cast,time)*critical).damage;
     return talents.incoming(cast.mob,amount,time,point,!cast.move.elemental,cast.kind==='melee',true);
   }
 
@@ -1064,7 +1068,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       message=role.attack+'未命中。';
       return;
     }
-    if((player.profile.attackType!=='magic'||role.id==='alchemist')&&random()>=physicalHitChance(player.profile,mob,role.distance==='近距離')){
+    const physical=player.profile.attackType!=='magic'||role.id==='alchemist';
+    if((physical||suppressedLevelGap(player.level,mob))&&random()>=heroHitChance(player.profile,mob,physical,role.distance==='近距離')){
       notify(position,time,'未命中','#d0d1c9');
       message=role.attack+'未命中。';
       return;
@@ -1104,6 +1109,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     const struck=positionAt(mob,time),hitPoint={x:struck.x,y:struck.y};
     ({effect,loss}=talents.beforeHit(mob,loss,effect,hitPoint,time,lastHero));
     const derived=Boolean(effect.proc&&effect.scaled);
+    const attackerLevel=effect.sourceUnit?.level??effect.sourceUnit?.profile?.level??(effect.resolved?null:player.level);
+    const suppression=attackerLevel==null?0:suppressedLevelGap(attackerLevel,mob);
     if(effect.condition||effect.proc&&!derived||effect.sourceUnit&&!effect.resolved){
       const magic=effect.condition?effect.condition!=='bleed':effect.magic;
       const defense=magic?mob.attrs.magicArmor??mob.attrs.armor:mob.attrs.armor;
@@ -1141,8 +1148,10 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       if(rage.active(time)&&!derived)loss*=1+rageRules.damage;
       if(effect.condition)loss*=talents.dotBonus(mob,time);
     }
-    loss=effect.execute?mob.hp:Math.max(1,Math.round(loss));
-    if(!derived&&mob.rank==='boss'&&mob.poiseBrokenUntil>time)loss=Math.max(1,Math.round(loss*poiseBreakDamage));
+    if(!derived&&mob.rank==='boss'&&mob.poiseBrokenUntil>time)loss*=poiseBreakDamage;
+    const damageScale=suppressedDamage(suppression);
+    const finalScale=derived?Math.min(1,damageScale/(effect.inheritedDamageScale??1)):damageScale;
+    loss=effect.execute&&!suppression?mob.hp:Math.max(1,Math.round(loss*finalScale));
     if(mob.solarShield>0){
       const absorbed=Math.min(mob.solarShield,Math.floor(loss*.75));
       mob.solarShield-=absorbed;loss-=absorbed;

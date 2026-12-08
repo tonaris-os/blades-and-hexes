@@ -4,9 +4,9 @@ export const MonsterTier=Object.freeze({
 const {NORMAL,ELITE,MAP_BOSS,REGION_BOSS,WORLD_BOSS}=MonsterTier;
 const minute=60_000;
 export const MonsterTierConfig=Object.freeze({
-  [NORMAL]:{label:'一般怪',size:1,respawnMs:15_000,loot:'normal',color:'#eb635a',quota:10,bountyGold:60,bountyXp:150},
-  [ELITE]:{label:'精英怪',size:1.2,respawnMs:2*minute,loot:'elite',color:'#66bcff',aura:'#b38a48',quota:3,bountyGold:140,bountyXp:420},
-  [MAP_BOSS]:{label:'地圖首領',size:1.45,respawnMs:10*minute,loot:'small',color:'#c586ff',aura:'#aa69db',quota:1,bountyGold:260,bountyXp:850},
+  [NORMAL]:{label:'一般怪',size:1,respawnMs:30_000,loot:'normal',color:'#eb635a',quota:10,bountyGold:60,bountyXp:150},
+  [ELITE]:{label:'精英怪',size:1.2,respawnMs:4*minute,loot:'elite',color:'#66bcff',aura:'#b38a48',quota:3,bountyGold:140,bountyXp:420},
+  [MAP_BOSS]:{label:'地圖首領',size:1.45,respawnMs:15*minute,loot:'small',color:'#c586ff',aura:'#aa69db',quota:1,bountyGold:260,bountyXp:850},
   [REGION_BOSS]:{label:'地區首領',size:1.75,respawnMs:30*minute,loot:'grand',color:'#ff685a',aura:'#b93758',quota:1,bountyGold:520,bountyXp:1800},
   [WORLD_BOSS]:{label:'世界首領',size:2.2,respawnMs:120*minute,loot:'world',color:'#af6eff',aura:'#a95cf6',quota:1,bountyGold:1200,bountyXp:4200},
 });
@@ -14,6 +14,15 @@ const legacy={normal:NORMAL,elite:ELITE,small:MAP_BOSS,grand:REGION_BOSS,world:W
 export const monsterBodyMultipliers=Object.freeze({normal:1,elite:2,small:4,grand:8,world:16,world2:32,world3:64});
 export const monsterHpMultipliers=Object.freeze({normal:1,elite:3.65,small:5.6,grand:10,world:19,world2:24,world3:29});
 export const monsterKillXpMultiplier=2;
+export const levelSuppressionGap=4;
+
+export function suppressedLevelGap(heroLevel,mob){
+  if(mob?.localRival||mob?.trainingDummy)return 0;
+  const gap=(mob?.level??0)-heroLevel;
+  return gap>=levelSuppressionGap?gap:0;
+}
+export const suppressedDamage=(gap)=>Math.max(.10,1-gap*.12);
+export const monsterLevelAdvantage=(gap)=>1+gap*.10;
 
 export function fieldDamageScale(mob,basic){
   const level=mob.level??1;

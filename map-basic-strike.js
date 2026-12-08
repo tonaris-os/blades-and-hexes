@@ -1,5 +1,6 @@
 import { defenseReduction,dodgeFromAgility } from './map-combat-mechanics.js';
 import { basicStrikeType } from './map-strike-effects.js';
+import { suppressedLevelGap } from './map-monster-tiers.js';
 
 export function buildBasicStrike(role,profile,origin,target,time,haste=0,side=0,instant=false){
   const [windup,recovery,speed]=role.strike??[155,195,0];
@@ -19,6 +20,11 @@ export function physicalHitChance(profile,target,melee=false){
   const evasion=target.profile?.evasion??target.evasion??target.attrs?.evasion??dodgeFromAgility(target.attrs?.agi??0);
   const accuracy=(profile.accuracyBonus??.06)+(melee?(profile.meleeAccuracyBonus??0):0);
   return Math.min(1,Math.max(.05,.93+accuracy-Math.min(.75,evasion)-rankPenalty-higherLevel*.009));
+}
+
+export function heroHitChance(profile,target,physical,melee=false){
+  const chance=physical?physicalHitChance(profile,target,melee):1;
+  return Math.max(.05,chance-suppressedLevelGap(profile.level,target)*.10);
 }
 
 export function universalWeakness(profile,target){

@@ -10,8 +10,8 @@ import { paintCoreProp,corePropSize,paintFieldRune,paintReturnLight,paintCachedC
 import { loadSceneSprites,paintSceneShadow,paintSceneSprite } from './map-scene-sprites.js';
 import { loadGearIconArt } from './map-gear-icons.js';
 import { loadVillageUnitArt,paintVillageSprite } from './map-village-art-assets.js';
-import { paintRadar,radarCamera,updateMapDangerBadge } from './map-region-radar.js';
-import { MonsterTier,MonsterTierConfig,immovableMonster,monsterTier } from './map-monster-tiers.js';
+import { mountMiniMapNavigation,paintRadar,radarCamera,updateMapDangerBadge,updateMiniMapLevel } from './map-region-radar.js';
+import { MonsterTier,MonsterTierConfig,immovableMonster,monsterTier,suppressedDamage,suppressedLevelGap } from './map-monster-tiers.js';
 import { mountBountyBoard,mountEncounterHud,mountStrainHud } from './map-monster-ui.js';
 import { regions,getRegion,mainTown,mapDanger,recommendedGrindingSpots } from './map-world.js';
 import { harborDistricts } from './map-core-zones.js';
@@ -81,7 +81,7 @@ import { fallbackImpact, managedBasic, VFXManager } from './map-vfx-manager.js';
 import { ProceduralActionAnimator } from './map-procedural-action-animator.js';
 
 import { mountHeroRoster } from './map-hero-ui.js';
-import { createHeroProgression,heroExpReward,maxHeroLevel } from './map-hero-progression.js';
+import { createHeroProgression,heroExpReward } from './map-hero-progression.js';
 import { alignmentStatus,pantheonPrayer,penitence,vitalityCap } from './map-dev08.js';
 import { mountHeroStats } from './map-hero-stat-ui.js';
 import { passivesFor } from './map-hero-skills.js';
@@ -222,6 +222,7 @@ const heroSaveKey=activeHeroKey;
 const zoneManager=new ZoneManager(localSave),returnChannel=new ReturnChannel();
 const mapFade=byId('map-fade'),returnReadout=byId('return-channel'),returnProgress=byId('return-progress');
 const regionRadar=byId('region-map'),regionRadarCanvas=byId('region-map-canvas');
+const paintMiniMapNavigation=mountMiniMapNavigation(byId('auto-navigation'),cancelAutoNavigation);
 const skillLoadouts=createSkillLoadouts(localSave,(role,id)=>loot.knowsSkill(role.id,id));
 const initialCollection=slotSession?saveManager.collectionStatus():{};
 let universalPassivesFor=()=>({}), collectionFor=()=>initialCollection;
@@ -404,6 +405,7 @@ function syncPlayerHud(role,profile,...vitals){
   const power=profile.combatPower?.total;
   if(power===shownPower)return;
   shownPower=power;
+  if(region)updateMiniMapLevel(byId('minimap-level'),region,dangerFor(region,{level:profile.level,power:power??0}));
   updatePowerWarnings(atlasResults,power);
   if(atlas.dataset.open==='true')updateAtlasDanger();
 }
@@ -703,7 +705,7 @@ if(slotSession&&!sandbox)visibleInterval(()=>{
   if(region)questJournal.refresh();
   smartGuide?.refresh();
   syncAutoQuest();
-  if(!worldNavigation&&!autoQuest)smartGuide?.status('');
+  if(!worldNavigation&&!autoQuest)paintMiniMapNavigation('');
   const guideDone=huntObjective?.guide==='scouts'&&smartGuide?.scoutsDone;
   const funded=huntObjective?.guide==='funds'&&loot.wallet>=firstGuideBookPrice();
   if(smartGuide?.finished&&slotSession.data.villageRTS&&slotSession.data.tutorialStep<5){
@@ -1093,8 +1095,9 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   currentMini = '';
   gates = new Map(region.portals.map(portal => [sortedKey(portal.x, portal.y), portal]));
   landmarks = new Map(region.landmarks.map(mark => [sortedKey(mark.x, mark.y), mark]));
-  byId('district').textContent = region.area??transportModes[region.transit?.kind]?.name??'';
-  byId('region-name').textContent = region.name;
+  const zoneName=byId('region-name');
+  zoneName.textContent=zoneName.title=region.name;
+  updateMiniMapLevel(byId('minimap-level'),region,dangerFor(region));
   byId('region-detail').textContent=region.core?coreZoneLabel(region):region.design === 'valley' ? '河谷探索 · '+region.name :
     regionLabel(region) + ' · ' + region.width + ' × ' + region.height + ' 格';
   const exits = region.portals.map((portal, index) => new Option(portal.label ?? getRegion(portal.to).name, index));
@@ -2058,6 +2061,7 @@ function followWorldNavigation(){
     meetTownNpc(npc);return;
   }
   const target=getRegion(voyage?mainTown.id:id);
+  if(target)navigationStatus('前往 '+target.name);
   if(region===target){
     worldNavigation=null;
     if(quest){completeQuestRoute(quest);return;}
@@ -2089,10 +2093,10 @@ function finishAutoNavigation(message){
     if(questRoute)cancelAutoQuest();
     setStatus(message);
   }
-  if(!autoQuest)smartGuide?.status('');
+  if(!autoQuest)paintMiniMapNavigation('');
 }
 function cancelAutoNavigation(){
-  if(!worldNavigation?.automatic&&!autoQuest)return;
+  if(!worldNavigation&&!autoQuest)return;
   if(autoQuest)cancelAutoQuest();
   finishAutoNavigation('已取消自動導航。');
   pathJob=destination=null;points=[];stopHunt();
@@ -2197,7 +2201,7 @@ function finishArrivalGuide(point,bind){
     if(paused)resume();else finishAutoNavigation();
   };
   if(canTalkTo(priest,2)&&layout.sanctuaryAt(player.x,player.y)===layout.sanctuary){finish();return;}
-  smartGuide?.status('前往 '+point.churchName+' 綁定復活點');
+  navigationStatus('前往 '+point.churchName+' 綁定復活點');
   if(!moveToAny(npcApproaches(priest,layout,player).filter(at=>layout.sanctuaryAt(at.x,at.y)===layout.sanctuary)
     .map(at=>({...at,label:point.churchName,waypoint:true,boarding:finish,navigation:true,onFailure:()=>{
       if(paused)resume();else finishAutoNavigation('目前無法走到教堂。');
@@ -2219,8 +2223,9 @@ function questMobMatches(goal,mob){
 }
 function navigationStatus(detail){
   const quest=autoQuest;
-  smartGuide?.status(quest?'任務'+(quest.phase==='fight'?'戰鬥中':'導航中')+' · 【'+questGroups[quest.group]+'】'+
-    quest.goal.label+'（'+quest.goal.done+'/'+quest.goal.count+'） · '+detail:detail);
+  const target=getRegion(worldNavigation?.id??quest?.goal.route.zone);
+  paintMiniMapNavigation(quest?'任務'+(quest.phase==='fight'?'戰鬥中':'導航中')+' · 【'+questGroups[quest.group]+'】'+
+    quest.goal.label+'（'+quest.goal.done+'/'+quest.goal.count+'） · '+detail:detail,target?.name);
 }
 
 function cancelAutoQuest(){
@@ -2231,7 +2236,7 @@ function cancelAutoQuest(){
   stopHunt();questJournal.clearSpotlight();
   const confirmation=byId('quest-boss-confirm');
   if(confirmation?.open)confirmation.close('cancel');
-  smartGuide?.status('');requestFrame();
+  paintMiniMapNavigation('');requestFrame();
 }
 
 function waitForQuestTarget(message){
@@ -2672,6 +2677,7 @@ function tick(realNow) {
     requestFrame();
     return;
   }
+  if(!worldNavigation&&!autoQuest)paintMiniMapNavigation('');
   refreshFieldQuest();
   drawMinimap(now);
   if(sandbox?.showTelemetry&&now>=lastLabReadout){
@@ -2835,7 +2841,7 @@ function refreshCombatPanel(now) {
   syncSkillBar(loadout,readiness);
   syncQuickPotions(now);
   syncPortraitSupplies(loadout.slice(0,tacticalSkillIndex),readiness,now);
-  const key = [heroRole.id, hero.hp, hero.resting, hero.potions, hero.profile.xp, hero.profile.remaining, overloaded, Boolean(manualFoe), target?.id, target?.hp, target?.phase, combat.status, inSafety,locked,staggerLocked,
+  const key = [heroRole.id, hero.hp, hero.resting, hero.potions, hero.profile.xp, hero.profile.remaining, overloaded, Boolean(manualFoe), hero.level, target?.id, target?.hp, target?.phase, combat.status, inSafety,locked,staggerLocked,
     combat.skills.mp,combat.skills.summons.length,...playerStates,...boons,...labels,...loadout.map(item=>item?.id),
     ...readiness.flatMap(item=>item?[item.seconds,item.disabled,item.rank,item.auto]:[]),
     ...slots.flatMap(slot => [slot.trail?.label, slot.seconds, slot.engaged]),
@@ -2859,7 +2865,7 @@ function refreshCombatPanel(now) {
   }
   syncPlayerHud(heroRole,hero.profile,hero.hp,combat.skills.mp,
     [playerStates[0],hero.resting?'坐下休息':'',boons.at(-1)??(['taoist','hexer'].includes(heroRole.id)?(heroRole.id==='taoist'?'殭屍 ':'小鬼 ')+combat.skills.summons.length+' / '+combat.skills.summonCapacity:'')].filter(Boolean).join(' · '));
-  updateTargetBar?.(target,target?['經驗 '+heroExpReward(target,hero.level,hero.profile.levelCap),...labels].join(' · '):'');
+  updateTargetBar?.(target,target?['經驗 '+heroExpReward(target,hero.level,hero.profile.levelCap),...labels].join(' · '):'',hero.level);
   combatLog.textContent = !hero.hp || hero.resting ? combat.status : inSafety ? '安全區・'+safeAreaLabel(at) : combat.status;
   attackButton.title=heroRole.attack+'（普攻）';
   attackButton.disabled=overloaded||!hero.hp||inSafety;
@@ -3840,7 +3846,7 @@ function grindingSpots(){
   }
   return recommendedGrindingSpots({level,power:shownPower??0,blocks,current:region,
     powerFor:map=>zoneCombatPower(map).field,
-    experienceFor:mobLevel=>heroExpReward({level:mobLevel,rank:'normal'},Math.min(level,maxHeroLevel-1))});
+    experienceFor:(mobLevel,mapNumber)=>heroExpReward({level:mobLevel,mapNumber,rank:'normal'},Math.min(level,loot.collection.levelCap-1))});
 }
 
 function setAtlasTab(tab){
@@ -3983,6 +3989,7 @@ function toggleAtlas(show) {
   if(show&&(!region||carriage.active||regionTransit||returnChannel.channel))return;
   atlas.dataset.open = String(show);
   byId('atlas-toggle').setAttribute('aria-expanded', String(show));
+  byId('minimap-toggle').setAttribute('aria-expanded',String(show));
   byId('atlas-scrim').hidden = !show;
   atlasBossTimer?.();atlasBossTimer=undefined;
   if(show){
@@ -4113,7 +4120,7 @@ byId('atlas-toggle').addEventListener('click',()=>toggleAtlas(atlas.dataset.open
 byId('atlas-soul-anchor')?.addEventListener('click',()=>{
   toggleAtlas(false);openRegionRadar(getRegion(respawnPoint.zoneId));
 });
-byId('minimap-toggle').addEventListener('click',()=>openRegionRadar());
+byId('minimap-toggle').addEventListener('click',()=>toggleAtlas(atlas.dataset.open!=='true'));
 byId('cancel-return').addEventListener('click',()=>clearReturnChannel('已取消卷軸讀條。'));
 regionRadarCanvas.addEventListener('click',event=>{
   const rect=regionRadarCanvas.getBoundingClientRect();
@@ -4498,10 +4505,12 @@ if(sandbox){
   const startRegion=candidate??mainTown;
   const startLayout=createLayout(startRegion);
   const at=startRegion!==candidate?startRegion.spawn:{x:saved.gridX,y:saved.gridY};
-  const targetLevel=startRegion.core?Math.min(60,Math.max(startRegion.core.levels[0],Math.min(saved.level,startRegion.core.levels[1]))):
+  const targetLevel=startRegion.core?Math.max(startRegion.core.levels[0],Math.min(saved.level,startRegion.core.levels[1])):
     1;
-  const offline=loot.settleAbsence(startRegion.id,{safe:dead||startLayout.isSafeArea(at.x,at.y),level:saved.level,
-    experience:heroExpReward({level:targetLevel,rank:'normal'},saved.level,loot.collection.levelCap),coin:3+Math.floor(targetLevel/4),material:.08});
+  const gap=suppressedLevelGap(saved.level,{level:targetLevel});
+  const huntEfficiency=suppressedDamage(gap)*Math.max(.05,1-gap*.10);
+  const offline=loot.settleAbsence(startRegion.id,{safe:dead||startLayout.isSafeArea(at.x,at.y),level:saved.level,huntEfficiency,
+    experience:heroExpReward({level:targetLevel,mapNumber:startRegion.number,rank:'normal'},saved.level,loot.collection.levelCap),coin:3+Math.floor(targetLevel/4),material:.08});
   slotSession.bind(()=>{
     if(!region)return {};
     const port=carriage.current?.lastPort;
@@ -4515,7 +4524,7 @@ if(sandbox){
   if(offline.kills)setStatus('離線結算 · '+offline.minutes+' 分鐘 · '+offline.xp+' XP · '+offline.gold+' 潮紋幣 · '+offline.material+' 強化粉末');
   mountSaveSettings(saveManager,slotSession);
   smartGuide=mountSmartGuide({storage:localSave,complete:slotSession.data.tutorialStep>=5,
-    objective:guideObjective,navigate:guideExperience,cancel:cancelAutoNavigation,arrival:finishArrivalGuide});
+    objective:guideObjective,navigate:guideExperience,arrival:finishArrivalGuide});
   if(smartGuide){
     smartGuide.refresh();
     new MutationObserver(()=>smartGuide.spotlight()).observe(byId('skill-book-list'),{childList:true});

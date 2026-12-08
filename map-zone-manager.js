@@ -21,8 +21,8 @@ export function zoneCombatPower(region){
   const round=value=>Math.ceil(value/50)*50;
   const ecology=ZoneSpawnRegistry[region.id], level=region.core.levels[1];
   const threat=({hp,attack,focus,armor,magicArmor,evasion})=>hp*.4+(attack+focus)*3.5+(armor+magicArmor)*2+evasion*100;
-  const normal=Math.max(...ecology.normal.map(species=>threat(monsterAttributes(species.family,level,'normal',species))));
-  const elite=Math.max(...ecology.elites.map(species=>threat(monsterAttributes(species.family,species.level,'elite',species))));
+  const normal=Math.max(...ecology.normal.map(species=>threat(monsterAttributes(species.family,level,'normal',{...species,mapNumber:region.number}))));
+  const elite=Math.max(...ecology.elites.map(species=>threat(monsterAttributes(species.family,species.level,'elite',{...species,mapNumber:region.number}))));
   const field=round(850+level*68+normal+elite*.65);
   const bosses={};
   for(const tier of [MonsterTier.MAP_BOSS,MonsterTier.REGION_BOSS,MonsterTier.WORLD_BOSS]){

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createCombat,positionAt,strikeCovers } from './map-combat.js';
 import { getHeroRole } from './map-hero-roles.js';
+import { createHeroProgression,heroXpAt,statLayoutVersion,xpCurveVersion } from './map-hero-progression.js';
 import { skillsFor } from './map-hero-skills.js';
 import { skillConditions } from './map-skill-conditions.js';
 import { MonsterAIController,MonsterState as State } from './map-monster-ai.js';
@@ -22,7 +23,9 @@ for(const [id,slot,name] of [['taoist',4,'天師鎮魔・三清斬邪符'],['hex
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 
 function battle(id='knight',withBoss=false,alliesAt=()=>[]){
-  const game=createCombat(region,layout,0,withBoss?registry:null,null,getHeroRole(id),undefined,null,{random:()=>.09,alliesAt});
+  const record=JSON.stringify({xp:heroXpAt(58),xpCurveVersion,statVersion:statLayoutVersion,spent:[]});
+  const progression=createHeroProgression(withBoss?{getItem:()=>record}:undefined);
+  const game=createCombat(region,layout,0,withBoss?registry:null,null,getHeroRole(id),progression,null,{random:()=>.09,alliesAt});
   game.update(0,start);
   for(const mob of game.units)mob.nextAction=hold;
   game.player.hp=game.player.maxHp=9000;

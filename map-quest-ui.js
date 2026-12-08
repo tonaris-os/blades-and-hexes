@@ -26,23 +26,23 @@ const handbookCards=[
   ['怎麼自動打王與省電掛機？','點擊首領或用 AUTO 確認開戰，角色會嘗試避開預警並使用允許的保命技能與藥水。開始掛機後可切換省電模式。','boss'],
 ];
 
-export function mountSmartGuide({storage,complete,objective,navigate,cancel,arrival}){
+export function mountSmartGuide({storage,complete,objective,navigate,arrival}){
   const bar=get('smart-guide'), action=get('smart-guide-action'), toggle=get('smart-guide-toggle');
   if(!bar)return null;
-  const status=get('auto-navigation'), handbook=get('adventure-guide'), prompt=get('arrival-guide');
+  const handbook=get('adventure-guide'), prompt=get('arrival-guide');
   let raw;
   try{raw=JSON.parse(storage?.getItem(smartGuideKey)??'null');}catch{ /* Use defaults. */ }
   const state={book:raw?.book??(complete?'done':''),seenMerchant:raw?.seenMerchant===true,church:raw?.church??complete,
     scouts:Math.min(5,Math.max(0,Number(raw?.scouts??(complete?5:0))||0)),
     offered:Array.isArray(raw?.offered)?raw.offered.filter(id=>typeof id==='string'):[],collapsed:false};
-  let command=null,route='',arrivalPoint=null,signature='',litControl=null,panelFocus=null;
+  let command=null,arrivalPoint=null,signature='',litControl=null,panelFocus=null;
   function save(){
     try{storage?.setItem(smartGuideKey,JSON.stringify(state));}catch{ /* Keep this session's guide usable. */ }
   }
   function refresh(){
     const target=objective(state);
     command=target?.id;
-    const key=JSON.stringify([target,route,state.collapsed]);
+    const key=JSON.stringify([target,state.collapsed]);
     if(key===signature){spotlight();return;}
     signature=key;
     bar.hidden=!target;
@@ -52,7 +52,6 @@ export function mountSmartGuide({storage,complete,objective,navigate,cancel,arri
     action.title=target?.text??'';
     toggle.textContent=state.collapsed?'+':'−';
     toggle.setAttribute('aria-expanded',String(!state.collapsed));
-    status.hidden=!route;status.querySelector('span').textContent=route?(route.startsWith('任務')?route:'自動導航 · '+route):'';
     spotlight();
   }
   function spotlight(){
@@ -69,7 +68,6 @@ export function mountSmartGuide({storage,complete,objective,navigate,cancel,arri
   }
   action.addEventListener('click',()=>{if(command)navigate(command);});
   toggle.addEventListener('click',()=>{state.collapsed=!state.collapsed;refresh();});
-  status.querySelector('button').addEventListener('click',cancel);
   get('adventure-guide-open').hidden=false;
   get('adventure-guide-open').addEventListener('click',()=>{if(!handbook.open)handbook.showModal();});
   get('adventure-guide-cards').replaceChildren(...handbookCards.map(([heading,copy,id],index)=>{
@@ -100,9 +98,7 @@ export function mountSmartGuide({storage,complete,objective,navigate,cancel,arri
     else if(event.type==='kill'&&event.zone==='core-bamboo'&&event.tier==='NORMAL'&&event.species===guideScoutSpecies&&state.scouts<5)state.scouts++;
     else return;
     save();refresh();
-  }, get scoutsDone(){return state.scouts>=5;},status(text){
-    if(route!==text){route=text;refresh();}
-  },offer(site){
+  }, get scoutsDone(){return state.scouts>=5;},offer(site){
     if(!site||state.offered.includes(site.zoneId)||document.querySelector('dialog[open]'))return false;
     state.offered.push(site.zoneId);save();arrivalPoint=site;
     get('arrival-guide-message').textContent='已抵達新前哨。要現在走到【'+site.churchName+'】綁定復活點嗎？';

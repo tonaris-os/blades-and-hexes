@@ -183,8 +183,11 @@ console.log('Ground kills → materials, dust, tome → account research → fiv
 
 const taoist=getHeroRole('taoist'), stress=begin('core-crypt',taoist);
 const loadout=createSkillLoadouts().get(taoist);
-const start=stress.game.units.find(unit=>unit.tier===MonsterTier.NORMAL&&findPath(createLayout(stress.zone),stress.zone.spawn,unit));
-const at={x:start.x,y:start.y};
+const stressLayout=createLayout(stress.zone);
+const start=stress.game.units.find(unit=>unit.tier===MonsterTier.NORMAL&&findPath(stressLayout,stress.zone.spawn,unit));
+const at=[[1,0],[0,1],[-1,0],[0,-1]].map(([dx,dy])=>({x:start.x+dx,y:start.y+dy}))
+  .find(point=>!stressLayout.getCell(point.x,point.y).blocked);
+assert.ok(at,'The respawn test must stand beside the spawn tile');
 const vfx=new VFXManager();
 
 for(let time=100;time<=30*60_000;time+=100){
