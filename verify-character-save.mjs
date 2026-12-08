@@ -25,6 +25,9 @@ saves.create(1,knight.id,'白鷺·守潮');
 saves.create(2,knight.id,'墨潮');
 saves.create(3,'samurai','青葉');
 saves.create(4,'hexer','銅骨');
+const ids=saves.list().map(entry=>entry.data.characterId);
+assert.ok(ids.every(id=>typeof id==='string'&&/^\d{10}$/u.test(id)));
+assert.equal(new Set(ids).size,4);
 assert.throws(()=>saves.create(5,'taoist','南渡'),/1～4/);
 assert.throws(()=>saves.create(2,'taoist','南渡'),/已有/);
 const one=saves.open(1), two=saves.open(2);
@@ -81,10 +84,17 @@ const inCombatInventory=createLootStore(one.storage,{canApplyEquipmentPreset:()=
 assert.equal(inCombatInventory.changeEquipmentPreset(knight.id,'pvp','apply').status,'combat');
 assert.equal(saves.inspect(1).data.equippedItems.weapon.enchantLevel,5);
 assert.deepEqual(saves.inspect(2).data.equipmentPresets,{});
+assert.equal(saves.inspect(1).data.characterId,ids[0]);
 const backup=await saves.export(1);
+const restored=new SaveManager(memoryStorage());
+assert.equal((await restored.import(backup,1)).characterId,ids[0]);
+assert.equal((await restored.import(backup,1,'白鷺·守潮')).characterId,ids[0]);
 await assert.rejects(saves.import(backup,4,'錯誤'),/覆寫/);
 assert.equal((await saves.import(backup,4,'銅骨')).characterName,'白鷺·守潮');
 assert.equal(saves.inspect(4).data.slotId,4);
+assert.match(saves.inspect(4).data.characterId,/^\d{10}$/u);
+assert.notEqual(saves.inspect(4).data.characterId,ids[0]);
+assert.equal(saves.inspect(1).data.characterId,ids[0]);
 assert.equal(saves.inspect(4).data.currentMP,15);
 assert.equal(saves.inspect(4).data.manualTacticalSkill,starter);
 assert.ok(!saves.inspect(4).data.hotbarSlots.includes(starter));
@@ -115,17 +125,28 @@ assert.equal(saves.inspect(3).state,'invalid');
 assert.throws(()=>saves.create(3,'knight','試試'),/已有/);
 saves.remove(3,saves.confirmation(3));
 
+const previous={...portable,saveVersion:14,characterName:'零',classId:'samurai'};
+delete previous.characterId;
+const previousStore=memoryStorage({'xuanchao-save-slot-v2:2':JSON.stringify(previous)});
+const migrated=new SaveManager(previousStore).inspect(2).data;
+assert.match(migrated.characterId,/^\d{10}$/u);
+assert.equal(JSON.parse(previousStore.getItem('xuanchao-save-slot-v2:2')).characterId,migrated.characterId);
+assert.equal(new SaveManager(previousStore).open(2).data.characterId,migrated.characterId);
+assert.equal(migrated.characterName,'零');
+assert.equal(migrated.classId,'samurai');
+
 const old=memoryStorage({'xuanchao-active-hero-v1':'taoist','xuanchao-hero-name-v1-taoist':'紫符',
   'xuanchao-adventure-loot-v1':JSON.stringify({wallet:109,bag:[item('return_scroll',2)]})});
 const legacy=new SaveManager(old);
 legacy.migrateLegacy();
 assert.equal(legacy.inspect(1).data.characterName,'紫符');
+assert.match(legacy.inspect(1).data.characterId,/^\d{10}$/u);
 assert.equal(legacy.inspect(1).data.gold,109);
 assert.equal(legacy.inspect(1).data.tutorialSeen,true);
 assert.equal(Object.keys(legacy.inspect(1).data.learnedSkills).filter(id=>id.includes('-cast-')).length,10);
 legacy.remove(1,'紫符');legacy.migrateLegacy();
 assert.equal(legacy.inspect(1).state,'empty');
-console.log('Verified isolated slots, legacy migration, points, loadouts, loot, affixes, Unicode import/export, corruption and stale-session protection.');
+console.log('Verified ten-digit character IDs, isolated slots, legacy migration, points, loadouts, loot, affixes, Unicode import/export, corruption and stale-session protection.');
 
 if(process.argv.includes('--browser')){
   const {chromium}=createRequire(import.meta.url)('C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');

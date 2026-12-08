@@ -32,7 +32,7 @@ import { releaseVersion } from './map-dev08.js';
 import { canonicalOutlawPoint,canonicalRespawnPoint,cleanDeathReport,insideSanctuary,resolveSanctuaryRespawn,resurrectionSicknessMs,sanctuarySite } from './map-sanctuary.js';
 import { advanceQuestEvent,cleanQuestState,questVillageEvents } from './map-quest-system.js';
 
-export const saveVersion=14;
+export const saveVersion=15;
 const checksummedSaveVersion=8;
 export const accountKey='xuanchao-account-v1';
 export const autosaveMs=30_000;
@@ -73,6 +73,11 @@ function saveItem(item){const {enchant,...rest}=item;return enchant===undefined?
 function lootItem(item){return {...record(item),id:item?.id??item?.templateId,uid:item?.uid??item?.uuid,
   enchant:item?.enchantLevel??item?.enchant};}
 function identity(slot){return globalThis.crypto?.randomUUID?.()??'trade-'+slot+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);}
+const validCharacterId=value=>typeof value==='string'&&/^[0-9]{10}$/u.test(value);
+function randomCharacterId(){
+  const digits=globalThis.crypto.getRandomValues(new Uint8Array(10));
+  return String(1+digits[0]%9)+Array.from(digits.subarray(1),value=>value%10).join('');
+}
 function gearIdentifier(value){return typeof value==='string'?value:value?.uid??value?.uuid;}
 
 function saveRecord(input, slot, now, collection={}){
@@ -171,6 +176,7 @@ function saveRecord(input, slot, now, collection={}){
   const weaknessUntil=uint(source.soulWeaknessUntil);
   return {
     saveVersion,version:releaseVersion,skillLearningVersion,slotId:slot,tradeIdentity:typeof source.tradeIdentity==='string'&&/^[a-z0-9-]{1,80}$/.test(source.tradeIdentity)?source.tradeIdentity:'legacy-'+slot,
+    characterId:validCharacterId(source.characterId)?source.characterId:null,
     characterName,classId:id,level:profile.level,levelCap:profile.levelCap,exp:profile.xp,gold:savedLoot.wallet,
     availableAP:profile.remaining,baseStats:profile.baseAttributes,statVersion:statLayoutVersion,
     legacyBonusAP:profile.legacyBonusAP,legacyFreeReset:profile.legacyFreeReset,currentHP:vitals(source.currentHP,profile.maxHp),
@@ -251,12 +257,32 @@ export class SaveManager {
     return (Array.isArray(journals)?journals.find(row=>row.slot===slot)?.raw:null)??storage.getItem(slotKey(slot));
   }
 
+  issueCharacterId(slot,preferred){
+    const occupied=new Set(slotIds.filter(other=>other!==slot).map(other=>parse(this.raw(other))?.characterId));
+    if(validCharacterId(preferred)&&!occupied.has(preferred))return preferred;
+    let id;
+    do{id=randomCharacterId();}while(occupied.has(id));
+    return id;
+  }
+
+  readCharacter(slot,raw){
+    const source=checked(parse(raw));
+    if(validCharacterId(source.characterId))return {raw,source};
+    this.settleAccount();
+    if(this.raw(slot)!==raw)fail('此欄位已在另一個視窗更新，請返回大廳重新載入。');
+    source.characterId=this.issueCharacterId(slot);
+    const next=JSON.stringify(source);
+    this.requireStorage().setItem(slotKey(slot),next);
+    return {raw:next,source};
+  }
+
   inspect(slot){
     const raw=this.raw(slot);
     if(raw===null)return {slot,state:'empty'};
     try{
       const account=this.accountEnvelope().saved;
-      const data=saveRecord(checked(parse(raw)),slot,this.now(),collectionBenefits(account?.collectionIds));
+      const {source}=this.readCharacter(slot,raw);
+      const data=saveRecord(source,slot,this.now(),collectionBenefits(account?.collectionIds));
       const estate=account?.villageEstate;
       if(estate?.id){
         data.villageRTS=estate.village;
@@ -367,7 +393,8 @@ export class SaveManager {
     const current=this.raw(slot);
     if(current!==null)fail('這個角色欄位已有存檔。');
     if(!cleanName(name))fail('請輸入角色名稱。');
-    const draft={classId,characterName:cleanName(name),inventoryItems:starterBag,tradeIdentity:identity(slot),skillLearningVersion};
+    const draft={classId,characterId:this.issueCharacterId(slot),characterName:cleanName(name),inventoryItems:starterBag,
+      tradeIdentity:identity(slot),skillLearningVersion};
     return this.write(slot,draft,current).updated;
   }
 
@@ -388,7 +415,7 @@ export class SaveManager {
           if(key&&ownsKey(key,id))modules[key]=storage.getItem(key);
         }
         if(loot&&!modules[lootKey])modules[lootKey]=JSON.stringify(loot);
-        this.write(1,{classId:id,modules,inventoryItems:starterBag,tutorialSeen:true},null);
+        this.write(1,{classId:id,characterId:this.issueCharacterId(1),modules,inventoryItems:starterBag,tutorialSeen:true},null);
       }
     }
     storage.setItem(legacyMigrated,'1');
@@ -401,9 +428,10 @@ export class SaveManager {
   }
 
   open(slot){
-    let raw=this.raw(slot);
-    if(!raw)fail('找不到這個角色欄位。');
-    let data=saveRecord(checked(parse(raw)),slot,this.now(),this.collectionStatus());
+    const stored=this.raw(slot);
+    if(!stored)fail('找不到這個角色欄位。');
+    let {raw,source}=this.readCharacter(slot,stored);
+    let data=saveRecord(source,slot,this.now(),this.collectionStatus());
     let estate=this.ensureVillageEstate();
     let capture=()=>({}), frozen=false;
     const recordQuests=(loot,events)=>{
@@ -721,8 +749,8 @@ export class SaveManager {
 
   async import(code,slot,confirmOverwrite){
     const data=await this.previewImport(code,slot);
+    if(this.raw(slot)!==null&&this.confirmation(slot)!==confirmOverwrite)fail('覆寫必須輸入欄位的確認文字。');
     const raw=this.raw(slot);
-    if(raw!==null&&this.confirmation(slot)!==confirmOverwrite)fail('覆寫必須輸入欄位的確認文字。');
     if(raw!==null)this.checkTradeEscrow(parse(raw)?.tradeIdentity??'legacy-'+slot);
     const account=this.account();
     const held=[...account.sharedStorage,...account.tradeMarket.offers.map(offer=>offer.item),...account.tradeMarket.peer.bag];
@@ -732,7 +760,7 @@ export class SaveManager {
     const occupied=new Set(held.flatMap(item=>item.uid?[item.uid,item.uuid]:[]));
     if(data.inventoryItems.some(item=>item.uid&&(occupied.has(item.uid)||occupied.has(item.uuid))))
       fail('匯入的裝備仍在其他角色、共用倉庫或交易所。');
-    const draft={...data,tradeIdentity:identity(slot)};
+    const draft={...data,characterId:this.issueCharacterId(slot,data.characterId),tradeIdentity:identity(slot)};
     const estate=account.villageEstate,collectionIds=cleanCollection([...account.collectionIds,...data.accountCollection]);
     if(!estate){
       for(const offer of estateOffers)account.villageNetwork.estateListings[offer.id]??={price:offer.price,at:this.now()};

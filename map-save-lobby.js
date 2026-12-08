@@ -223,7 +223,9 @@ export function mountSaveLobby(manager,errorMessage=''){
           title.textContent=character.characterName;
           subtitle.textContent='Lv.'+character.level+' '+hero.name+'｜'+getRegion(character.currentZoneId).name;
           meta.append(icon,subtitle);
-          select.append(art,title,meta);
+          const id=document.createElement('span');id.className='slot-character-id';
+          id.textContent='角色 ID '+character.characterId;
+          select.append(art,title,meta,id);
           portraits.push({art:art.getContext('2d'),hero,gait:new HeroGait()});
         }else{
           const emblem=document.createElement('span');emblem.className='slot-empty-symbol';
@@ -330,6 +332,19 @@ export function mountSaveLobby(manager,errorMessage=''){
 
 export function mountSaveSettings(manager,session){
   visible(byId('game-save-settings'),true);
+  const id=byId('save-character-id');
+  id.textContent=session.data.characterId;
+  byId('copy-character-id').addEventListener('click',async()=>{
+    const feedback=byId('save-settings-status');
+    try{
+      await navigator.clipboard.writeText(id.textContent);
+      feedback.textContent='已複製角色 ID。';
+    }catch{
+      const selection=getSelection(),range=document.createRange();
+      range.selectNodeContents(id);selection.removeAllRanges();selection.addRange(range);
+      feedback.textContent='已選取角色 ID。';
+    }
+  });
   byId('open-save-transfer').addEventListener('click',mountSaveTransfer(manager,{session}));
   byId('save-to-title').addEventListener('click',()=>{
     try{session.flush();session.detach();returnToTitle();}

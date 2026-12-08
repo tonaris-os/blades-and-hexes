@@ -1077,6 +1077,10 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
 .slot-empty-symbol { display:grid; place-items:center; height:110px; color:var(--lobby-gold); font-size:46px; font-weight:300; }
 .slot-description { color:#bfd0cf; font-size:12px; overflow-wrap:anywhere; }
 .slot-meta { display:flex; align-items:center; gap:5px; }
+.slot-character-id,.save-character-id code { color:#e7c58b; font-variant-numeric:tabular-nums; }
+.slot-character-id { font-size:11px; white-space:nowrap; }
+.save-character-id { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.save-character-id code { user-select:all; }
 .slot-icon { width:23px; height:23px; border:1px solid #b0a87a70; border-radius:4px; }
 .character-slots .slot-delete {
   position:absolute; inset:5px 4px auto auto; min-height:29px; padding:2px 7px;
