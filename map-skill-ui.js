@@ -1,4 +1,4 @@
-import { skillSlotCount,tacticalSkillIndex } from './map-skill-loadout.js';
+import { skillSlotCount,tacticalSkillIndex,supportSkillStart,supportSlotCount } from './map-skill-loadout.js';
 import { deckGesture } from './map-portrait-hud.js';
 
 const shapes = {
@@ -193,15 +193,23 @@ export function paintIcon(canvas,skill){
   c.lineWidth=.9;c.strokeStyle='#fff7db';c.stroke(symbol);
   c.restore();
 }
-export function mountSkillBar(cast,toggleAuto,aim,deck={},configureTactical=()=>{}) {
+export function mountSkillBar(cast,toggleAuto,aim,deck={},configure=()=>{}) {
   const bar=document.getElementById('hero-skill-bar');
   const tacticalSlot=document.getElementById('manual-tactical-slot');
+  const supportGrid=document.getElementById('combat-support-grid');
+  const supplyButton=document.getElementById('combat-open-supplies');
   const gestureCleanup=[];
-  const buttons=Array.from({length:skillSlotCount+Number(Boolean(tacticalSlot))},(_,slot)=>{
-    const manual=slot===tacticalSkillIndex;
+  const slots=Array.from({length:skillSlotCount},(_,slot)=>slot);
+  if(tacticalSlot)slots.push(tacticalSkillIndex);
+  if(supportGrid)for(let slot=0;slot<supportSlotCount;slot++)slots.push(supportSkillStart+slot);
+  const buttons=slots.map(slot=>{
+    const manual=slot>=tacticalSkillIndex;
+    const support=slot>=supportSkillStart;
     const cell=document.createElement('div');cell.className='skill-cell';
     const button=document.createElement('button');button.type='button';
-    if(manual)button.dataset.tacticalSkill='';else button.dataset.skillSlot=String(slot+1);
+    if(support)button.dataset.supportSkillSlot=String(slot-supportSkillStart+1);
+    else if(manual)button.dataset.tacticalSkill='';
+    else button.dataset.skillSlot=String(slot+1);
     const icon=document.createElement('canvas');icon.width=icon.height=32;icon.setAttribute('aria-hidden','true');
     const progress=document.createElement('span');progress.className='skill-cooldown';progress.setAttribute('aria-hidden','true');
     const time=document.createElement('span');time.className='skill-time';time.setAttribute('aria-hidden','true');
@@ -212,7 +220,8 @@ export function mountSkillBar(cast,toggleAuto,aim,deck={},configureTactical=()=>
       lock=document.createElement('button');lock.className='skill-auto-lock';lock.type='button';lock.dataset.autoSlot=String(slot+1);
       lock.addEventListener('click',()=>toggleAuto(slot));cell.append(lock);
     }
-    (manual?tacticalSlot:bar).append(cell);
+    if(support)supportGrid.insertBefore(cell,supplyButton);
+    else (manual?tacticalSlot:bar).append(cell);
     let gesture=null,suppressClick=false;
     function tryAim(){
       if(!gesture||!gesture.held||!gesture.moved||gesture.attempted)return;
@@ -231,7 +240,7 @@ export function mountSkillBar(cast,toggleAuto,aim,deck={},configureTactical=()=>
     button.addEventListener('pointerdown',event=>{
       if(event.button!==0||gesture||button.disabled)return;
       suppressClick=false;
-      if(manual&&!button.dataset.skillId)return;
+      if(manual&&!support&&!button.dataset.skillId)return;
       const next={id:event.pointerId,startX:event.clientX,startY:event.clientY,x:event.clientX,y:event.clientY};
       gesture=next;
       button.setPointerCapture(event.pointerId);
@@ -246,9 +255,9 @@ export function mountSkillBar(cast,toggleAuto,aim,deck={},configureTactical=()=>
       if(drag?.id!==event.pointerId||drag.toggled||drag.navigation)return;
       drag.x=event.clientX;drag.y=event.clientY;
       const dx=drag.x-drag.startX,dy=drag.y-drag.startY;
-      if(!manual&&deck.matches&&!drag.held){
+      if(slot!==tacticalSkillIndex&&deck.matches&&!drag.held){
         const navigation=deckGesture(dx,dy);
-        if(navigation){
+        if(navigation==='page'||navigation==='auto'&&!manual){
           suppressClick=true;drag.navigation=navigation;drag.dx=dx;
           clearTimeout(drag.timer);clearTimeout(drag.toggleTimer);
           return;
@@ -258,12 +267,22 @@ export function mountSkillBar(cast,toggleAuto,aim,deck={},configureTactical=()=>
       if(drag.aiming)aim.move(slot,drag.x,drag.y);
       else tryAim();
     });
+    function activate(){
+      if(manual&&!button.dataset.skillId)configure(slot);
+      else cast(slot);
+    }
     button.addEventListener('pointerup',event=>{
       if(gesture?.id!==event.pointerId)return;
       // Touch engines can report the capture target rather than the final contact on release.
       if(gesture.navigation==='page')deck.swipe(gesture.dx);
       else if(gesture.navigation==='auto')toggleAuto(slot);
       else if(gesture.aiming)aim.end(slot,gesture.x,gesture.y);
+      else if(support&&event.pointerType==='touch'&&!gesture.moved){
+        suppressClick=true;
+        clearGesture();
+        activate();
+        return;
+      }
       clearGesture();
     });
     function cancel(event){
@@ -280,19 +299,19 @@ export function mountSkillBar(cast,toggleAuto,aim,deck={},configureTactical=()=>
       }
     });
     button.addEventListener('click',event=>{
-      if(!suppressClick||event.detail===0){
-        if(manual&&!button.dataset.skillId)configureTactical();else cast(slot);
-      }
+      if(!suppressClick||event.detail===0)activate();
       suppressClick=false;
     });
-    return {button,lock,icon,time,mp,manual};
+    return {slot,button,lock,icon,time,mp,manual,support};
   });
   const cancelGestures=()=>gestureCleanup.forEach(cancel=>cancel());
   document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelGestures();});
   addEventListener('pagehide',cancelGestures);
   return (loadout,readiness)=>{
-    for(const [i,{button,lock,icon,time,mp,manual}] of buttons.entries()){
-      const skill=loadout[i], state=readiness[i];
+    for(const {slot,button,lock,icon,time,mp,manual,support} of buttons){
+      if(support&&!deck.showingSupport)continue;
+      const skill=loadout[slot],state=readiness[slot];
+      const supportLabel='第 2 頁第 '+(slot-supportSkillStart+1)+' 格';
       button.disabled=!skill&&!manual;
       if(lock){lock.disabled=!skill;lock.tabIndex=deck.matches?-1:0;}
       if(!skill){
@@ -300,16 +319,16 @@ export function mountSkillBar(cast,toggleAuto,aim,deck={},configureTactical=()=>
         delete button.dataset.skillId;
         button.dataset.ready='false';button.dataset.lowMp='false';
         button.style.removeProperty('--cooldown');
-        button.setAttribute('aria-label',manual?'配置手動戰術格':'第 '+(i+1)+' 格空白');
+        button.setAttribute('aria-label',support?'配置輔助技能 · '+supportLabel:manual?'配置手動戰術格':'第 '+(slot+1)+' 格空白');
         button.removeAttribute('aria-pressed');button.removeAttribute('aria-description');
         if(lock){lock.setAttribute('aria-pressed','false');lock.setAttribute('aria-label','空白快捷格');lock.title='';}
-        button.title=manual?'開啟技能冊配置手動戰術格':'尚未配置學會的技能';
+        button.title=support?'開啟技能冊配置輔助技能':manual?'開啟技能冊配置手動戰術格':'尚未配置學會的技能';
         time.textContent='';mp.textContent='';
         continue;
       }
       if(button.dataset.skillId!==skill.id){
         button.dataset.skillId=skill.id;
-        paintIcon(icon,skill);button.setAttribute('aria-label',manual?'手動戰術技 '+skill.name:skill.name);
+        paintIcon(icon,skill);button.setAttribute('aria-label',support?'輔助技 '+skill.name:manual?'手動戰術技 '+skill.name:skill.name);
         lock?.setAttribute('aria-label',skill.name+' 自動施放');
       }
       button.dataset.ready=String(!state.disabled);

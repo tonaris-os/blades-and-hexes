@@ -887,6 +887,9 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
 .skill-book-tactical button {min-height:38px;border-color:#c7814d;color:#ffe0b3;}
 .skill-book-tactical button[aria-pressed=true] {box-shadow:inset 0 0 0 1px #edab68;background:#55271f;}
 .skill-book-tactical small {color:#d7b58b;}
+.skill-book-pages:not([hidden]) {display:flex;gap:5px;margin:6px 0;}
+.skill-book-pages button {flex:1;min-height:34px;}
+.skill-book-pages button[aria-pressed=true] {border-color:#dbaf6d;color:#ffe4ac;background:#493521;}
 #cancel-ground-aim {
   position:absolute; z-index:6; right:8px; top:calc(var(--hud-top) + 3px);
   min-width:105px; padding:14px 12px; text-align:center; pointer-events:none;
@@ -1802,6 +1805,28 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
 [data-portrait] .tactical-head {bottom:calc(100% + 6px);}
 [data-portrait] .hero-hud-readouts:has(#hero-rage-hud:not([hidden])) {gap:1px;}
 @media (prefers-reduced-motion:reduce) {#hero-rage-hud[data-full]::after {animation:none;}}
+#combat-support-grid {display:none;}
+#combat-deck[data-page=support] #hero-skill-bar {display:none;}
+[data-support-skill-slot] {
+  position:relative;display:grid;place-items:center;width:42px;height:42px;min-width:0;
+  color:#f4d4a0;border:1px solid #8c6d3f;border-radius:3px;padding:0;background:#241b13;
+  touch-action:none;
+}
+[data-support-skill-slot] canvas {width:27px;height:27px;pointer-events:none;}
+[data-support-skill-slot][data-ready=false] canvas {opacity:.55;}
+[data-support-skill-slot][data-low-mp=true] canvas {filter:brightness(.65) sepia(.55);}
+[data-support-skill-slot] .skill-time {
+  position:absolute;inset:0;display:grid;place-items:center;color:#fff1cc;font-weight:700;pointer-events:none;
+}
+[data-support-skill-slot]:not([data-skill-id]) canvas {display:none;}
+[data-support-skill-slot]:not([data-skill-id])::before {content:'+';font:600 18px/1 sans-serif;opacity:.7;}
+.game:not([data-portrait]) #combat-deck[data-page=support] #combat-support-grid {
+  position:absolute;right:64px;bottom:0;display:grid;grid-template-columns:repeat(2,42px);gap:2px;
+}
+.game:not([data-portrait]) #combat-deck-controls:not(.portrait-only) {
+  position:absolute;z-index:2;right:0;bottom:113px;
+}
+.game:not([data-portrait]) #combat-deck-collapse {display:none;}
 .game[data-portrait] #combat-deck-controls {
   position:absolute;right:48px;bottom:calc(100% + 6px);height:42px;
   display:grid;grid-template-rows:repeat(2,20px);gap:2px;align-items:center;
@@ -1821,9 +1846,9 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
 [data-portrait] #combat-deck[data-collapsed] {visibility:hidden;}
 [data-portrait] .combat-actions:has(#combat-deck[data-collapsed]) #combat-deck-controls {right:0;bottom:0;height:26px;display:flex;}
 [data-portrait] :is(#hero-skill-bar,.combat-primary) {display:contents;}
-[data-portrait] #hero-skill-bar .skill-cell {position:relative;inset:auto;width:42px;height:42px;}
+[data-portrait] :is(#hero-skill-bar,#combat-support-grid) .skill-cell {position:relative;inset:auto;width:42px;height:42px;}
 [data-portrait] #hero-skill-bar [data-skill-slot]:disabled {pointer-events:none;}
-[data-portrait] #combat-deck :is([data-skill-slot],#combat-attack,[data-combat-supply]) {
+[data-portrait] #combat-deck :is([data-skill-slot],[data-support-skill-slot],#combat-attack,#combat-open-supplies,[data-combat-supply]) {
   position:relative;display:grid;place-items:center;width:42px;height:42px;min-width:0;
   border:0;border-radius:0;padding:0;background:var(--portrait-glass);box-shadow:none;touch-action:none;
 }
@@ -1831,8 +1856,8 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
 [data-portrait] #combat-deck #combat-attack::after {content:'⊙';position:absolute;top:1px;right:3px;font-size:10px;}
 [data-portrait] #combat-deck :is([data-skill-slot],#combat-attack)[aria-pressed=true] {box-shadow:inset 0 0 0 1px #a6db9aba;}
 [data-portrait] #combat-deck canvas {width:27px;height:27px;border-radius:3px;pointer-events:none;}
-[data-portrait] #hero-skill-bar .skill-cooldown {border-radius:0;inset:0;}
-[data-portrait] #hero-skill-bar .skill-mp {right:1px;bottom:1px;font-size:8px;padding-inline:2px;}
+[data-portrait] :is(#hero-skill-bar,#combat-support-grid) .skill-cooldown {border-radius:0;inset:0;}
+[data-portrait] :is(#hero-skill-bar,#combat-support-grid) .skill-mp {right:1px;bottom:1px;font-size:8px;padding-inline:2px;}
 [data-portrait] #hero-skill-bar .skill-auto-lock {
   width:10px;height:10px;right:2px;top:2px;border:0;border-radius:0;
   background:none;color:#e2cc9c;pointer-events:none;
@@ -1842,7 +1867,10 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
 [data-portrait] #hero-skill-bar .skill-auto-lock::after {top:4px;width:7px;height:6px;}
 [data-portrait] #hero-skill-bar .skill-auto-lock[aria-pressed=true] {color:#aaf6ac;}
 [data-portrait] #combat-deck #combat-target-switch,[data-portrait] .combat-utility {display:none;}
-[data-portrait] #combat-deck[data-page=supplies] :is(#hero-skill-bar,.combat-primary) {display:none;}
+[data-portrait] #combat-deck[data-page=supplies] :is(#hero-skill-bar,.combat-primary),
+[data-portrait] #combat-deck[data-page=support] .combat-primary {display:none;}
+[data-portrait] #combat-deck[data-page=support] #combat-support-grid {display:contents;}
+[data-portrait] #combat-open-supplies {grid-area:4 / 2;color:#f7d698;font-size:11px;}
 .game[data-portrait] #combat-deck[data-page=supplies] #combat-supply-grid {display:contents;}
 [data-portrait] #combat-supply-grid button:disabled {opacity:.65;pointer-events:none;}
 [data-portrait] #combat-supply-grid button:disabled canvas {opacity:.65;}

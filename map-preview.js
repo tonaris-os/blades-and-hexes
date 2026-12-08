@@ -69,7 +69,7 @@ import { loadRageArt,paintRageGround,paintRageAdornment,paintRageEvents } from '
 import { loadHuntPreferences } from './map-hunt-settings.js';
 import { loadPixelBattle, paintPixelBasic, paintPixelHits } from './map-pixel-battle.js';
 import { paintPhysicalGround, paintPhysicalHits, paintPhysicalSwing } from './map-strike-effects.js';
-import { createSkillLoadouts,tacticalSkillIndex } from './map-skill-loadout.js';
+import { createSkillLoadouts,tacticalSkillIndex,supportSkillStart } from './map-skill-loadout.js';
 import { mountSkillBook } from './map-skill-book-ui.js';
 import { mountSkillBar,paintIcon } from './map-skill-ui.js';
 import { mountPortraitHud,mountTargetBar,portraitBattleZoom,portraitBattleText } from './map-portrait-hud.js';
@@ -507,7 +507,7 @@ const portraitHud=mountPortraitHud(scene.closest('.game'),{useSupply:usePortrait
   modeChanged(){if(region){combatPanelKey='';updateCameraScale();requestFrame();}}});
 const syncSkillBar=mountSkillBar(slot=>castSkill(slot),toggleAutoSkill,{
   start:startGroundAim,move:moveGroundAim,end:releaseGroundAim,cancel:clearGroundAim,
-},portraitHud,()=>skillBook.open(null,{tactical:true}));
+},portraitHud,slot=>skillBook.open(null,slot===tacticalSkillIndex?{tactical:true}:{supportSlot:slot-supportSkillStart}));
 let portraitWorker = null;
 const workerSpeech=byId('worker-speech');
 let speakingWorker=null,workerSpeechTimer;
@@ -2832,7 +2832,7 @@ function refreshCombatPanel(now) {
     const counter=counterFor(skill), restrained=!afflictions.can('skill',now);
     const emergency=counter?.emergency&&afflictions.wouldCleanse('control',now);
     const lowMp=!combat.skills.canPayMana(spec.mp);
-    const manual=slot===tacticalSkillIndex;
+    const manual=slot>=tacticalSkillIndex;
     const interrupt=manual&&bossAssistTarget(target)&&bossInterruptTiming(combat.skills,slot,spec,at,target,now);
     return {seconds,fraction,rank,lowMp,mp:spec.mp,auto:!manual&&huntPreferences.enabled(skill.id),disabled:overloaded||!hero.hp||!emergency&&!interrupt&&(restrained||locked||attackLocked)||seconds>0||needsPet||lowMp||
       (inSafety&&(skill.kind!=='self'||skill.summon||skill.retreat))};
@@ -3161,11 +3161,11 @@ function adventureOverlayOpen(){
 
 function castSkill(slot,auto,now=gameClock.now(),aimPoint){
   if(!combat||gameClock.paused||carriage.onBoard||regionTransit||returnChannel.channel||
-    (auto?slot===tacticalSkillIndex:adventureOverlayOpen()))return false;
+    (auto?slot>=tacticalSkillIndex:adventureOverlayOpen()))return false;
   const at=displayedPlayer(now),spec=combat.skills.specAt(slot);
   if(!auto&&!aimPoint&&spec?.kind!=='self'&&!combat.selected)combat.select(visibleTargets(at,now)[0]??null);
   const enemy=combat.selected;
-  const interrupt=slot===tacticalSkillIndex&&!aimPoint&&spec&&bossAssistTarget(enemy)&&bossInterruptTiming(combat.skills,slot,spec,at,enemy,now);
+  const interrupt=slot>=tacticalSkillIndex&&!aimPoint&&spec&&bossAssistTarget(enemy)&&bossInterruptTiming(combat.skills,slot,spec,at,enemy,now);
   const options=interrupt?{permit:unit=>unit===enemy,fighting:true,interrupt:enemy.cast}:auto;
   const result=combat.castSkill(slot,at,now,options,aimPoint);
   if(!result.error){
@@ -4275,7 +4275,10 @@ addEventListener('keydown', event => {
   }
   if ((key===' '&&event.target.closest('button'))||(key==='shift'&&event.target.closest('#hero-skill-bar'))) return;
   if(combat && /^[1-8]$/.test(key) && !event.repeat) {
-    event.preventDefault();castSkill(Number(key)-1);return;
+    const slot=Number(key)-1;
+    event.preventDefault();
+    castSkill(portraitHud.showingSupport&&slot<tacticalSkillIndex?supportSkillStart+slot:slot);
+    return;
   }
   if (combat && [' ', 'shift', 'r'].includes(key)) {
     event.preventDefault();

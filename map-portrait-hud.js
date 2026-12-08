@@ -122,6 +122,8 @@ export function mountPortraitHud(game,{useSupply,modeChanged,paintSkill,changed}
   if(!deck||!drawer)return {matches:false,swipe(){},supplies(){}};
   const drawerToggle=byId('hud-drawer-toggle'), collapse=byId('combat-deck-collapse'), page=byId('combat-deck-page');
   const attack=byId('combat-attack'), swapTarget=byId('combat-target-switch');
+  const supportGrid=byId('combat-support-grid'),openSupplies=byId('combat-open-supplies');
+  const secondPage=supportGrid?'support':'supplies';
   const potions=game.querySelector('.combat-potions'), auto=byId('combat-auto');
   const drawers=['village-open','atlas-toggle','route-exit','adventure-guide-open','quest-open','bounty-open','gear-open','collection-open','tome-open','bookmark-open',
     'grand-roster','research-open','auction-open','ancient-heroes-open','hud-settings-open','combat-rest','local-rival','capital-overview','worker-roster'];
@@ -143,18 +145,26 @@ export function mountPortraitHud(game,{useSupply,modeChanged,paintSkill,changed}
     drawer.hidden=!open;
     drawerToggle.setAttribute('aria-expanded',String(open));
   }
-  function showPage(supply){
-    deck.dataset.page=supply?'supplies':'skills';
-    page.textContent=supply?'2/2':'1/2';
-    page.setAttribute('aria-label',supply?'顯示技能快捷格':'顯示補給快捷格');
+  function showPage(next){
+    deck.dataset.page=next;
+    page.textContent=next==='skills'?'1/2':'2/2';
+    const label=next==='skills'?(supportGrid?'切換至第 2 頁輔助技能':'顯示補給快捷格'):
+      next==='supplies'&&supportGrid?'返回第 2 頁輔助技能':'切換至第 1 頁技能';
+    page.setAttribute('aria-label',label);
+    page.title=label;
     changed();
   }
   function swipe(dx){
     if(!media.matches)return;
-    showPage(dx<0);
+    if(dx>0)showPage('skills');
+    else if(deck.dataset.page==='skills')showPage(secondPage);
   }
   function updateLayout(){
     game.toggleAttribute('data-portrait',media.matches);
+    if(!media.matches&&supportGrid){
+      if(deck.hasAttribute('data-collapsed'))toggleCollapse();
+      if(deck.dataset.page==='supplies')showPage('support');
+    }
     const character=byId('hero-stats-open'), label=media.matches?'角色':'素質';
     character.title=label;
     character.setAttribute('aria-label',label);
@@ -189,7 +199,12 @@ export function mountPortraitHud(game,{useSupply,modeChanged,paintSkill,changed}
     page.hidden=closed;
     changed();
   }
-  for(const [control,activate] of [[page,()=>showPage(deck.dataset.page==='skills')],[collapse,toggleCollapse]]){
+  function togglePage(){
+    const current=deck.dataset.page;
+    showPage(current==='skills'?secondPage:current==='supplies'&&supportGrid?'support':'skills');
+  }
+  openSupplies?.addEventListener('click',()=>showPage('supplies'));
+  for(const [control,activate] of [[page,togglePage],[collapse,toggleCollapse]]){
     control.addEventListener('pointerup',event=>{
       if(event.pointerType==='touch'&&event.button===0)activate();
     });
@@ -208,9 +223,9 @@ export function mountPortraitHud(game,{useSupply,modeChanged,paintSkill,changed}
   deck.addEventListener('pointerdown',event=>{
     if(!media.matches||event.button!==0||gesture)return;
     suppressClick=false;
-    if(event.target.closest('[data-skill-slot]:enabled,[data-tactical-skill]'))return;
+    if(event.target.closest('[data-skill-slot]:enabled,[data-tactical-skill],[data-support-skill-slot]'))return;
     const pressed=event.target.closest('button');
-    const start={id:event.pointerId,x:event.clientX,y:event.clientY};
+    const start={id:event.pointerId,x:event.clientX,y:event.clientY,pressed};
     gesture=start;
     event.target.setPointerCapture(event.pointerId);
     if(pressed===attack)start.timer=setTimeout(()=>{
@@ -227,6 +242,10 @@ export function mountPortraitHud(game,{useSupply,modeChanged,paintSkill,changed}
     if(gesture?.id!==event.pointerId)return;
     const x=event.clientX-gesture.x,y=event.clientY-gesture.y;
     if(!gesture.used&&deckGesture(x,y)==='page'){suppressClick=true;swipe(x);}
+    else if(event.pointerType==='touch'&&openSupplies&&gesture.pressed===openSupplies&&Math.hypot(x,y)<8){
+      suppressClick=true;
+      showPage('supplies');
+    }
     clearGesture();
   });
   for(const type of ['pointercancel','lostpointercapture'])deck.addEventListener(type,event=>{
@@ -249,6 +268,7 @@ export function mountPortraitHud(game,{useSupply,modeChanged,paintSkill,changed}
   updateLayout();
   return {
     get matches(){return media.matches;},
+    get showingSupport(){return deck.dataset.page==='support'&&!deck.hasAttribute('data-collapsed');},
     get showingSupplies(){return media.matches&&deck.dataset.page==='supplies'&&!deck.hasAttribute('data-collapsed');},
     swipe,
     supplies(state){

@@ -149,16 +149,18 @@ function saveRecord(input, slot, now, collection={}){
   }
 
   const storedLoadout=parse(read(hk))??{
-    active:'hunt',bars:{hunt:source.hotbarSlots},tactical:{hunt:source.manualTacticalSkill},
+    active:'hunt',bars:{hunt:source.hotbarSlots},tactical:{hunt:source.manualTacticalSkill},support:{hunt:source.supportHotbarSlots},
   };
   const loadouts=createSkillLoadouts({getItem:()=>JSON.stringify(storedLoadout)},(_role,skillId)=>knowsSkill(id,skillId,training[skillId]));
   const active=loadouts.preset(role);
   const slotSkills=()=>loadouts.get(role).map(skill=>skill?.id??null);
-  const hotbarSlots=slotSkills(), bars={[active]:hotbarSlots};
+  const supportSlots=()=>loadouts.support(role).map(skill=>skill?.id??null);
+  const hotbarSlots=slotSkills(),bars={[active]:hotbarSlots};
+  const supportHotbarSlots=supportSlots(),support={[active]:supportHotbarSlots};
   const manualTacticalSkill=loadouts.tactical(role)?.id??null,tactical={[active]:manualTacticalSkill};
   const other=active==='hunt'?'boss':'hunt';
   loadouts.setPreset(role,other);
-  bars[other]=slotSkills();tactical[other]=loadouts.tactical(role)?.id??null;
+  bars[other]=slotSkills();tactical[other]=loadouts.tactical(role)?.id??null;support[other]=supportSlots();
 
   const tutorialStep=cleanTutorialStep(source.tutorialStep,source.tutorialSeen);
   const audioSettings=cleanAudioSettings(parse(read(audioSettingsKey))??source.audioSettings);
@@ -185,7 +187,7 @@ function saveRecord(input, slot, now, collection={}){
     outlawRespawnPoint:canonicalOutlawPoint(source.outlawRespawnPoint??source.respawnPoint,getRegion),
     deathReport:source.currentHP===0?cleanDeathReport(source.deathReport):null,
     soulWeaknessUntil:weaknessUntil>now?Math.min(weaknessUntil,now+resurrectionSicknessMs):0,
-    learnedSkills,hotbarSlots,manualTacticalSkill,autoCombatSettings,audioSettings,impactMode,equippedItems,equipmentPresets:savedLoot.equipmentPresets,
+    learnedSkills,hotbarSlots,supportHotbarSlots,manualTacticalSkill,autoCombatSettings,audioSettings,impactMode,equippedItems,equipmentPresets:savedLoot.equipmentPresets,
     unlockedTomes:savedLoot.unlockedTomes,equippedTomeSlots:savedLoot.equippedTomeSlots,npcProgress:savedLoot.npcProgress,
     universalPassives:savedLoot.universalPassives,universalMercyUntil:savedLoot.universalMercyUntil,
     questState:savedLoot.questState,
@@ -200,7 +202,7 @@ function saveRecord(input, slot, now, collection={}){
     revision:uint(source.revision),
     modules:{...modules,[activeHeroKey]:id,[nk]:characterName,[pk]:JSON.stringify(progress),
       [lootKey]:JSON.stringify(savedLoot),[audioSettingsKey]:JSON.stringify(audioSettings),[impactSettingsKey]:impactMode,
-      [hk]:JSON.stringify({active,bars,tactical}),[huntKey]:JSON.stringify(autoCombatSettings)},
+      [hk]:JSON.stringify({active,bars,tactical,support}),[huntKey]:JSON.stringify(autoCombatSettings)},
   };
 }
 

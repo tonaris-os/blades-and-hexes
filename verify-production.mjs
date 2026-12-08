@@ -472,9 +472,12 @@ try{
   assert.ok(await portrait.locator('#cancel-ground-aim').isHidden());
   assert.equal(await skill.getAttribute('aria-pressed'),'false');
   await gesture(start,{x:start.x-36,y:start.y});
+  await portrait.locator('#combat-deck[data-page=support]').waitFor();
+  assert.equal(await portrait.locator('[data-support-skill-slot]:visible').count(),7);
+  assert.ok(await portrait.locator('[data-tactical-skill]').isVisible());
+  await portrait.locator('#combat-open-supplies').tap();
   await portrait.locator('#combat-deck[data-page=supplies]').waitFor();
   assert.equal(await portrait.locator('[data-combat-supply]:visible').count(),8);
-  assert.ok(await portrait.locator('[data-tactical-skill]').isVisible());
   await portrait.locator('[data-combat-supply=buff]').getByText('鐵壁盾陣・龜甲防禦',{exact:true}).waitFor();
   const pot=await center('[data-combat-supply=hp]');
   await gesture({x:pot.x-12,y:pot.y},{x:pot.x+26,y:pot.y});

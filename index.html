@@ -246,8 +246,8 @@
           </aside>
         </div>
         <div class="combat-actions">
-          <div class="portrait-only" id="combat-deck-controls">
-            <button type="button" id="combat-deck-page" aria-controls="combat-deck" aria-label="切換戰鬥快捷列頁面">1/2</button>
+          <div id="combat-deck-controls">
+            <button type="button" id="combat-deck-page" aria-controls="combat-deck" aria-label="切換至第 2 頁輔助技能">1/2</button>
             <button type="button" id="combat-deck-collapse" aria-controls="combat-deck" aria-expanded="true" aria-label="收合技能格">›</button>
           </div>
           <div class="tactical-head">
@@ -263,6 +263,9 @@
             <button type="button" id="combat-attack" class="hud-icon" title="普攻" aria-label="普攻" ><canvas width="32" height="32" data-glyph="sword" aria-hidden="true"></canvas></button>
             <button type="button" id="combat-target-switch" class="hud-icon" title="切換鎖定目標" aria-label="切換鎖定目標"><canvas width="32" height="32" data-glyph="target" aria-hidden="true"></canvas></button>
           </div>
+          <section id="combat-support-grid" aria-label="第 2 頁輔助技能">
+            <button type="button" class="portrait-only" id="combat-open-supplies" aria-label="開啟戰鬥補給">補給</button>
+          </section>
           <section class="portrait-only" id="combat-supply-grid" aria-label="戰鬥補給與增益">
             <button type="button" data-combat-supply="hp" aria-label="快捷 HP 藥水"><canvas width="32" height="32" data-glyph="potion" data-ink="#f2a08f" aria-hidden="true"></canvas><span>HP</span></button>
             <button type="button" data-combat-supply="mp" aria-label="快捷 MP 藥水"><canvas width="32" height="32" data-glyph="potion" data-ink="#96cbf7" aria-hidden="true"></canvas><span>MP</span></button>
