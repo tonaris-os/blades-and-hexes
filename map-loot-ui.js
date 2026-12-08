@@ -119,7 +119,7 @@ function mountCatalog() {
 }
 
 export function mountLootPane({
-  loot, combatAt, profileAt, roleAt, openReset, useTravelScroll, useAdventureSupply, learnManual, learnTome, openRewardBox, getBookmarkPoint, bookmarkMapName, walkToBookmark, beforeOpen, refreshScene, onEquipment=()=>{},openCollection=()=>{},useCombatPotion=()=>false,onPickup=()=>{},
+  loot, combatAt, profileAt, roleAt, openReset, useTravelScroll, useAdventureSupply, learnManual, learnTome, openRewardBox, getBookmarkPoint, bookmarkMapName, walkToBookmark, beforeOpen, refreshScene, onEquipment=()=>{},openCollection=()=>{},timeAt=()=>performance.now(),useCombatPotion=()=>false,onPickup=()=>{},
 }) {
   const dialog = byId('loot-dialog'), bag = byId('loot-bag'), rates = byId('loot-rates');
   const catalog=byId('loot-catalog'),bookmarks=byId('loot-bookmarks');
@@ -140,7 +140,7 @@ export function mountLootPane({
   function toast(text) {
     notice.textContent = text;
     notice.hidden = false;
-    toastUntil = performance.now() + 3000;
+    toastUntil = timeAt() + 3000;
   }
 
   function showPickup(items,time){
@@ -444,7 +444,7 @@ export function mountLootPane({
       showBag();refreshScene();
       return;
     }
-    const family=potionFamily(item),time=performance.now();
+    const family=potionFamily(item),time=timeAt();
     const consumed=family?useCombatPotion(family,time,selected):loot.consume(selected,supply=>combatAt()?.useSupply(supply,time)??false);
     if(!consumed) {
       feedback.textContent = '目前無法使用。請確認生命或技能冷卻狀態。';

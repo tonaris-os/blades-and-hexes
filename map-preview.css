@@ -73,7 +73,7 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
 .atlas { display:none; position:absolute; z-index:5; inset:0 0 0 auto; width:min(92%, 340px); }
 .atlas[data-open="true"] { display:grid; }
 .atlas-close { display:block; }
-.atlas-scrim:not([hidden]) { display:block; z-index:4; position:absolute; inset:0; background:#0b100caa; }
+.atlas-scrim:not([hidden]) { display:block; z-index:4; position:absolute; inset:0; background:#110d0866; }
 #grand-dialog {
   width: min(440px, calc(100vw - 24px)); max-height: calc(100dvh - 36px); overflow: auto;
   color: #f1dcb7; background: #18211a; border: 1px solid #817354; padding: 15px;
@@ -1909,7 +1909,14 @@ body:has(.game[data-portrait]) #combat-xp-bar {height:4px;}
 .village-navigation {position:absolute;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));
   display:grid;justify-items:end;gap:4px;}
 .village-navigation canvas {width:104px;height:104px;border:1px solid #af9768;box-shadow:0 4px 12px #10221d;cursor:pointer;}
-.village-navigation div,.village-quick {display:flex;flex-wrap:wrap;gap:4px;}
+.village-quick {display:flex;flex-wrap:wrap;gap:4px;}
+.village-navigation > div {display:grid;gap:5px;}
+#village-rts .village-navigation > div button {
+  width:36px;height:36px;min-height:36px;padding:0;border:1px solid #ba9257;border-radius:50%;
+  color:#f8dc9c;background:radial-gradient(circle at 40% 25%,#775035,#31241a 75%);font-size:18px;line-height:1;
+  box-shadow:inset 0 0 0 2px #28190f,0 2px 5px #120b06a0;
+}
+.village-capacity-lines {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 8px;margin-bottom:6px;color:#f0d8a5;}
 #village-rts button {color:#f0e3cb;border:1px solid #8f805b;border-radius:5px;background:#222e28;padding:5px 9px;
   min-height:34px;cursor:pointer;font:inherit;font-size:12px;touch-action:manipulation;}
 #village-rts button[aria-pressed=true] {background:#59664b;color:#fff0c6;border-color:#d9bb82;}
@@ -1958,7 +1965,7 @@ body:has(.game[data-portrait]) #combat-xp-bar {height:4px;}
 @media(max-width:710px){
   .village-navigation {top:calc(max(10px,env(safe-area-inset-top)) + 124px);}
   .village-navigation canvas {width:77px;height:77px;}
-  .village-navigation div button {min-width:27px;padding-inline:4px!important;}
+  .village-navigation > div {grid-template-columns:repeat(3,36px);}
   .village-metrics {gap:3px 7px;}
 }
 @media(max-height:480px){

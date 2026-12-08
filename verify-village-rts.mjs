@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { advanceVillage,canPlaceVillageBuilding,cleanVillage,createVillage,villageOrder,villagePopulation,villageBuildingMax,
   consumeVillageRations,villageMorale,villageRaidsUnlocked,villageRaidUnlockText } from './map-village-rts.js';
-import { resourceNodes,villageAges,villageBuildings,villageCampaigns,villageCaps,villageUnits } from './map-village-rts-data.js';
+import { resourceNodes,villageAges,villageBuildings,villageCampaigns,villageCaps,villageSize,villageUnits } from './map-village-rts-data.js';
 import { createLootStore } from './map-loot.js';
 import { getTome } from './map-universal-tomes.js';
 import { createLayout } from './map-layout.js';
@@ -101,7 +101,9 @@ assert.equal(order(original,'build',{kind:'house',x:64,y:65,worker:2}),'success'
 assert.equal(original.buildings[1].work,12);
 second(original,80);
 assert.equal(original.buildings[1].work,0);
-assert.equal(villagePopulation(original).housing,11);
+assert.equal(villagePopulation(original).villagerLimit,3);
+assert.equal(villagePopulation(original).dailyTax,6);
+assert.equal(villagePopulation(original).prosperity,1);
 assert.equal(order(original,'job',{id:2,kind:'food'}),'success');
 const serialized=structuredClone(original);
 second(original,124);
@@ -131,14 +133,35 @@ const newRecruit=levels.units.find(u=>u.kind==='militia');
 assert.equal(newRecruit.order,'patrol');
 assert.equal(order(levels,'upgrade',{ids:[newRecruit.id]}),'success');
 assert.equal(newRecruit.kind,'sword');
-const fullyHoused=begin();fullyHoused.resources={...treasury};
-for(let i=0;i<6;i++)erected(fullyHoused,'house',i);
-const barr=erected(fullyHoused,'barracks',7);
-for(let i=1;i<villageCaps.villagers;i++)fullyHoused.units.push({id:++fullyHoused.seq,kind:'villager',x:61,y:61,hp:42,job:'idle'});
-for(let i=0;i<49;i++)fullyHoused.units.push(sign(fullyHoused,'militia',i));
-assert.equal(order(fullyHoused,'train',{id:1,kind:'villager'}),'cap');
-assert.equal(order(fullyHoused,'train',{id:barr.id,kind:'militia'}),'success');
-assert.equal(order(fullyHoused,'train',{id:barr.id,kind:'militia'}),'cap');
+assert.equal(villageSize,160);
+const frontier=begin();frontier.resources={...treasury};
+assert.ok(canPlaceVillageBuilding(frontier,'house',129,128));
+assert.equal(order(frontier,'build',{kind:'house',x:129,y:128,worker:2}),'success');
+assert.ok(cleanVillage(frontier,start).buildings.some(b=>b.kind==='house'&&b.x===129&&b.y===128));
+assert.ok(!canPlaceVillageBuilding(frontier,'house',160,128));
+
+const capacity=begin();capacity.age=3;capacity.buildings[0].level=5;capacity.resources={...treasury};
+const barr=erected(capacity,'barracks');
+for(let i=0;i<4;i++)assert.equal(order(capacity,'train',{id:barr.id,kind:'militia'}),'success');
+assert.equal(order(capacity,'train',{id:barr.id,kind:'militia'}),'cap');
+assert.equal(villagePopulation(capacity).villagerLimit,1);
+assert.equal(order(capacity,'train',{id:1,kind:'villager'}),'cap');
+const house=erected(capacity,'house',1);house.level=5;
+assert.equal(villagePopulation(capacity).villagerLimit,6);
+assert.equal(villagePopulation(capacity).dailyTax,30);
+assert.equal(villagePopulation(capacity).prosperity,5);
+assert.equal(order(capacity,'train',{id:1,kind:'villager'}),'success');
+assert.equal(order(capacity,'train',{id:barr.id,kind:'militia'}),'cap');
+barr.level=5;
+for(const [index,kind] of ['range','stable','workshop'].entries())erected(capacity,kind,index+2).level=5;
+assert.equal(villagePopulation(capacity).armyLimit,50);
+for(const [kind,count] of [['militia',16],['bow',15],['scout',10],['ram',4]]){
+  for(let i=0;i<count;i++)capacity.units.push(sign(capacity,kind,i));
+}
+const workshop=capacity.buildings.find(b=>b.kind==='workshop');
+assert.equal(order(capacity,'train',{id:barr.id,kind:'militia'}),'cap');
+assert.equal(order(capacity,'train',{id:workshop.id,kind:'ram'}),'success');
+assert.equal(order(capacity,'train',{id:workshop.id,kind:'ram'}),'cap');
 
 for(const [age,level] of [[0,1],[1,4],[2,8],[3,7]]){
   const peaceful=begin();peaceful.age=age;peaceful.buildings[0].level=level;

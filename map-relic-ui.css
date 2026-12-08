@@ -11,6 +11,8 @@
   --relic-seal: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='19' fill='none' stroke='%23d9b477' stroke-width='1.5'/%3E%3Cpath d='M24 2 29 19 46 24 29 29 24 46 19 29 2 24 19 19Z' fill='none' stroke='%23d9b477' stroke-width='1.5'/%3E%3Ccircle cx='24' cy='24' r='4' fill='%23d9b477'/%3E%3C/svg%3E");
   --relic-stone: var(--relic-grain), radial-gradient(ellipse at 12% 0%, #95774b29, transparent 55%),
     linear-gradient(145deg, #1e1b16fa, #141210fa 57%, #211b14fa);
+  --relic-live-stone: var(--relic-grain), radial-gradient(ellipse at 12% 0%, #95774b24, transparent 55%),
+    linear-gradient(145deg, #211d17ec, #151310df 58%, #211b14df);
   --relic-glass: var(--relic-grain), linear-gradient(148deg, #242019ed, #15120fe8 58%, #1e1913e8);
   --relic-cut: var(--relic-grain), linear-gradient(150deg, #272117f8, #17130ef6);
   --relic-button: var(--relic-grain), linear-gradient(167deg, #594028 0%, #36271a 29%, #261d15 88%, #382718);
@@ -60,6 +62,12 @@
     var(--relic-stone);
 }
 :is(dialog, #village-rts)::backdrop { background: radial-gradient(ellipse at 50% 36%, #160e08a0, #080604df); }
+:is(#loot-dialog,#character-equipment,#hero-stats,#hero-skill-book,#collection-book,#quest-journal,#region-map,#hud-settings,#tome-library) {
+  --relic-stone:var(--relic-live-stone);
+}
+:is(#loot-dialog,#character-equipment,#hero-stats,#hero-skill-book,#collection-book,#quest-journal,#region-map,#hud-settings,#tome-library)::backdrop {
+  background:radial-gradient(ellipse at center,#0a08052a,#0d0a0759);
+}
 :is(dialog, .game, #atlas) :is(h2, h3, h4),
 :is(#hero-hud-level, #hero-hud-cp, #combat-role, #village-age, #hero-xp-level, #encounter-title, #combat-target-name) {
   font-family: var(--relic-serif);
@@ -125,7 +133,7 @@
 }
 
 /* Civilization marks are decorative, with no changes to panel size or available hit areas. */
-#atlas { background: var(--relic-stone); border-color: var(--relic-bronze); box-shadow: var(--relic-frame); }
+#atlas { background: var(--relic-live-stone); border-color: var(--relic-bronze); box-shadow: var(--relic-frame); }
 .atlas-heading h2::before, #region-map-title::before, #village-map-title::before,
 .atlas-travel-row > .atlas-row::before {
   content: "";

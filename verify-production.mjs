@@ -1138,7 +1138,7 @@ try{
   await villageBoard.tap({position:{x:villageView.width/2-25*villageZoom,y:villageView.height*.48+112.5*villageZoom}});
   assert.ok((await readEstate()).village.buildings.some(building=>building.kind==='house'));
   await rts.clock.setFixedTime(new Date(rebuildAt+90_000));
-  await rts.waitForFunction(()=>document.querySelector('#village-population').textContent.includes('住屋 1/11'));
+  await rts.waitForFunction(()=>document.querySelector('#village-population').textContent.includes('村民 1/3'));
   await rts.locator('[data-village-dock=affairs]').tap();
   await rts.getByText(/^領地總軍力 [\d,]+$/u).waitFor();
   await rts.locator('[data-village-tab=war]').tap();

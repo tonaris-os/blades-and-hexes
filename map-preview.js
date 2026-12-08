@@ -53,7 +53,7 @@ import { advanceWalkStep,baseWalkTiles,movementFactor,movementLoad } from './map
 import { canonicalRespawnPoint,deathSource,resolveSanctuaryRespawn,resurrectionSicknessMs,resurrectionVitals,sanctuaryPrayerFee,sanctuarySite } from './map-sanctuary.js';
 import { BalanceSandboxManager,parseSandboxHash } from './map-balance-sandbox.js';
 import { mountBalanceConsole } from './map-balance-console.js';
-import { autoBossRetreatHpRatio,AutoPotionManager,combatAutoSlots,questApproaches,questArrivalRadius } from './map-auto-combat.js';
+import { autoBossRetreatHpRatio,AutoPotionManager,combatAutoSlots,questApproaches,questArrivalRadius,createCombatClock,combatFrameAccess } from './map-auto-combat.js';
 import { mountPowerIdle,powerIdleFrameMs } from './map-power-idle.js';
 import { autoHuntBoss,bossAssistTarget,bossBurstScore,bossConfirmRange,bossDangerWindows,bossDodgeRoute,bossInterruptSlots,
   bossNoticeRange,bossInterruptTiming,nextBossHitDamage,threatenedOnRoute } from './map-boss-assist.js';
@@ -119,6 +119,8 @@ import { mountShop } from './map-shop-ui.js';
 import { SaveManager, accountKey, activeHeroKey, heroNameKey, autosaveMs } from './map-save.js';
 import { mountSaveLobby, mountSaveSettings, mountSaveIndicator } from './map-save-lobby.js';
 
+const gameClock=createCombatClock();
+let requestedPause=false,villageSceneActive=false;
 const battleVFX=new WeakMap();
 const actionAnimator=new ProceduralActionAnimator();
 const byId = id => document.getElementById(id);
@@ -283,7 +285,7 @@ const heroStats=mountHeroStats({current:()=>heroRole, progress:progression,resou
 }),
   movement:displayMovement,
   onSpend() {combat?.refreshStats();syncPlayerHud(heroRole,progression.profile(heroRole),combat?.player.hp,combat?.skills.mp);flushCharacter();requestFrame();},
-  beforeOpen() {held.clear();points=[];destination=null;},
+  beforeOpen:openAdventurePanel,
 });
 heroStats.refreshStatus();
 if(slotSession||sandbox){
@@ -331,7 +333,7 @@ onRareDrop({source,items}){
   gearLevelAt:id=>progression.level(getHeroRole(id)),canApplyEquipmentPreset:()=>{
     if(!region||regionTransit||carriage.active||returnChannel.channel||pendingDeath||deathDialog?.open)return false;
     if(!combat)return Boolean(townVitals?.hp);
-    const now=performance.now();
+    const now=gameClock.now();
     return combat.player.hp>0&&!forceAutoBossTarget&&!combat.inCombat(now,displayedPlayer(now));
   },accountVault:slotSession,researchAt:()=>activeResearch,huntingAt:()=>Boolean(huntAnchor),
   forgeContextAt:()=>village.canForge(),
@@ -350,7 +352,7 @@ skillRank=(role,id)=>loot.skillProgress(role,id)?.rank??0;
 universalPassivesFor=()=>loot.universalPassiveEffects(skillLoadouts.preset(heroRole));
 const skillBook=mountSkillBook({current:()=>heroRole,profileFor:role=>progression.profile(role),loadouts:skillLoadouts,learned:manualsFor,loot,
   upgrade:upgradeSkill,refresh:refreshHeroLoadout,impactMode:()=>impactSettings.value,
-  beforeOpen(){held.clear();points=[];destination=null;}});
+  beforeOpen:openAdventurePanel});
 skillBook.dialog.addEventListener('close',requestFrame);
 const shopPane = mountShop({ loot, refreshScene: requestFrame,roleAt:()=>heroRole });
 const economyPane=mountEconomyPane({loot,refreshShop:()=>shopPane.refresh(),refreshScene:refreshHeroLoadout,
@@ -361,7 +363,7 @@ const npcEvents=mountNpcEvents({loot,validAt:npc=>canTalkTo(npc,2),onChanged(com
   refreshHeroLoadout();
 }});
 const playerTrade=mountPlayerTrade({loot,roleAt:()=>heroRole.id,onChange:refreshHeroLoadout,sound:economySound,prepare(){
-  held.clear();points=[];destination=null;stopHunt();stopManualAttack();joystick.cancel();
+  openAdventurePanel();
 }});
 const auctionButton=byId('auction-open');
 const researchButton=byId('research-open');
@@ -389,7 +391,7 @@ function refreshResearch(){
 }
 const researchLab=mountResearchLab({loot,available:()=>Boolean(slotSession&&region&&!regionTransit&&!carriage.active&&!returnChannel.channel),
   read:refreshResearch,onChanged(){refreshResearch();requestFrame();},
-  onOpen(){held.clear();points=[];destination=null;pathJob=null;stopHunt();stopManualAttack();joystick.cancel();},
+  onOpen:openAdventurePanel,
 });
 researchButton.addEventListener('click',researchLab.open);
 let bossOption, grandOption, worldOption, rosterTimer, rosterKey = '';
@@ -406,9 +408,9 @@ function syncPlayerHud(role,profile,...vitals){
   if(atlas.dataset.open==='true')updateAtlasDanger();
 }
 const huntPreferences=loadHuntPreferences(localSave);
-const rageAllowed=at=>Boolean(combat?.player.hp&&!layout.isSafeArea(at.x,at.y)&&!carriage.onBoard&&!regionTransit&&!returnChannel.channel);
+const rageAllowed=at=>Boolean(!gameClock.paused&&combat?.player.hp&&!layout.isSafeArea(at.x,at.y)&&!carriage.onBoard&&!regionTransit&&!returnChannel.channel);
 function activateManualRage(){
-  const now=performance.now(),at=displayedPlayer(now);
+  const now=gameClock.now(),at=displayedPlayer(now);
   if(huntPreferences.autoRage||!rageAllowed(at))return;
   combat.awaken(at,now);
   updateRageHud(rageGauge.view(now,heroRole.id),true);
@@ -422,7 +424,7 @@ autoEngageBosses.checked=huntPreferences.autoAttackBosses;
 autoEngageBosses.addEventListener('change',()=>{
   huntPreferences.setAutoAttackBosses(autoEngageBosses.checked);
   if(!autoEngageBosses.checked&&patrolBoss&&forceAutoBossTarget){
-    startPatrol(displayedPlayer(performance.now()));
+    startPatrol(displayedPlayer(gameClock.now()));
   }else if(huntAnchor&&!forceAutoBossTarget){
     clearHuntApproach();
     huntNext=0;
@@ -434,7 +436,7 @@ const updateStrainHud=mountStrainHud();
 const hardcoreHud=byId('hardcore-hud');
 const rivalButton=byId('local-rival');
 rivalButton.addEventListener('click',()=>{
-  const result=combat?.inviteLocalRival(displayedPlayer(performance.now()),performance.now());
+  const result=combat?.inviteLocalRival(displayedPlayer(gameClock.now()),gameClock.now());
   setStatus(result?'白名模擬旅人已出現。先攻會變紫名，擊倒會扣正義值。':'目前地點無法進行本機交鋒。');
   requestFrame();
 });
@@ -448,10 +450,14 @@ mountBountyBoard(loot,{canClaim:()=>region===mainTown&&!sandbox,onReward(claimed
 }});
 let lastWorldResult=[],announcementTimer,radarBossTimer;
 const announcedBosses=new Map();
-const hudSettings=byId('hud-settings');
+const hudSettings=byId('hud-settings'),pauseGame=byId('adventure-pause');
+pauseGame.addEventListener('change',()=>{
+  requestedPause=pauseGame.checked;
+  byId('adventure-pause-state').hidden=!requestedPause;
+  syncAdventurePause();
+});
 byId('hud-settings-open').addEventListener('click',()=>{
-  held.clear();
-  hudSettings.showModal();
+  openAdventurePanel();hudSettings.showModal();
 });
 installHudGlyphs();
 startTaipeiClock(byId('taipei-clock'));
@@ -505,7 +511,7 @@ const workerSpeech=byId('worker-speech');
 let speakingWorker=null,workerSpeechTimer;
 const held = new Set();
 const joystick=mountHeroJoystick(byId('hero-joystick'),{surface:scene,changed:requestFrame,start(){
-  if(!region||carriage.onBoard||combat?.player.hp===0||document.querySelector('dialog[open]')||atlas.dataset.open==='true')return false;
+  if(!region||gameClock.paused||carriage.onBoard||combat?.player.hp===0||document.querySelector('dialog[open]')||atlas.dataset.open==='true')return false;
   if(autoQuest||worldNavigation?.automatic)cancelAutoNavigation();
   if(huntAnchor)stopHunt();
   stopManualAttack();
@@ -514,13 +520,12 @@ const joystick=mountHeroJoystick(byId('hero-joystick'),{surface:scene,changed:re
 }});
 const universalCooldowns=new Map();
 mountTomeLibrary({loot,profileAt:()=>progression.profile(heroRole),safeAt:tomeSafety,
-  beforeOpen(){held.clear();points=[];destination=null;stopManualAttack();stopHunt();},
+  beforeOpen:openAdventurePanel,
   refresh:refreshHeroLoadout,castSecret:castUniversalSecret,secretReadyAt:id=>universalCooldowns.get(id)??0,
 });
 const collectionBook=mountCollectionBook({loot,zoneAt:()=>region?.id,mapName:id=>getRegion(id)?.name??id,
-  beforeOpen(){held.clear();stopManualAttack();},
-  onRegister(trophy){
-    if(huntObjective?.goal.route.trophyId===trophy.id)stopHunt();
+  beforeOpen:openAdventurePanel,
+  onRegister(){
     gameAudio.play('collectionTrophy');refreshHeroLoadout();
   },
   navigate(trophy,zone){
@@ -535,18 +540,18 @@ addEventListener('storage',event=>{
   if(region)refreshHeroLoadout();
 });
 const lootPane = mountLootPane({
-  loot, combatAt: () => combat, profileAt:()=>progression.profile(heroRole),roleAt:()=>heroRole.id, openReset:()=>heroStats.open(true), useTravelScroll, useAdventureSupply, learnManual, learnTome, beforeOpen:()=>{held.clear();fieldGuide?.advance('bag');},refreshScene:requestFrame, onEquipment:refreshHeroLoadout,
+  loot, combatAt: () => combat, profileAt:()=>progression.profile(heroRole),roleAt:()=>heroRole.id, openReset:()=>heroStats.open(true), useTravelScroll, useAdventureSupply, learnManual, learnTome, timeAt:gameClock.now,beforeOpen:()=>{openAdventurePanel();fieldGuide?.advance('bag');},refreshScene:requestFrame, onEquipment:refreshHeroLoadout,
   openCollection:id=>collectionBook.open(id),openRewardBox:requestFrame,useCombatPotion:useQuickPotion,onPickup:(items,flights)=>{
     if(items.some(item=>item.id===currencyId))gameAudio.play('coins',145);
     if(!powerIdle.active&&!reducedMotion.matches){
-      const at=performance.now();
+      const at=gameClock.now();
       pickupFlights=[...pickupFlights,...flights.map(flight=>({...flight,at}))].slice(-28);
     }
   },getBookmarkPoint: currentBookmarkPoint, bookmarkMapName: id => getRegion(id)?.name ?? '未知地圖', walkToBookmark,
 });
 mountEquipmentSheet({loot,roleAt:()=>heroRole,profileAt:()=>progression.profile(heroRole),
   movement:displayMovement,
-  beforeOpen(){held.clear();points=[];destination=null;stopManualAttack();},
+  beforeOpen:openAdventurePanel,
   onPresetApplied:id=>skillLoadouts.setPreset(heroRole,id==='pve'?'hunt':'boss'),
   onChanged:refreshHeroLoadout,openBag:()=>byId('loot-open').click(),
 });
@@ -662,12 +667,13 @@ const village=mountVillageRTS({session:slotSession,loot,announce:announceCarriag
     if(villageAdventure)player=villageAdventure.point;
     held.clear();joystick.cancel();stopHunt();stopManualAttack();clearGroundAim();
     points=[];step=destination=pathJob=worldNavigation=null;
-    parkScene();
+    villageSceneActive=true;syncAdventurePause();
     if(villageAdventure)persistAdventure();
   },
   exit(){
     const departure=villageAdventure;
     villageAdventure=null;
+    villageSceneActive=false;syncAdventurePause();
     if(departure&&departure.region===region&&departure.combat===combat){
       if(departure.hunt&&combat?.player.hp){
         const objective=departure.hunt.objective;
@@ -684,10 +690,7 @@ const village=mountVillageRTS({session:slotSession,loot,announce:announceCarriag
 });
 const questJournal=mountQuestJournal({enabled:Boolean(slotSession&&!sandbox),loot,catalog:lootItems,
   worldName:id=>getRegion(id)?.name,locate:questLandmarkReach,
-  beforeOpen(){
-    held.clear();joystick.cancel();
-    if(!autoQuest){points=[];destination=pathJob=worldNavigation=null;stopHunt();stopManualAttack();}
-  },
+  beforeOpen:openAdventurePanel,
   board:()=>navigateQuest({route:{zone:mainTown.id,npcId:'quest_board'}},{group:'daily'}),
   navigate:navigateQuest,
   afterClaim(reward){
@@ -723,7 +726,7 @@ function openVillageShortcut(){
     setStatus('旅途中或卷軸讀條時，暫時無法進入領地。');return;
   }
   if(pendingDeath||!(combat?.player.hp??townVitals?.hp)){setStatus('復活後才能進入領地。');return;}
-  const now=performance.now(),at=displayedPlayer(now),red=hardStats().alignment<0;
+  const now=gameClock.now(),at=displayedPlayer(now),red=hardStats().alignment<0;
   const lock=combat?.villageEntryLock(at,red);
   if(lock==='boss'){setStatus('首領戰進行中，脫離戰鬥後才能進入領地。');return;}
   if(lock==='red'||red&&harborGuardThreat(at)){
@@ -776,7 +779,7 @@ function resetCarriageControls(){
 }
 
 function syncCarriageHud(){
-  lastTravelHud=performance.now();
+  lastTravelHud=gameClock.now();
   const ride=carriage.current;
   carriageStage.dataset.carriage=carriage.onBoard?'aboard':ride?.mode??'';
   carriageHud.hidden=!ride&&!pendingTravelRewards.size;
@@ -799,7 +802,7 @@ function syncCarriageHud(){
   const count=combat?.escortRemaining??0;
   byId('carriage-hud-title').textContent=ride.mode==='ambush'?config.encounter:ride.mode==='reward'?'護送完成 · 謝禮待領':config.name;
   byId('carriage-hud-detail').textContent=carriage.escort?'剩餘敵人 '+count+' · 載具 '+Math.ceil(ride.cart.hp)+'／'+ride.cart.maxHp:
-    ride.mode==='waiting'?'已登船 · '+Math.max(0,Math.ceil((ride.started-performance.now())/1000))+' 秒後出發':
+    ride.mode==='waiting'?'已登船 · '+Math.max(0,Math.ceil((ride.started-gameClock.now())/1000))+' 秒後出發':
     ride.mode==='layover'?'停靠 '+getRegion(ride.route.stop).name:
     '往 '+ride.goal.name+(ride.kind==='carriage'?' · 第 '+(ride.legIndex+1)+'／'+ride.legs.length+' 段':'')+
       (ride.leaveAtStop?' · 將在下一站離船':'');
@@ -831,7 +834,7 @@ function departure(route,booking,cost){
   if(region.id!==from||combat?.player.hp===0||regionTransit||returnChannel.channel)return 'busy';
   const blocked=quoteRestriction(route);
   if(blocked)return blocked;
-  const now=performance.now(), pets=[...(combat?.skills.summons??[])];
+  const now=gameClock.now(), pets=[...(combat?.skills.summons??[])];
   const ride=kind==='carriage'?carriage.start(from,to,now,pets):carriage.startVehicle(from,to,kind,booking,now,Date.now(),pets);
   if(!ride)return 'road';
   const fare=loot.payTravelFare(cost);
@@ -885,13 +888,13 @@ function dockVehicle(ride,next,message){
   const plan=createLayout(next);
   const at=plan.facilities?.find(facility=>facility.kind===ride.kind)?.approach??next.spawn;
   setupRegion(next,at,plan);
-  restoreCarriagePets(ride,performance.now());
+  restoreCarriagePets(ride,gameClock.now());
   announceCarriage(message+' '+next.name);
 }
 function dismountCarriage(){
   const ride=carriage.current;
   if(!ride)return;
-  const now=performance.now();
+  const now=gameClock.now();
   if(ride.deck&&ride.mode==='waiting'){
     worldNavigation=null;carriage.cancel();
     dockVehicle(ride,ride.origin,'已離開甲板，船票已使用。返回');
@@ -918,7 +921,7 @@ function dismountCarriage(){
 }
 byId('carriage-dismount').addEventListener('click',dismountCarriage);
 byId('carriage-retry').addEventListener('click',()=>{
-  if(carriage.escort)finishCarriageEscort(performance.now(),true);
+  if(carriage.escort)finishCarriageEscort(gameClock.now(),true);
   else for(const [id,kind] of pendingTravelRewards)claimTravelReward(id,kind);
 });
 
@@ -1040,9 +1043,9 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   capitalOverview.setAttribute('aria-pressed', 'false');
   capitalOverview.textContent = '城防全景';
   updateCameraScale();
-  const entering=performance.now(), profile=progression.profile(heroRole);
+  const entering=gameClock.now(), profile=progression.profile(heroRole);
   combat=next.kind==='settlement'?null:createCombat(region,layout,entering,sandbox?null:bossRegistry,loot,heroRole,progression,skillLoadouts.combatBar,
-    {strainByRole,zoneManager,allowHostileTarget:huntAllowsBoss,rage:rageGauge,autoRage:()=>rageAllowed(displayedPlayer(performance.now()))&&huntPreferences.autoRage,impactMode:powerIdle.active?'off':impactSettings.value,participantId:loot.tradeOwner??'local-player',onBossRespawn:mob=>{
+    {strainByRole,zoneManager,allowHostileTarget:huntAllowsBoss,rage:rageGauge,autoRage:()=>rageAllowed(displayedPlayer(gameClock.now()))&&huntPreferences.autoRage,impactMode:powerIdle.active?'off':impactSettings.value,participantId:loot.tradeOwner??'local-player',onBossRespawn:mob=>{
       if(mob.coreSlot)announceBoss(mob.coreSlot);
       else showBossAnnouncement(mob.name+' 已在 '+next.name+' 重生',mob.tier===MonsterTier.WORLD_BOSS);
     },
@@ -1215,7 +1218,7 @@ function displayedPlayer(now) {
     y: player.y + (step.y - player.y) * fraction,
   };
 }
-function displayMovement(profile,now=performance.now()){
+function displayMovement(profile,now=gameClock.now()){
   const load=loot.load.state;
   const slow=combat?.skills.afflictions.value('slow',now)??0;
   const stages=combat?.skills.speedStages(now)??0;
@@ -1897,7 +1900,7 @@ function transitTo(next,at,nextLayout,message,revive=false,ritual=false){
     setStatus(message);
     return true;
   }
-  regionTransit={next,at,nextLayout,message,revive,ritual,start:performance.now(),switched:false};
+  regionTransit={next,at,nextLayout,message,revive,ritual,start:gameClock.now(),switched:false};
   mapFade.hidden=false;mapFade.style.opacity='0';
   requestFrame();
   return true;
@@ -1944,7 +1947,7 @@ function advanceReturnChannel(now){
 let inspectedMap=null;
 function drawRegionBossRadar(){
   if(!regionRadar.open)return;
-  const time=performance.now();
+  const time=gameClock.now();
   const stamp=bossRegistry.time();
   const data=inspectedMap?{region:inspectedMap.region,layout:inspectedMap.layout,hero:null,now:time,overview:true,soulAnchor:respawnPoint,
     bossRoster:bossRegistry.coreSlots(inspectedMap.region.id).map(slot=>({name:slot.name,tier:slot.tier,
@@ -1981,7 +1984,7 @@ regionRadar.addEventListener('close',()=>{
 });
 function openRegionRadar(target=region){
   if(!region||carriage.onBoard||regionTransit||returnChannel.channel)return;
-  held.clear();stopHunt();stopManualAttack();joystick.cancel();
+  openAdventurePanel();
   inspectedMap=target===region?null:{region:target,layout:createLayout(target)};
   regionRadar.dataset.relicCivilization=worldBlockId(target.id);
   byId('region-map-title').textContent=target.name;
@@ -2042,7 +2045,7 @@ function followWorldNavigation(){
     }
     if(quest){completeQuestRoute(quest,worldNavigation);return;}
     finishAutoNavigation();
-    if(grind&&combat?.player.hp){startPatrol(displayedPlayer(performance.now()));return;}
+    if(grind&&combat?.player.hp){startPatrol(displayedPlayer(gameClock.now()));return;}
     const npc=npcId&&layout.npcs.find(person=>person.id===npcId);
     if(npc){meetTownNpc(npc);return;}
     if(point)moveTo({...point,waypoint:true});
@@ -2234,7 +2237,7 @@ function cancelAutoQuest(){
 function waitForQuestTarget(message){
   finishAutoNavigation();
   if(!autoQuest){setStatus(message);return;}
-  autoQuest.phase='waiting';autoQuest.retryAt=performance.now()+2200;
+  autoQuest.phase='waiting';autoQuest.retryAt=gameClock.now()+2200;
   navigationStatus(message);
 }
 
@@ -2267,7 +2270,7 @@ function syncAutoQuest(){
     cancelAutoQuest();return;
   }
   if(quest.phase==='fight'&&progressed)navigationStatus(quest.boss?.name??'優先討伐任務目標');
-  if(quest.phase==='waiting'&&performance.now()>=quest.retryAt&&!document.querySelector('dialog[open]'))
+  if(quest.phase==='waiting'&&gameClock.now()>=quest.retryAt&&!document.querySelector('dialog[open]'))
     launchQuestStep(current.step,current.quest);
   if(quest.phase==='walk'&&!worldNavigation)cancelAutoQuest();
 }
@@ -2411,7 +2414,7 @@ function openQuestVillage(goal){
 function beginQuestHunt(goal,entry,event=goal.event,approachFirst=false,navigation=null){
   const done=()=>{if(navigation&&navigation===worldNavigation)finishAutoNavigation();};
   if(!combat?.player.hp){done();return;}
-  const now=performance.now(), at=displayedPlayer(now);
+  const now=gameClock.now(), at=displayedPlayer(now);
   const target=combat.huntTarget(at,now,mob=>questMobMatches(goal,mob),at,Math.hypot(region.width,region.height));
   if(!target){
     if(!autoQuest&&navigation){
@@ -2426,17 +2429,17 @@ function beginQuestHunt(goal,entry,event=goal.event,approachFirst=false,navigati
   const confirmed=autoQuest;
   function fight(){
     if(confirmed&&autoQuest!==confirmed)return;
-    const point=displayedPlayer(performance.now());
+    const point=displayedPlayer(gameClock.now());
     if(!target.hp){waitForQuestTarget('等待可討伐的任務目標。');return;}
     const boss=bossAssistTarget(target);
     if(boss){
-      if(!beginBossAssist(target,performance.now(),point,{confirmed:true})){cancelAutoQuest();return;}
+      if(!beginBossAssist(target,gameClock.now(),point,{confirmed:true})){cancelAutoQuest();return;}
     }else startPatrol(point,{goal,event,guide:goal.guide});
     combat.select(target);
     if(confirmed){confirmed.phase='fight';confirmed.boss=boss?target:null;navigationStatus(target.name);}
   }
   function start(){
-    const moment=performance.now(),point=displayedPlayer(moment),currentTarget=positionAt(target,moment);
+    const moment=gameClock.now(),point=displayedPlayer(moment),currentTarget=positionAt(target,moment);
     if(navigation&&worldNavigation!==navigation)return;
     if(approachFirst&&target.hp&&Math.hypot(point.x-currentTarget.x,point.y-currentTarget.y)>questArrivalRadius){
       beginQuestHunt(goal,entry,event,true,navigation);return;
@@ -2468,8 +2471,19 @@ function walkToBookmark(entry){
 }
 
 
+function openAdventurePanel(){
+  held.clear();joystick.cancel();clearGroundAim();stopManualAttack();
+  if(!huntAnchor&&!worldNavigation&&!returnChannel.channel){points=[];destination=pathJob=null;}
+  requestFrame();
+}
+
+function syncAdventurePause(){
+  gameClock.setPaused(requestedPause||villageSceneActive);
+  if(gameClock.paused)parkScene();else requestFrame();
+}
+
 function requestFrame() {
-  if(!region||frameRequested||document.hidden)return;
+  if(!region||frameRequested||document.hidden||gameClock.paused)return;
   frameRequested=true;
   if(powerIdle.active){
     powerIdleTimer=setTimeout(()=>tick(performance.now()),Math.max(0,powerIdleFrameMs-performance.now()+lastPowerFrame));
@@ -2506,10 +2520,11 @@ function parkScene(){
 document.addEventListener('visibilitychange',()=>{if(document.hidden)parkScene();else requestFrame();});
 addEventListener('pagehide',parkScene);
 addEventListener('pageshow',requestFrame);
-function tick(now) {
+function tick(realNow) {
   frameRequested=false;sceneAnimation=powerIdleTimer=0;
-  if(!region||!width||document.hidden)return;
-  if(powerIdle.active)lastPowerFrame=now;
+  if(!region||!width||document.hidden||gameClock.paused)return;
+  const now=gameClock.now(realNow);
+  if(powerIdle.active)lastPowerFrame=realNow;
   const frameStart=performance.now();
   resizeRenderSurface();
   advanceTransit(now);
@@ -2568,10 +2583,11 @@ function tick(now) {
       finishWalk(target);
     }
   }
-  const controlsBlocked=Boolean(carriage.onBoard||regionTransit||document.querySelector('dialog[open]'))||atlas.dataset.open==='true';
-  if(controlsBlocked&&joystick.active)joystick.cancel();
-  if(controlsBlocked&&groundAim)clearGroundAim();
-  if(combat&&(!controlsBlocked||returnChannel.channel)){
+  const {simulate,manual}=combatFrameAccess({transit:carriage.onBoard||regionTransit,overlay:adventureOverlayOpen()});
+  const walkAllowed=simulate&&(manual||Boolean(huntAnchor||worldNavigation));
+  if(!manual&&joystick.active)joystick.cancel();
+  if(!manual&&groundAim)clearGroundAim();
+  if(combat&&(simulate||returnChannel.channel)){
     if(combat.player.hp&&huntAnchor&&!returnChannel.channel)checkHuntSafety(now,true);
     combat.update(now,displayedPlayer(now));
     finishCarriageEscort(now);
@@ -2602,7 +2618,7 @@ function tick(now) {
       const aimed=displayedPlayer(now);
       if(!groundAim){
         updateHunt(now,aimed);
-        updateManualAttack(now,aimed);
+        if(manual)updateManualAttack(now,aimed);
       }
       const pending=combat.skills.casting?combat.skills.motion?.spec:null;
       autoPotions.tick({hp:combat.player.hp,maxHp:combat.player.maxHp,mp:combat.skills.mp,maxMp:combat.skills.maxMp,now,
@@ -2618,9 +2634,9 @@ function tick(now) {
     combat?.skills.motion?.lock??-Infinity,combat?.player.staggerUntil??0);
   const canMove=!returnChannel.channel&&!regionTransit&&(combat?.skills.afflictions.can('move',now)??true);
   if(!combat){recoverInTown(now,walkingProfile());advanceReturnChannel(now);}
-  if(!controlsBlocked&&pathJob)advancePath(156,performance.now()+1.55);
-  if (!controlsBlocked && canMove && !step && now >= actionUntil && (!combat || combat.player.hp)) {
-    const next = points.shift() ?? manualStep();
+  if(walkAllowed&&pathJob)advancePath(156,performance.now()+1.55);
+  if (walkAllowed && canMove && !step && now >= actionUntil && (!combat || combat.player.hp)) {
+    const next = points.shift() ?? (manual?manualStep():null);
     if(next&&!permitsSanctuary(next)){
       points=[];destination=null;setStatus('聖殿守衛拒絕紅名角色進入。');
     }else if (next) {
@@ -2652,7 +2668,7 @@ function tick(now) {
   const rage=rageGauge.view(now,heroRole.id);
   updateRageHud(rage,rage.ready&&rageAllowed(displayedPlayer(now)));
   if(powerIdle.active){
-    powerIdle.update(now);
+    powerIdle.update(realNow);
     requestFrame();
     return;
   }
@@ -2663,15 +2679,15 @@ function tick(now) {
     updateLabReadout(now);
   }
   if (portraitWorker && npcDialog.open) drawWorkerPortrait(now);
-  if((region.core||portraitHud.matches&&combat)&&!controlsBlocked)
+  if((region.core||portraitHud.matches&&combat)&&simulate)
     renderBudget.observe(performance.now()-frameStart,lastRenderFrame?now-lastRenderFrame:16.7);
-  lastRenderFrame=!controlsBlocked?now:0;
+  lastRenderFrame=simulate?now:0;
   const workingStreet = visibleNpcs.some(node => node.sx >= -25 && node.sx <= width / scale + 25 &&
     node.sy <= height / scale + 60);
   const contact=now-(combat?.heroContact?.time??-Infinity)<180;
   const inMotion=(combat?.heroStrike?.ends??-Infinity)>now||(combat?.skills.motion?.lock??-Infinity)>now;
-  const animateBiome=region.core&&!controlsBlocked&&!document.hidden&&!reducedMotion.matches;
-  if(animateBiome||pathJob&&!controlsBlocked||carriage.active||regionTransit||returnChannel.channel||step||canMove&&points.length || (!controlsBlocked&&!document.hidden&&!reducedMotion.matches&&(contact||inMotion||gaitPose?.settling||now<tpDustUntil))) requestFrame();
+  const animateBiome=region.core&&simulate&&!document.hidden&&!reducedMotion.matches;
+  if(animateBiome||pathJob&&walkAllowed||carriage.active||regionTransit||returnChannel.channel||step||walkAllowed&&canMove&&points.length || (simulate&&!document.hidden&&!reducedMotion.matches&&(contact||inMotion||gaitPose?.settling||now<tpDustUntil))) requestFrame();
   else if ((combat||soulWeaknessUntil>0||townVitals&&(townVitals.hp<townVitals.maxHp||townVitals.mp<townVitals.maxMp)|| ((!surveyingCapital && (region.capital || workingStreet || gaitPose) || portraitWorker) && !reducedMotion.matches)) &&
     !document.hidden && streetTimer === undefined) {
     streetTimer = setTimeout(() => {
@@ -2752,10 +2768,10 @@ function advancePath(nodes,deadline){
     }
     else worldNavigation=null;
   }else if(job.kind==='hunt'&&job.attackTarget===forceAutoBossTarget&&forceAutoBossTarget){
-    if(patrolBoss)resumeAfterPatrolBoss(forceAutoBossTarget,performance.now());
-    else huntNext=performance.now()+650;
+    if(patrolBoss)resumeAfterPatrolBoss(forceAutoBossTarget,gameClock.now());
+    else huntNext=gameClock.now()+650;
   }else if(job.kind==='hunt'&&huntFoe){
-    missedHuntTargets.set(huntFoe.id,performance.now()+8500);huntFoe=null;
+    missedHuntTargets.set(huntFoe.id,gameClock.now()+8500);huntFoe=null;
   }else if(job.kind==='attack')stopManualAttack();
   return false;
 }
@@ -2886,7 +2902,7 @@ function learnTome(item){
 }
 
 function castUniversalSecret(tome){
-  const rank=loot.tomeLibrary.unlockedTomes[tome.id],time=performance.now();
+  const rank=loot.tomeLibrary.unlockedTomes[tome.id],time=gameClock.now();
   if(!rank||!loot.tomeLibrary.equippedTomeSlots.includes(tome.id))return '請先裝備通用秘技。';
   if(!combat||!region||carriage.onBoard)return '請進入可戰鬥的區域施展通用秘技。';
   if((universalCooldowns.get(tome.id)??0)>time)return '通用秘技冷卻中。';
@@ -2936,7 +2952,7 @@ function stopManualAttack(){
 }
 
 function beginManualAttack(target){
-  const now=performance.now();
+  const now=gameClock.now();
   stopManualAttack();stopHunt();
   combat.select(target);manualFoe=target;
   held.clear();points=[];destination=null;
@@ -2945,10 +2961,10 @@ function beginManualAttack(target){
 }
 
 function toggleManualAttack(){
-  if(!combat?.player.hp||returnChannel.channel||regionTransit)return;
+  if(gameClock.paused||!combat?.player.hp||returnChannel.channel||regionTransit)return;
   if(forceAutoBossTarget){stopHunt();setStatus('已取消自動討伐。');requestFrame();return;}
   if(manualFoe){stopManualAttack();requestFrame();return;}
-  const now=performance.now(), candidates=visibleTargets(displayedPlayer(now),now);
+  const now=gameClock.now(), candidates=visibleTargets(displayedPlayer(now),now);
   const target=candidates.includes(combat.selected)?combat.selected:candidates[0];
   if(bossAssistTarget(target))requestBossAssist(target,now);
   else if(target)beginManualAttack(target);
@@ -2957,7 +2973,7 @@ function toggleManualAttack(){
 
 function cycleTarget(){
   if(!combat?.player.hp)return;
-  const now=performance.now(), candidates=visibleTargets(displayedPlayer(now),now);
+  const now=gameClock.now(), candidates=visibleTargets(displayedPlayer(now),now);
   if(!candidates.length)return;
   const order=[...candidates].sort((a,b)=>a.id.localeCompare(b.id));
   const previous=order.indexOf(combat.selected);
@@ -3003,7 +3019,7 @@ function overCancelZone(x,y){
 }
 
 function startGroundAim(slot,x,y){
-  if(!combat?.player.hp||groundAim||document.querySelector('dialog[open]')||atlas.dataset.open==='true'||
+  if(!combat?.player.hp||gameClock.paused||groundAim||document.querySelector('dialog[open]')||atlas.dataset.open==='true'||
       !groundTargetable(combat.skills.specAt(slot)))return false;
   cancelAimZone.hidden=false;
   groundAim={slot,x,y,over:false};
@@ -3026,13 +3042,14 @@ function clearGroundAim(slot){
 
 function releaseGroundAim(slot,x,y){
   if(groundAim?.slot!==slot)return;
-  const cancel=overCancelZone(x,y), now=performance.now();
+  const cancel=overCancelZone(x,y), now=gameClock.now();
   const point=cancel?null:groundPoint(x,y,now,combat?.skills.specAt(slot));
   clearGroundAim(slot);
   if(point)castSkill(slot,undefined,now,point);
 }
 
-function useQuickPotion(kind,now=performance.now(),key){
+function useQuickPotion(kind,now=gameClock.now(),key){
+  if(gameClock.paused)return false;
   if(combat?!combat.canDrink(kind,now):
     !townVitals?.hp||now<townSupplyReady||!layout.sanctuaryAt?.(player.x,player.y)||townVitals[kind]>=townVitals[kind==='hp'?'maxHp':'maxMp'])
     return false;
@@ -3132,9 +3149,13 @@ function retreatFromHunt(reason){
 }
 
 
-function castSkill(slot,auto,now=performance.now(),aimPoint){
-  if(!combat||carriage.onBoard||regionTransit||returnChannel.channel||document.querySelector('dialog[open]')||atlas.dataset.open==='true'||
-    auto&&slot===tacticalSkillIndex)return false;
+function adventureOverlayOpen(){
+  return Boolean(document.querySelector('dialog[open]'))||atlas.dataset.open==='true';
+}
+
+function castSkill(slot,auto,now=gameClock.now(),aimPoint){
+  if(!combat||gameClock.paused||carriage.onBoard||regionTransit||returnChannel.channel||
+    (auto?slot===tacticalSkillIndex:adventureOverlayOpen()))return false;
   const at=displayedPlayer(now),spec=combat.skills.specAt(slot);
   if(!auto&&!aimPoint&&spec?.kind!=='self'&&!combat.selected)combat.select(visibleTargets(at,now)[0]??null);
   const enemy=combat.selected;
@@ -3167,7 +3188,7 @@ function approachAttackTarget(target,now,automatic){
   return walking;
 }
 
-function attackNearby(automaticTarget,now=performance.now()) {
+function attackNearby(automaticTarget,now=gameClock.now()) {
   if(!combat)return false;
   const strikeBefore=combat.heroStrike;
   const target=combat.attack(displayedPlayer(now),now,automaticTarget);
@@ -3220,7 +3241,7 @@ function huntAllowsBoss(mob){
     (confirmedWorldBoss?.id===mob.id&&mob.active);
 }
 
-function beginBossAssist(boss,now=performance.now(),at=displayedPlayer(now),{fromPatrol=false,confirmed=false}={}){
+function beginBossAssist(boss,now=gameClock.now(),at=displayedPlayer(now),{fromPatrol=false,confirmed=false}={}){
   if(!combat?.player.hp||!bossAssistTarget(boss)||returnChannel.channel||regionTransit)return false;
   if(monsterTier(boss)===MonsterTier.WORLD_BOSS&&!confirmed)return false;
   if(layout.isSafeArea(at.x,at.y)){setStatus('離開安全區後可開始討伐首領。');return false;}
@@ -3237,7 +3258,7 @@ function beginBossAssist(boss,now=performance.now(),at=displayedPlayer(now),{fro
   return true;
 }
 
-function requestBossAssist(boss,now=performance.now()){
+function requestBossAssist(boss,now=gameClock.now()){
   if(monsterTier(boss)!==MonsterTier.WORLD_BOSS)return beginBossAssist(boss,now);
   const battle=combat;
   stopHunt();stopManualAttack();held.clear();points=[];pathJob=destination=null;
@@ -3248,14 +3269,14 @@ function requestBossAssist(boss,now=performance.now()){
 }
 
 function toggleHunt(){
-  if(!combat?.player.hp||returnChannel.channel||regionTransit)return;
+  if(gameClock.paused||!combat?.player.hp||returnChannel.channel||regionTransit)return;
   if(huntAnchor){
     const boss=forceAutoBossTarget;
     if(autoQuest)cancelAutoQuest();
     stopHunt();persistAdventure();setStatus(boss?'已取消自動討伐。':'自動攻擊已停止。');return;
   }
   if(!combat.targets.length&&!combat.units.length){setStatus('前往練功地圖即可開啟 AUTO。');return;}
-  startPatrol(displayedPlayer(performance.now()));
+  startPatrol(displayedPlayer(gameClock.now()));
 }
 
 function toggleAutoSkill(slot) {
@@ -3408,7 +3429,8 @@ huntButton.addEventListener('click',toggleHunt);
 syncHuntButton();
 
 function rollAway() {
-  const now = performance.now();
+  if(gameClock.paused)return;
+  const now = gameClock.now();
   if (!combat?.roll(now)) return;
   const start = step ?? player;
   const foe = combat.selected ?? combat.nearest(start);
@@ -3443,13 +3465,13 @@ restButton.addEventListener('click', () => {
   held.clear();
   points=[];
   destination=null;
-  combat.toggleRest(performance.now());
+  combat.toggleRest(gameClock.now());
   requestFrame();
 });
-potionButton.addEventListener('click',()=>useQuickPotion('hp',performance.now()));
-mpPotionButton.addEventListener('click',()=>useQuickPotion('mp',performance.now()));
+potionButton.addEventListener('click',()=>useQuickPotion('hp',gameClock.now()));
+mpPotionButton.addEventListener('click',()=>useQuickPotion('mp',gameClock.now()));
 prayerButton.addEventListener('click', () => {
-  const now = performance.now();
+  const now = gameClock.now();
   if (combat?.pray(displayedPlayer(now), now)) heroPrayerAt = now;
   requestFrame();
 });
@@ -3497,7 +3519,7 @@ function showTownNpc(npc) {
   if(origin){origin.textContent=npc.origin??'';origin.hidden=!npc.origin;}
   byId('npc-reply').textContent=npc.kind==='blackmarket'?'這批貨只賣五分鐘，挑好就付錢。':
     npc.kind==='scout'?'我還能走。若你有生命藥水，請借我一瓶。':npc.job?.detail??townNpcDialogue(npc,region);
-  if (portraitWorker) drawWorkerPortrait(performance.now());
+  if (portraitWorker) drawWorkerPortrait(gameClock.now());
   else {
     npcPortrait.clearRect(0, 0, 104, 120);
     paintTownNpc(npcPortrait, npc, 52, 105, { x: npc.x - 1, y: npc.y + 1 }, 1.75);
@@ -3632,6 +3654,7 @@ function finishScrollMove(next, at, nextLayout, message) {
 }
 
 function useTravelScroll(key,item,{sanctuary=false}={}){
+  if(gameClock.paused)return '請先恢復遊戲。';
   if(carriage.active||region.transit&&!region.transit.layover)return '請先離開載具。';
   if(regionTransit||returnChannel.channel)return '傳送進行中。';
   if(item.travel==='rift')return '此卷軸是舊裂隙紀念物，可留存於背包。';
@@ -3642,7 +3665,7 @@ function useTravelScroll(key,item,{sanctuary=false}={}){
   if(!returning&&item.travel!=='blink')return '這張卷軸無法使用。';
   worldNavigation=null;pathJob=null;
   stopHunt();stopManualAttack();clearGroundAim();joystick.cancel();held.clear();points=[];step=destination=null;
-  returnChannel.start({key,itemId:item.id,region:region.id,damage:combat?.player.damageSerial,at:performance.now(),sanctuary:returning&&sanctuary});
+  returnChannel.start({key,itemId:item.id,region:region.id,damage:combat?.player.damageSerial,at:gameClock.now(),sanctuary:returning&&sanctuary});
   byId('travel-scroll-label').textContent=item.name+' · 讀條中';
   returnReadout.hidden=false;setStatus(item.name+' · 讀條中');requestFrame();return '';
 }
@@ -3963,7 +3986,7 @@ function toggleAtlas(show) {
   byId('atlas-scrim').hidden = !show;
   atlasBossTimer?.();atlasBossTimer=undefined;
   if(show){
-    renderAtlas();
+    openAdventurePanel();renderAtlas();
     atlasBossTimer=visibleInterval(paintAtlasBossStatus,1000);
   }
 }
@@ -4171,6 +4194,7 @@ capitalOverview.addEventListener('click', () => {
 });
 
 scene.addEventListener('pointerdown', event => {
+  if(gameClock.paused)return;
   if(event.button!==0||carriage.onBoard||combat?.player.hp===0||regionTransit||returnChannel.channel)return;
   if(groundAim){joystick.begin(event);return;}
   if(autoQuest)cancelAutoQuest();
@@ -4202,7 +4226,7 @@ scene.addEventListener('pointerdown', event => {
     requestFrame();
     return;
   }
-  const at=performance.now();
+  const at=gameClock.now();
   const camera={...(surveyingCapital?region.spawn:displayedPlayer(at)),shake:combat?.feedback.camera(at,reducedMotion.matches,scale)};
   const projected = unproject(sx, sy, camera);
   const target = { x: Math.round(projected.x), y: Math.round(projected.y) };
@@ -4225,10 +4249,11 @@ scene.addEventListener('pointerdown', event => {
 });
 
 addEventListener('keydown', event => {
-  if(!region||powerIdle.active)return;
+  if(!region||powerIdle.active||gameClock.paused)return;
   if (document.querySelector('dialog[open]')) return;
+  if(event.key==='Escape'&&atlas.dataset.open==='true'){toggleAtlas(false);requestFrame();return;}
   if(event.key==='Escape'){
-    toggleAtlas(false);clearGroundAim();stopManualAttack();
+    clearGroundAim();stopManualAttack();
     if(huntAnchor){stopHunt();setStatus('已停止自動戰鬥。');}
     if(autoQuest||worldNavigation?.automatic)cancelAutoNavigation();
     if(worldNavigation){worldNavigation=null;pathJob=null;points=[];destination=null;}
@@ -4249,7 +4274,7 @@ addEventListener('keydown', event => {
     event.preventDefault();
     if (key === ' ' && !event.repeat)toggleManualAttack();
     if (key === 'shift' && !event.repeat) rollAway();
-    if (key==='r'&&!event.repeat)useQuickPotion('hp',performance.now());
+    if (key==='r'&&!event.repeat)useQuickPotion('hp',gameClock.now());
     return;
   }
   if (!Object.hasOwn(movement, key) || combat?.player.hp === 0) return;
@@ -4411,13 +4436,14 @@ function reviveAtChurch(){
 }
 
 function useAdventureSupply(key,item){
+  if(gameClock.paused)return '請先恢復遊戲。';
   if(item.effect==='swiftness'){
     if(combat?.player.hp===0)return '角色倒下時無法使用。';
     const result=loot.useSwiftness(key,heroRole);
     if(result.status!=='success')return result.status==='role'?'你的職業無法使用這項第二段加速。':'使用失敗。';
     combat?.refreshStats();return '已使用 '+item.name+'。';
   }
-  return loot.consume(key,supply=>combat?.useSupply(supply,performance.now())??false)?'已使用 '+item.name+'。':'請確認角色存活、生命值與使用冷卻。';
+  return loot.consume(key,supply=>combat?.useSupply(supply,gameClock.now())??false)?'已使用 '+item.name+'。':'請確認角色存活、生命值與使用冷卻。';
 }
 
 function persistAdventure(){
@@ -4433,12 +4459,12 @@ const devConsole=mountBalanceConsole({sandbox,currentRole:()=>heroRole,impactMod
   location.hash=new URL(url).hash;location.reload();
 },changed(){
   if(sandbox.rules.invincible&&combat)combat.player.hp=combat.player.maxHp;
-  updateLabReadout(performance.now());requestFrame();
+  updateLabReadout(gameClock.now());requestFrame();
 },spawn(kind){
   if(!combat)return 0;
   if(!combat.player.hp)enterBalanceArena(false);
   stopHunt();stopManualAttack();held.clear();points=[];destination=null;step=null;joystick.cancel();
-  const count=sandbox.spawn(kind,player,heroFacing,combat,performance.now());
+  const count=sandbox.spawn(kind,player,heroFacing,combat,gameClock.now());
   requestFrame();return count;
 }});
 
@@ -4453,7 +4479,7 @@ function updateLabReadout(now){
 function enterBalanceArena(withDummy=true){
   const {region:arena,layout:floor}=sandbox.arena;
   setupRegion(arena,arena.spawn,floor,false,true);
-  if(withDummy)sandbox.spawn('dummy',player,heroFacing,combat,performance.now());
+  if(withDummy)sandbox.spawn('dummy',player,heroFacing,combat,gameClock.now());
 }
 
 if(sandbox){
@@ -4463,7 +4489,7 @@ if(sandbox){
   byId('atlas-toggle').hidden=true;
   byId('radar-npc-navigation').closest('details').hidden=true;
   enterBalanceArena(!sandbox.config.spawnWorld);
-  if(sandbox.config.spawnWorld)sandbox.spawn('dragon',player,heroFacing,combat,performance.now());
+  if(sandbox.config.spawnWorld)sandbox.spawn('dragon',player,heroFacing,combat,gameClock.now());
 }else if(saveManager&&!slotSession){
   mountSaveLobby(saveManager,lobbyError);
 }else if(slotSession){
@@ -4498,7 +4524,7 @@ if(sandbox){
       travel:()=>chooseCoreRoute(getRegion('core-bamboo'),null,null,true),
       findEnemy(){
         if(region?.id!=='core-bamboo'){chooseCoreRoute(getRegion('core-bamboo'),null,null,true);return;}
-        const target=combat?.huntTarget(player,performance.now(),mob=>mob.tier===MonsterTier.NORMAL,player,Infinity);
+        const target=combat?.huntTarget(player,gameClock.now(),mob=>mob.tier===MonsterTier.NORMAL,player,Infinity);
         if(target)moveTo({...target,waypoint:true});
       },onComplete(){setStatus('初次遠征完成。往前探索青苔淺灘，收集材料和裝備。');gameAudio.play('quest',180);},
     });

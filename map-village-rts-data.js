@@ -1,4 +1,6 @@
-export const villageSize=120;
+export const villageSize=160;
+export const villageMilitaryCaps=Object.freeze({infantry:20,ranged:15,cavalry:10,siege:5});
+export const militaryCapacityByBuilding=Object.freeze({barracks:['infantry',4],range:['ranged',3],stable:['cavalry',2],workshop:['siege',1]});
 export const villageCenter={x:60,y:60};
 export const villageCaps={villagers:6,army:50,buildings:280};
 export const resourceNames={food:'肉類',wood:'木頭',gold:'原礦黃金',stone:'石頭'};
@@ -11,11 +13,15 @@ export const resourceNodes=[
   {id:'amber',name:'山麓金脈',kind:'gold',x:45,y:73},
   {id:'stone',name:'採石場',kind:'stone',x:69,y:68},
   {id:'granite',name:'玄石礦場',kind:'stone',x:77,y:78},
+  {id:'meadow',name:'東境獵場',kind:'food',x:113,y:42},
+  {id:'old-oak',name:'南原古橡林',kind:'wood',x:73,y:123},
+  {id:'gold-ridge',name:'曙光金嶺',kind:'gold',x:126,y:78},
+  {id:'basalt-quarry',name:'南境玄武岩礦場',kind:'stone',x:107,y:121},
 ];
 const build=(name,age,w,h,hp,seconds,cost,rest={})=>({name,age,w,h,hp,seconds,cost,...rest});
 const rawVillageBuildings={
   center:build('城鎮中心',0,4,4,425,0,{}, {housing:1,depot:['food','wood','gold','stone']}),
-  house:build('居住房屋',0,2,2,95,12,{wood:35},{housing:10}),
+  house:build('居住房屋',0,2,2,95,12,{wood:35},{housing:2}),
   lumber:build('伐木場',0,2,2,120,16,{wood:45},{depot:['wood']}),
   mill:build('磨坊',0,2,2,120,16,{wood:45},{depot:['food']}),
   farm:build('農田',0,2,2,65,11,{wood:25},{farm:true}),

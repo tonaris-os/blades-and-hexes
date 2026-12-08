@@ -2,7 +2,7 @@ import { findPath,traceWalkable } from './map-path.js';
 import { blacksmithAgeByLevel } from './map-equipment-system.js';
 import { militaryResearchCost,militaryTechCap,militaryTechnology,villageDay,wagePerVillager } from './map-village-economy.js';
 import { resourceNames,resourceNodes,villageAges,villageBuildings,villageCampaigns,villageCaps,
-  villageCenter,villageFlag,villageOfflineHours,villageRaidInterval,villageSize,villageUnits } from './map-village-rts-data.js';
+  villageCenter,villageFlag,villageOfflineHours,villageRaidInterval,villageSize,villageUnits,villageMilitaryCaps,militaryCapacityByBuilding } from './map-village-rts-data.js';
 import { cleanSoldierHonor,soldierFactors,changeSoldierLoyalty,earnSoldierMerit,tickSoldierLoyalty,soldierDeserts,
   conferSoldierMedal } from './map-village-honor.js';
 import { ancientHero,ancientLevel,ancientMaxHp,settleAncient } from './map-ancient-heroes.js';
@@ -27,7 +27,7 @@ export const truceSeconds=12*3600, rationSeconds=120;
 export const villageRaidCenterLevel=8;
 export const villageRaidUnlockText='你的領地已邁入後帝王時代，強大的古文明魔物軍團開始覬覦你的財富，請確保巡邏士兵與箭塔防線充足！';
 const logLimit=80, combatRecovery=6;
-const logKinds=new Set(['resources','wages','mint','market','visit','siege','honor']);
+const logKinds=new Set(['resources','wages','tax','mint','market','visit','siege','honor']);
 const huntKinds=['salvaged_iron','wisp_shard'];
 export function logVillage(state,kind,text,at=state?.time){
   if(!state)return;
@@ -56,8 +56,8 @@ export function recoverVillageTroop(unit,age,stamp,fed){
 }
 
 export function villageTerrain(x,y,enemy=false){
-  if(x<1||y<1||x>=119||y>=119||(enemy?false:x<38&&Math.sin(y*.12)*4+x<30&&y>24&&y<103))return 'water';
-  if(!enemy&&x>103&&y<28&&((x*17+y*19)%11)<4)return 'rock';
+  if(x<1||y<1||x>=villageSize-1||y>=villageSize-1||(enemy?false:x<38&&Math.sin(y*.12)*4+x<30&&y>24&&y<103))return 'water';
+  if(!enemy&&x>villageSize-17&&y<28&&((x*17+y*19)%11)<4)return 'rock';
   return 'land';
 }
 const makeBuilding=(id,kind,x,y,hp=villageBuildings[kind].hp,work=0)=>({id,kind,x,y,hp,work,queue:[]});
@@ -66,7 +66,7 @@ const makeUnit=(id,kind,x,y,level=1)=>({id,kind,x,y,level,hp:villageUnitStats({k
     ...(villageUnits[kind].building==='enemy'?{}:cleanSoldierHonor({}))})});
 function newVillage(time,seed){
   return {version:3,time,seq:2,age:0,seed,resources:blank(),resourceDay:villageDay(time),
-    deposits:{},wageDay:villageDay(time),wageDebt:0,rebuild:false,onboardingComplete:false,
+    deposits:{},wageDay:villageDay(time),wageDebt:0,residentTax:0,rebuild:false,onboardingComplete:false,
     militaryTech:cleanMilitaryTech(),truceUntil:0,rationTicks:0,log:[],
     buildings:[makeBuilding(1,'center',villageCenter.x,villageCenter.y)],units:[makeUnit(2,'villager',60,65)],
     nextRaid:0,raidUnlockedAt:null,raidUnlockNoticePending:false,raid:null,wilds:[],nextWilds:time,
@@ -113,6 +113,7 @@ export function cleanVillage(raw,now=Date.now()){
   data.resourceDay=int(raw.resourceDay,0,villageDay(stamp),villageDay(time));
   data.wageDay=int(raw.wageDay,0,villageDay(stamp),villageDay(time));
   data.wageDebt=int(raw.wageDebt,0,1e9);
+  data.residentTax=int(raw.residentTax,0,1e9);
   data.truceUntil=int(raw.truceUntil,0,stamp+truceSeconds);
   data.rationTicks=int(raw.rationTicks,0,rationSeconds-1);
   data.log=(Array.isArray(raw.log)?raw.log:[]).filter(row=>row&&logKinds.has(row.kind)&&typeof row.text==='string'&&
@@ -246,6 +247,7 @@ function newDay(state){
   if(day!==state.resourceDay){
     const days=day-state.resourceDay;
     state.resourceDay=day;state.deposits={};
+    state.residentTax=Math.min(1e9,(state.residentTax??0)+Math.max(0,days)*villageHousing(state).dailyTax);
     logVillage(state,'resources','台北 08:00 資源刷新'+(days>1?'，離線跨 '+days+' 日':'')+'。',day*86400);
   }
   if(day>state.wageDay){
@@ -310,12 +312,40 @@ export function researchVillageMilitary(state,family,wallet,count){
   state.militaryTech[family]=level+1;
   return {status:'success',level:level+1,cost};
 }
-const capacity=state=>Math.min(villageCaps.villagers+villageCaps.army,state.buildings.reduce((n,b)=>n+(ready(b)?villageBuildings[b.kind].housing??0:0),0));
+export function villageHousing(state){
+  const levels=state.buildings.reduce((sum,b)=>sum+(b.kind==='house'&&ready(b)?b.level??1:0),0);
+  return {villagerLimit:Math.min(villageCaps.villagers,1+levels*villageBuildings.house.housing),
+    dailyTax:levels*6,prosperity:Math.min(20,levels)};
+}
 export function villagePopulation(state){
-  const jobs=state.buildings.flatMap(b=>b.queue).filter(q=>q.kind!=='age');
-  const villagers=state.units.filter(u=>!armyMember(u)).length;
-  return {villagers,army:state.units.length-villagers,housing:capacity(state),
-    queuedVillagers:jobs.filter(q=>q.kind==='villager').length,queuedArmy:jobs.filter(q=>q.kind!=='villager').length};
+  const housing=villageHousing(state),troops=Object.fromEntries(Object.keys(villageMilitaryCaps).map(family=>[family,{used:0,queued:0,limit:0}]));
+  let villagers=0,queuedVillagers=0;
+  for(const unit of state.units){
+    if(unit.hp<=0)continue;
+    if(!armyMember(unit))villagers++;
+    else if(troops[villageUnits[unit.kind]?.family])troops[villageUnits[unit.kind].family].used++;
+  }
+  for(const building of state.buildings){
+    if(building.hp<=0)continue;
+    const capacity=militaryCapacityByBuilding[building.kind];
+    if(capacity&&ready(building)){
+      const [family,perLevel]=capacity,row=troops[family];
+      row.limit=Math.min(villageMilitaryCaps[family],row.limit+perLevel*(building.level??1));
+    }
+    for(const order of building.queue){
+      if(order.kind==='villager')queuedVillagers++;
+      else if(troops[villageUnits[order.kind]?.family])troops[villageUnits[order.kind].family].queued++;
+    }
+  }
+  const branches=Object.values(troops);
+  return {...housing,troops,villagers,queuedVillagers,army:branches.reduce((n,row)=>n+row.used,0),
+    armyLimit:branches.reduce((n,row)=>n+row.limit,0),queuedArmy:branches.reduce((n,row)=>n+row.queued,0)};
+}
+export function villageTrainingSpace(population,kind,includeQueue=true){
+  if(kind==='villager')return population.villagers+(includeQueue?population.queuedVillagers:0)<population.villagerLimit;
+  const family=population.troops[villageUnits[kind]?.family];
+  return Boolean(family&&family.used+(includeQueue?family.queued:0)<family.limit&&
+    population.army+(includeQueue?population.queuedArmy:0)<villageCaps.army);
 }
 
 export function footprint(kind,x,y){
@@ -330,7 +360,7 @@ function boundsCells(kind,x,y){
 }
 export function canPlaceVillageBuilding(state,kind,x,y){
   if(!own(villageBuildings,kind)||kind==='center'||!Number.isInteger(x)||!Number.isInteger(y)||
-    state.buildings.length>=villageCaps.buildings||dist(villageCenter,{x,y})>47||villageBuildings[kind].age>state.age)return false;
+    state.buildings.length>=villageCaps.buildings||x<1||y<1||x>=villageSize-1||y>=villageSize-1||villageBuildings[kind].age>state.age)return false;
   if(kind==='blacksmith'&&state.buildings.some(b=>b.kind===kind&&b.hp>0))return false;
   const occupied=new Set(state.buildings.flatMap(b=>boundsCells(b.kind,b.x,b.y).map(c=>key(c.x,c.y))));
   return boundsCells(kind,x,y).every(p=>villageTerrain(p.x,p.y)==='land'&&!occupied.has(key(p.x,p.y))&&
@@ -405,9 +435,7 @@ export function villageOrder(state,order,wallet=0){
   if(type==='train'){
     const def=own(villageUnits,kind)&&villageUnits[kind];
     if(!def||!urban||!ready(urban)||urban.kind!==def.building||state.age<def.age||urban.queue.length>=8)return 'locked';
-    const {villagers,army,housing,queuedVillagers,queuedArmy}=villagePopulation(state);
-    if(state.units.length+queuedVillagers+queuedArmy>=housing||(
-      kind==='villager'?villagers+queuedVillagers>=villageCaps.villagers:army+queuedArmy>=villageCaps.army))return 'cap';
+    if(!villageTrainingSpace(villagePopulation(state),kind))return 'cap';
     if(wallet<def.coins)return 'coins';
     if(!spend(state,def.cost))return 'funds';
     urban.queue.push({kind,work:def.seconds});
@@ -500,7 +528,7 @@ function move(unit,target,distance,board,paths){
 
 function workVillagers(state,board,paths){
   if(state.wageDebt>0&&state.time%10>=3)return;
-  const center=findCenter(state);
+  const center=findCenter(state),prosperity=villageHousing(state).prosperity;
   for(const worker of state.units.filter(u=>u.kind==='villager'&&u.hp>0)){
     if(worker.job==='idle')continue;
     const walk=target=>move(worker,target,villageUnits.villager.speed,board,paths);
@@ -538,7 +566,7 @@ function workVillagers(state,board,paths){
     else if(worker.mode==='work'&&!--worker.work){
       const request=worker.job==='wood'?18:worker.job==='food'?16:worker.job==='gold'?14:12;
       const reserve=villageReserve(state,node);
-      worker.cargo=Math.min(request,reserve);state.deposits[node.id]=reserve-worker.cargo;
+      worker.cargo=Math.min(request+Math.round(request*prosperity/100),reserve);state.deposits[node.id]=reserve-worker.cargo;
       worker.carryKind=worker.job;worker.mode='back';
     }
   }
@@ -558,9 +586,7 @@ function workQueues(state,board){
       continue;
     }
     const spawn=doorstep(board,building.kind,building,villageFlag);
-    if(spawn&&state.units.length<capacity(state)&&
-      state.units.filter(u=>u.kind==='villager').length+(current.kind==='villager'?1:0)<=villageCaps.villagers&&
-      state.units.filter(armyMember).length+(current.kind!=='villager'?1:0)<=villageCaps.army){
+    if(spawn&&villageTrainingSpace(villagePopulation(state),current.kind,false)){
       building.queue.shift();
       const unit=makeUnit(++state.seq,current.kind,spawn.x,spawn.y,villageBirthLevel(state,current.kind));
       if(armyMember(unit)){unit.lastHonorAt=state.time;unit.decoratedAt=state.time;}
@@ -725,7 +751,7 @@ function raidStart(state,counter=false){
     return;
   }
   const dir=Math.floor(random(state)*4),edge=25;
-  const at=[{x:60,y:edge},{x:119-edge,y:60},{x:60,y:119-edge},{x:edge+8,y:60}][dir];
+  const at=[{x:60,y:edge},{x:villageSize-1-edge,y:60},{x:60,y:villageSize-1-edge},{x:edge+8,y:60}][dir];
   const demons=counter||random(state)>.55;
   const count=counter?Math.min(17,6+state.age*3):Math.min(13,2+state.age*2+Math.floor(random(state)*3));
   const units=Array.from({length:count},(_,i)=>{

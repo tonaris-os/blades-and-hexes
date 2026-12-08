@@ -468,6 +468,8 @@
     <button type="button" id="power-idle-setting">省電掛機</button>
     <p>AUTO 會巡邏當前地圖。世界首領須手動確認才會開戰。</p>
     <label class="hunt-avoid"><input id="auto-engage-bosses" type="checkbox" checked> 自動攻擊地圖首領與地區首領（五階世界首領除外）</label>
+    <label class="hunt-avoid"><input id="adventure-pause" type="checkbox"> 遊戲暫停</label>
+    <p id="adventure-pause-state" role="status" hidden>冒險已暫停，可在此繼續遊戲。</p>
     <label class="hunt-avoid"><input id="auto-rage-setting" type="checkbox" checked> 滿怒自動施放狂暴變身</label>
     <label for="combat-impact-mode">戰鬥噴血與戰場血漬特效</label>
     <select id="combat-impact-mode">
@@ -638,7 +640,7 @@
   </dialog>
   <dialog id="village-rts" aria-labelledby="village-map-title">
     <div class="village-surface">
-      <canvas id="village-field" aria-label="專屬領地戰場。拖曳移動鏡頭，點選村民、資源或建築。"></canvas>
+      <canvas id="village-field" aria-label="160 × 160 格專屬領地。觸控拖曳或右鍵拖曳移動鏡頭，雙指或滾輪縮放。"></canvas>
       <header class="village-hud">
         <div class="village-heading">
           <div><h2 id="village-map-title">古文明專屬領地</h2><p id="village-age">黑暗時代</p></div>
@@ -657,11 +659,11 @@
         <p id="village-rebuild-cooldown" role="timer" hidden></p>
       </header>
       <aside class="village-navigation" aria-label="戰場鏡頭" hidden>
-        <canvas id="village-radar" width="120" height="120" aria-label="領地小地圖"></canvas>
+        <canvas id="village-radar" width="160" height="160" aria-label="領地小地圖"></canvas>
         <div>
-          <button type="button" id="village-far" aria-label="縮小">−</button>
-          <button type="button" id="village-center" aria-label="回到戰場中央">◎</button>
           <button type="button" id="village-near" aria-label="放大">＋</button>
+          <button type="button" id="village-far" aria-label="縮小">−</button>
+          <button type="button" id="village-center" aria-label="回到城鎮中心">⌂</button>
         </div>
         <button type="button" id="village-battle" hidden>觀看攻城前線</button>
       </aside>
@@ -688,7 +690,6 @@
           <button type="button" data-village-tab="log" data-village-group="affairs">日誌</button>
           <button type="button" data-village-tab="rewards" data-village-group="affairs">戰利品</button>
           <button type="button" data-village-tab="estate" data-village-group="affairs">領地產權</button>
-          <button type="button" data-village-tab="camera" data-village-group="affairs">鏡頭與小地圖</button>
         </nav>
         <div id="village-worker-panel" aria-label="村民工作指派" hidden></div>
         <div id="village-worker-actions" hidden>

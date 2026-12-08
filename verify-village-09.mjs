@@ -24,9 +24,11 @@ for(const [hour,open] of [[4,true],[16,false]]){
 }
 const dawn=createVillage(stamp-1000,()=>.20);
 dawn.deposits.woods=0;dawn.units[0].job='wood';
+dawn.buildings.push({id:++dawn.seq,kind:'house',x:63,y:62,hp:95,level:2,work:0,queue:[]});
 advanceVillage(dawn,stamp);
 assert.equal(villageReserve(dawn,resourceNodes.find(node=>node.id==='woods')),960);
 assert.equal(dawn.wageDebt,20);
+assert.equal(dawn.residentTax,12);
 assert.ok(dawn.log.some(row=>row.kind==='resources'&&row.at===stamp/1000));
 const drum=[], drumAir=[];
 playEffect({tone:(_out,at,hz)=>drum.push([at,hz]),air:(_out,at)=>drumAir.push(at)},null,3,'siegeBeacon');
@@ -114,6 +116,12 @@ assert.ok(me.data.villageRTS.log.some(row=>row.kind==='mint'));
 assert.ok(me.data.villageRTS.log.some(row=>row.kind==='wages'));
 assert.equal(me.data.gold,3580);
 assert.equal(me.data.villageRTS.resources.gold,30);
+assert.equal(me.commitVillageFinance({...me.data.villageRTS,residentTax:dawn.residentTax}).status,'success');
+assert.equal(me.data.gold,3592);
+assert.equal(me.data.villageRTS.residentTax,0);
+assert.ok(me.data.villageRTS.log.some(row=>row.kind==='tax'));
+assert.equal(me.commitVillageFinance(me.data.villageRTS).status,'success');
+assert.equal(me.data.gold,3592);
 
 const shared=saves.open(2);
 assert.equal(shared.villageOwner,me.villageOwner);

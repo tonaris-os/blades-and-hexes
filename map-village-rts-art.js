@@ -12,7 +12,7 @@ const startingNodeReach=Math.max(...['berries','woods','gold','stone'].map(id=>{
   const {x,y}=resourceNodes.find(node=>node.id===id);
   return Math.abs(x-y-villageCenter.x+villageCenter.y)*isoX;
 }));
-export const villageMinZoom=.35;
+export const villageMinZoom=.55,villageMaxZoom=1.85;
 export const villageOverviewZoom=(width,portrait)=>portrait?Math.max(villageMinZoom,
   Math.min(1,(width-24)/(2*(startingNodeReach+42)))):1;
 const hash=(x,y,seed=0)=>(Math.imul(x+seed,204231)^(Math.imul(y-seed,1013917)))>>>0;
@@ -241,20 +241,35 @@ export class VillageScene{
     this.effectSecond=null;this.effectAt=0;
     this.ground=new VillageGround();
   }
-  reset(enemy){
-    this.camera=enemy?{x:64,y:61}:{...villageCenter};this.motion.clear();
+  reset(enemy,center=villageCenter){
+    this.centerOn(enemy?{x:64,y:61}:center);this.motion.clear();
+  }
+  centerOn({x,y}){
+    this.camera={x:Math.min(villageSize-1,Math.max(0,x)),y:Math.min(villageSize-1,Math.max(0,y))};
   }
   project(x,y){
     return [(x-y-this.camera.x+this.camera.y)*isoX,(x+y-this.camera.x-this.camera.y)*isoY];
   }
-  fromCanvas(x,y){
+  worldAt(x,y){
     const X=(x-this.width/2)/this.zoom/isoX,Y=(y-this.height*.48)/this.zoom/isoY;
-    return {x:Math.round(this.camera.x+(X+Y)/2),y:Math.round(this.camera.y+(Y-X)/2)};
+    return {x:this.camera.x+(X+Y)/2,y:this.camera.y+(Y-X)/2};
+  }
+  fromCanvas(x,y){
+    const point=this.worldAt(x,y);
+    return {x:Math.round(point.x),y:Math.round(point.y)};
   }
   pan(dx,dy){
     const x=dx/(isoX*this.zoom),y=dy/(isoY*this.zoom);
-    this.camera.x=Math.min(119,Math.max(0,this.camera.x-(x+y)/2));
-    this.camera.y=Math.min(119,Math.max(0,this.camera.y-(y-x)/2));
+    this.centerOn({x:this.camera.x-(x+y)/2,y:this.camera.y-(y-x)/2});
+  }
+  setZoom(value,anchor){
+    const before=anchor&&Number.isFinite(this.width)?this.worldAt(anchor.x,anchor.y):null;
+    this.zoom=Math.max(villageMinZoom,Math.min(villageMaxZoom,value));
+    if(before){
+      const after=this.worldAt(anchor.x,anchor.y);
+      this.centerOn({x:this.camera.x+before.x-after.x,y:this.camera.y+before.y-after.y});
+    }
+    return this.zoom;
   }
   draw(state,{enemy,selected,preview,defeatAt,time,reduced}){
     if(!this.canvas.dataset.art){
@@ -384,7 +399,11 @@ export class VillageScene{
     }
     c.fillStyle='#abd4be';for(const u of allies)c.fillRect(u.x*w,u.y*h,2,2);
     c.fillStyle='#ea8d83';for(const u of opponents)c.fillRect(u.x*w,u.y*h,2,2);
-    c.strokeStyle='#fff2ca';c.strokeRect((this.camera.x-8)*w,(this.camera.y-8)*h,16*w,16*h);
+    const corners=[[0,0],[this.width,0],[this.width,this.height],[0,this.height]].map(([x,y])=>this.worldAt(x,y));
+    c.save();c.beginPath();c.rect(0,0,this.miniCanvas.width,this.miniCanvas.height);c.clip();
+    c.strokeStyle='#fff2ca';c.beginPath();
+    for(const [index,point] of corners.entries())if(index)c.lineTo(point.x*w,point.y*h);else c.moveTo(point.x*w,point.y*h);
+    c.closePath();c.stroke();c.restore();
   }
   hit(x,y){
     const X=(x-this.width/2)/this.zoom,Y=(y-this.height*.48)/this.zoom;

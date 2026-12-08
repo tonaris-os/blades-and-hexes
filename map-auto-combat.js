@@ -2,6 +2,22 @@ import { counterFor } from './map-hero-afflictions.js';
 import { skillConditions } from './map-skill-conditions.js';
 import { skillSlotCount } from './map-skill-loadout.js';
 
+export function createCombatClock(source=()=>performance.now()){
+  let suspended=null,offset=0;
+  return {
+    get paused(){return suspended!==null;},
+    now(timestamp=source()){return (suspended??timestamp)-offset;},
+    setPaused(paused){
+      if(paused&&suspended===null)suspended=source();
+      else if(!paused&&suspended!==null){offset+=source()-suspended;suspended=null;}
+    },
+  };
+}
+
+export function combatFrameAccess({transit,overlay}){
+  return {simulate:!transit,manual:!transit&&!overlay};
+}
+
 const setupStatuses=new Set(['weaken','slow','root','poison','burn','fracture','exposed','antiheal','blind']);
 
 export const questArrivalRadius=3;

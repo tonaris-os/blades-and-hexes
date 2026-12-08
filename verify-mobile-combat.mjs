@@ -8,10 +8,22 @@ import { createLootStore } from './map-loot.js';
 import { getRegion } from './map-world.js';
 import { createLayout } from './map-layout.js';
 import { createMonsterPopulation } from './map-monsters.js';
-import { AutoPotionManager,autoRotation,combatAutoSlots,loadHuntPreferences } from './map-auto-combat.js';
+import { AutoPotionManager,autoRotation,combatAutoSlots,combatFrameAccess,createCombatClock,loadHuntPreferences } from './map-auto-combat.js';
 import { joystickVector } from './map-hero-joystick.js';
 import { clampAim } from './map-ground-target.js';
 import { deckGesture,portraitBattleZoom,portraitBattleText } from './map-portrait-hud.js';
+
+let time=100;
+const clock=createCombatClock(()=>time);
+clock.setPaused(true);
+time=900;
+clock.setPaused(true);
+assert.equal(clock.now(),100);
+clock.setPaused(false);
+time=925;
+assert.equal(clock.now(),125);
+assert.deepEqual(combatFrameAccess({overlay:true}),{simulate:true,manual:false});
+assert.deepEqual(combatFrameAccess({transit:true}),{simulate:false,manual:false});
 
 const data=new Map(), storage={getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value)};
 const mage=getHeroRole('mage'), knight=getHeroRole('knight'), taoist=getHeroRole('taoist'), hexer=getHeroRole('hexer');

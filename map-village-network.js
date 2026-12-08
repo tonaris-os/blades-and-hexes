@@ -1,7 +1,7 @@
 import { hasVillageBuilding,createVillage,villageUnitStats,consumeVillageRations,recoverVillageTroop,
   villageMorale,villageSiegeProtection,truceSeconds,logVillage } from './map-village-rts.js';
 import { academyMaterials,isVillageResource,territoryGateMap,territoryHomeMap,villageDay } from './map-village-economy.js';
-import { resourceNames,villageBuildings,villageUnits } from './map-village-rts-data.js';
+import { resourceNames,villageBuildings,villageSize,villageUnits } from './map-village-rts-data.js';
 import { forgeCores,forgeMaterialIds,mitigateMythicPvp,pvpRetaliation } from './map-equipment-system.js';
 import { trophyItems } from './map-collection-system.js';
 import { lootItems,roomForLoot } from './map-loot-catalog.js';
@@ -353,7 +353,7 @@ export function applyVillageNetwork(network,actors,self,action,now,zone){
       const ally=war.allies?.[self]?.present?war.allies[self]:null;
       const side=sideOf(war,self),unit=war.sides[side],hero=ally?.hero??unit.hero;
       if(action.kind==='focus'&&!ally&&side==='attack'&&['army','structure'].includes(action.target))unit.target=action.target;
-      if(action.kind==='move'&&[action.x,action.y].every(n=>Number.isInteger(n)&&n>=2&&n<=116)){
+      if(action.kind==='move'&&[action.x,action.y].every(n=>Number.isInteger(n)&&n>=2&&n<=villageSize-3)){
         hero.to={x:action.x,y:action.y};
       }
       if(action.kind==='cast'){

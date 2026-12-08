@@ -1,11 +1,11 @@
 import { canAffordVillage,canPlaceVillageBuilding,createVillage,advanceVillage,hasVillageBuilding,villageBirthLevel,villageOrder,
-  villagePopulation,villageSquads,villageUnitStats,villageSiegeProtection,rationSeconds,villageCenterLevel,villageBuildingUpgrade,
+  villagePopulation,villageTrainingSpace,villageSquads,villageUnitStats,villageSiegeProtection,rationSeconds,villageCenterLevel,villageBuildingUpgrade,
   villageMonsterRange,villageTerrain,villageFieldStrike,villageSafePoint,villageMilitaryPower,
   villageRaidsUnlocked,villageRaidCenterLevel,villageRaidUnlockText } from './map-village-rts.js';
 import { ancientHeroes,ancientHero,ancientLevel,ancientMaxHp,ancientMedals,ancientCanArm } from './map-ancient-heroes.js';
 import { soldierMedals } from './map-village-honor.js';
 import { estimateEstate,estateTax } from './map-village-estate.js';
-import { VillageScene,villageMinZoom,villageOverviewZoom } from './map-village-rts-art.js';
+import { VillageScene,villageOverviewZoom } from './map-village-rts-art.js';
 import { villageBuildingPortrait,villageWorkerPortrait } from './map-village-art-assets.js';
 import { villageGuide } from './map-village-guide.js';
 import { mountVillageCommunity } from './map-village-community-ui.js';
@@ -15,9 +15,9 @@ import { armorClasses,armorLabels,eligibleVillageForge,equipmentBlueprint,equipm
 import { gearLabel } from './map-equipment-rules.js';
 import { lootItems,rarityInfo } from './map-loot-catalog.js';
 import { resourceNames,resourceNodes,villageAges,villageBuildings,villageCampaigns,villageCaps,
-  villageCenter,villageOfflineHours,villageUnits } from './map-village-rts-data.js';
+  villageCenter,villageOfflineHours,villageSize,villageUnits } from './map-village-rts-data.js';
 
-const messages={funds:'領地資源不足。',locked:'請確認時代、前置建築與生產佇列。',cap:'住屋容量或此分隊的人數已達上限。',
+const messages={funds:'領地資源不足。',locked:'請確認時代、前置建築與生產佇列。',cap:'編制已滿。村民需增建民宅，軍隊需增建或升級同兵種軍事建築。',
   coins:'潮紋幣不足，無法募兵。',
   worker:'請先選擇村民，或指派一名可用村民。',place:'無法在這裡建造。請換到領地內的空地。',
   army:'請選擇境內軍隊。',siege:'遠征須至少 3 人，且至少一件攻城武器。',invalid:'目前無法執行這項命令。'};
@@ -32,11 +32,12 @@ function rebuildTime(remaining){
 }
 const journalTime=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',
   hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
-const logLabels={resources:'資源刷新',wages:'薪水',mint:'鑄幣',market:'市場',visit:'訪客',siege:'戰報',honor:'授勳'};
+const logLabels={resources:'資源刷新',wages:'薪水',tax:'居民稅收',mint:'鑄幣',market:'市場',visit:'訪客',siege:'戰報',honor:'授勳'};
 const element=(tag,text)=>{const node=document.createElement(tag);if(text)node.textContent=text;return node;};
 const military=u=>u.kind!=='villager'&&u.order!=='expedition';
 const workerJobs={wood:'採集木頭',stone:'開採石頭',gold:'採集黃金',food:'狩獵／採集肉類',build:'建造／維修房屋',idle:'休息待命'};
 const groupTitle={workers:'村民',build:'建造建築',military:'軍事與英雄',affairs:'領地事務'};
+const branchLabels={infantry:'步兵',ranged:'弓兵',cavalry:'騎兵',siege:'攻城器'};
 const primaryTabs={workers:'workers',build:'build',military:'train',affairs:'overview'};
 const buildOrder=['house','lumber','mill','mint','barracks','academy','blacksmith','market','tower','wall','farm','mine','range','stable','workshop','gate'];
 const emptySelection=()=>({building:1,units:new Set(),worker:null});
@@ -58,7 +59,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const portrait=matchMedia('(max-width: 767px) and (orientation: portrait)');
   let village=structuredClone(session.data.villageRTS),selected=emptySelection(),tab='workers',enemy=false,site='shogun',placement=null,goal=false;
-  let frame=0,lastTick=0,lastDraw=0,lastPersist=0,lossSeen=0,defeatAt=0,gesture=null,tradeMessage='',reported='';
+  let frame=0,lastTick=0,lastDraw=0,lastPersist=0,lossSeen=0,defeatAt=0,tradeMessage='',reported='';
   const chosenArmy=new Set();
   const homeArmy=()=>village.units.filter(military);
   const chosen=()=>homeArmy().filter(unit=>chosenArmy.has(unit.id));
@@ -101,7 +102,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
   function persist(){
     if(!village)return true;
     try{
-      if(wageCharges||village.wageDebt&&loot.wallet>=village.wageDebt){
+      if(wageCharges||village.residentTax||village.wageDebt&&loot.wallet>=village.wageDebt){
         const result=session.commitVillageFinance(village,0,wageCharges,ancientDirty?defense.ancient:undefined);
         if(result.status!=='success')return false;
         reloadVillage();loot.refresh();
@@ -113,7 +114,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
   }
   function update(now,flush=false,opening=false){
     const before=community.ownWar();
-    if(before&&wageCharges&&!persist())return false;
+    if(before&&(wageCharges||village?.residentTax)&&!persist())return false;
     const activity=community.pulse(now);
     if(now>=marketCheck){
       marketCheck=now+15_000;
@@ -129,7 +130,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     defense.offline=offlineReplay||document.hidden;
     defense.universalPassives=loot.universalPassiveEffects();
     const changed=advanceVillage(village,now,60,debt=>{
-      if(loot.wallet-wageCharges<debt)return false;
+      if(loot.wallet+(village.residentTax??0)-wageCharges<debt)return false;
       wageCharges+=debt;return true;
     },defense);
     ancientDirty=ancientDirty||ancientBefore!==JSON.stringify(defense.ancient);
@@ -195,7 +196,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     if(community.view!=='own'||community.war()){
       tradeMessage='訪問或攻城期間無法改動領地建設。';render();return false;
     }
-    if(wageCharges&&!persist()){tradeMessage='薪水結算尚未儲存，請重試。';render();return false;}
+    if((wageCharges||village.residentTax)&&!persist()){tradeMessage='薪水結算尚未儲存，請重試。';render();return false;}
     const recruit=order.type==='train'&&villageUnits[order.kind]?.coins;
     if(recruit){
       if(!persist()){tradeMessage='結算尚未儲存，請重試。';render();return false;}
@@ -287,7 +288,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     }else if(workers.length)empty?.remove();
     const pop=villagePopulation(village),center=village.buildings.find(b=>b.kind==='center');
     const cost=villageUnits.villager.cost.food,limit=pop.villagers+pop.queuedVillagers>=villageCaps.villagers;
-    const full=pop.villagers+pop.army+pop.queuedVillagers+pop.queuedArmy>=pop.housing;
+    const full=!villageTrainingSpace(pop,'villager');
     recruitWorker.textContent=village.rebuild?'安置首位村民':'訓練新村民 · 食物 '+cost;
     recruitWorker.disabled=!village.rebuild&&(village.resources.food<cost||limit||full||!center||center.queue.length>=8);
     recruitWorker.toggleAttribute('data-guide',guide?.stage==='workers');
@@ -301,6 +302,8 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     row(villageAges[village.age].name+' · 城鎮中心 Lv.'+villageCenterLevel(village),
       byId('population').textContent+' · 外圍怪物 Lv.'+first+'～'+last,
       command('建築升級',()=>{selected.building=center.id;setTab('build');}));
+    const housing=villagePopulation(village);
+    row('民宅與居民稅收','可住 '+housing.villagerLimit+' 名村民（最多 6） · 每日 08:00 收取 '+housing.dailyTax+' 潮紋幣 · 繁榮度 '+housing.prosperity+'（採集量最高 +'+housing.prosperity+'%）');
     territoryPowerRow();
     if(!villageRaidsUnlocked(village))
       row('領地守城','帝王時代且城鎮中心達 Lv.'+villageRaidCenterLevel+' 後解鎖怪物攻城。');
@@ -370,10 +373,14 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     const trainAt=village.buildings.filter(b=>!b.work&&['barracks','range','stable','workshop'].includes(b.kind));
     if(!trainAt.length){builds.append(element('p','落成兵營、射箭場、馬廄或攻城武器製造所後可招募。'));return;}
     const active=trainAt.find(b=>b.id===selected.building)??trainAt[0];
-    const pop=villagePopulation(village),limit=pop.army+pop.queuedArmy>=villageCaps.army;
-    const full=pop.villagers+pop.army+pop.queuedVillagers+pop.queuedArmy>=pop.housing;
-    builds.append(element('p','軍隊 '+pop.army+'/'+villageCaps.army+(pop.queuedArmy?' · 訓練中 '+pop.queuedArmy:'')+
-      (limit?' · 名額已滿':full?' · 需增建民宅':'')));
+    const pop=villagePopulation(village);
+    builds.append(element('p','軍隊 '+pop.army+'/'+pop.armyLimit+' · 全領地最多 '+villageCaps.army+' 單位'));
+    const limits=element('div');limits.className='village-capacity-lines';
+    for(const [family,row] of Object.entries(pop.troops)){
+      const line=element('span',branchLabels[family]+' '+row.used+'/'+row.limit+(row.queued?'（訓練中 '+row.queued+'）':''));
+      line.dataset.branch=family;limits.append(line);
+    }
+    builds.append(limits);
     const strip=element('div');strip.className='village-quick';
     for(const b of trainAt)strip.append(command(villageBuildings[b.kind].name+' '+b.id,()=>{selected.building=b.id;render();},
       {pressed:b.id===active.id}));
@@ -384,7 +391,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
         names(def.cost)+' · '+def.coins+' 潮紋幣 · '+elapsed(def.seconds)+(def.age>village.age?' · '+villageAges[def.age].name:'')+
         (def.counter?' · 剋制'+(def.counter==='ranged'?'遠攻':'騎兵'):def.buildingPower?' · 攻城專用':''),
         command('訓練',()=>issue({type:'train',id:active.id,kind}),{id:'village-train-'+kind,
-          disabled:limit||full||active.queue.length>=8||def.age>village.age||loot.wallet<def.coins||!canAffordVillage(village,def.cost)}));
+          disabled:!villageTrainingSpace(pop,kind)||active.queue.length>=8||def.age>village.age||loot.wallet<def.coins||!canAffordVillage(village,def.cost)}));
     }
     builds.append(element('p','生產佇列 '+(active.queue.map(q=>villageUnits[q.kind].name+' '+elapsed(q.work)).join('、')||'空')));
   }
@@ -697,8 +704,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
   }
   const panes={overview:overviewPane,build:buildingPane,train:trainingPane,army:ordersPane,war:campaignPane,
     rewards:rewardsPane,log:logPane,diplomacy:()=>community.roster(context()),market:()=>community.market(context()),
-    academy:()=>community.academy(context()),finance:financePane,forge:forgePane,estate:estatePane,heroes:heroesPane,
-    camera:()=>{navigation.hidden=false;builds.append(navigation);}};
+    academy:()=>community.academy(context()),finance:financePane,forge:forgePane,estate:estatePane,heroes:heroesPane};
   const feedback=notice.parentElement,clearButton=byId('clear');
   let lastNotice='';
   function renderNotice(panelOpen){
@@ -734,7 +740,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
       button.toggleAttribute('data-guide',key===guideGroup);
       button.setAttribute('aria-expanded',String(open&&group===key));
     }
-    const workerCount='村民 ('+(pop?.villagers??0)+'/6)';
+    const workerCount='村民 ('+(pop?.villagers??0)+'/'+(pop?.villagerLimit??1)+')';
     if(workersToggle.textContent!==workerCount)workersToggle.textContent=workerCount;
     byId('leave').textContent=adventureEntry?'返回冒險':community.gateZone?'返回野外入口':'回潮汐港鎮';
     byId('map-title').textContent=place==='roster'?'領地邊境入口':place==='visit'?'訪問其他村莊':
@@ -749,7 +755,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     byId('protection').textContent=protection==='truce'?'神聖休戰保護':protection==='novice'?'新手庇護':'';
     byId('morale').textContent=pop?.army?(model.resources.food>0?'飽食士氣':'軍糧短缺'):'';
     byId('morale').dataset.danger=String(Boolean(pop?.army&&!model.resources.food));
-    byId('population').textContent=pop?'村民 '+pop.villagers+'/6 · 軍隊 '+pop.army+'/50 · 住屋 '+(pop.villagers+pop.army)+'/'+pop.housing:
+    byId('population').textContent=pop?'村民 '+pop.villagers+'/'+pop.villagerLimit+' · 軍隊 '+pop.army+'/'+pop.armyLimit:
       rebuildRemaining()>0?'無領地流浪狀態':'本帳號無領地';
     byId('arrival').textContent=own&&village.raid?'敵軍入侵 · '+village.raid.units.length+' 名':
       own&&villageRaidsUnlocked(village)&&village.nextRaid?'下次來襲 '+elapsed(Math.max(0,village.nextRaid-village.time)):'';
@@ -760,7 +766,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
       village.raidUnlockNoticePending=false;savePending=true;tradeMessage=villageRaidUnlockText;
     }
     renderNotice(open);
-    navigation.hidden=true;
+    navigation.hidden=!model||place==='roster';
     if(!open)return;
     drawer.dataset.group=group;
     byId('panel-title').textContent=groupTitle[group];
@@ -843,39 +849,68 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     const rect=canvas.getBoundingClientRect();
     return {x:event.clientX-rect.left,y:event.clientY-rect.top};
   }
+  const pointers=new Map();
+  let cameraGesture=false;
+  const midpoint=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
+  const gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+  function updatePreview(at){if(placement)placement.point=scene.fromCanvas(at.x,at.y);}
+  canvas.addEventListener('contextmenu',event=>event.preventDefault());
   canvas.addEventListener('pointerdown',event=>{
-    if(event.button!==0)return;
+    const touch=event.pointerType==='touch',rightDrag=!touch&&[1,2].includes(event.button);
+    if(!touch&&event.button!==0&&!rightDrag)return;
+    if(rightDrag)event.preventDefault();
     const point=canvasPoint(event);
-    gesture={id:event.pointerId,start:point,last:point,moved:false};
+    if(!pointers.size)cameraGesture=rightDrag;
+    pointers.set(event.pointerId,{start:point,last:point,pan:touch||rightDrag});
+    if(pointers.size>1)cameraGesture=true;
     canvas.setPointerCapture(event.pointerId);
   });
   canvas.addEventListener('pointermove',event=>{
-    const at=canvasPoint(event);
-    if(gesture?.id===event.pointerId){
-      if(Math.hypot(at.x-gesture.start.x,at.y-gesture.start.y)>7)gesture.moved=true;
-      if(gesture.moved)scene.pan(at.x-gesture.last.x,at.y-gesture.last.y);
-      gesture.last=at;
+    const at=canvasPoint(event),active=pointers.get(event.pointerId);
+    if(!active){updatePreview(at);return;}
+    const previous=active.last;active.last=at;
+    if(pointers.size>1){
+      const peer=[...pointers.entries()].find(([id])=>id!==event.pointerId)?.[1];
+      const before=midpoint(previous,peer.last),after=midpoint(at,peer.last);
+      scene.pan(after.x-before.x,after.y-before.y);
+      const distance=gap(previous,peer.last);
+      if(distance>8)scene.setZoom(scene.zoom*gap(at,peer.last)/distance,after);
+    }else{
+      const wasDrag=cameraGesture;
+      if(gap(at,active.start)>7)cameraGesture=true;
+      if(cameraGesture&&active.pan){
+        const from=wasDrag?previous:active.start;
+        scene.pan(at.x-from.x,at.y-from.y);
+      }
     }
-    if(placement)placement.point=scene.fromCanvas(at.x,at.y);
+    updatePreview(at);
   });
-  canvas.addEventListener('pointerup',event=>{
-    if(gesture?.id!==event.pointerId)return;
-    if(!gesture.moved){const at=canvasPoint(event);onPoint(at.x,at.y);}
-    gesture=null;
-  });
-  canvas.addEventListener('pointercancel',()=>{gesture=null;});
-  const zoom=value=>{scene.zoom=Math.min(1.65,Math.max(villageMinZoom,scene.zoom+value));};
-  function resetView(){
-    scene.reset(enemy);
-    scene.zoom=villageOverviewZoom(canvas.clientWidth,portrait.matches);
+  function finishPointer(event,allowTap=false){
+    if(!pointers.delete(event.pointerId))return;
+    if(allowTap&&!pointers.size&&!cameraGesture){const at=canvasPoint(event);onPoint(at.x,at.y);}
+    if(!pointers.size)cameraGesture=false;
   }
-  canvas.addEventListener('wheel',event=>{event.preventDefault();zoom(event.deltaY>0?-.12:.12);},{passive:false});
+  canvas.addEventListener('pointerup',event=>finishPointer(event,event.button===0));
+  canvas.addEventListener('pointercancel',event=>finishPointer(event));
+  canvas.addEventListener('lostpointercapture',event=>finishPointer(event));
+  const mapCenter=()=>enemy?{x:64,y:61}:community.presentation(village)?.buildings?.find(b=>b.kind==='center')??villageCenter;
+  function resetView(){
+    scene.reset(enemy,mapCenter());
+    scene.setZoom(villageOverviewZoom(canvas.clientWidth,portrait.matches));
+  }
+  canvas.addEventListener('wheel',event=>{
+    event.preventDefault();
+    const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?canvas.clientHeight:1);
+    const at=canvasPoint(event);
+    scene.setZoom(scene.zoom*Math.exp(-.0018*delta),at);updatePreview(at);
+  },{passive:false});
   byId('radar').addEventListener('click',event=>{
     const rect=event.currentTarget.getBoundingClientRect();
-    scene.camera={x:(event.clientX-rect.left)/rect.width*120,y:(event.clientY-rect.top)/rect.height*120};
+    scene.centerOn({x:(event.clientX-rect.left)/rect.width*villageSize,y:(event.clientY-rect.top)/rect.height*villageSize});
   });
-  byId('near').addEventListener('click',()=>zoom(.15));byId('far').addEventListener('click',()=>zoom(-.15));
-  byId('center').addEventListener('click',resetView);
+  byId('near').addEventListener('click',()=>scene.setZoom(scene.zoom+.15));
+  byId('far').addEventListener('click',()=>scene.setZoom(scene.zoom-.15));
+  byId('center').addEventListener('click',()=>scene.centerOn(mapCenter()));
   byId('battle').addEventListener('click',toggleBattle);
   closeDrawer.addEventListener('click',()=>{closePanel(true);render();});
   function cancelMapOrder(){placement=null;goal=false;tradeMessage='';}
@@ -910,7 +945,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     event.preventDefault();cancelMapOrder();closePanel(true);render();
   });
   dialog.addEventListener('close',()=>{
-    cancelAnimationFrame(frame);frame=0;gesture=null;
+    cancelAnimationFrame(frame);frame=0;pointers.clear();cameraGesture=false;
     clearTimeout(noticeTimer);lastNotice='';closePanel();
     adventureEntry=false;community.clear();update(Date.now());persist();exit?.();
   });

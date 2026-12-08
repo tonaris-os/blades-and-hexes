@@ -580,8 +580,14 @@ export class SaveManager {
       },
       commitVillageFinance(villageRTS,mint=0,earnedWages=0,ancient){
         const next=structuredClone(villageRTS),loot=JSON.parse(data.modules[lootKey]);
-        if(!Number.isSafeInteger(earnedWages)||earnedWages<0||loot.wallet<earnedWages)return {status:'funds'};
-        loot.wallet-=earnedWages;
+        const tax=next.residentTax??0;
+        if(!Number.isSafeInteger(tax)||tax<0||!Number.isSafeInteger(loot.wallet+tax))return {status:'invalid'};
+        if(!Number.isSafeInteger(earnedWages)||earnedWages<0||loot.wallet+tax<earnedWages)return {status:'funds'};
+        loot.wallet+=tax-earnedWages;
+        if(tax){
+          next.residentTax=0;
+          logVillage(next,'tax','居民稅收入帳 '+tax+' 潮紋幣。',Math.floor(thisManager.now()/1000));
+        }
         if(mint){
           if(!Number.isSafeInteger(mint)||mint<1||mint>100||!hasVillageBuilding(next,'mint')||
             activeVillageSiege(thisManager.account().villageNetwork,estate.id)||
