@@ -72,6 +72,41 @@ assert.equal(shared.bag.find(item=>item.uid===reserved).uuid,reserved);
 assert.equal(manager.open(2).data.bagCapacity,25);
 assert.equal(manager.account().warehouseCapacity,150);
 
+const batchLocal=memory(),batchSaves=new SaveManager(batchLocal,{now:clock});
+batchSaves.create(1,'knight','素材入庫');
+batchSaves.create(2,'knight','倉庫領取');
+const batchSession=batchSaves.open(1);
+const reservedItems=[stack('red_potion',3),stack('enchant_weapon',2),stack('return_scroll',1),stack('expedition_pass'),
+  {...stack('skillbook_knight-cast-1'),rarity:lootItems['skillbook_knight-cast-1'].rarity},equipment()];
+const batchBag=[stack('bronze_ore',10),stack('enchant_dust',4),...reservedItems];
+const vaultContents=Array.from({length:99},equipment).concat(stack('bronze_ore',95));
+batchSession.commitShared({bag:batchBag,wallet:12},vaultContents,batchSession.sharedStorage.revision);
+const batch=createLootStore(batchSession.storage,{accountVault:batchSession,now:clock});
+const originalWrite=batchLocal.setItem;
+batchLocal.setItem=(key,value)=>{if(key==='xuanchao-account-v1')throw Error('disk');originalWrite(key,value);};
+assert.equal(batch.depositMaterials().status,'storage');
+assert.equal(batch.countItem('bronze_ore'),10);
+assert.equal(batch.warehouse.find(item=>item.id==='bronze_ore').quantity,95);
+batchLocal.setItem=originalWrite;
+const revision=batchSession.sharedStorage.revision;
+assert.deepEqual(batch.depositMaterials(),{status:'success',moved:10,groups:1,remaining:1});
+assert.equal(batchSession.sharedStorage.revision,revision+1);
+assert.equal(batch.warehouse.find(item=>item.id==='bronze_ore').quantity,105);
+assert.equal(batch.countItem('enchant_dust'),4);
+assert.equal(batch.depositMaterials().status,'full');
+const secondBatchSession=batchSaves.open(2),secondBatch=createLootStore(secondBatchSession.storage,{accountVault:secondBatchSession,now:clock});
+assert.equal(secondBatch.transferWarehouse('withdraw',vaultContents[0].uid,1).status,'success');
+assert.deepEqual(batch.depositMaterials(),{status:'success',moved:4,groups:1,remaining:0});
+assert.equal(batch.depositMaterials().status,'empty');
+const batchReload=batchSaves.open(1),batchStore=createLootStore(batchReload.storage,{accountVault:batchReload,now:clock});
+assert.equal(batchStore.wallet,12);
+assert.deepEqual(batchStore.bag.map(item=>item.uid??item.id),reservedItems.map(item=>item.uid??item.id));
+assert.equal(secondBatch.warehouse.find(item=>item.id==='enchant_dust').quantity,4);
+const singleStorage=createLootStore(null,{initialBag:[stack('hemostatic_herb',2),stack('enchant_dust',3),stack('return_scroll',1)]});
+assert.deepEqual(singleStorage.depositMaterials(),{status:'success',moved:5,groups:2,remaining:0});
+assert.deepEqual(singleStorage.warehouse.map(item=>item.id),['hemostatic_herb','enchant_dust']);
+assert.equal(singleStorage.countItem('return_scroll'),1);
+
 for(const zone of [mainTown,...worldBlocks.map(block=>getRegion(worldMapId(block.first)))]){
   const layout=createLayout(zone),smith=layout.npcs.find(isEquipmentSmith);
   assert.ok(smith&&findPath(layout,zone.spawn,smith.approach),zone.name);

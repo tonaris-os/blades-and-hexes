@@ -119,6 +119,11 @@ export const lootItems = {
   drake_core: { id: 'drake_core', name: '飛龍焰核', kind: 'material', icon: 21, description: '封存著龍息餘溫的晶核。' },
 };
 
+export const warehouseBookOrScroll=item=>item.kind==='manual'||item.kind==='tome'||item.travel||
+  item.id.startsWith('enchant_')&&item.id!=='enchant_dust'||item.id.includes('_scroll')||item.id.startsWith('rift_scroll');
+export const isWarehouseMaterial=item=>item?.kind==='material'&&!warehouseBookOrScroll(item);
+export const canBulkDepositMaterial=id=>id!=='expedition_pass'&&isWarehouseMaterial(lootItems[id]);
+
 export const currencyId = 'tide_coin';
 export const consumablePool = ['red_potion', 'blue_potion', 'antidote', 'herb_bundle', 'ward_scroll'];
 export const isBossManuscript=id=>{

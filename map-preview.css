@@ -290,6 +290,10 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
   display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px;
   font-size: 13px; color: #e4d4a6;
 }
+.warehouse-bulk {display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin-bottom:7px;}
+#npc-dialog #warehouse-deposit-materials {min-height:42px;padding-inline:10px;color:#ffe4ab;border-color:#b69a61;}
+.warehouse-bulk [role=status] {flex:1 1 140px;color:#e4d4a6;font-size:12px;}
+.warehouse-bulk [role=status]:empty {display:none;}
 .warehouse-pages { justify-content: center; margin-block: 5px 0; }
 .warehouse-pages[hidden] { display: none; }
 #warehouse-search {

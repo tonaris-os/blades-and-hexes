@@ -1,7 +1,7 @@
 import { researchHourglass,ResearchQueueManager } from './map-research.js';
 import { baseBagSlots,maxBagSlots,baseWarehouseSlots,maxWarehouseSlots,cleanCapacity,storageExpansion } from './map-storage-capacity.js';
 import { MonsterTierConfig,monsterTier,tierConfig } from './map-monster-tiers.js';
-import { currencyId, consumablePool, familyMaterial, isBossManuscript,lootItems, materialRarityWeights, rarityInfo,rareDropStyle,lootDropCue,occupiedLootSlots,roomForLoot } from './map-loot-catalog.js';
+import { currencyId, consumablePool, familyMaterial, isBossManuscript,lootItems, materialRarityWeights, rarityInfo,rareDropStyle,lootDropCue,occupiedLootSlots,roomForLoot,canBulkDepositMaterial } from './map-loot-catalog.js';
 
 import { LootTableRegistry,baseCoinFactors,classBookDropPool,forgeLootPool,rollClassBook,rollEquipmentDrops,
   rollForgingMaterials,rollTomeDrop,rollCollectionTrophy } from './map-loot-table-registry.js';
@@ -1367,6 +1367,40 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       if (!Number.isSafeInteger(proceeds) || state.wallet > maxCoinBalance - proceeds) return { status: 'capacity' };
       const bag=state.bag.map((item,i)=>i===index?{...item,quantity:item.quantity-quantity}:item).filter(item=>item.quantity>0);
       return commit({...state,bag,wallet:state.wallet+proceeds})?{status:'success',proceeds}:{status:'storage'};
+    },
+    depositMaterials() {
+      const stored=canSync?fetch():null;
+      if(stored)state=stored;
+      let shared;
+      try{shared=accountVault?.sharedStorage;}catch{return {status:'storage'};}
+      const warehouse=[...(shared?.items??state.warehouse)];
+      const limit=shared?.capacity??state.warehouseCapacity;
+      const indices=new Map(warehouse.map((stack,index)=>[lootStackKey(stack),index]));
+      const bag=[];
+      let moved=0,groups=0,remaining=0;
+      for(const stack of state.bag){
+        if(!canBulkDepositMaterial(stack.id)){bag.push(stack);continue;}
+        const key=lootStackKey(stack),index=indices.get(key),existing=warehouse[index];
+        const room=existing?Number.MAX_SAFE_INTEGER-existing.quantity:warehouse.length<limit?stack.quantity:0;
+        const quantity=Math.min(stack.quantity,room);
+        if(quantity){
+          moved+=quantity;
+          groups++;
+          if(existing)warehouse[index]={...existing,quantity:existing.quantity+quantity};
+          else{
+            indices.set(key,warehouse.length);
+            warehouse.push({...stack,quantity});
+          }
+        }
+        if(quantity<stack.quantity){
+          remaining++;
+          bag.push({...stack,quantity:stack.quantity-quantity});
+        }
+      }
+      if(!groups)return {status:remaining?'full':'empty',remaining};
+      const next={...state,bag,warehouse:shared?state.warehouse:warehouse};
+      const transfer=shared?{items:warehouse,revision:shared.revision}:null;
+      return commit(next,transfer)?{status:'success',moved,groups,remaining}:{status:'storage'};
     },
     transferWarehouse(direction, key, quantity) {
       if ((!['deposit','withdraw','migration'].includes(direction)&&!(direction==='legacy'&&accountVault)) ||

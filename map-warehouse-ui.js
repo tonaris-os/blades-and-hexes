@@ -1,14 +1,12 @@
 import { lootIcon } from './map-loot-art.js';
 import { gearLabel } from './map-equipment-rules.js';
-import { lootItems, rarityInfo } from './map-loot-catalog.js';
+import { canBulkDepositMaterial,isWarehouseMaterial,lootItems,rarityInfo,warehouseBookOrScroll } from './map-loot-catalog.js';
 import { lootStackKey } from './map-loot.js';
 import { mountStorageExpansion } from './map-storage-ui.js';
 
 const pageSize = 20;
 const number = value => value.toLocaleString('zh-TW');
 const modes={deposit:'存入',withdraw:'領取',legacy:'領取舊庫',migration:'領取暫存'};
-const bookOrScroll=item=>item.kind==='manual'||item.kind==='tome'||item.travel||item.id.startsWith('enchant_')&&item.id!=='enchant_dust'||
-  item.id.includes('_scroll')||item.id.startsWith('rift_scroll');
 
 export function mountWarehouse({ loot, refreshScene }) {
   const byId = id => document.getElementById('warehouse-' + id);
@@ -20,6 +18,14 @@ export function mountWarehouse({ loot, refreshScene }) {
   const all = byId('all'), submit = byId('submit'), status = byId('status');
   const tabs = [...pane.querySelectorAll('[data-warehouse-mode]')];
   const categories=[...pane.querySelectorAll('[data-warehouse-category]')];
+  const bulk=document.createElement('div');bulk.className='warehouse-bulk';
+  const depositMaterials=document.createElement('button');
+  depositMaterials.id='warehouse-deposit-materials';depositMaterials.type='button';
+  depositMaterials.textContent='一鍵存入素材';
+  depositMaterials.title='將背包素材存入倉庫，遠征通行證留在背包。';
+  const bulkStatus=document.createElement('span');bulkStatus.setAttribute('role','status');
+  bulk.append(depositMaterials,bulkStatus);
+  search.parentElement.after(bulk);
   const expansion=mountStorageExpansion(byId('expansion'),loot,'warehouse',()=>{refresh();refreshScene();});
   let mode='deposit',category='all',selected='',items=[],page=0;
 
@@ -43,6 +49,7 @@ export function mountWarehouse({ loot, refreshScene }) {
     if (pane.hidden) return;
     wallet.textContent = number(loot.wallet);
     slots.textContent=number(loot.warehouse.length)+' / '+number(loot.warehouseSize)+' 格';
+    depositMaterials.disabled=!loot.bag.some(stack=>canBulkDepositMaterial(stack.id));
     expansion.render();
     fee.textContent=mode==='deposit'?'存入免費':price()?'領取這一組需 '+number(price())+' 枚':'領取免費';
     fee.classList.toggle('warehouse-fee-short', loot.wallet < price());
@@ -55,7 +62,8 @@ export function mountWarehouse({ loot, refreshScene }) {
     for(const tab of categories)tab.setAttribute('aria-pressed',String(tab.dataset.warehouseCategory===category));
     items=source().filter(stack=>{
       const item=lootItems[stack.id];
-      const match=category==='all'||(category==='book'?bookOrScroll(item):category===item.kind&&(category!=='material'||!bookOrScroll(item)));
+      const match=category==='all'||(category==='book'?warehouseBookOrScroll(item):
+        category==='material'?isWarehouseMaterial(item):category===item.kind);
       return match&&(!term||(gearLabel(stack)??item.name).toLocaleLowerCase('zh-TW').includes(term));
     });
     const pageCount = Math.max(1, Math.ceil(items.length / pageSize));
@@ -136,6 +144,16 @@ export function mountWarehouse({ loot, refreshScene }) {
     input.value = String(stack.quantity);
     updateOrder();
   });
+  depositMaterials.addEventListener('click',()=>{
+    const result=loot.depositMaterials();
+    const messages={empty:'背包沒有可批次存入的素材。',full:'倉庫空間不足，素材仍在背包。',storage:'存檔失敗，請重新開啟倉庫後再試。'};
+    bulkStatus.textContent=result.status==='success'?
+      '已存入 '+number(result.groups)+' 組，共 '+number(result.moved)+' 件素材。'+
+        (result.remaining?'另有 '+number(result.remaining)+' 組因倉庫空間不足留在背包。':''):
+      messages[result.status];
+    refresh();
+    refreshScene();
+  });
   submit.addEventListener('click', () => {
     const stack = selectedStack();
     if (!stack) return;
@@ -164,6 +182,7 @@ export function mountWarehouse({ loot, refreshScene }) {
       page = 0;
       search.value = '';
       status.textContent = '';
+      bulkStatus.textContent='';
       title.textContent=loot.accountWarehouse?'帳號共用倉庫':region.name+'・角色倉庫';
       pane.hidden = false;
       refresh();
