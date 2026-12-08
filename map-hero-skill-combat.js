@@ -882,13 +882,14 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     recoverTomeHealth(hero,time,amount){return recover(hero,time,amount);},
     drinkPotion(kind,hero,time,ratio){
       ratio*=(1+(player.profile?.tomes?.potion??0))*potionResearch(player.profile?.research)*(1+(player.profile?.universalPassives?.potion??0))*(player.profile?.alignmentPotion??1);
+      const extra=player.profile?.collectionPotion??0;
       const color=kind==='hp'?'#a5f3a2':'#82cdff', appearance={role:roleAt().id,color,duration:850};
       if(kind==='hp'){
-        const amount=recover(hero,time,Math.ceil(player.maxHp*ratio));
+        const amount=recover(hero,time,Math.ceil(player.maxHp*ratio)+extra);
         if(amount)present('heal',time,hero,{...appearance,amount});
       }else{
         const before=mp;
-        mp=Math.min(maxMp(),mp+Math.ceil(maxMp()*ratio));
+        mp=Math.min(maxMp(),mp+Math.ceil(maxMp()*ratio)+extra);
         const amount=Math.floor(mp)-Math.floor(before);
         if(amount){notify(hero,time,'+'+amount+' MP',color);present('mana',time,hero,{...appearance,amount});}
       }

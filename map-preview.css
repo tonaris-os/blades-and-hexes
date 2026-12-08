@@ -127,6 +127,26 @@ h1 { font-size: 24px; letter-spacing: .12em; white-space: nowrap; }
   color-scheme: dark; overscroll-behavior: contain;
 }
 #loot-dialog::backdrop { background: #080f0ac9; }
+#collection-open span {font:700 9px/1 system-ui;color:#ffdc9b;position:absolute;right:2px;bottom:3px;}
+#collection-book {width:min(640px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain;padding:12px;color:#f8e9cb;background:#1c1914;border:1px solid #8c6d3f;border-radius:7px;color-scheme:dark;}
+#collection-book::backdrop {background:#090806b9;}
+#collection-book > p {margin:6px 0;color:#f4c47e;}
+#collection-book button,#collection-book input,#collection-book select {min-height:40px;color:inherit;background:#30261b;border:1px solid #856439;border-radius:3px;padding:4px 8px;font:inherit;}
+#collection-book input,#collection-book select {max-width:100%;min-width:0;}
+#collection-book button:disabled {opacity:.6;}
+.collection-toolbar {display:grid;grid-template-columns:minmax(0,1fr) minmax(116px,auto);gap:6px;margin:8px 0;}
+#collection-stats {margin:4px 0;padding-inline-start:20px;}
+#collection-groups details,#collection-detail {margin:6px 0;padding:7px;border:1px solid #674c2e;border-radius:4px;background:#231c16;}
+#collection-detail:not([hidden]) {display:flex;flex-wrap:wrap;gap:5px 8px;align-items:center;}
+#collection-detail :is(h3,p) {margin:0;flex:1 0 100%;}
+#collection-detail select {flex:1 0 60%;}
+#collection-book summary {cursor:pointer;padding:4px 0;color:#ffda9a;}
+.collection-trophies {display:grid;gap:4px;margin-top:4px;}
+.collection-trophies button {display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:5px;align-items:center;text-align:left;}
+.collection-trophies button[aria-pressed=true] {box-shadow:inset 0 0 0 1px #f0c477;}
+.collection-trophies button[data-registered] small {color:#bfe5a4;}
+.collection-trophies .loot-icon {width:28px;height:28px;}
+[data-portrait] #hud-drawer #collection-open span {position:static;margin-inline-start:4px;}
 #loot-dialog button { padding: 7px 10px; min-height: 34px; }
 #loot-dialog p { margin: 0; }
 .loot-heading, .loot-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 9px; }

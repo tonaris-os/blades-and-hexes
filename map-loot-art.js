@@ -67,7 +67,10 @@ export function paintGroundLoot(ctx,loot,widths,project,time,textScale=1){
       ctx.save();
       paintSceneShadow(ctx,x,floor+4,20,.78);
       const rare=rareDropStyle(item);
-      if(rare&&t===1)lootBeam(ctx,x,floor,rare.rarity,rare.color,age);
+      if(rare&&t===1){
+        lootBeam(ctx,x,floor,rare.rarity,rare.color,age);
+        if(rare.trophy)collectionStar(ctx,x,floor-33,age);
+      }
       else if(!rare&&t===1&&age<lootLandingMs)additive(ctx,c=>{
         c.globalAlpha*=.32*(lootLandingMs-age)/(lootLandingMs-bounceAt);
         c.fillStyle=tone;c.fillRect(x-.75,floor-22,1.5,22);
@@ -85,6 +88,10 @@ export function paintGroundLoot(ctx,loot,widths,project,time,textScale=1){
       const name=(gearLabel(item)??entry.name)+(item.quantity>1?' ×'+item.quantity:'');
       ctx.strokeText(name,x,floor+17,122);
       ctx.fillText(name,x,floor+17,122);
+      if(rare?.trophy){
+        const badge='[可登錄收藏]';
+        ctx.fillStyle='#ffd691';ctx.strokeText(badge,x,floor+29,122);ctx.fillText(badge,x,floor+29,122);
+      }
       ctx.restore();
     }
   }
@@ -103,6 +110,20 @@ export function paintPickupFlights(ctx,flights,project,hero,time){
       c.beginPath();c.moveTo(x+(nowX-x)*.72,y+(nowY-y)*.72);c.lineTo(nowX,nowY);c.stroke();
       glow(c,nowX,nowY,8,color,(1-t)*.65);
     }
+  });
+}
+
+function collectionStar(ctx,x,y,age){
+  additive(ctx,c=>{
+    const size=8+Math.sin(age/140)*2;
+    glow(c,x,y,18,'#d8873f',.39);
+    c.fillStyle='#ffe0a4';c.beginPath();
+    for(let i=0;i<8;i++){
+      const angle=i*Math.PI/4,r=i%2===0?size:size*.28;
+      const sx=x+Math.cos(angle)*r,sy=y+Math.sin(angle)*r;
+      if(i===0)c.moveTo(sx,sy);else c.lineTo(sx,sy);
+    }
+    c.closePath();c.fill();
   });
 }
 

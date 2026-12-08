@@ -63,7 +63,7 @@ function localSpecies(entry,map,elite=false){
   const impactMaterial=['gargoyle','salamander','inca-colossus'].includes(key)?'mineral':undefined;
   const art=key==='boar'?'beast':key==='jiangshi'?'jiangshi-original':key;
   return species(elite?'exp-elite-'+map+'-'+key:'exp-'+map+'-'+key,family,name,element,tone[element]??palettes.earth,culture,
-    {art,archetype:ecologyArchetypes[key],impactMaterial,aggro:elite||!['boar','frog','dart-frog','kappa'].includes(key)});
+    {art,collectionKey:key,archetype:ecologyArchetypes[key],impactMaterial,aggro:elite||!['boar','frog','dart-frog','kappa'].includes(key)});
 }
 
 const mapLeaders={

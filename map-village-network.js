@@ -3,6 +3,7 @@ import { hasVillageBuilding,createVillage,villageUnitStats,consumeVillageRations
 import { academyMaterials,isVillageResource,territoryGateMap,territoryHomeMap,villageDay } from './map-village-economy.js';
 import { resourceNames,villageBuildings,villageUnits } from './map-village-rts-data.js';
 import { forgeCores,forgeMaterialIds,mitigateMythicPvp,pvpRetaliation } from './map-equipment-system.js';
+import { trophyItems } from './map-collection-system.js';
 import { lootItems,roomForLoot } from './map-loot-catalog.js';
 import { spendItems } from './map-economy.js';
 import { cleanSoldierHonor,changeSoldierLoyalty,earnSoldierMerit,tickSoldierLoyalty,soldierDeserts } from './map-village-honor.js';
@@ -19,7 +20,7 @@ const validOwner=id=>typeof id==='string'&&/^[a-z0-9-]{1,80}$/.test(id);
 const textId=(a,b)=>[a,b].sort().join(':');
 const item=(id,quantity)=>({id,quantity,level:1,rarity:'common'});
 const validAmount=(n,max=1e9)=>Number.isSafeInteger(n)&&n>0&&n<=max;
-export const villageCommodities=[...Object.keys(academyMaterials),...Object.keys(resourceNames).filter(isVillageResource),...forgeMaterialIds];
+export const villageCommodities=[...Object.keys(academyMaterials),...Object.keys(resourceNames).filter(isVillageResource),...forgeMaterialIds,...Object.keys(trophyItems)];
 const knownCommodity=id=>villageCommodities.includes(id);
 const seconds=stamp=>Math.floor(stamp/1000);
 export const commodityName=id=>resourceNames[id]??lootItems[id]?.name;
@@ -89,7 +90,7 @@ function changeItem(actor,id,count){
     actor.bag=actor.bag.filter(stack=>stack.quantity>0);
     return true;
   }
-  const grade=forgeCores[id]?(forgeCores[id].tier==='world'?'legendary':'epic'):'common';
+  const grade=trophyItems[id]?.rarity??(forgeCores[id]?(forgeCores[id].tier==='world'?'legendary':'epic'):'common');
   const stack=actor.bag.find(row=>row.id===id&&row.rarity===grade&&row.level===1);
   if(count>roomForLoot(actor.bag,{id},stack,actor.bagCapacity??200))return false;
   if(stack){

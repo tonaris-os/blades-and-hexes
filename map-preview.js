@@ -94,6 +94,8 @@ import { loadMonsterArt, monsterDrawSize,monsterHeadHeight,paintMonster, paintMo
 
 import { lootItems,rareDropStyle } from './map-loot-catalog.js';
 import { duplicateBookPractice } from './map-skill-mastery.js';
+import { mountCollectionBook } from './map-collection-ui.js';
+import { trophyForMonster } from './map-collection-system.js';
 import { mountRareLootFeedback } from './map-hit-feedback.js';
 import { mountImpactSettings } from './map-impact-settings.js';
 import { createLootStore,lootStackKey,monsterLootPreview } from './map-loot.js';
@@ -114,7 +116,7 @@ import { shopName } from './map-shop.js';
 import { mountWarehouse } from './map-warehouse-ui.js';
 import { mountShop } from './map-shop-ui.js';
 
-import { SaveManager, activeHeroKey, heroNameKey, autosaveMs } from './map-save.js';
+import { SaveManager, accountKey, activeHeroKey, heroNameKey, autosaveMs } from './map-save.js';
 import { mountSaveLobby, mountSaveSettings, mountSaveIndicator } from './map-save-lobby.js';
 
 const battleVFX=new WeakMap();
@@ -219,10 +221,11 @@ const zoneManager=new ZoneManager(localSave),returnChannel=new ReturnChannel();
 const mapFade=byId('map-fade'),returnReadout=byId('return-channel'),returnProgress=byId('return-progress');
 const regionRadar=byId('region-map'),regionRadarCanvas=byId('region-map-canvas');
 const skillLoadouts=createSkillLoadouts(localSave,(role,id)=>loot.knowsSkill(role.id,id));
-let universalPassivesFor=()=>({});
+const initialCollection=slotSession?saveManager.collectionStatus():{};
+let universalPassivesFor=()=>({}), collectionFor=()=>initialCollection;
 let npcXpFor=()=>0,gearFor=()=>undefined,tomesFor=()=>null, manualsFor=()=>({}), skillRank=()=>0, resetReceiptFor=()=>0, payForReset=()=>({status:'funds'}),hardStats=()=>({alignment:0}),haste=()=>0;
 const progression=createHeroProgression(localSave,id=>manualsFor(id),(role,id)=>skillRank(role,id),{
-  universalPassivesFor:()=>universalPassivesFor(),
+  universalPassivesFor:()=>universalPassivesFor(),collectionFor:()=>collectionFor(),
   alignmentFor:()=>hardStats().alignment,hasteFor:()=>haste(),weaknessFor:()=>Date.now()<soulWeaknessUntil,
   researchLevelsFor:()=>cachedResearch?.accountResearchLevels,
   minimumTomeLevel:sandbox?35:0,researchFor:()=>activeResearch,npcXpFor:id=>npcXpFor(id),gearFor:id=>gearFor(id),tomesFor:id=>tomesFor(id),receiptFor:id=>resetReceiptFor(id),payReset:(id,method,receipt)=>payForReset(id,method,receipt),
@@ -341,6 +344,7 @@ tomesFor=()=>loot.tomeLibrary;
 gearFor=id=>loot.gear(id);
 npcXpFor=id=>id===heroRole.id?loot.npcXp:0;
 resetReceiptFor=id=>loot.resetReceipt(id);
+collectionFor=()=>loot.collection;
 payForReset=(id,method,receipt)=>loot.payStatReset(id,method,receipt);
 skillRank=(role,id)=>loot.skillProgress(role,id)?.rank??0;
 universalPassivesFor=()=>loot.universalPassiveEffects(skillLoadouts.preset(heroRole));
@@ -513,9 +517,26 @@ mountTomeLibrary({loot,profileAt:()=>progression.profile(heroRole),safeAt:tomeSa
   beforeOpen(){held.clear();points=[];destination=null;stopManualAttack();stopHunt();},
   refresh:refreshHeroLoadout,castSecret:castUniversalSecret,secretReadyAt:id=>universalCooldowns.get(id)??0,
 });
+const collectionBook=mountCollectionBook({loot,zoneAt:()=>region?.id,mapName:id=>getRegion(id)?.name??id,
+  beforeOpen(){held.clear();stopManualAttack();},
+  onRegister(trophy){
+    if(huntObjective?.goal.route.trophyId===trophy.id)stopHunt();
+    gameAudio.play('collectionTrophy');refreshHeroLoadout();
+  },
+  navigate(trophy,zone){
+    if(!region||carriage.active||regionTransit||returnChannel.channel||(combat?.player.hp??townVitals?.hp)===0)return false;
+    navigateQuest({event:'kill',label:trophy.name,match:{},route:{zone,tier:trophy.tier,trophyId:trophy.id}},{group:'side'});
+    return true;
+  },
+});
+addEventListener('storage',event=>{
+  if(event.key!==accountKey||!loot.refreshCollection())return;
+  collectionBook.updateBadge();
+  if(region)refreshHeroLoadout();
+});
 const lootPane = mountLootPane({
   loot, combatAt: () => combat, profileAt:()=>progression.profile(heroRole),roleAt:()=>heroRole.id, openReset:()=>heroStats.open(true), useTravelScroll, useAdventureSupply, learnManual, learnTome, beforeOpen:()=>{held.clear();fieldGuide?.advance('bag');},refreshScene:requestFrame, onEquipment:refreshHeroLoadout,
-  openRewardBox:requestFrame,useCombatPotion:useQuickPotion,onPickup:(items,flights)=>{
+  openCollection:id=>collectionBook.open(id),openRewardBox:requestFrame,useCombatPotion:useQuickPotion,onPickup:(items,flights)=>{
     if(items.some(item=>item.id===currencyId))gameAudio.play('coins',145);
     if(!powerIdle.active&&!reducedMotion.matches){
       const at=performance.now();
@@ -2187,6 +2208,7 @@ function questLandmarkReach(goal){
 function questMobMatches(goal,mob){
   if(goal.event==='escort-combat')return Boolean(mob?.hp&&mob.escortBandit);
   if(!mob?.hp||mob.escortBandit||mob.localRival||mob.master||mob.trainingDummy)return false;
+  if(goal.route.trophyId)return trophyForMonster(mob,region.id)?.id===goal.route.trophyId;
   const tier=monsterTier(mob);
   if(goal.event==='pickup')return tier===MonsterTier.NORMAL;
   return questEventMatches(goal,{type:'kill',zone:region.id,tier,
@@ -2392,7 +2414,13 @@ function beginQuestHunt(goal,entry,event=goal.event,approachFirst=false,navigati
   const now=performance.now(), at=displayedPlayer(now);
   const target=combat.huntTarget(at,now,mob=>questMobMatches(goal,mob),at,Math.hypot(region.width,region.height));
   if(!target){
-    if(!autoQuest&&navigation){finishAutoNavigation('首領尚未重生，可在區域雷達查看倒數。');openRegionRadar();return;}
+    if(!autoQuest&&navigation){
+      if(goal.route.trophyId&&[MonsterTier.NORMAL,MonsterTier.ELITE].includes(goal.route.tier)){
+        done();startPatrol(at,{goal,event});setStatus('正在搜尋指定收藏的怪物，等待刷新。');return;
+      }
+      finishAutoNavigation(goal.route.trophyId?'指定首領尚未刷新或輪替，可在區域雷達查看。':'首領尚未重生，可在區域雷達查看倒數。');
+      openRegionRadar();return;
+    }
     waitForQuestTarget('任務目標尚未出現，等待刷新。');return;
   }
   const confirmed=autoQuest;
@@ -2815,7 +2843,7 @@ function refreshCombatPanel(now) {
   }
   syncPlayerHud(heroRole,hero.profile,hero.hp,combat.skills.mp,
     [playerStates[0],hero.resting?'坐下休息':'',boons.at(-1)??(['taoist','hexer'].includes(heroRole.id)?(heroRole.id==='taoist'?'殭屍 ':'小鬼 ')+combat.skills.summons.length+' / '+combat.skills.summonCapacity:'')].filter(Boolean).join(' · '));
-  updateTargetBar?.(target,target?['經驗 '+heroExpReward(target,hero.level),...labels].join(' · '):'');
+  updateTargetBar?.(target,target?['經驗 '+heroExpReward(target,hero.level,hero.profile.levelCap),...labels].join(' · '):'');
   combatLog.textContent = !hero.hp || hero.resting ? combat.status : inSafety ? '安全區・'+safeAreaLabel(at) : combat.status;
   attackButton.title=heroRole.attack+'（普攻）';
   attackButton.disabled=overloaded||!hero.hp||inSafety;
@@ -3018,7 +3046,7 @@ function useQuickPotion(kind,now=performance.now(),key){
     const profile=progression.profile(heroRole),limit=kind==='hp'?townVitals.maxHp:townVitals.maxMp;
     const ratio=item.effectData?.ratio??(kind==='hp'?.45:.35);
     townVitals[kind]=Math.min(limit,townVitals[kind]+Math.ceil(limit*ratio*(1+(profile.tomes.potion??0))*
-      potionResearch(profile.research)*(1+(profile.universalPassives?.potion??0))*(profile.alignmentPotion??1)));
+      potionResearch(profile.research)*(1+(profile.universalPassives?.potion??0))*(profile.alignmentPotion??1))+(profile.collectionPotion??0));
     townSupplyReady=now+1800;
     syncPlayerHud(heroRole,profile,Math.floor(townVitals.hp),Math.floor(townVitals.mp),'聖光庇護 ×6');
     setStatus('喝下 '+item.name+'。');flushCharacter();requestFrame();return true;
@@ -4447,7 +4475,7 @@ if(sandbox){
   const targetLevel=startRegion.core?Math.min(60,Math.max(startRegion.core.levels[0],Math.min(saved.level,startRegion.core.levels[1]))):
     1;
   const offline=loot.settleAbsence(startRegion.id,{safe:dead||startLayout.isSafeArea(at.x,at.y),level:saved.level,
-    experience:heroExpReward({level:targetLevel,rank:'normal'},saved.level),coin:3+Math.floor(targetLevel/4),material:.08});
+    experience:heroExpReward({level:targetLevel,rank:'normal'},saved.level,loot.collection.levelCap),coin:3+Math.floor(targetLevel/4),material:.08});
   slotSession.bind(()=>{
     if(!region)return {};
     const port=carriage.current?.lastPort;

@@ -14,6 +14,8 @@ import { resurrectionPenalty } from './map-sanctuary.js';
 import { monsterKillXpMultiplier } from './map-monster-tiers.js';
 
 export const maxHeroLevel = 60;
+export const absoluteMaxHeroLevel=70;
+const validLevelCap=cap=>[65,70].includes(cap)?cap:maxHeroLevel;
 export const heroStatKeys = ['str','vit','agi','dex','int','spi'];
 export const heroStatInfo = {
   str: ['力量 STR','提高近戰物攻、物理穿甲與武器負重上限'],
@@ -42,8 +44,8 @@ function legacyXpForNext(level) {
   return Math.ceil(classic*1.5);
 }
 
-export function heroXpForNext(level) {
-  if(level>=maxHeroLevel)return 0;
+export function heroXpForNext(level,levelCap=maxHeroLevel) {
+  if(level>=validLevelCap(levelCap))return 0;
   if(level<=35)return legacyXpForNext(level);
   // The two target costs require ~25.1% growth between Lv.40 and Lv.49.
   if(level<40)return Math.round(legacyXpForNext(35)*(400_000/legacyXpForNext(35))**((level-35)/5));
@@ -51,15 +53,15 @@ export function heroXpForNext(level) {
   return Math.round(3_000_000*1.20**(level-49));
 }
 
-function cumulativeThresholds(costForNext) {
+function cumulativeThresholds(costForNext,limit=maxHeroLevel) {
   const totals=[0];
-  for(let level=1;level<maxHeroLevel;level++) totals.push(totals.at(-1)+costForNext(level));
+  for(let level=1;level<limit;level++) totals.push(totals.at(-1)+costForNext(level));
   return totals;
 }
 
-const thresholds=cumulativeThresholds(heroXpForNext);
+const thresholds=cumulativeThresholds(level=>heroXpForNext(level,absoluteMaxHeroLevel),absoluteMaxHeroLevel);
 const legacyClassicThresholds=cumulativeThresholds(legacyXpForNext);
-const cap=thresholds.at(-1);
+const cap=thresholds[maxHeroLevel-1];
 export const heroXpAt = level => thresholds[level-1];
 
 const previousThresholds=cumulativeThresholds(level=>{
@@ -155,7 +157,7 @@ const clamp=(value,low,high)=>Math.max(low,Math.min(high,value));
 
 function levelForXp(xp){
   const index=thresholds.findIndex(value=>value>xp);
-  return index===-1?maxHeroLevel:index;
+  return index===-1?absoluteMaxHeroLevel:index;
 }
 
 function allocateWithin(bases,requested,available){
@@ -198,9 +200,9 @@ export function migrateHeroStats(role,record,{legacyRelease=false,legacyBaseStat
     legacyBonusAP:compensated?legacyCompensationAP:0,legacyFreeReset:compensated};
 }
 
-function normalize(role,record) {
+function normalize(role,record,levelCap=maxHeroLevel) {
   record=migrateHeroStats(role,record);
-  const xp=Number.isSafeInteger(record?.xp)?clamp(record.xp,0,cap):0;
+  const xp=Number.isSafeInteger(record?.xp)?clamp(record.xp,0,heroXpAt(validLevelCap(levelCap))):0;
   const level=levelForXp(xp);
   const legacyBonusAP=record?.legacyBonusAP===legacyCompensationAP?legacyCompensationAP:0;
   const earned=(level-1)*pointsPerLevel+legacyBonusAP;
@@ -212,9 +214,10 @@ function normalize(role,record) {
     npcXpReceipt:Number.isSafeInteger(record?.npcXpReceipt)?Math.max(0,record.npcXpReceipt):0};
 }
 
-export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loadout,minimumTomeLevel=0,research={},soulWeakness=false) {
+export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loadout,minimumTomeLevel=0,research={},soulWeakness=false,collection={}) {
+  const levelCap=validLevelCap(collection.levelCap),collectionStats=collection.stats??{};
   const build=builds[role.id]??builds.knight;
-  const state=normalize(role,record);
+  const state=normalize(role,record,levelCap);
   const grown=state.level-1;
   const base=startingAttributes(role);
   const baseAttributes=Object.fromEntries(heroStatKeys.map((key,i)=>[key,base[key]+state.spent[i]]));
@@ -242,7 +245,7 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
   const attackSpeed=baseAttackSpeed+(1+baseAttackSpeed+passiveHaste)*(polymorph?.attackSpeed??0);
   const statusHitBonus=spi*.005+(tomes.statusChance??0)+(gear.statusChance??0)+(research.afflict??0);
   const vitalityReduction=1-(1-statusDurationReductionFromVitality(vit))*(1-(tomes.debuffReduction??0));
-  const statusResistance=Math.min(.95,spi*.004+(research.ward??0)+milestones.statusResistance);
+  const statusResistance=Math.min(.95,spi*.004+(research.ward??0)+milestones.statusResistance+(collectionStats.resistance??0));
   const physicalCritical=Math.min(.80,.02+agi*.0025+(passives.critical??0)+(tomes.allCritical??0)+(gear.critical??0)+milestones.physicalCritical);
   const summonRole=role.id==='taoist'||role.id==='hexer';
   const summonBonus=summonRole?Math.floor(baseAttributes.spi/30):0;
@@ -257,7 +260,7 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
     identity:build.identity, attackType:build.attack, maxBaseAttribute,tomes,gear,research,milestones,polymorph,
     physicalPower:Math.round((physicalPower+(passives.power??0))*attackFactor),magicPower:Math.round(magicPower*attackFactor),
     summonBonus,castMilestones,poiseShieldMax,karmaLimit:Math.round((100+3*spi+(tomes.karmaLimit??0)+(gear.karmaLimit??0))*(1+(research.ward??0))),
-    next:heroXpForNext(state.level), current:state.xp-thresholds[state.level-1],
+    levelCap,next:heroXpForNext(state.level,levelCap), current:state.xp-thresholds[state.level-1],
     maxHp:Math.round(((67+vit*25+grown*build.hp)*hpClass+grown*milestones.hpPerLevel+(passives.hp??0)+(tomes.maxHp??0)+gear.hp)*defenseFactor),
     maxMp:Math.round((30+int*15+grown*(build.mp+milestones.mpPerLevel)+(passives.mp??0)+(tomes.maxMp??0))*manaFactor),
     hpGain:build.hp*hpClass+milestones.hpPerLevel, mpGain:build.mp+milestones.mpPerLevel,
@@ -272,19 +275,20 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
     agilityMoveBonus,baseMovementFactor,hasteStages:0,moveSpeed:movementFactor({baseMovementFactor}),
     cooldown:Math.round((role.cooldown??450)/(1+attackSpeed+(passives.haste??0))),
     castHaste:baseCastHaste+(1-baseCastHaste)*(polymorph?.castHaste??0),
-    accuracyBonus:accuracyFromDexterity(dex)+(tomes.accuracy??0),
+    accuracyBonus:accuracyFromDexterity(dex)+(tomes.accuracy??0)+(collectionStats.accuracy??0),
     meleeAccuracyBonus:milestones.meleeAccuracy,physicalMitigation:milestones.physicalMitigation+(gear.physicalMitigation??0),
     manaReduction:milestones.manaReduction,statusMilestoneResistance:milestones.statusResistance,
     evasion:Math.min(.75,dodgeFromAgility(agi)+(passives.evade??0)+(tomes.evasion??0)+milestones.evasion),
-    armorBreak:armorBreakFromStrength(str)+(tomes.armorBreak??0),
+    armorBreak:armorBreakFromStrength(str)+(tomes.armorBreak??0)+(collectionStats.penetration??0),
     guardBonus:armored?Math.min(.12,(str-7)*.004):0,
     parryWindow:role.id==='samurai'?Math.min(340,95+dex*6):0,
-    weaponLoadLimit:8+str*15+(research.weight??0)+(research.packWeight??0),
+    weaponLoadLimit:8+str*15+(research.weight??0)+(research.packWeight??0)+(collectionStats.carry??0),
+    collectionPotion:collectionStats.potion??0,
     critical:build.attack==='magic'&&role.id!=='alchemist'?0:physicalCritical,
     throwCritical:physicalCritical,
     magicCritical:Math.min(.8,(tomes.allCritical??0)+(gear.critical??0)+milestones.magicCritical),
-    criticalDamage:criticalDamageFromDexterity(dex)+(gear.criticalDamage??0),
-    physicalCriticalDamage:criticalDamageFromDexterity(dex)+(tomes.physicalCritDamage??0)+(gear.criticalDamage??0),
+    criticalDamage:criticalDamageFromDexterity(dex)+(gear.criticalDamage??0)+(collectionStats.criticalDamage??0),
+    physicalCriticalDamage:criticalDamageFromDexterity(dex)+(tomes.physicalCritDamage??0)+(gear.criticalDamage??0)+(collectionStats.criticalDamage??0),
     auraPower:role.id==='knight'?Math.min(.28,Math.max(0,spi-8)*.014):0,
     fractureBonus:role.id==='greatsword'?Math.min(.18,Math.max(0,str-8)*.006):0,
     ninjutsuPower:role.id==='ninja'?1+Math.min(.68,Math.max(0,int-8)*.023):1,
@@ -300,9 +304,9 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
   };
 }
 
-export function heroExpReward(mob, level) {
-  const difference=mob.level-level;
-  if(difference<=-11 || level>=maxHeroLevel) return 0;
+export function heroExpReward(mob, level, levelCap=maxHeroLevel) {
+  const difference=mob.level-Math.min(level,maxHeroLevel);
+  if(difference<=-11||level>=validLevelCap(levelCap))return 0;
   const modifier=difference<0?Math.max(.10,1+difference*.085):1+Math.min(6,difference)*.043;
   const tier=mob.bodyTier??mob.bossTier??mob.rank;
   return Math.max(1,Math.round((18+mob.level*3.3)*(tierXP[tier]??(mob.rank==='boss'?tierXP.small:1))*modifier*monsterKillXpMultiplier));
@@ -349,8 +353,10 @@ export function heroCombatPower(role,profile,{loadout,rankAt=()=>0,library,resea
 }
 
 export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>0,
-  {receiptFor=()=>0,payReset=()=>({status:'funds'}),tomesFor=()=>null,gearFor=()=>undefined,npcXpFor=()=>0,minimumTomeLevel=0,researchFor=()=>({}),researchLevelsFor=()=>undefined,alignmentFor=()=>0,hasteFor=()=>0,weaknessFor=()=>false,universalPassivesFor=()=>({})}={}) {
+  {receiptFor=()=>0,payReset=()=>({status:'funds'}),tomesFor=()=>null,gearFor=()=>undefined,npcXpFor=()=>0,minimumTomeLevel=0,researchFor=()=>({}),researchLevelsFor=()=>undefined,alignmentFor=()=>0,hasteFor=()=>0,weaknessFor=()=>false,universalPassivesFor=()=>({}),collectionFor=()=>({})}={}) {
   const cache=new Map();
+  const levelCap=()=>validLevelCap(collectionFor().levelCap);
+  const xpCap=()=>heroXpAt(levelCap());
   function load(id) {
     if(!cache.has(id)) {
       let record;
@@ -360,25 +366,25 @@ export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>
       }else if(Number.isSafeInteger(record?.xp)&&record.statVersion!==statLayoutVersion){
         save(id,record);
       }else{
-        cache.set(id,normalize(id,record));
+        cache.set(id,normalize(id,record,levelCap()));
       }
     }
     let state=cache.get(id);
     const receipt=receiptFor(id),reward=npcXpFor(id);
     if(receipt>state.resetReceipt)state=save(id,{...state,spent:[],resetReceipt:receipt});
-    if(reward>state.npcXpReceipt)state=save(id,{...state,xp:Math.min(cap,state.xp+reward-state.npcXpReceipt),npcXpReceipt:reward});
+    if(reward>state.npcXpReceipt)state=save(id,{...state,xp:Math.min(xpCap(),state.xp+reward-state.npcXpReceipt),npcXpReceipt:reward});
     return state;
   }
   const progressRecord=state=>({xpCurveVersion,statVersion:statLayoutVersion,xp:state.xp,
     spent:state.spent,legacyBonusAP:state.legacyBonusAP,legacyFreeReset:state.legacyFreeReset,
     resetReceipt:state.resetReceipt,npcXpReceipt:state.npcXpReceipt});
   function deathPenalty(role,alignment){
-    const before=load(role.id),basis=heroXpForNext(before.level)||heroXpForNext(before.level-1);
+    const before=load(role.id),basis=heroXpForNext(before.level,levelCap())||heroXpForNext(before.level-1,levelCap());
     const loss=Math.min(before.xp-thresholds[before.level-1],Math.ceil(basis*deathConsequence(alignment).xp));
-    return {after:normalize(role,{...before,xp:before.xp-loss}),loss};
+    return {after:normalize(role,{...before,xp:before.xp-loss},levelCap()),loss};
   }
   function save(id, record,requireCommit=false) {
-    const normalized=normalize(id,record);
+    const normalized=normalize(id,record,levelCap());
     const previous=cache.get(id);
     cache.set(id,normalized);
     try {storage?.setItem(storageRoot+id,JSON.stringify(progressRecord(normalized)));} catch {
@@ -392,8 +398,9 @@ export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>
     profile(role,equipment=gearFor(role.id),soulWeakness=weaknessFor()){
       const state=load(role.id), manuals=manualsFor(role.id), library=tomesFor(role.id), research=researchFor();
       const rankAt=id=>skillRank(role.id,id);
-      const stable=heroProfile(role,state,manuals,rankAt,library,equipment,minimumTomeLevel,research);
-      const profile=soulWeakness?heroProfile(role,state,manuals,rankAt,library,equipment,minimumTomeLevel,research,true):stable;
+      const collection=collectionFor();
+      const stable=heroProfile(role,state,manuals,rankAt,library,equipment,minimumTomeLevel,research,false,collection);
+      const profile=soulWeakness?heroProfile(role,state,manuals,rankAt,library,equipment,minimumTomeLevel,research,true,collection):stable;
       if(alignmentFor()>=10000){
         stable.armor+=2;stable.magicArmor+=2;
         if(soulWeakness){profile.armor+=2;profile.magicArmor+=2;}
@@ -411,7 +418,7 @@ export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>
     },
     award(role,mob,blessed=false) {
       const before=load(role.id);
-      const xp=Math.min(cap-before.xp,Math.round(heroExpReward(mob,before.level)*(1+(researchFor().xp??0))*(blessed?1+vitalityBonus:1)));
+      const xp=Math.min(xpCap()-before.xp,Math.round(heroExpReward(mob,before.level,levelCap())*(1+(researchFor().xp??0))*(blessed?1+vitalityBonus:1)));
       const after=xp?save(role.id,{...before,xp:before.xp+xp}):before;
       return {xp,levels:after.level-before.level};
     },

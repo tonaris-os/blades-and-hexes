@@ -3,6 +3,7 @@ import { generateLootItems } from './map-loot-variants.js';
 import { manualItems } from './map-skill-manuals.js';
 import { economyItems } from './map-equipment-rules.js';
 import { classBooks } from './map-skill-mastery.js';
+import { trophyItems } from './map-collection-system.js';
 import { tomeLootItems } from './map-universal-tomes.js';
 import { universalPassiveItems } from './map-universal-passives.js';
 import { riftScrolls } from './map-rift-rewards.js';
@@ -26,6 +27,7 @@ export const lootItems = {
   ...generateLootItems(),
   ...manualItems,
   ...classBooks,
+  ...trophyItems,
   ...tomeLootItems,
   ...universalPassiveItems,
   ...riftScrolls,
@@ -140,7 +142,7 @@ export const materialRarityWeights = {
 
 export function lootStackLimit(id){
   const item=lootItems[id];
-  return ['material','manual','tome','tomePage'].includes(item?.kind)||item?.travel||id.endsWith('_scroll')?99:Infinity;
+  return ['material','manual','tome','tomePage','collection','universalPassiveBook'].includes(item?.kind)||item?.travel||id.endsWith('_scroll')?99:Infinity;
 }
 export function lootStackSlots(stack){
   return Math.max(1,Math.ceil(stack.quantity/lootStackLimit(stack.id)));
@@ -155,6 +157,7 @@ export function roomForLoot(bag,item,existing,limit){
 }
 
 export function lootDropCue(stack){
+  if(lootItems[stack.id]?.kind==='collection')return 'collectionTrophy';
   if(stack.id==='enchant_blessed'||/^enchant_(weapon|armor)(?:_(blessed|cursed))?$/.test(stack.id))return 'lootScroll';
   if(lootItems[stack.id]?.kind==='manual')return 'lootBook';
   return rareDropStyle(stack)?.rarity??null;
@@ -162,6 +165,7 @@ export function lootDropCue(stack){
 
 export function rareDropStyle(stack){
   const item=lootItems[stack.id];
+  if(item?.kind==='collection')return {rarity:item.rarity,color:'#d49a57',trophy:true};
   if(item?.kind==='tome'||item?.kind==='tomePage'||item?.bossOnly)
     return {rarity:item.rarity==='common'?'rare':item.rarity,color:'#e7d2ff'};
   if(item?.kind==='manual')return {rarity:'epic',color:item.color};

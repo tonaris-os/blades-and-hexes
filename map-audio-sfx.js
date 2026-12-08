@@ -22,7 +22,7 @@ export function styleSound(role,style=''){
   return classStyles[role]?.[style]??styleTests.find(([pattern])=>pattern.test(style))?.[1]??bladeRole[role]??'greatblade';
 }
 
-const lootChords={rare:[72,79],epic:[74,81],legendary:[69,78],mythic:[67,76],lootBook:[76,83],lootScroll:[71,78]};
+const lootChords={rare:[72,79],epic:[74,81],legendary:[69,78],mythic:[67,76],lootBook:[76,83],lootScroll:[71,78],collectionTrophy:[67,79]};
 const weapons={
   greatblade:{weight:1.15,sweep:.185,edge:2500},iai:{weight:.86,sweep:.124,edge:4800},
   shield:{weight:1.18,sweep:.147,edge:2070},hammer:{weight:1.34,sweep:.173,edge:1780},

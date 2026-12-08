@@ -14,7 +14,7 @@ import { lootIcon } from './map-loot-art.js';
 import { mountBookmarkPane } from './map-bookmark-ui.js';
 
 const byId = id => document.getElementById(id);
-const kindLabels = { currency: '貨幣', consumable: '消耗品', material: '素材', manual:'技能書',tome:'通用典籍',tomePage:'典籍殘頁', equipment:'裝備' };
+const kindLabels = { currency: '貨幣', consumable: '消耗品', material: '素材', manual:'技能書',tome:'通用典籍',tomePage:'典籍殘頁',collection:'收藏信物', equipment:'裝備' };
 const asPercent=new Intl.NumberFormat('zh-Hant',{style:'percent',maximumFractionDigits:3});
 const percent=chance=>asPercent.format(chance);
 const range = ([min, max]) => min === max ? String(min) : min + '–' + max;
@@ -119,7 +119,7 @@ function mountCatalog() {
 }
 
 export function mountLootPane({
-  loot, combatAt, profileAt, roleAt, openReset, useTravelScroll, useAdventureSupply, learnManual, learnTome, openRewardBox, getBookmarkPoint, bookmarkMapName, walkToBookmark, beforeOpen, refreshScene, onEquipment=()=>{},useCombatPotion=()=>false,onPickup=()=>{},
+  loot, combatAt, profileAt, roleAt, openReset, useTravelScroll, useAdventureSupply, learnManual, learnTome, openRewardBox, getBookmarkPoint, bookmarkMapName, walkToBookmark, beforeOpen, refreshScene, onEquipment=()=>{},openCollection=()=>{},useCombatPotion=()=>false,onPickup=()=>{},
 }) {
   const dialog = byId('loot-dialog'), bag = byId('loot-bag'), rates = byId('loot-rates');
   const catalog=byId('loot-catalog'),bookmarks=byId('loot-bookmarks');
@@ -246,7 +246,7 @@ export function mountLootPane({
     const action = document.createElement('button');
     action.type = 'button';
     action.dataset.action = 'use';
-    action.textContent = item.kind==='tome'?'收錄':item.kind==='manual'?'使用技能書':item.effect==='respec'?'前往洗點':'使用';
+    action.textContent = item.kind==='collection'?'開啟收藏冊':item.kind==='tome'?'收錄':item.kind==='manual'?'使用技能書':item.effect==='respec'?'前往洗點':'使用';
     detail.append(action);
   }
 
@@ -278,7 +278,7 @@ export function mountLootPane({
       if(item){slotNode.type='button';slotNode.onclick=()=>{selected=item.uid;compareSlot=slot;showBag();};}
       return slotNode;
     }));
-    const category={equipment:0,tome:1,manual:2,consumable:3,material:4,tomePage:5};
+    const category={equipment:0,tome:1,manual:2,collection:3,consumable:4,material:5,tomePage:6};
     const ordered = [...loot.bag].sort((a, b) => category[lootItems[a.id].kind] - category[lootItems[b.id].kind] ||
       lootRarities.indexOf(b.rarity) - lootRarities.indexOf(a.rarity) || a.id.localeCompare(b.id));
     const stacks=ordered.flatMap(stack=>Array.from({length:lootStackSlots(stack)},(_,pile)=>({stack,pile})));
@@ -295,7 +295,8 @@ export function mountLootPane({
       name.textContent=gearLabel(stack,role)??item.name;
       const slotLimit=lootStackLimit(stack.id);
       const quantity=Math.min(slotLimit,pile?stack.quantity-pile*slotLimit:stack.quantity);
-      subtype.textContent = rarityInfo[stack.rarity].name + ' · ' + kindLabels[item.kind] + ' ×' + quantity;
+      const collectionBadge=item.kind==='collection'?(loot.collection.ids.includes(item.id)?' · 已登錄':' · [可登錄收藏]'):'';
+      subtype.textContent = rarityInfo[stack.rarity].name + ' · ' + kindLabels[item.kind] + ' ×' + quantity+collectionBadge;
       labels.append(name, subtype);
       card.append(lootIcon(item.id,stack), labels);
       if(!stack.uid)return card;
@@ -378,6 +379,7 @@ export function mountLootPane({
     if (!button) return;
     const stack = loot.bag.find(entry => lootStackKey(entry) === selected);
     const item = stack && lootItems[stack.id];
+    if(item?.kind==='collection'){dialog.close();openCollection(item.id);return;}
     if(item?.kind==='equipment'){
       const result=loot.equip(roleAt(),stack.uid,button.dataset.action==='equip',button.dataset.slot);
       feedback.textContent=result.status==='success'?(button.dataset.action==='equip'?(result.clearedOffhand?'已穿戴，副手已卸下。':'已穿戴。'):'已卸下。'):economyMessage(result);

@@ -4,6 +4,7 @@ import { worldBlocks,worldNumber } from './map-world-regions.js';
 import { secretRarity,tomeDropRates,universalSecrets,universalTomes } from './map-universal-tomes.js';
 import { manualList } from './map-skill-manuals.js';
 import { booksByTier } from './map-skill-mastery.js';
+import { trophyForMonster } from './map-collection-system.js';
 
 const tables={
   normal:{coin:.65,coinFactor:[1,1],piles:1,material:[.04,.08],supplies:0,gear:[.012,.02],
@@ -35,13 +36,19 @@ export const classBookDropPool=tier=>bookPools[tier]??bookPools.normal;
 export const baseCoinFactors=[1.2,2.5];
 export const lootTiers=Object.keys(tables);
 const levelRate=(bounds,level)=>bounds[0]+(bounds[1]-bounds[0])*level;
+const trophyRates={normal:[.006,.012],elite:[.03,.05],small:[.15,.15],grand:[.25,.25],world:[.35,.35]};
+export function rollCollectionTrophy(mob,zone,tier,level,random=Math.random){
+  const trophy=trophyForMonster(mob,zone);
+  return trophy&&random()<LootTableRegistry.chance(tier,level).trophy?
+    {id:trophy.id,rarity:trophy.rarity,level:1,quantity:1}:null;
+}
 
 export const LootTableRegistry={
   chance(tier,level){
     tier=MonsterTierConfig[tier]?.loot??tier;
     const row=tables[tier]??tables.normal;
     const ratio=(Math.max(1,Math.min(60,Number(level)||1))-1)/59;
-    return {...row,tome:levelRate(tomeDropRates[tier]??tomeDropRates.normal,ratio),quality:row.quality.slice(),
+    return {...row,trophy:levelRate(trophyRates[tier]??trophyRates.normal,ratio),tome:levelRate(tomeDropRates[tier]??tomeDropRates.normal,ratio),quality:row.quality.slice(),
       gear:levelRate(row.gear,ratio),material:levelRate(row.material,ratio),books:levelRate(row.books,ratio),
       scroll:levelRate(row.scroll,ratio),blessed:levelRate(row.blessed,ratio)};
   },

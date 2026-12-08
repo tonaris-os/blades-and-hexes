@@ -167,7 +167,9 @@ export function mountVillageCommunity({session,loot,roleAt,stats,announce,sound,
     const form=document.createElement('div');form.className='village-quick';
     form.append(amountField('交易數量',count,n=>count=n,1000));
     if(canList&&view!=='visit'){
-      form.append(rowOptions(villageCommodities.map(id=>[id,commodityName(id)]),commodity,id=>commodity=id,'寄售品項'),
+      const commodities=villageCommodities.filter(id=>lootItems[id]?.kind!=='collection'||loot.countItem(id)>0);
+      if(!commodities.includes(commodity))commodity=commodities[0];
+      form.append(rowOptions(commodities.map(id=>[id,commodityName(id)]),commodity,id=>commodity=id,'寄售品項'),
         amountField('每份潮紋幣',price,n=>price=n,1e6),
         command('上架寄售',()=>{run({kind:'list',item:commodity,count,price});bridge.render();}));
     }

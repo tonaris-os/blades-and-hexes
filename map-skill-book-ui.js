@@ -147,7 +147,7 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
       const heading=label=>{const li=make('li',label);li.className='skill-group';return li;};
       list.replaceChildren(heading('基礎流派被動（1～4）'),...rows.filter(item=>academyOnly(role,item.id)&&!academyAdvanced(item.id)).map(item=>skillRow(item,role,bar)),
         heading('進階奧義被動（5～8）'),...rows.filter(item=>academyOnly(role,item.id)&&academyAdvanced(item.id)).map(item=>skillRow(item,role,bar)),
-        heading('通用被動 · 最多裝備 4 個'),...universalPassives.map(item=>universalRow(item,role)),
+        heading('通用被動 · 最多裝備 '+loot.collection.passiveSlots+' 個'),...universalPassives.map(item=>universalRow(item,role)),
         ...bookPassives.map(item=>skillRow(item,role,bar)));
     }else list.replaceChildren(...rows.map(item=>skillRow(item,role,bar)));
     const attacks=skillsFor(role).filter(skill=>skill.category==='attack').length;

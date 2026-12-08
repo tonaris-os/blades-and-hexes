@@ -16,14 +16,14 @@ const definitions=[
 export const universalPassives=Object.freeze(definitions.map(([id,name,description,effects])=>Object.freeze({id,name,description,effects,book:'universal_passive_'+id})));
 export const universalPassiveById=Object.freeze(Object.fromEntries(universalPassives.map(item=>[item.id,item])));
 export const universalPassiveItems=Object.freeze(Object.fromEntries(universalPassives.map(item=>[item.book,{id:item.book,name:item.name+'技能書',kind:'universalPassiveBook',rarity:'rare',level:1,weight:.15,icon:22,bossOnly:true,description:'僅首領掉落。使用一本學習或升級通用被動，最高 Lv.5。'}])));
-export function cleanUniversalPassives(raw){
+export function cleanUniversalPassives(raw,slots=Object.values(raw?.presets??{}).some(values=>Array.isArray(values)&&values.length>=5)?5:4){
  const ranks=Object.fromEntries(universalPassives.flatMap(({id})=>Number.isInteger(raw?.ranks?.[id])&&raw.ranks[id]>0?[[id,Math.min(5,raw.ranks[id])]]:[]));
- const presets=Object.fromEntries(['hunt','boss'].map(key=>{const seen=new Set();return [key,Array.from({length:4},(_,i)=>{const id=raw?.presets?.[key]?.[i];if(!Object.hasOwn(ranks,id)||seen.has(id))return null;seen.add(id);return id;})];}));
+ const presets=Object.fromEntries(['hunt','boss'].map(key=>{const seen=new Set();return [key,Array.from({length:slots},(_,i)=>{const id=raw?.presets?.[key]?.[i];if(!Object.hasOwn(ranks,id)||seen.has(id))return null;seen.add(id);return id;})];}));
  return {ranks,presets};
 }
-export function universalPassiveEffects(raw,preset='hunt'){
+export function universalPassiveEffects(raw,preset='hunt',slots=4){
  const state=cleanUniversalPassives(raw), effects={};
- for(const id of Object.hasOwn(state.presets,preset)?state.presets[preset]:[]){const item=universalPassiveById[id],rank=state.ranks[id];if(!item||!rank)continue;
+ for(const id of Object.hasOwn(state.presets,preset)?state.presets[preset].slice(0,slots):[]){const item=universalPassiveById[id],rank=state.ranks[id];if(!item||!rank)continue;
   for(const [key,[min,max]] of Object.entries(item.effects))effects[key]=min+(max-min)*(rank-1)/4;
  }
  return effects;

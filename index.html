@@ -317,6 +317,7 @@
         <div class="game-shortcuts" aria-label="角色與地圖工具">
           <button type="button" id="hero-stats-open" class="hud-icon" title="素質" aria-label="素質" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="stats" aria-hidden="true"></canvas><span id="hero-stat-badge" hidden></span></button>
           <button type="button" id="hero-skill-open" class="hud-icon" title="技能" aria-label="技能" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="book" aria-hidden="true"></canvas></button>
+          <button type="button" id="collection-open" class="hud-icon" title="收藏冊" aria-label="收藏冊" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="book" aria-hidden="true"></canvas><span></span></button>
           <button type="button" id="tome-open" class="hud-icon" title="萬國典籍閣" aria-label="萬國典籍閣" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="tome" aria-hidden="true"></canvas></button>
           <button type="button" id="gear-open" class="hud-icon" title="角色裝備" aria-label="角色裝備" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="equipment" aria-hidden="true"></canvas></button>
           <button type="button" id="loot-open" class="hud-icon" title="背包" aria-label="背包" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="bag" aria-hidden="true"></canvas><span id="loot-wallet">0</span></button>
@@ -435,6 +436,18 @@
     <div id="quest-rows"></div>
     <p id="quest-message" role="status"></p>
     <details id="quest-titles" hidden><summary>已獲稱號</summary><p></p></details>
+  </dialog>
+  <dialog id="collection-book" aria-labelledby="collection-title">
+    <header class="loot-heading"><h2 id="collection-title">萬國收藏冊</h2><form method="dialog"><button aria-label="關閉收藏冊">×</button></form></header>
+    <p id="collection-progress"></p>
+    <details><summary>全帳號永久加成</summary><ul id="collection-stats"></ul></details>
+    <div class="collection-toolbar">
+      <input id="collection-search" type="search" aria-label="搜尋怪物或信物" placeholder="搜尋怪物、信物或地圖">
+      <select id="collection-filter" aria-label="篩選收藏"><option value="all">全部收藏</option><option value="missing">未登錄</option><option value="ready">背包可登錄</option></select>
+    </div>
+    <section id="collection-detail" aria-label="信物詳情" hidden></section>
+    <p id="collection-message" role="status"></p>
+    <div id="collection-groups"></div>
   </dialog>
   <dialog id="world-contributions" aria-labelledby="world-contributions-title">
     <header class="loot-heading"><h2 id="world-contributions-title">世界首領貢獻榜</h2><form method="dialog"><button aria-label="關閉首領貢獻榜">×</button></form></header>

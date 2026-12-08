@@ -14,13 +14,14 @@ export const maxListingPrice=1_000_000_000;
 export const listingFee=total=>Math.ceil(total/20);
 export const marketInterval=20_000;
 export const tradeCategories={weapon:'武器',armor:'防具',accessory:'飾品',scroll:'卷軸',tome:'心法',skillbook:'技能書／秘笈',
-  potion:'藥水',material:'材料',supply:'耗材'};
+  potion:'藥水',material:'材料',supply:'耗材',collection:'收藏信物'};
 export const soulbound=item=>item?.id==='mythic_shard'||/^world_cache_(bronze|silver|gold)$/.test(item?.id??'')||item?.rarity==='mythic'&&Boolean(gearTemplate(item.id));
 export function tradeCategory(stack){
   const item=lootItems[stack.id],gear=gearTemplate(stack.id);
   if(!item)return null;
   if(gear)return ['neck','ring1','ring2'].includes(gear.slot)?'accessory':gear.slot==='weapon'||gear.slot==='offhand'&&gear.role!=='knight'?'weapon':'armor';
   if(item.kind==='manual')return 'skillbook';
+  if(item.kind==='collection')return 'collection';
   if(item.kind==='tome'||item.kind==='tomePage')return 'tome';
   if(stack.id.startsWith('enchant_')&&stack.id!=='enchant_dust'||item.travel||stack.id.endsWith('_scroll'))return 'scroll';
   if(item.kind==='material')return 'material';
@@ -49,7 +50,7 @@ function tradeItem(raw){
     return normalizeEquipmentStack(raw);
   }
   const item=lootItems[raw.id];
-  if((item.origin||item.kind==='manual'||item.tomeId)&&(item.rarity!==raw.rarity||item.level!==raw.level))return null;
+  if((item.origin||['manual','collection'].includes(item.kind)||item.tomeId)&&(item.rarity!==raw.rarity||item.level!==raw.level))return null;
   return {id:raw.id,rarity:raw.rarity,level:raw.level,quantity:raw.quantity};
 }
 
@@ -83,6 +84,7 @@ export function referencePrice(item){
   const floor=lootItems[item.id]?.floor;
   if(floor)return 26+Math.ceil(floor/5);
   if(lootItems[item.id]?.kind==='tomePage')return 42;
+  if(lootItems[item.id]?.kind==='collection')return lootItems[item.id].tradeValue;
   const category=tradeCategory(item);
   if(category==='skillbook')return skillBookPrices[lootItems[item.id].bookTier]??2800;
   return baseCosts[item.id]??Math.max(1,Math.round(({tome:56,scroll:14,material:5,potion:10,supply:12}[category]??6)*

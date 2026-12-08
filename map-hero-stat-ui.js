@@ -16,7 +16,7 @@ const milestoneEffect={
   spi:bonus=>'每級 MP +'+bonus.mpPerLevel+' · 異常抗性 +'+percent.format(bonus.statusResistance),
 };
 function heroXpLabel(profile) {
-  return profile.next ? '經驗 '+fmt(profile.current)+' / '+fmt(profile.next) : '已達上限 Lv.'+maxHeroLevel;
+  return profile.next ? '經驗 '+fmt(profile.current)+' / '+fmt(profile.next) : '已達上限 Lv.'+(profile.levelCap??maxHeroLevel);
 }
 
 export function showStartingStats(list, profile) {
@@ -63,9 +63,14 @@ export function mountHeroStats({ current, progress, onSpend, beforeOpen, resourc
     }
   }
 
-  for(let level=1;level<=maxHeroLevel;level++){
-    const row=curve.insertRow();
-    for(const value of [level,heroXpAt(level),heroXpForNext(level)||'—']) row.insertCell().textContent=typeof value==='number'?fmt(value):value;
+  let curveCap=0;
+  function renderCurve(cap){
+    if(cap===curveCap)return;
+    curveCap=cap;curve.replaceChildren();
+    for(let level=1;level<=cap;level++){
+      const row=curve.insertRow();
+      for(const value of [level,heroXpAt(level),heroXpForNext(level,cap)||'—']) row.insertCell().textContent=typeof value==='number'?fmt(value):value;
+    }
   }
 
   const rows = heroStatKeys.map(key=>{
@@ -89,6 +94,7 @@ export function mountHeroStats({ current, progress, onSpend, beforeOpen, resourc
 
   function render() {
     const role=current(), profile=progress.profile(role);
+    renderCurve(profile.levelCap??maxHeroLevel);
     const {factor,recovery}=movement(profile);
     heading.textContent=role.name+'　Lv.'+profile.level;
     points.textContent='可分配 '+profile.remaining+' AP ／ '+profile.earned+' AP'+(profile.legacyBonusAP?' · 含舊版補償 '+profile.legacyBonusAP+' AP':'');

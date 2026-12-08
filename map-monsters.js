@@ -104,14 +104,14 @@ function corePopulation(region,layout){
         if(!canSpawn(x,y))continue;
         occupied.add(coord(x,y));
         const species=elite?ecology.elites[index]:ecology.normal[(index+member)%ecology.normal.length];
-        const {family,name,element,color,aggro,impactMaterial,culture,origin,art}=species;
+        const {family,name,element,color,aggro,impactMaterial,culture,origin,art,collectionKey}=species;
         const spread=Math.min(maximum,60)-minimum;
         const level=elite?species.level:Math.min(maximum,minimum+Math.floor(x/(width-1)*spread*.91)+Number(member===2));
         const rank=elite?'elite':'normal',attrs=monsterAttributes(family,level,rank,
           {archetype:species.archetype,armorScale:core.dress==='lava'&&species.archetype==='bulwark'?1.35:1});
         if(core.dress==='bamboo')attrs.alert=Math.min(attrs.alert,3.4);
         const id=elite?species.id:species.id+'-'+group+'-'+member;
-        mobs.push({x,y,id,name,level,rank,tier:elite?MonsterTier.ELITE:MonsterTier.NORMAL,family,element,aggro,attrs,impactMaterial,culture,origin,art,
+        mobs.push({x,y,id,name,level,rank,tier:elite?MonsterTier.ELITE:MonsterTier.NORMAL,family,element,aggro,attrs,impactMaterial,culture,origin,art,collectionKey,
           group,color,frostWeakness:core.dress==='lava'?1.27:undefined,hue:core.dress==='lava'?-23:core.dress==='crypt'?42:core.dress==='bamboo'?24:53,
           ecologyElite:elite?id:null,
           type:elite?{moves:[{base:species.move,name:species.attack,bar:'physical'}]}:null});

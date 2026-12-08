@@ -14,6 +14,7 @@ import { equipmentBonus } from './map-equipment-system.js';
 import { equipmentAppearance } from './map-equipment-appearance.js';
 import { masteryState,skillLearningVersion,knowsSkill } from './map-skill-mastery.js';
 import { loadHuntPreferences } from './map-hunt-settings.js';
+import { cleanCollection,collectionBenefits } from './map-collection-system.js';
 import { normalizeLootSave } from './map-loot.js';
 import { baseWarehouseSlots,maxWarehouseSlots,cleanCapacity } from './map-storage-capacity.js';
 import { cleanVillage,hasVillageBuilding,researchVillageMilitary,villageOrder,logVillage,villageCenterLevel,decorateVillageSoldier } from './map-village-rts.js';
@@ -74,7 +75,7 @@ function lootItem(item){return {...record(item),id:item?.id??item?.templateId,ui
 function identity(slot){return globalThis.crypto?.randomUUID?.()??'trade-'+slot+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);}
 function gearIdentifier(value){return typeof value==='string'?value:value?.uid??value?.uuid;}
 
-function saveRecord(input, slot, now){
+function saveRecord(input, slot, now, collection={}){
   const source=record(input), role=getHeroRole(source.classId??source.role);
   if(!role)fail('存檔職業無法辨識。');
   const id=role.id, pk=progressKey(id), hk=hotbarKey(id), nk=heroNameKey(id);
@@ -97,7 +98,7 @@ function saveRecord(input, slot, now){
     xpCurveVersion:olderRelease?2:xpCurveVersion,legacyBonusAP:source.legacyBonusAP,legacyFreeReset:source.legacyFreeReset};
   const migrated=heroProfile(role,migrateHeroStats(role,{...raw,xp:migrateHeroXp(raw)},{
     legacyRelease:olderRelease,legacyBaseStats:source.baseStats,
-  }));
+  }),{},()=>0,null,undefined,0,{},false,collection);
   const progress={xpCurveVersion,statVersion:statLayoutVersion,xp:migrated.xp,spent:migrated.spent,
     legacyBonusAP:migrated.legacyBonusAP,legacyFreeReset:migrated.legacyFreeReset,
     resetReceipt:migrated.resetReceipt,npcXpReceipt:migrated.npcXpReceipt};
@@ -110,13 +111,13 @@ function saveRecord(input, slot, now){
     if(uid&&typeof candidate==='object'&&!items.some(item=>item.uid===uid))items.push(lootItem(candidate));
   }
   const savedLoot=normalizeLootSave(legacyLoot??{wallet:uint(source.gold),bag:items,
-    bagCapacity:source.bagCapacity,equipmentPresets:source.equipmentPresets,migrationWarehouse:source.migrationWarehouse?.map?.(lootItem),
+    bagCapacity:source.bagCapacity,collectionBagBonus:source.collectionBagBonus,equipmentPresets:source.equipmentPresets,migrationWarehouse:source.migrationWarehouse?.map?.(lootItem),
     hardRules:source.hardRules??{alignment:source.alignment,vitality:source.vitality,trainingPity:source.trainingPity,
       achievements:source.achievements},
     unlockedTomes:source.unlockedTomes,equippedTomeSlots:source.equippedTomeSlots,npcProgress:source.npcProgress,unlockedStations:source.unlockedStations,
     universalPassives:source.universalPassives,universalMercyUntil:source.universalMercyUntil,
     training:{[id]:record(source.learnedSkills)},equipped:{[id]:Object.fromEntries(
-      Object.entries(gear).map(([position,value])=>[position,gearIdentifier(value)]))}},now,roleId=>roleId===id?migrated.level:Infinity);
+      Object.entries(gear).map(([position,value])=>[position,gearIdentifier(value)]))}},now,roleId=>roleId===id?migrated.level:Infinity,collection);
   const savedQuests=savedLoot.questState??source.questState;
   savedLoot.questState=cleanQuestState(savedQuests,now,migrated.level,{legacy:!savedQuests&&migrated.level>1});
   const training=savedLoot.training[id]??{};
@@ -166,11 +167,11 @@ function saveRecord(input, slot, now){
   const zone=savedZone??mainTown;
   const gridX=uint(source.gridX,zone.spawn.x), gridY=uint(source.gridY,zone.spawn.y);
   const validPosition=Boolean(savedZone)&&!legacyWorldId(savedZoneId)&&gridX<zone.width&&gridY<zone.height;
-  const profile=heroProfile(role,progress,{},()=>0,savedLoot,Object.fromEntries(Object.entries(equippedItems).map(([slot,item])=>[slot,lootItem(item)])));
+  const profile=heroProfile(role,progress,{},()=>0,savedLoot,Object.fromEntries(Object.entries(equippedItems).map(([slot,item])=>[slot,lootItem(item)])),0,{},false,collection);
   const weaknessUntil=uint(source.soulWeaknessUntil);
   return {
     saveVersion,version:releaseVersion,skillLearningVersion,slotId:slot,tradeIdentity:typeof source.tradeIdentity==='string'&&/^[a-z0-9-]{1,80}$/.test(source.tradeIdentity)?source.tradeIdentity:'legacy-'+slot,
-    characterName,classId:id,level:profile.level,exp:profile.xp,gold:savedLoot.wallet,
+    characterName,classId:id,level:profile.level,levelCap:profile.levelCap,exp:profile.xp,gold:savedLoot.wallet,
     availableAP:profile.remaining,baseStats:profile.baseAttributes,statVersion:statLayoutVersion,
     legacyBonusAP:profile.legacyBonusAP,legacyFreeReset:profile.legacyFreeReset,currentHP:vitals(source.currentHP,profile.maxHp),
     currentMP:vitals(source.currentMP,profile.maxMp),
@@ -184,7 +185,7 @@ function saveRecord(input, slot, now){
     questState:savedLoot.questState,
     hardRules:savedLoot.hardRules,alignment:savedLoot.hardRules.alignment,vitality:savedLoot.hardRules.vitality,
     trainingPity:savedLoot.hardRules.trainingPity,achievements:savedLoot.hardRules.achievements,
-    unlockedStations:savedLoot.unlockedStations,inventoryItems:savedLoot.bag.map(saveItem),bagCapacity:savedLoot.bagCapacity,
+    unlockedStations:savedLoot.unlockedStations,inventoryItems:savedLoot.bag.map(saveItem),bagCapacity:savedLoot.bagCapacity,collectionBagBonus:savedLoot.collectionBagBonus,
     migrationWarehouse:savedLoot.migrationWarehouse.map(saveItem),currentZoneId:zone.id,gridX:validPosition?gridX:zone.spawn.x,
     villageRTS:cleanVillage(source.villageRTS,now),
     villageRebuildCooldownUntil:uint(source.villageRebuildCooldownUntil),
@@ -254,8 +255,9 @@ export class SaveManager {
     const raw=this.raw(slot);
     if(raw===null)return {slot,state:'empty'};
     try{
-      const data=saveRecord(checked(parse(raw)),slot,this.now());
-      const estate=this.accountEnvelope().saved?.villageEstate;
+      const account=this.accountEnvelope().saved;
+      const data=saveRecord(checked(parse(raw)),slot,this.now(),collectionBenefits(account?.collectionIds));
+      const estate=account?.villageEstate;
       if(estate?.id){
         data.villageRTS=estate.village;
         data.villageRebuildCooldownUntil=uint(estate.villageRebuildCooldownUntil);
@@ -270,7 +272,7 @@ export class SaveManager {
   account(){
     const {raw,saved}=this.accountEnvelope();
     if(raw===null)return {revision:0,sharedStorage:[],warehouseCapacity:baseWarehouseSlots,tradeMarket:cleanTradeMarket(),
-      villageNetwork:cleanVillageNetwork(),villageEstate:null,...cleanAccountResearch(),pending:null};
+      villageNetwork:cleanVillageNetwork(),villageEstate:null,collectionIds:[],...cleanAccountResearch(),pending:null};
     if(!saved||!Array.isArray(saved.sharedStorage))fail('帳號共用倉庫存檔無法讀取。');
     const transaction=saved.pending;
     if(transaction&&(!slotIds.includes(transaction.slot)||typeof transaction.raw!=='string'))fail('共用倉庫轉移紀錄無法讀取。');
@@ -281,7 +283,7 @@ export class SaveManager {
       tradeMarket:cleanTradeMarket(saved.tradeMarket),villageNetwork:cleanVillageNetwork(saved.villageNetwork),
       villageEstate:saved.villageEstate?.id?{...saved.villageEstate,
         villageRebuildCooldownUntil:uint(saved.villageEstate.villageRebuildCooldownUntil)}:null,
-      ...cleanAccountResearch(saved),pending:transaction??null};
+      ...cleanAccountResearch(saved),collectionIds:cleanCollection(saved.collectionIds),pending:transaction??null};
   }
 
   ensureVillageEstate(){
@@ -329,7 +331,7 @@ export class SaveManager {
     return {revision:next.revision,...result.account};
   }
 
-  writeShared(slot,draft,expectedRaw,{items,market,research,revision,capacity,villageNetwork,villageEstate,other=[]}){
+  writeShared(slot,draft,expectedRaw,{items,market,research,revision,capacity,villageNetwork,villageEstate,collectionIds,other=[]}){
     const storage=this.requireStorage();
     const current=this.account();
     if(current.revision!==revision||this.raw(slot)!==expectedRaw||other.some(row=>this.raw(row.slot)!==row.expected))
@@ -337,14 +339,15 @@ export class SaveManager {
     const warehouseCapacity=cleanCapacity(capacity??current.warehouseCapacity,baseWarehouseSlots,maxWarehouseSlots);
     if((items?.length??current.sharedStorage.length)>warehouseCapacity)fail('共用倉庫已滿。');
     this.settleAccount(current);
-    const updated=saveRecord({...draft,updatedAt:this.now(),revision:uint(parse(expectedRaw)?.revision)+1},slot,this.now());
+    const collection=collectionBenefits(collectionIds??current.collectionIds);
+    const updated=saveRecord({...draft,updatedAt:this.now(),revision:uint(parse(expectedRaw)?.revision)+1},slot,this.now(),collection);
     const raw=JSON.stringify(updated);
     // A single browser storage write makes both sides of the transfer authoritative.
     const others=other.map(row=>({slot:row.slot,raw:JSON.stringify(saveRecord({...row.draft,updatedAt:this.now(),
-      revision:uint(parse(row.expected)?.revision)+1},row.slot,this.now()))}));
+      revision:uint(parse(row.expected)?.revision)+1},row.slot,this.now(),collection))}));
     const account={revision:revision+1,sharedStorage:items??current.sharedStorage,warehouseCapacity,tradeMarket:market??current.tradeMarket,
       villageNetwork:villageNetwork??current.villageNetwork,villageEstate:villageEstate??current.villageEstate,
-      ...cleanAccountResearch(research??current),pending:{slot,raw,other:others}};
+      ...cleanAccountResearch(research??current),collectionIds:collection.ids,pending:{slot,raw,other:others}};
     storage.setItem(accountKey,JSON.stringify(account));
     try{this.settleAccount(account);}catch{ /* The journal is already durable and is retried on the next write. */ }
     return {updated,raw};
@@ -354,7 +357,7 @@ export class SaveManager {
     const storage=this.requireStorage();
     this.settleAccount();
     if(this.raw(slot)!==expectedRaw)fail('此欄位已在另一個視窗更新，請返回大廳重新載入。');
-    const updated=saveRecord({...draft,updatedAt:this.now(),revision:uint(parse(expectedRaw)?.revision)+1},slot,this.now());
+    const updated=saveRecord({...draft,updatedAt:this.now(),revision:uint(parse(expectedRaw)?.revision)+1},slot,this.now(),this.collectionStatus());
     const raw=JSON.stringify(updated);
     storage.setItem(slotKey(slot),raw);
     return {updated,raw};
@@ -391,10 +394,16 @@ export class SaveManager {
     storage.setItem(legacyMigrated,'1');
   }
 
+  collectionStatus(){
+    const source=this.accountEnvelope().saved?.collectionIds;
+    if(!this.cachedCollection||this.cachedCollection.source!==source)this.cachedCollection={source,value:collectionBenefits(source)};
+    return this.cachedCollection.value;
+  }
+
   open(slot){
     let raw=this.raw(slot);
     if(!raw)fail('找不到這個角色欄位。');
-    let data=saveRecord(checked(parse(raw)),slot,this.now());
+    let data=saveRecord(checked(parse(raw)),slot,this.now(),this.collectionStatus());
     let estate=this.ensureVillageEstate();
     let capture=()=>({}), frozen=false;
     const recordQuests=(loot,events)=>{
@@ -459,7 +468,7 @@ export class SaveManager {
       const worn=Object.fromEntries(Object.entries(loot.equipped[data.classId]??{}).map(([slot,uid])=>[slot,items.get(uid)]).filter(([,item])=>item));
       const stats=equipmentBonus(worn);
       const activePreset=parse(data.modules[hotbarKey(data.classId)])?.active??'hunt';
-      const player={slot,id:estate.id,name:data.characterName,zone:estate.home,role:data.classId,universalPassives:universalPassiveEffects(loot.universalPassives,activePreset),
+      const player={slot,id:estate.id,name:data.characterName,zone:estate.home,role:data.classId,universalPassives:universalPassiveEffects(loot.universalPassives,activePreset,thisManager.collectionStatus().passiveSlots),
         gear:{pvpMitigation:stats.pvpMitigation,pvpControl:stats.pvpControl,pvpDuration:stats.pvpDuration,pvpPierce:stats.pvpPierce,
           pvpTrueDamage:stats.pvpTrueDamage,pvpRetaliation:stats.pvpRetaliation,pvpShield:stats.pvpShield,siegeArmor:stats.armor,skillRanks:stats.skillRanks},
         appearance:equipmentAppearance(worn,data.classId),ancientHero:ancientWithArmament().hero,
@@ -475,6 +484,8 @@ export class SaveManager {
       get villageOwner(){return estate.id;},
       get questState(){return data.questState;},
       get ancient(){return ancientWithArmament();},
+      get collection(){const {saved}=thisManager.accountEnvelope();return {ids:cleanCollection(saved?.collectionIds),revision:uint(saved?.revision)};},
+      commitCollection(next,collectionIds,revision){return commit({...data.modules,[lootKey]:JSON.stringify(next)},{},{collectionIds,revision});},
       get sharedStorage(){const account=thisManager.account();return {items:account.sharedStorage,capacity:account.warehouseCapacity,revision:account.revision};},
       commitShared(next,items,revision,capacity){return commit({...data.modules,[lootKey]:JSON.stringify(next)},{},{items,revision,capacity});},
       get tradeMarket(){const account=thisManager.account();return {market:account.tradeMarket,revision:account.revision,vault:account.sharedStorage};},
@@ -596,7 +607,7 @@ export class SaveManager {
         if(estateChanged&&current)estate=current;
         const stored=thisManager.raw(slot);
         if(stored===raw||!stored)return estateChanged;
-        const updated=saveRecord(checked(parse(stored)),slot,thisManager.now());
+        const updated=saveRecord(checked(parse(stored)),slot,thisManager.now(),thisManager.collectionStatus());
         if(updated.tradeIdentity!==data.tradeIdentity||updated.villageExternalRevision<=data.villageExternalRevision||
           Object.keys(updated.modules).some(key=>key!==lootKey&&updated.modules[key]!==data.modules[key]))return estateChanged;
         raw=stored;data=updated;
@@ -682,7 +693,7 @@ export class SaveManager {
     const entry=this.inspect(slot);
     if(entry.state!=='ready')fail('這個角色欄位沒有可匯出的存檔。');
     const estate=this.ensureVillageEstate();
-    const payload=encode({...entry.data,villageRTS:estate.village,accountAncient:estate.ancient,
+    const payload=encode({...entry.data,villageRTS:estate.village,accountAncient:estate.ancient,accountCollection:this.collectionStatus().ids,
       villageRebuildCooldownUntil:estate.villageRebuildCooldownUntil});
     return encode({version:releaseVersion,payload,sha256:await backupChecksum(payload)},maxEnvelopeSize);
   }
@@ -696,7 +707,9 @@ export class SaveManager {
         input.sha256!==await backupChecksum(input.payload))fail('存檔校驗碼不符。');
       input=decode(input.payload);
     }else if((input?.saveVersion??0)>=checksummedSaveVersion||input?.version===releaseVersion)fail('此版本存檔缺少校驗碼。');
-    return {...saveRecord(checked(input),slot,this.now()),accountAncient:cleanAncientState(input.accountAncient),
+    const accountCollection=wrapped?cleanCollection(input.accountCollection):[];
+    const collection=collectionBenefits([...this.collectionStatus().ids,...accountCollection]);
+    return {...saveRecord(checked(input),slot,this.now(),collection),accountCollection,accountAncient:cleanAncientState(input.accountAncient),
       villageRebuildCooldownUntil:wrapped?uint(input.villageRebuildCooldownUntil):0};
   }
 
@@ -714,10 +727,10 @@ export class SaveManager {
     if(data.inventoryItems.some(item=>item.uid&&(occupied.has(item.uid)||occupied.has(item.uuid))))
       fail('匯入的裝備仍在其他角色、共用倉庫或交易所。');
     const draft={...data,tradeIdentity:identity(slot)};
-    const estate=account.villageEstate;
+    const estate=account.villageEstate,collectionIds=cleanCollection([...account.collectionIds,...data.accountCollection]);
     if(!estate){
       for(const offer of estateOffers)account.villageNetwork.estateListings[offer.id]??={price:offer.price,at:this.now()};
-      return this.writeShared(slot,draft,raw,{revision:account.revision,villageNetwork:account.villageNetwork,
+      return this.writeShared(slot,draft,raw,{revision:account.revision,collectionIds,villageNetwork:account.villageNetwork,
         villageEstate:{id:draft.tradeIdentity,revision:0,home:territoryHomeMap(slot),village:data.villageRTS,ancient:data.accountAncient,
           villageRebuildCooldownUntil:data.villageRebuildCooldownUntil,archives:[]}}).updated;
     }
@@ -725,9 +738,11 @@ export class SaveManager {
     draft.villageRebuildCooldownUntil=estate.villageRebuildCooldownUntil;
     if(!estate.village&&data.villageRebuildCooldownUntil>estate.villageRebuildCooldownUntil&&data.villageRebuildCooldownUntil>this.now()){
       draft.villageRebuildCooldownUntil=data.villageRebuildCooldownUntil;
-      return this.writeShared(slot,draft,raw,{revision:account.revision,villageEstate:{...estate,
+      return this.writeShared(slot,draft,raw,{revision:account.revision,collectionIds,villageEstate:{...estate,
         revision:estate.revision+1,villageRebuildCooldownUntil:draft.villageRebuildCooldownUntil}}).updated;
     }
+    if(collectionIds.length!==account.collectionIds.length)
+      return this.writeShared(slot,draft,raw,{revision:account.revision,collectionIds}).updated;
     return this.write(slot,draft,raw).updated;
   }
 
