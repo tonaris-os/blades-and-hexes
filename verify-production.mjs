@@ -275,6 +275,8 @@ try{
   assert.equal(await page.locator('#hero-skill-bar [data-skill-slot]:disabled').count(),5);
   await portraitDimensions(page);
   await page.reload();
+  await page.waitForFunction(()=>document.getElementById('region-name').textContent.startsWith('002 青苔淺灘'));
+  await page.goto(origin+'/play/refresh');
   await page.locator('#title-start').tap();
   assert.match(await page.locator('[data-slot="1"] .slot-description').textContent(),/002 青苔淺灘/);
 
