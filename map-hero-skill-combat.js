@@ -39,7 +39,7 @@ export function createEnemyStatusState(){
   return {effects:new Map(),resistance:new WeakMap()};
 }
 
-export function createTaoistBond(){return {pets:[],rebirths:[],actions:new Map(),hits:0,lastHit:-Infinity,serial:0};}
+export function createTaoistBond(){return {pets:[],rebirths:[],actions:new Map(),hits:0,serial:0};}
 
 export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,safe,clear,canTarget=()=>true,hurt,notify,
   loadoutAt=()=>skillsFor(roleAt()),rankAt=()=>1,initialMp,talents,onHeavy=()=>{},onRelease=()=>{},random=()=>Math.random(),
@@ -136,8 +136,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     for(const [id,at] of taoistBond.actions)if(time-at>summonActionMemory)taoistBond.actions.delete(id);
     if(taoistBond.actions.has(action))return;
     taoistBond.actions.set(action,time);
-    if(taoistBond.pets.length+taoistBond.rebirths.length>=taoistSummon.capacity||time-taoistBond.lastHit<taoistSummon.interval)return;
-    taoistBond.lastHit=time;
+    if(taoistBond.pets.length+taoistBond.rebirths.length>=taoistSummon.capacity)return;
     if(++taoistBond.hits>=taoistSummon.hits){
       taoistBond.hits=0;
       spawnTaoistPet(hero,time);
@@ -839,7 +838,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
         present('dismiss',time,pet,{role:roleAt().id,duration:730});
         if(pet.bonded){
           removeTaoistPet(pet);
-          if(!pet.hp&&pet.expires>time)taoistBond.rebirths.push({at:time+taoistSummon.interval,attackReady:pet.ready});
+          if(!pet.hp&&pet.expires>time)taoistBond.rebirths.push({at:time+taoistSummon.rebirthDelay,attackReady:pet.ready});
         }
         summons.splice(i,1); continue;
       }

@@ -205,18 +205,25 @@ for(const role of heroRoles) {
   assert.equal(damage(true,false),damage(false,false));
   assert.ok(Math.abs(damage(true,true)-damage(false,true)*1.25)<=1);
 }
-function chargeTaoist(engine,start,count=20){
-  for(let i=0;i<count;i++)engine.recordTaoistAttack(hero,start+i*1500,start+i*1500);
+function chargeTaoist(engine,start,count=20,spacing=1500){
+  for(let i=0;i<count;i++){
+    const time=start+i*spacing;
+    engine.recordTaoistAttack(hero,time,time);
+  }
 }
 const bond=createTaoistBond(),taoistRole=heroRoles.find(role=>role.id==='taoist');
 const profile={attributes:{str:20,vit:15,agi:18,dex:11,int:22,spi:50},power:80,armor:44,magicArmor:60};
 const tao=harness(taoistRole,{profile,taoistBond:bond});
 assert.match(tao.engine.cast(1,hero,0).error,/需要/);
-chargeTaoist(tao.engine,0,19);
-tao.engine.recordTaoistAttack(hero,28499,28499);
-tao.engine.recordTaoistAttack(hero,28500,27000);
+const fastestHitSpacing=120, twentiethHit=28500;
+chargeTaoist(tao.engine,twentiethHit-19*fastestHitSpacing,19,fastestHitSpacing);
+assert.equal(tao.engine.taoistCharge,19);
+tao.engine.recordTaoistAttack(hero,twentiethHit-1,twentiethHit-fastestHitSpacing);
+assert.equal(tao.engine.taoistCharge,19,'Multi-hit attacks count once');
 assert.equal(tao.engine.summons.length,0);
-tao.engine.recordTaoistAttack(hero,28500,28500);
+tao.engine.recordTaoistAttack(hero,twentiethHit,twentiethHit);
+assert.equal(tao.engine.taoistCharge,0);
+assert.equal(tao.engine.summons.length,1,'Twenty rapid hits summon without a 1.5-second gate');
 const [firstPet]=tao.engine.summons;
 assert.equal(firstPet.expires-firstPet.born,30*60*1000);
 assert.equal(firstPet.maxHp,158);

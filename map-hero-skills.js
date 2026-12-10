@@ -129,9 +129,9 @@ const castUpdates={
 
 export const taoistSummon=Object.freeze({
   id:'taoist-cast-2',name:'茅山趕屍・陰兵召喚',icon:'spirit',category:'passive',innate:true,color:talisman,mods:{},
-  hits:20,interval:1500,attackInterval:10_000,attackBaseInterval:20_000,attackSpiritScale:75,
+  hits:20,rebirthDelay:1500,attackInterval:10_000,attackBaseInterval:20_000,attackSpiritScale:75,
   capacity:6,inheritance:.75,lifetime:30*60*1000,
-  description:'初始習得。道士每累計 20 次有效命中召喚一隻殭屍，計數間隔為 1.5 秒。最多 6 隻，各承襲主人 75% 六圍，平時在背後排成兩列跳躍跟隨。存續 30 分鐘，期間攻擊次數無上限。主人精神越高，殭屍出手越快，最短間隔 10 秒。戰死後自動重召。',
+  description:'初始習得。道士每累計 20 次有效命中召喚一隻殭屍。每次攻擊的首次有效命中立即計入。最多 6 隻，各承襲主人 75% 六圍，平時在背後排成兩列跳躍跟隨。存續 30 分鐘，期間攻擊次數無上限。主人精神越高，殭屍出手越快，最短間隔 10 秒。戰死後自動重召。',
 });
 
 export const kumanPassive=Object.freeze({
