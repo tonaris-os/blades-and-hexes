@@ -274,11 +274,12 @@ try{
   await page.waitForFunction(()=>document.querySelector('#hero-skill-bar [data-skill-slot="1"]')?.getAttribute('aria-label')==='聖盾飛擲');
   assert.equal(await page.locator('#hero-skill-bar [data-skill-slot]:disabled').count(),5);
   await portraitDimensions(page);
-  await page.reload();
-  await page.waitForFunction(()=>document.getElementById('region-name').textContent.startsWith('002 青苔淺灘'));
-  await page.goto(origin+'/play/refresh');
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1'))?.currentZoneId==='pantheon-002');
+  await page.goto(origin+'/play/reload-check');
   await page.locator('#title-start').tap();
   assert.match(await page.locator('[data-slot="1"] .slot-description').textContent(),/002 青苔淺灘/);
+  await page.locator('[data-slot="1"] .slot-card').tap();
+  await page.waitForFunction(()=>document.getElementById('region-name').textContent.startsWith('002 青苔淺灘'));
 
   await phone.setOffline(true);
   await page.goto(origin+'/play/refresh');
