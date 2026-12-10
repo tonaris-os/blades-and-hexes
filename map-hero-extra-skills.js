@@ -19,7 +19,7 @@ export const extraSkills = {
   samurai: [
     row('燕返','arc','target',2.9,1.68,11,5300,'cleave',steel,'收刀返斬，對同一目標結算兩段命中。',{hits:2,windup:220}),
     row('焰牙突刺','rush','line',5.6,1.63,14,6600,'waves',red,'向前射出一線火刃，灼傷沿途目標。',{width:.7,...poison(.16,4000,red),dotStyle:'emberCoat'}),
-    row('炎舞','fire','self',0,0,38,145000,'emberCoat',red,'火焰覆上武士刀，普攻和技能攻擊力提高 120%，持續兩分鐘。',buff('power',1.20,120000)),
+    row('炎舞','fire','self',0,0,38,145000,'emberCoat',red,'火焰覆上武士刀，普攻和技能攻擊力提高 45%，持續兩分鐘。',buff('power',.45,120000)),
     row('水月返步','dash','self',0,0,13,7700,'smoke',violet,'向敵人的反方向撤步 2.8 格，短暫迴避，並獲得 5 秒第二段加速（移速與攻速 +12%）。',{retreat:2.8,...buff('dodge',1,680),swiftStep:5000}),
     row('朱雀破空','fire','line',7,2.06,22,11800,'waves',red,'三道交錯火刃沿直線穿過敵人。',{width:1.2,hits:3,windup:515}),
     row('居合守心','shield','self',0,0,12,9900,'bastion',steel,'收刀穩住重心，四秒內減傷 28%。起手可彈反一次近身攻擊，靈巧延長判定窗口。',{...buff('guard',.28,4000),parry:true}),
@@ -110,7 +110,7 @@ export const passiveSkills = {
     passive('劍氣縱橫','sun',gold,'技能強度 +7。',{spell:7}),
   ],
   samurai:[
-    passive('居合大師','sword',steel,'普攻和技能忽略 50% 護甲抵扣。',{penetration:.50}),
+    passive('居合大師','sword',steel,'普攻和技能基礎穿透 22%，隨被動階級提升。',{penetration:.22}),
     passive('纏','arc',red,'普攻爆擊率增加 30 個百分點。',{critical:.30}),
     passive('明鏡止水','sun',gold,'法力回復速度增加 5%。',{manaRate:.05}),
     passive('鏡花水月','mist',violet,'遭攻擊時增加 25% 迴避機率。',{evade:.25}),
@@ -150,7 +150,7 @@ export const passiveSkills = {
     passive('血祭狂熱','sun',gold,'治療與吸血恢復量增加 12%。',{support:.12}),
   ],
   mage:[
-    passive('元素學識','snow',cyan,'技能強度 +6。',{spell:6}),
+    passive('元素學識','snow',cyan,'技能強度 +6。元素共鳴回復 2% 最大法力並獲得 5% 最大生命護盾，間隔 6 秒。',{spell:6}),
     passive('擴展法池','sun',steel,'最大法力 +16。',{mp:16}),
     passive('魔力感應','bolt',cyan,'每秒回復法力 +1.5。',{manaRegen:1.5}),
     passive('法袍結界','shield',steel,'魔法防禦 +4。',{magicArmor:4}),

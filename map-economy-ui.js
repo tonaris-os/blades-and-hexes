@@ -36,7 +36,7 @@ function label(text,control){
 }
 const gearName=stack=>gearLabel(stack)+' · '+rarityInfo[stack.rarity].name+' · T'+tierOf(stack).tier+' · 需求 Lv.'+stack.requiredLevel;
 
-export function mountEconomyPane({loot,refreshScene,refreshShop,roleAt,profileAt,canUse}){
+export function mountEconomyPane({loot,refreshScene,refreshShop,roleAt,profileAt,canUse,materialGuide}){
   const pane=document.getElementById('npc-economy'), tabs=pane.querySelector('nav'), content=pane.querySelector('.economy-content');
   const feedback=pane.querySelector('[role=status]'), canvas=pane.querySelector('canvas'), effects=mountForgeEffects(canvas);
   let mode='',tab='',selected='',receiver='',scroll='standard',protect=false,dismantleGrade='rare',harbor=false,locked='',pageTarget='tyr';
@@ -174,6 +174,10 @@ export function mountEconomyPane({loot,refreshScene,refreshShop,roleAt,profileAt
       const stock=loot.craftStock(id), row=node('div');row.className='economy-gear';
       const desc=node('div');desc.append(node('strong',lootItems[id].name),
         node('small',stock.map(part=>part.name+' '+part.owned+'／'+part.needed).join(' · ')));
+      for(const part of stock)if(part.owned<part.needed){
+        const guide=materialGuide?.(part.test,dialog);
+        if(guide)desc.append(guide);
+      }
       const send=button('合成',()=>trade(()=>canUse(npc)?loot.craftSupply(id,profileAt()?.craftBonus,roleAt(),{workshop:true}):{status:'invalid'},
         result=>result.status==='success'?'已合成 '+lootItems[id].name+' ×'+result.quantity+'。':null));
       send.disabled=!stock.every(part=>part.owned>=part.needed)||id==='forget_potion'&&roleAt()!=='alchemist';

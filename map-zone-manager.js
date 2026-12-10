@@ -120,11 +120,12 @@ export function planAutoNavigation(from,to,world,{known=[],rule=()=>'',fare=rout
 
 export function nearestQuestLanding(region,layout,objective,permits){
   const candidates=[sanctuarySite(region)?.respawnPoint,...(region.arrivals??[]),...(region.portals??[]),region.spawn];
+  const objectives=Array.isArray(objective)?objective:[objective];
   let nearest=null, distance=Infinity;
   for(const at of candidates){
     if(!at||!Number.isFinite(at.x)||!Number.isFinite(at.y)||at.x<0||at.y<0||at.x>=region.width||at.y>=region.height||
       layout.getCell(at.x,at.y).blocked||!permits(at))continue;
-    const gap=Math.hypot(at.x-objective.x,at.y-objective.y);
+    const gap=Math.min(...objectives.map(goal=>Math.hypot(at.x-goal.x,at.y-goal.y)));
     if(gap<distance){nearest=at;distance=gap;}
   }
   return nearest?{x:nearest.x,y:nearest.y}:null;

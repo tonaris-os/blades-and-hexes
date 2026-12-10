@@ -43,21 +43,21 @@ export function paintSceneSprite(ctx,name,x,y,width,height=width,{flip=false,smo
   return true;
 }
 
-export function paintSceneShadow(ctx,x,y,width,opacity=.75){
+export function paintSceneShadow(ctx,x,y,width,opacity=.75,height=width/2){
   if(!shadow){
     shadow=offscreenSurface(64,32);
     const c=shadow.getContext('2d');
     c.scale(1,.5);
-    const gradient=c.createRadialGradient(32,32,2,32,32,32);
-    gradient.addColorStop(0,'#090813df');
-    gradient.addColorStop(.5,'#15111baa');
-    gradient.addColorStop(1,'#15111b00');
-    c.fillStyle=gradient;
-    c.fillRect(0,0,64,64);
+    const spread=c.createRadialGradient(32,32,0,32,32,32);
+    spread.addColorStop(0,'#14102176');spread.addColorStop(.58,'#14102140');spread.addColorStop(1,'#14102100');
+    c.fillStyle=spread;c.fillRect(0,0,64,64);
+    const contact=c.createRadialGradient(32,34,1,32,34,21);
+    contact.addColorStop(0,'#09070bdc');contact.addColorStop(.35,'#09070bac');contact.addColorStop(1,'#09070b00');
+    c.fillStyle=contact;c.fillRect(0,0,64,64);
   }
   ctx.save();
   ctx.globalAlpha*=opacity;
-  ctx.drawImage(shadow,x-width/2,y-width/4,width,width/2);
+  ctx.drawImage(shadow,x-width/2,y-height/2,width,height);
   ctx.restore();
 }
 

@@ -118,9 +118,8 @@ try {
   await page.locator('#hero-preview-motion').selectOption('walk');
   await page.locator('#hero-facing').fill('48');
   await page.locator('#hero-roster-enter').click();
-  await page.getByRole('button',{name:'世界地圖',exact:true}).click();
-  await page.locator('#atlas-search').fill('稜水谷');
-  await page.locator('[data-region="zone-05-field-5"]').click();
+  await page.locator('#hero-roster').waitFor({state:'hidden'});
+  await page.locator('#scene').waitFor({state:'visible'});
   const coordinates=page.locator('#coordinates'), original=await coordinates.textContent();
   const stick=page.locator('#hero-joystick');
   assert.equal(await stick.isVisible(),false);
@@ -130,10 +129,13 @@ try {
   await stick.waitFor({state:'visible'});
   await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+28,y}]});
   await page.waitForFunction(initial=>document.getElementById('coordinates').textContent!==initial,original,{timeout:5000});
+  const released=(await coordinates.textContent()).split(' · ').map(Number);
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await stick.waitFor({state:'hidden'});
-  await page.waitForTimeout(420);
+  // A released stick can finish the current diagonal tile at minimum movement speed.
+  await page.waitForTimeout(1150);
   const stopped=await coordinates.textContent();
+  assert.ok(stopped.split(' · ').map(Number).every((value,index)=>Math.abs(value-released[index])<=1));
   await page.waitForTimeout(350);
   assert.equal(await coordinates.textContent(),stopped);
   assert.deepEqual(errors,[]);

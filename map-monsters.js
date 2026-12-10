@@ -53,6 +53,7 @@ function buildMob(region, point, family, id, group = null, rank = 'normal', adju
   const originalName=family==='drake'&&rank!=='boss'?zone[4].replace(/龍$/,'幼龍'):zone[kinds.indexOf(family)];
   return { ...point, id, family, rank, tier:rank==='elite'?MonsterTier.ELITE:MonsterTier.NORMAL, group, level, element: zone[6],
     color:zone[5],impactMaterial,name:originalName,
+    rangedAttack:family==='wisp'&&rank!=='boss'?{name:zone[0]+'飛彈',elemental:true,range:rank==='elite'?7.25:6.25}:undefined,
     hue:biomeHue[region.theme]??0,attrs:monsterAttributes(family,level,rank) };
 }
 
@@ -110,9 +111,10 @@ function corePopulation(region,layout){
         const rank=elite?'elite':'normal',attrs=monsterAttributes(family,level,rank,
           {archetype:species.archetype,mapNumber:region.number,armorScale:core.dress==='lava'&&species.archetype==='bulwark'?1.35:1});
         if(core.dress==='bamboo')attrs.alert=Math.min(attrs.alert,3.4);
+        const rangedAttack=species.rangedAttack;
         const id=elite?species.id:species.id+'-'+group+'-'+member;
         mobs.push({x,y,id,name,level,mapNumber:region.number,rank,tier:elite?MonsterTier.ELITE:MonsterTier.NORMAL,family,element,aggro,attrs,impactMaterial,culture,origin,art,collectionKey,
-          group,color,frostWeakness:core.dress==='lava'?1.27:undefined,hue:core.dress==='lava'?-23:core.dress==='crypt'?42:core.dress==='bamboo'?24:53,
+          group,color,rangedAttack,frostWeakness:core.dress==='lava'?1.27:undefined,hue:core.dress==='lava'?-23:core.dress==='crypt'?42:core.dress==='bamboo'?24:53,
           ecologyElite:elite?id:null,
           type:elite?{moves:[{base:species.move,name:species.attack,bar:'physical'}]}:null});
         if(member===0&&(elite||index%5===0))targets.push({x,y,label:elite?name+' · 精英':name+'棲地'});

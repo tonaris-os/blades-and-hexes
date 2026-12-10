@@ -153,6 +153,7 @@
         <progress id="encounter-poise" max="1" aria-label="首領韌性"></progress>
         <small id="encounter-values"></small>
       </aside>
+      <aside id="trial-live" hidden><span id="trial-live-text" role="timer"></span><button type="button" id="trial-exit">退出試煉</button></aside>
       <aside id="boss-announcement" role="status" hidden><span></span></aside>
       <aside id="new-player-guide" aria-labelledby="new-player-title" hidden>
         <header><strong id="new-player-title"></strong><small id="new-player-count"></small></header>
@@ -219,6 +220,7 @@
       <div id="cancel-ground-aim" aria-hidden="true" hidden>取消施法</div>
       <nav class="hud-tools" aria-label="遊戲工具">
       <button type="button" id="village-open" class="hud-icon" title="領地" aria-label="領地" aria-keyshortcuts="V" aria-haspopup="dialog" hidden><canvas width="32" height="32" data-glyph="village" aria-hidden="true"></canvas><b aria-hidden="true">領地</b></button>
+      <button type="button" id="trial-open" class="hud-icon" aria-haspopup="dialog" title="試煉塔" aria-label="試煉塔" hidden><canvas width="32" height="32" data-glyph="swords" aria-hidden="true"></canvas><b>試煉塔</b></button>
       <button type="button" id="hud-settings-open" class="hud-icon" title="設定" aria-label="設定" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="gear" aria-hidden="true"></canvas></button>
       <button type="button" id="research-open" class="hud-icon" title="潮汐秘術研究所" aria-label="潮汐秘術研究所" aria-haspopup="dialog" hidden><canvas width="32" height="32" data-glyph="tome" aria-hidden="true"></canvas></button>
       <button type="button" id="auction-open" class="hud-icon" title="拍賣行" aria-label="拍賣行" aria-haspopup="dialog" hidden><canvas width="32" height="32" data-glyph="auction" aria-hidden="true"></canvas></button>
@@ -232,6 +234,7 @@
             <span id="combat-target-name"></span>
             <span id="combat-level-warning" hidden><span aria-hidden="true">☠</span><b>強敵越級</b></span>
             <span class="relic-target-meter">
+              <b id="combat-poise-break" hidden></b>
               <progress id="combat-target-hp" max="1" value="0" aria-label="鎖定目標生命"></progress>
             </span>
           </button>
@@ -329,6 +332,7 @@
           <button type="button" id="bounty-open" class="hud-icon" title="懸賞告示板" aria-label="懸賞告示板" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="book" aria-hidden="true"></canvas></button>
           <button id="adventure-guide-open" class="hud-icon" type="button" title="冒險手冊" aria-label="冒險手冊" aria-haspopup="dialog" hidden>指南 ?</button>
           <button type="button" id="quest-open" class="hud-icon" title="任務日誌" aria-label="任務日誌" aria-haspopup="dialog" hidden><canvas width="32" height="32" data-glyph="book" aria-hidden="true"></canvas></button>
+          <button type="button" id="handover-open" class="hud-icon" title="遠征活動" aria-label="遠征活動" aria-haspopup="dialog" hidden>活動</button>
           <button type="button" id="grand-roster" class="hud-icon" title="首領行蹤" aria-label="首領行蹤" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="boss" aria-hidden="true"></canvas></button>
         </div>
         <button type="button" id="near-exit" class="near-exit" hidden></button>
@@ -393,6 +397,21 @@
       <progress id="combat-xp-bar" aria-label="升級經驗" max="1" value="0"></progress>
     </div>
   </footer>
+  <dialog id="handover-events" aria-labelledby="handover-title">
+    <header><h2 id="handover-title">遠征活動</h2><form method="dialog"><button aria-label="關閉遠征活動">×</button></form></header>
+    <nav aria-label="活動分類"></nav>
+    <section class="handover-summary"></section>
+    <p role="status"></p>
+    <div class="handover-list"></div>
+  </dialog>
+  <dialog id="trial-tower-dialog" aria-labelledby="trial-title">
+    <header class="loot-heading"><h2 id="trial-title">古文明無盡試煉塔</h2><form method="dialog"><button aria-label="關閉試煉塔">×</button></form></header>
+    <p id="trial-best"></p>
+    <label for="trial-floor">挑戰層數</label><select id="trial-floor"></select>
+    <p id="trial-reward"></p>
+    <div class="trial-actions"><button type="button" id="trial-start">進入試煉</button><button type="button" id="trial-sweep">免費掃蕩</button></div>
+    <p id="trial-status" role="status"></p>
+  </dialog>
   <dialog id="region-map" aria-labelledby="region-map-title">
     <header class="loot-heading">
       <div><h2 id="region-map-title"></h2><span id="region-map-danger" class="map-danger"></span></div>
@@ -401,6 +420,7 @@
     </header>
     <p id="region-map-rule"></p>
     <p id="region-map-cp" hidden></p>
+    <div id="region-hunt-milestones" hidden></div>
     <details class="npc-navigation"><summary>主城 NPC 快速導航</summary><div id="radar-npc-navigation"></div></details>
     <canvas id="region-map-canvas" width="408" height="264" aria-label="點擊座標前往"></canvas>
     <div class="radar-legend"><span>◆ 傳送門</span><span>● NPC</span><span>● 隊友</span><span>● 一般</span><span>◇ 精英</span><span>骷髏 · 地圖</span><span>王冠 · 地區</span><span>龍骷髏 · 世界</span></div>
@@ -502,6 +522,9 @@
       <small>設為 0% 可關閉該種藥水。</small>
       <label><input id="auto-return-empty" type="checkbox"> 掛機時 HP 藥水耗盡就回主城</label>
       <label><input id="auto-return-weight" type="checkbox"> 掛機時負重達 82% 就回主城</label>
+      <label><input id="auto-return-resupply" type="checkbox"> 自動回城補給並返回掛機</label>
+      <label>紅藥水補足至 <input id="auto-restock-hp" type="number" min="0" max="99" step="1" inputmode="numeric"></label>
+      <label>藍藥水補足至 <input id="auto-restock-mp" type="number" min="0" max="99" step="1" inputmode="numeric"></label>
     </fieldset>
     <section id="game-save-settings" hidden>
       <h3>萬神紀元：刃與咒｜角色存檔</h3>
@@ -573,6 +596,7 @@
     <details id="hero-power-details" open>
       <summary id="hero-power-total"></summary>
       <dl id="hero-power-breakdown"></dl>
+      <section class="power-advice" hidden><h3>變強建議</h3><div id="hero-power-advice"></div></section>
       <p>戰力依常駐屬性與養成項目計算。短效增益、受傷與耗魔期間維持相同評分。</p>
     </details>
     <div class="hero-growth-progress">
@@ -699,7 +723,8 @@
           <button type="button" data-village-tab="forge" data-village-group="affairs">鐵匠舖</button>
           <button type="button" data-village-tab="market" data-village-group="affairs">市場</button>
           <button type="button" data-village-tab="diplomacy" data-village-group="affairs">外交與攻城</button>
-          <button type="button" data-village-tab="war" data-village-group="affairs">遠征</button>
+          <button type="button" data-village-tab="war" data-village-group="affairs">攻城遠征</button>
+          <button type="button" data-village-tab="expedition" data-village-group="affairs">領地遠征隊</button>
           <button type="button" data-village-tab="log" data-village-group="affairs">日誌</button>
           <button type="button" data-village-tab="rewards" data-village-group="affairs">戰利品</button>
           <button type="button" data-village-tab="estate" data-village-group="affairs">領地產權</button>

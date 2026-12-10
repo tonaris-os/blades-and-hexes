@@ -10,6 +10,7 @@ import { boltStroke,energyStroke,fireBlastRadius,paintCastSigil,paintContactAir,
 import { additive,circle,diamond,ease,energyTail,fillOval,glow,ground,lowPowerEffects,path,TAU,unit,useAdditiveBlend } from './map-vfx-drawing.js';
 import { impactLimits,isMeleeWeaponImpact } from './map-hit-feedback.js';
 import { isoTilemap } from './map-isometric-tilemap.js';
+import { paintKumanProjectile } from './map-kuman-thong-art.js';
 
 const atTarget=new Set(['storm','toxin','swarm','chains','trigrams','rupture','skull','boneRot','binding','drain']);
 const groundStyles=new Set(['storm','corpse','spirits','binding','toxin','swarm','chains','trigrams','rupture','petOrder','ward','restore','inhale']);
@@ -159,7 +160,7 @@ export class VFXManager {
     });
   }
 
-  sync(visuals,impacts,support,now,strike){
+  sync(visuals,impacts,support,now,strike,lowPower=false){
     this.particles.each(now);
     this.floating.each(now);
     this.afterimages.each(now);
@@ -190,13 +191,22 @@ export class VFXManager {
       const amount=hit.actualAmount??hit.amount;
       if(amount===0)continue;
       const numeric=typeof amount==='number', gold=hit.critical;
-      const color=dot?texts[dot]??'#c797df':gold?'#ffe076':numeric&&hit.confirmed&&(hit.magic??magic.has(hit.role))?(heat.has(hit.style)?'#ff987c':'#9cecff'):hit.color??bright;
+      const color=hit.style==='rampageImpact'?hit.color:hit.style==='kumanOrb'?'#a1ffd0':dot?texts[dot]??'#c797df':gold?'#ffe076':numeric&&hit.confirmed&&(hit.magic??magic.has(hit.role))?(heat.has(hit.style)?'#ff987c':'#9cecff'):hit.color??bright;
       const text=String(amount);
       this.floating.acquire({
         x:hit.x,y:hit.y,start:hit.time,end:hit.time+(dot?820:gold?930:780),
         text,color,height:Math.max(33,(hit.height??20)+11),dot,gold,
         drift:(Math.round(hit.time/17)%5-2)*(dot?4:5),
       });
+      if(hit.confirmed&&!dot&&hit.style==='rampageImpact'){
+        this.burst(hit,hit.time,hit.color,lowPower?5:16,{size:3.3,gain:1.4,height:-24});
+        continue;
+      }
+      if(hit.confirmed&&hit.style==='kumanOrb'){
+        this.burst(hit,hit.time,'#39ff88',lowPower?4:12,{size:2.6,gain:1.25,height:-26});
+        if(!lowPower)this.burst(hit,hit.time,'#c6ffdf',5,{size:1.8,gain:.8,height:-26,shape:'mote'});
+        continue;
+      }
       if(hit.confirmed&&!dot){
         if(hit.holyAmplified)this.burst(hit,hit.time,'#ffe092',12,{size:4.5,gain:1.3,height:-27});
         const profile=ClassVFXRegistry.skill(hit.skillId)??ClassVFXRegistry.basic(hit.role);
@@ -381,6 +391,10 @@ export class VFXManager {
     if(strike)collect(strike);
   }
 
+  visitLights(visit){
+    for(let i=0;i<this.#lightCount;i++)visit(this.#lights[i]);
+  }
+
   paintLights(c,reflected=false){
     if(!this.#lightCount)return;
     additive(c,layer=>{
@@ -457,6 +471,8 @@ export class VFXManager {
   paintAir(c,visuals,subjects,project,hero,now,viewport){
     const quality=viewport?.quality??2;
     this.statuses.paintBody(c,subjects,project,now);
+    for(const visual of visuals)if(visual.style==='kumanOrb')
+      paintKumanProjectile(c,visual,project,now,lowPowerEffects(c));
     for(const subject of subjects)this.statuses.emit(subject,now,this);
     let casts=detailedCastCap[quality];
     for(let i=visuals.length-1;i>=0&&casts>0;i--){

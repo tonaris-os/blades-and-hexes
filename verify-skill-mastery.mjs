@@ -15,15 +15,15 @@ const gear=createSkillLoadouts(storage);
 const mage=getHeroRole('mage'), archer=getHeroRole('archer');
 const ice=skillsFor(mage)[0], fire=skillsFor(mage)[1], wizard=passivesFor(mage)[0];
 for(const role of heroRoles) {
-  assert.equal(skillsFor(role).length,10);
-  assert.equal(passivesFor(role).length,8);
+  assert.equal(skillsFor(role).length,role.id==='taoist'?9:10);
+  assert.equal(passivesFor(role).length,['taoist','hexer'].includes(role.id)?9:8);
   assert.ok(skillsFor(role).some(item=>item.category==='support'));
   assert.equal(gear.get(role).length,7);
   assert.deepEqual(gear.get(role).filter(Boolean),starterSkillsFor(role));
   assert.deepEqual(starterSkillsFor(role).map(skill=>skill.category),['attack','support']);
   assert.equal(gear.get(role).filter(skill=>skill===null).length,5);
 }
-assert.equal(Object.keys(classBooks).length,198);
+assert.equal(Object.keys(classBooks).length,199);
 assert.equal(manualList.length,30);
 const strongest={rank:'boss',bossTier:'world',type:{worldOrder:3}};
 for(const tier of ['normal','elite'])assert.equal(rollTomeDrop(tier,60,()=>0),null);
@@ -147,5 +147,5 @@ assert.ok(battle.castSkill(6,origin,6200).spec);
 for(let time=6210;time<8200;time+=40)battle.update(time,origin);
 assert.equal(target.hp,0);
 assert.equal(practiceLoot.skillProgress('mage',startingAttack.id).practice,3);
-console.log('11 loadouts; 198 class skills; 30 stat manuals; rank 10; live mastery before death and no duplicate kill credit; cooldown survives swapping.');
+console.log('11 loadouts; 199 class skills; 30 stat manuals; rank 10; live mastery before death and no duplicate kill credit; cooldown survives swapping.');
 

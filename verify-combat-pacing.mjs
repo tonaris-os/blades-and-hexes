@@ -7,7 +7,7 @@ import { heroRoles } from './map-hero-roles.js';
 import { skillsFor,starterSkillsFor } from './map-hero-skills.js';
 import { monsterAttributes } from './map-monster-stats.js';
 import { heroHitChance,physicalHitChance } from './map-basic-strike.js';
-import { limitSameLevelBurst,monsterLevelAdvantage,suppressedDamage,suppressedLevelGap } from './map-monster-tiers.js';
+import { bossFrenzy,bossLifeStealFactor,limitSameLevelBurst,monsterLevelAdvantage,suppressedDamage,suppressedLevelGap } from './map-monster-tiers.js';
 
 const examples=['bulwark','skirmisher','occult'];
 for(const archetype of examples){
@@ -28,6 +28,14 @@ assert.equal(defenseReduction(92,1,{fracture:.5}),1/3);
 assert.ok(defenseReduction(92,10)<defenseReduction(92,1));
 assert.ok(defenseReduction(92,1,{armorBreak:45,penetration:.2})<defenseReduction(92,1));
 assert.equal(heroExpReward({level:13,rank:'normal'},13),122);
+for(const tier of ['MAP_BOSS','REGION_BOSS','WORLD_BOSS']){
+  const boss={rank:'boss',tier,hp:400,attrs:{hp:1000}};
+  const combined={target:boss,defenseFactor:.5,armorBreak:45,penetration:.7};
+  assert.equal(defenseReduction(300,60,combined),defenseReduction(165,60));
+  assert.equal(bossLifeStealFactor(boss),.4);
+  assert.equal(bossFrenzy(boss),false);
+  assert.equal(bossFrenzy({...boss,hp:399}),true);
+}
 
 const {region,layout}=balanceArena(), hero=region.spawn;
 const tierGap=(level,offset={})=>({level,rank:'normal',...offset});

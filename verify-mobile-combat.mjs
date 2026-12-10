@@ -101,7 +101,7 @@ assert.deepEqual(autoRotation([...Array(supportSkillStart).fill(null),shield],au
 assert.deepEqual(autoRotation([null,...mageBar,null],auto),[3,2,1]);
 assert.deepEqual(autoRotation(mageBar,{...auto,enabled:id=>id!==mageBar[2].id}),[1,0]);
 const taoBar=['茅山趕屍・陰兵召喚','上清・五雷正法天雷咒'].map(name=>byName(taoist,name));
-assert.deepEqual(autoRotation(taoBar,{...auto,role:'taoist'}),[0,1]);
+assert.deepEqual(autoRotation(taoBar,{...auto,role:'taoist'}),[1]);
 assert.deepEqual(autoRotation(taoBar,{...auto,role:'taoist',liveSummons:2}),[1]);
 const hexBar=['血祭引爆・萬咒噬魂','南洋降頭・白骨死印'].map(name=>byName(hexer,name));
 assert.deepEqual(autoRotation(hexBar,{...auto,role:'hexer'}),[1]);
@@ -147,7 +147,7 @@ assert.deepEqual(autoRotation(Array(7).fill(null).concat(mageBar[0]),auto),[]);
 
 {
   const prefs=loadHuntPreferences(storage), uses=[];
-  assert.deepEqual(prefs.potions,{hp:60,mp:25,empty:false,weight:true});
+  assert.deepEqual(prefs.potions,{hp:60,mp:25,empty:false,weight:true,resupply:false,restockHp:25,restockMp:25});
   const inventory={load:{used:82,limit:100},potionStock:()=>[]};
   let reason='';
   const potions=new AutoPotionManager({inventory,preferences:prefs,use:kind=>{uses.push(kind);return true;},

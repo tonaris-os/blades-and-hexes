@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {heroRoles} from './map-hero-roles.js';
 import {getRegion} from './map-world.js';
+import {worldMapId} from './map-world-regions.js';
 
 const bundled='C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright';
 const {chromium}=createRequire(import.meta.url)(process.env.XUANCHAO_PLAYWRIGHT??bundled);
@@ -13,6 +14,12 @@ const mobile=async width=>{
   page.on('pageerror',error=>errorList.push(error.message));
   return page;
 };
+async function tapHud(page,id){
+  const button=page.locator('#'+id);
+  if(await button.evaluate(node=>Boolean(node.closest('#hud-drawer')))&&!await page.locator('#hud-drawer').isVisible())
+    await page.locator('#hud-drawer-toggle').tap();
+  await button.tap();
+}
 const readAudio=page=>page.evaluate(async()=> (await import('@xuanchao/map-procedural-audio.js')).gameAudio.diagnostics());
 const waitText=(page,id,value,timeout=8000)=>page.waitForFunction(({id,value})=>
   document.getElementById(id)?.textContent.includes(value),{id,value},{timeout});
@@ -29,6 +36,8 @@ async function layout(page){
     const pairs=[];
     for(const [i,a] of controls.entries())for(const b of controls.slice(i+1)){
       if(a.contains(b)||b.contains(a)||!a.matches(interactive)&&!b.matches(interactive))continue;
+      const cell=a.closest('.skill-cell');
+      if(cell&&cell===b.closest('.skill-cell')&&a.matches('[data-skill-slot],[data-auto-slot]')&&b.matches('[data-skill-slot],[data-auto-slot]'))continue;
       const x=a.getBoundingClientRect(),y=b.getBoundingClientRect();
       const width=Math.min(x.right,y.right)-Math.max(x.left,y.left);
       const height=Math.min(x.bottom,y.bottom)-Math.max(x.top,y.top);
@@ -50,34 +59,28 @@ try{
   await page.locator('#creation-classes [data-class-id=taoist]').tap();
   await page.locator('#creation-name').fill('潮岬試聲');
   await page.locator('#create-character-form button[type=submit]').tap();
-  await waitText(page,'new-player-count','1 / 5');
-  await waitText(page,'region-name','潮汐港鎮');
-  assert.equal((await readAudio(page)).state,'locked');
-  await page.locator('#new-player-action').tap();
-  await waitText(page,'new-player-count','2 / 5');
+  await waitText(page,'region-name','潮汐港鎮',25000);
+  const guide=page.locator('#smart-guide-action');
+  await waitText(page,'smart-guide-action','購買第一本職業技能書');
+  await page.locator('#smart-guide-toggle').tap();
+  await guide.waitFor({state:'hidden'});
+  await page.locator('#smart-guide-toggle').tap();
+  await guide.tap();
+  await page.locator('#npc-dialog[open] #npc-shop').waitFor({timeout:26000});
+  await waitText(page,'npc-reply','點左上指引可前往練功存錢。');
   await page.waitForFunction(async()=> (await import('@xuanchao/map-procedural-audio.js')).gameAudio.diagnostics().state==='running');
-  const client=await page.context().newCDPSession(page);
-  const touch=(type,x,y)=>client.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y,id:0}]});
-  await touch('touchStart',85,456);await touch('touchMove',119,418);
-  await waitText(page,'new-player-count','3 / 5');await touch('touchEnd');
-  await page.locator('#new-player-action').tap();
-  await page.locator('#loot-dialog[open]').waitFor();
-  await waitText(page,'new-player-count','4 / 5');
-  await page.locator('#loot-dialog header button').first().tap();
-  await page.locator('#new-player-action').tap();
+  await page.locator('#npc-close').tap();
+  await waitText(page,'smart-guide-action','打怪存技能書費');
+  await guide.tap();
   await waitText(page,'region-name','青苔淺灘',40000);
-  await waitText(page,'new-player-count','5 / 5');
-  await page.locator('#new-player-action').tap();
-  await page.locator('#combat-attack').tap();
-  await page.locator('#new-player-guide').waitFor({state:'hidden',timeout:25000});
+  await page.waitForFunction(()=>document.getElementById('combat-auto').getAttribute('aria-pressed')==='true',undefined,{timeout:30000});
   const stored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')));
-  assert.equal((await stored()).tutorialStep,5);
-  assert.equal((await stored()).tutorialSeen,true);
-  if(await page.locator('#combat-attack').getAttribute('aria-pressed')==='true')await page.locator('#combat-attack').tap();
+  assert.equal((await stored()).currentZoneId,worldMapId(1));
+  await page.locator('#combat-auto').tap();
   const nav=await layout(page);assert.deepEqual(nav.pairs,[],JSON.stringify(nav));assert.equal(nav.overflow,false);
 
   const panel=page.locator('#hud-settings');
-  await page.locator('#hud-settings-open').tap();
+  await tapHud(page,'hud-settings-open');
   await panel.locator('#audio-bgm').evaluate(input=>{input.value='27';for(const type of ['input','change'])input.dispatchEvent(new Event(type,{bubbles:true}));});
   await panel.locator('#audio-sfx').evaluate(input=>{input.value='0';for(const type of ['input','change'])input.dispatchEvent(new Event(type,{bubbles:true}));});
   await panel.locator('#audio-bgm-mute').check();
@@ -87,7 +90,7 @@ try{
   await page.locator('#title-start').tap();
   await page.locator('[data-slot="1"] .slot-card').tap();
   await waitText(page,'region-name','青苔淺灘',12000);
-  await page.locator('#hud-settings-open').tap();
+  await tapHud(page,'hud-settings-open');
   assert.equal(await panel.locator('#audio-bgm').inputValue(),'27');
   assert.equal(await panel.locator('#audio-sfx').inputValue(),'0');
   assert.equal(await panel.locator('#audio-bgm-mute').isChecked(),true);
@@ -101,7 +104,7 @@ try{
   await page.setViewportSize({width:320,height:568});
   const dialogs=[['loot-open','loot-dialog'],['gear-open','character-equipment'],['tome-open','tome-library']];
   for(const [opener,id] of dialogs){
-    await page.locator('#'+opener).tap();const dialog=page.locator('#'+id+'[open]');await dialog.waitFor();
+    await tapHud(page,opener);const dialog=page.locator('#'+id+'[open]');await dialog.waitFor();
     assert.ok(await dialog.evaluate(node=>node.getBoundingClientRect().height<innerHeight&&getComputedStyle(node).overflowY==='auto'));
     await dialog.locator('header button').first().tap();
     await dialog.waitFor({state:'hidden'});
@@ -118,14 +121,14 @@ try{
   await harbor.reload();await waitText(harbor,'region-name','潮汐港鎮');
   const townDialogs=[['research-open','research-lab'],['auction-open','auction-dialog']];
   for(const [opener,id] of townDialogs){
-    await harbor.locator('#'+opener).tap();
+    await tapHud(harbor,opener);
     const dialog=harbor.locator('#'+id+'[open]');await dialog.waitFor();
     assert.ok(await dialog.evaluate(node=>node.getBoundingClientRect().height<innerHeight&&getComputedStyle(node).overflowY==='auto'));
     const close=dialog.locator('header button').first();
     assert.ok(await close.isVisible());
     await close.tap();await dialog.waitFor({state:'hidden'});
   }
-  await harbor.locator('#bounty-open').tap();
+  await tapHud(harbor,'bounty-open');
   await harbor.locator('[data-bounty=NORMAL]').tap();
   await harbor.getByRole('button',{name:'關閉懸賞告示板'}).tap();
   await waitText(harbor,'field-quest','懸賞 0/10');

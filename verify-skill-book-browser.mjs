@@ -1,87 +1,101 @@
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
-import {resolve} from 'node:path';
-import {pathToFileURL} from 'node:url';
 import {bookForSkill} from './map-skill-mastery.js';
+import {productionBrowser} from './qa-production-browser.mjs';
 
-const {chromium}=createRequire(import.meta.url)('C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
-const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
-const viewport=process.argv.includes('--mobile')?{width:390,height:844}:{width:1240,height:880};
-const touch=viewport.width<500;
-const page=await browser.newPage({viewport,isMobile:touch,hasTouch:touch});
-const problems=[];
-page.on('pageerror',error=>{problems.push(error.message);console.error(error.message);});
-const fixture=['mage-passive-1','stat_manual_int_1'].map(id=>{
-  const item=bookForSkill(id);
-  return {id:item.id,rarity:item.rarity,level:1,quantity:1};
+const touch=process.argv.includes('--mobile');
+const {browser,page,assets,origin,errors}=await productionBrowser({
+  viewport:touch?{width:390,height:844}:{width:1240,height:880},isMobile:touch,hasTouch:touch,reducedMotion:'reduce',
 });
-await page.addInitScript(bag=>{
-  if(localStorage.getItem('test-skill-seeded'))return;
-  localStorage.setItem('test-skill-seeded','yes');
-  localStorage.setItem('xuanchao-active-hero-v1','mage');
-  localStorage.setItem('xuanchao-hero-trial-v1',JSON.stringify({bag,training:{mage:{'mage-cast-1':{rank:1,practice:9999.99}}}}));
-},fixture);
-const url=pathToFileURL(resolve('玄潮群島-十一職成長試玩.html')).href;
-const click=async(target)=>touch?target.tap():target.click();
+const click=target=>touch?target.tap():target.click();
+async function open(id){
+  const button=page.locator('#'+id);
+  if(touch&&await button.evaluate(node=>Boolean(node.closest('#hud-drawer')))&&!await page.locator('#hud-drawer').isVisible())
+    await page.locator('#hud-drawer-toggle').tap();
+  await click(button);
+}
+const bookItem=(id,quantity=1)=>{
+  const book=bookForSkill(id);
+  return {id:book.id,rarity:book.rarity,level:book.level,quantity};
+};
 try{
-  await page.goto(url,{timeout:85000});
-  await page.locator('#hero-roster').waitFor({timeout:35000});
-  await click(page.locator('#hero-roster-enter'));
-  const cast=page.locator('#hero-skill-bar [data-skill-slot]');
-  assert.equal(await cast.count(),7);
-  await page.waitForFunction(()=>document.querySelector('[data-skill-slot="1"]').getAttribute('aria-label')==='極地奧義・暴風雪結界');
-  const measurements=await cast.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().width));
-  assert.ok(measurements.every(width=>width>=44));
-  await click(page.locator('#hero-skill-open'));
-  const book=page.locator('#hero-skill-book');
-  assert.equal(await book.locator('[data-configure-slot]').count(),7);
-  await click(book.locator('[data-configure-slot="7"]'));
-  await click(book.getByRole('button',{name:'輔助',exact:true}));
-  await click(book.getByRole('button',{name:'裝備 星象結界・奧術護盾'}));
-  await book.getByText('快捷格 7 已換成 星象結界・奧術護盾。').waitFor();
-  await click(book.getByRole('button',{name:'被動',exact:true}));
-  await click(book.getByRole('button',{name:'學習 元素學識'}));
-  assert.match(await book.locator('[data-skill-id=mage-passive-1]').textContent(),/Lv\.1/);
-  if(touch)await page.screenshot({path:'技能冊-七格與被動.png'});
-  await click(book.getByRole('button',{name:'關閉技能冊'}));
-  await page.waitForFunction(()=>document.querySelector('[data-skill-slot="7"]').getAttribute('aria-label')==='星象結界・奧術護盾');
-  if(touch)await page.screenshot({path:'技能冊-直式七格.png'});
-  await click(cast.nth(6));
-  await page.waitForFunction(()=>document.querySelector('#combat-mana').textContent.includes('星象結界・奧術護盾'));
-  await page.waitForFunction(()=>document.querySelector('[data-skill-slot="1"]').dataset.ready==='true');
-  await click(cast.nth(0));
-  const hit=page.locator('#combat-attack');
-  await click(hit);
-  for(let i=0;i<10;i++){
-    const progress=await page.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-hero-trial-v1')).training.mage['mage-cast-1'].practice);
-    if(progress>=10000)break;
-    await page.waitForTimeout(510);
-  }
-  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('xuanchao-hero-trial-v1')).training.mage['mage-cast-1'].practice>=10000);
-  await click(page.locator('#hero-skill-open'));
-  await click(book.getByRole('button',{name:'升級 極地奧義・暴風雪結界'}));
-  assert.match(await book.locator('[data-skill-id=mage-cast-1]').textContent(),/Lv\.2/);
-  await click(book.getByRole('button',{name:'關閉技能冊'}));
-  await click(page.locator('#loot-open'));
-  const bag=page.locator('#loot-dialog');
-  await click(bag.locator('[data-item^=stat_manual_int_1]'));
-  await click(bag.getByRole('button',{name:'學習',exact:true}));
-  await bag.getByText('技能已升到 Lv.1。').waitFor();
-  assert.equal(await bag.locator('[data-item^=stat_manual_int_1]').count(),0);
-  await click(bag.getByRole('button',{name:'掉落率',exact:true}));
-  await bag.locator('#loot-rate-world').selectOption('3');
-  assert.match(await bag.locator('[data-rank=normal]').textContent(),/素質書 0\.025%/);
-  assert.match(await bag.locator('[data-rank=world]').textContent(),/素質書 0\.25%/);
-  await page.reload({timeout:85000});
-  await page.locator('#hero-roster').waitFor({timeout:35000});
-  await click(page.locator('#hero-roster-enter'));
-  await click(page.locator('#hero-stats-open'));
-  assert.match(await page.locator('#hero-stat-attributes output[aria-label="智力"]').textContent(),/^[0-9]+.*書 \+1/);
-  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-hero-trial-v1')).training.mage);
-  assert.equal(saved['mage-cast-1'].rank,2);
-  assert.equal(saved['mage-passive-1'].rank,1);
-  assert.equal(saved.stat_manual_int_1.rank,1);
-  assert.deepEqual(problems,[]);
-  console.log((touch?'Mobile':'Desktop')+' seven accessible slots, cast from swapped slot, natural kill proficiency, upgrade, learn both books, exact drop display, persistence.');
-}finally{await browser.close();}
+  await page.goto(origin);
+  await page.evaluate(async ({assets,bag})=>{
+    const [{SaveManager},{createVillage}]=await Promise.all(
+      ['map-save.js','map-village-rts.js'].map(file=>import(assets+file)));
+    const manager=new SaveManager(localStorage);
+    manager.create(1,'mage','研究院試讀');
+    const session=manager.open(1),village=createVillage(Date.now(),()=>.08);
+    village.buildings.push({id:village.seq++,kind:'academy',x:82,y:80,level:1,hp:100,work:0});
+    session.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:3000,bag}));
+    const saved=session.commitVillageFinance(village);
+    if(saved.status!=='success')throw Error('Academy fixture: '+saved.status);
+    session.dismissTutorial();
+  },{assets,bag:[bookItem('mage-cast-1',5),bookItem('samurai-cast-1'),
+    bookItem('mage-passive-1'),{id:'academy_rune',rarity:'uncommon',level:1,quantity:3}]});
 
+  const url=origin+'/play/academy';
+  await page.goto(url+'#play-1');
+  const book=page.locator('#hero-skill-book');
+  const frost=book.locator('[data-skill-id="mage-cast-1"]');
+  const passive=book.locator('[data-skill-id="mage-passive-1"]');
+  const closeBook=()=>click(book.getByRole('button',{name:'關閉技能冊'}));
+  await open('hero-skill-open');
+  assert.match(await book.locator('#skill-book-count').textContent(),/已習得 2 \/ 10/);
+  assert.equal(await book.locator('[data-configure-slot]').count(),7);
+  assert.equal(await book.locator('[data-skill-id="mage-cast-5"]').getAttribute('data-learned'),'true');
+  assert.equal(await frost.getAttribute('data-learned'),'false');
+  await closeBook();
+
+  await open('loot-open');
+  const bag=page.locator('#loot-dialog'),use=bag.getByRole('button',{name:'使用技能書',exact:true});
+  await click(bag.locator('[data-item^="skillbook_samurai-cast-1"]'));
+  await click(use);
+  await bag.getByText('這本技能書屬於其他職業。').waitFor();
+  await click(bag.locator('[data-item^="skillbook_mage-cast-1"]'));
+  await click(use);
+  await bag.getByText('已領悟技能 Lv.1。').waitFor();
+  for(let read=0;read<4;read++)await click(use);
+  await click(bag.locator('form button').first());
+
+  await open('hero-skill-open');
+  assert.match(await book.locator('#skill-book-count').textContent(),/已習得 3 \/ 10/);
+  assert.match(await frost.textContent(),/熟練度 10,000 \/ 10,000/);
+  await click(frost.locator('[data-upgrade-skill]'));
+  assert.match(await frost.textContent(),/Lv\.2/);
+  await click(book.locator('[data-configure-slot="7"]'));
+  await click(frost.locator('[data-assign-skill]'));
+  assert.match(await book.locator('[data-configure-slot="7"]').textContent(),/暴風雪/);
+  await click(book.locator('[data-skill-category="passive"]'));
+  assert.match(await passive.textContent(),/研究院 Lv\.1/);
+  assert.equal(await passive.locator('[data-upgrade-skill]').count(),0);
+  await closeBook();
+
+  await open('village-open');
+  const village=page.locator('#village-rts[open]');
+  await village.waitFor();
+  await click(village.locator('[data-village-dock="affairs"]'));
+  await click(village.locator('[data-village-tab="academy"]'));
+  const research=village.locator('#village-academy-mage-passive-1');
+  assert.equal(await research.isEnabled(),true);
+  await click(research);
+  assert.match(await village.locator('#village-notice').textContent(),/已研究 元素學識 Lv\.1/);
+  await click(village.locator('#village-leave'));
+  await village.waitFor({state:'hidden'});
+
+  const saved=await page.evaluate(async assets=>{
+    const {SaveManager}=await import(assets+'map-save.js');
+    return new SaveManager(localStorage).inspect(1).data;
+  },assets);
+  assert.equal(saved.learnedSkills['mage-cast-1'].rank,2);
+  assert.equal(saved.learnedSkills['mage-passive-1'].rank,1);
+  assert.equal(saved.hotbarSlots[6],'mage-cast-1');
+  assert.equal(saved.inventoryItems.find(item=>item.id==='academy_rune').quantity,2);
+  assert.equal(saved.inventoryItems.find(item=>item.id==='skillbook_mage-passive-1').quantity,1);
+
+  await page.goto(url+'?reload=1#play-1');
+  await open('hero-skill-open');
+  await click(book.locator('[data-skill-category="passive"]'));
+  assert.match(await passive.textContent(),/Lv\.1/);
+  assert.deepEqual(errors,[]);
+  console.log('Starter skills, boss book study and rank upgrade, slot persistence, and academy-only passive research verified.');
+}finally{await browser.close();}

@@ -1,9 +1,10 @@
 import { workerJobs } from './map-town-workers.js';
 import { paintVillageSprite } from './map-village-art-assets.js';
-import { paintSceneSprite } from './map-scene-sprites.js';
+import { paintSceneShadow,paintSceneSprite } from './map-scene-sprites.js';
 
 const CELL_W = 192, CELL_H = 216, FOOT_X = 72, FOOT_Y = 180;
-let atlas;
+const WORLD_SPRITE_SCALE=1/3;
+let atlas, worldAtlas;
 
 export async function loadTownWorkerArt(source) {
   const image = new Image();
@@ -13,6 +14,17 @@ export async function loadTownWorkerArt(source) {
     throw new Error('Unexpected worker sprite atlas dimensions');
   }
   atlas = image;
+  const width=CELL_W*4*WORLD_SPRITE_SCALE,height=CELL_H*workerJobs.length*WORLD_SPRITE_SCALE;
+  if(globalThis.createImageBitmap){
+    try{
+      worldAtlas=await createImageBitmap(image,{resizeWidth:width,resizeHeight:height,resizeQuality:'high'});
+      return;
+    }catch{ /* Older browsers may not support bitmap resizing. */ }
+  }
+  const canvas=document.createElement('canvas');
+  canvas.width=width;canvas.height=height;
+  canvas.getContext('2d').drawImage(image,0,0,width,height);
+  worldAtlas=canvas;
 }
 
 const stationArt={
@@ -36,12 +48,11 @@ export function paintTownWorker(ctx, worker, x, y, now, { scale = 1, stage = tru
       else paintVillageSprite(ctx,name,18,4,size);
     }
   }
-  ctx.fillStyle = 'rgba(30,26,19,.31)';
-  ctx.beginPath();
-  ctx.ellipse(0, 1, 8, 3, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.drawImage(atlas, frame * CELL_W, row * CELL_H, CELL_W, CELL_H,
-    -FOOT_X / 3, -FOOT_Y / 3, CELL_W / 3, CELL_H / 3);
+  paintSceneShadow(ctx,0,1,25,.78,9);
+  const detail=scale>1?1:WORLD_SPRITE_SCALE;
+  const frameWidth=CELL_W*detail,frameHeight=CELL_H*detail;
+  ctx.drawImage(detail===1?atlas:worldAtlas,frame*frameWidth,row*frameHeight,frameWidth,frameHeight,
+    -FOOT_X * WORLD_SPRITE_SCALE,-FOOT_Y * WORLD_SPRITE_SCALE,CELL_W * WORLD_SPRITE_SCALE,CELL_H * WORLD_SPRITE_SCALE);
   if (stage && frame === 2 && ['wood', 'mine', 'build'].includes(worker.id)) {
     ctx.fillStyle = '#c0a782';
     for (const [dx, dy] of [[12, -12], [18, -7], [21, -11]]) ctx.fillRect(dx, dy, 1.2, 1);

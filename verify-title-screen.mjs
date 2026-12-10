@@ -16,10 +16,10 @@ try{
     page.on('pageerror',error=>errors.push(error.message));
     await page.goto(preview);
     await page.locator('#game-title-name').waitFor();
-    assert.match(await page.title(),/^刃與咒｜BLADES & HEXES/);
-    assert.equal(await page.locator('#game-title-name').textContent(),'刃與咒');
-    assert.equal(await page.locator('.title-english').textContent(),'BLADES & HEXES');
-    assert.equal(await page.locator('.title-tagline').textContent(),'鋼鐵與符籙交鋒之地，十一職秘術遠征');
+    assert.match(await page.title(),/^萬神紀元：刃與咒｜PANTHEON: BLADES & HEXES/);
+    assert.equal(await page.locator('#game-title-name').textContent(),'萬神紀元：刃與咒');
+    assert.equal(await page.locator('.title-english').textContent(),'PANTHEON: BLADES & HEXES');
+    assert.equal(await page.locator('.title-tagline').textContent(),'歐亞美古文明交鋒之地，十一職秘術遠征');
     await page.waitForFunction(()=>document.querySelector('.title-art')?.naturalWidth>0);
     const canvas=page.locator('.title-effects');
     const frame=async()=>canvas.evaluate(layer=>{
@@ -51,13 +51,13 @@ try{
     assert.deepEqual(await frame(),paused,'the title stops rendering in character selection');
     if(label==='電腦'){
       await page.locator('#roster-import').click();
-      assert.match(await page.locator('#save-transfer-title').textContent(),/^刃與咒/);
+      assert.match(await page.locator('#save-transfer-title').textContent(),/^萬神紀元：刃與咒/);
       await page.locator('#save-transfer button[aria-label="關閉存檔備份"]').click();
       await page.locator('[data-slot="1"] .slot-card').click();
       await page.locator('#creation-name').fill('試劍者');
       await page.locator('#create-character-form button[type=submit]').click();
-      await page.locator('#new-player-guide').waitFor();
-      assert.match(await page.locator('#new-player-title').textContent(),/刃與咒.*潮汐港鎮/);
+      await page.locator('#smart-guide').waitFor();
+      assert.match(await page.locator('#smart-guide-action').textContent(),/第一本職業技能書/);
       assert.ok(await page.evaluate(()=>Boolean(localStorage.getItem('xuanchao-save-slot-v2:1'))));
     }else{
       await page.locator('#roster-back').click();

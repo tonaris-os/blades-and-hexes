@@ -22,7 +22,7 @@ assert.equal(gauge.view(13_201,'knight').form.name,'幽靈戰馬騎乘');
 assert.ok(gauge.active(28_199));
 assert.ok(!gauge.active(28_200));
 assert.equal(Object.keys(rageForms).length,11);
-assert.ok(heroRoles.every(role=>rageForms[role.id]&&passivesFor(role).length===8));
+assert.ok(heroRoles.every(role=>rageForms[role.id]&&passivesFor(role).filter(skill=>!skill.innate).length===8));
 assert.equal(hasReadiedShield({offhand:{id:'gear_tide_buckler'}}),true);
 assert.equal(hasReadiedShield({offhand:{id:'gear_tide_buckler',durability:0}}),false);
 assert.equal(hasReadiedShield({offhand:{id:'gear_offhand_taoist'}}),false);
@@ -42,7 +42,7 @@ function fixture(id,{level=1,awake=false,die=false,shield=true,roll=.01,advanced
   const hits=[],notices=[],statuses=[],heals=[],mana=[],strain=[],purifies=[],spreads=[];
   const state=new RageGauge(),pet={};
   if(awake){fill(state,0);state.activate(0);}
-  const skills={boons:()=>[{type:'dodge',id:'ninja-cast-7',start:1}],summons:[pet],
+  const skills={maxMp:200,boons:()=>[{type:'dodge',id:'ninja-cast-7',start:1}],summons:[pet],
     supportMarks:()=>[['poison',{until:5000,value:.2}],['exposed',{until:5000,value:.28}]],
     recoverTomeHealth:(_hero,_time,amount)=>heals.push(amount),restoreTomeMana:(_hero,_time,amount)=>mana.push(amount),
     easeStrain:amount=>strain.push(amount),applyTalentStatus:(...args)=>statuses.push(args),
@@ -60,7 +60,7 @@ function fixture(id,{level=1,awake=false,die=false,shield=true,roll=.01,advanced
 {
   const f=fixture('samurai',{level:5,awake:true});
   f.contact();
-  assert.deepEqual(f.heals,[15]);
+  assert.deepEqual(f.heals,[10]);
   assert.equal(f.talents.incoming(f.near,120,150,f.hero,true,true),0);
   f.advance();
   assert.equal(f.hits.length,3);
@@ -70,6 +70,7 @@ function fixture(id,{level=1,awake=false,die=false,shield=true,roll=.01,advanced
 {
   const f=fixture('ninja',{awake:true});
   const stealth=f.talents.stealth(10);
+  f.near.hp=290;
   const hit=f.talents.beforeHit(f.near,90,{basic:true,stealth},f.near,1600,f.hero);
   assert.ok(hit.effect.execute&&hit.effect.critical&&f.landed);
   assert.equal(f.talents.beforeHit(f.near,90,{basic:true,stealth},f.near,1650,f.hero).loss,90);
@@ -140,7 +141,8 @@ function fixture(id,{level=1,awake=false,die=false,shield=true,roll=.01,advanced
   f.contact({skillId:'mage-cast-1',element:'冰',elementCombo:{used:false}});
   f.contact({skillId:'mage-cast-2',element:'火',elementCombo:{used:false}});
   f.talents.manaSpent(20,150);
-  assert.equal(f.talents.wardAt(200),28);
+  assert.equal(f.talents.wardAt(200),78);
+  assert.deepEqual(f.mana,[4]);
   f.advance();assert.ok(f.hits.length>=5);
 }
 {

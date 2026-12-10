@@ -1,6 +1,7 @@
 import { skillsFor } from './map-hero-skills.js';
 import { worldNumber } from './map-world-regions.js';
 import { getHeroRole } from './map-hero-roles.js';
+import { civilizationSets,civilizationSetId,cleanCivilizationSet,cleanMythicSkillMod,rollMythicSkillMod } from './map-equipment-sets.js';
 
 export const EquipmentSlots=Object.freeze({
   MAIN_HAND:'weapon',OFF_HAND:'offhand',HEAD:'head',BODY:'body',FEET:'feet',NECK:'neck',RING_1:'ring1',RING_2:'ring2',
@@ -270,31 +271,41 @@ export function weaponMonsterBonus(gear,role,region,monster,silverArrows=false){
   const bonus=gear?.weapon?.durability===0?0:weaponMaterials[gear?.weapon?.weaponMaterial]?.bonus??0;
   return Math.min(.30,bonus+(role==='archer'&&silverArrows?.15:0));
 }
-function assemble(template,level,rarity,tier,identity,random,{enchant=0,affixes,skillEnhancement,role,favoriteLocked=false,weaponMaterial,durability=100}={}){
+function assemble(template,level,rarity,tier,identity,random,{enchant=0,affixes,skillEnhancement,role,favoriteLocked=false,weaponMaterial,durability=100,setId,civilizationSet,mythicSkillMod}={}){
   if(template.setTier){tier=equipmentTiers[template.setTier-1];rarity=template.rarity;level=Math.max(level,tier.requiredLevel);}
+  const civil=tier.tier>=3?cleanCivilizationSet(civilizationSet??setId):null;
+  const mod=rarity==='mythic'?cleanMythicSkillMod(mythicSkillMod):null;
   return {id:template.id,templateId:template.id,uid:identity.uid,uuid:identity.uuid,rarity,level,tier:tier.tier,
-    ...(template.setId?{setId:template.setId}:{}),durability:Math.min(100,Math.max(0,Number.isFinite(durability)?Math.floor(durability):100)),
+    ...(template.setId||civil?{setId:template.setId??civil}:{}),...(civil?{civilizationSet:civil}:{}),...(mod?{mythicSkillMod:mod}:{}),durability:Math.min(100,Math.max(0,Number.isFinite(durability)?Math.floor(durability):100)),
     requiredLevel:template.requiredLevel??tier.requiredLevel,quantity:1,enchant,...(template.slot==='weapon'&&Object.hasOwn(weaponMaterials,weaponMaterial)?{weaponMaterial}:{}),affixes:rollAffixes(tier.tier,rarity,random,affixes),
     skillEnhancement:rarity==='legendary'?skillBonus(template,role,random,skillEnhancement):null,
     mythicEffect:rarity==='mythic'?template.slot:null,...(favoriteLocked===true?{favoriteLocked:true}:{})};
 }
 export const EquipmentGenerator=Object.freeze({
-  generate(id,level,rarity,{random=Math.random,role}={}){
+  generate(id,level,rarity,{random=Math.random,role,civilizationBlock,civilizationChance=0,forge=false}={}){
     const template=gearTemplate(id);
     if(!template||!Object.hasOwn(EquipmentRarity,rarity))return null;
     const uuid=freshUuid();
     const sourceLevel=Math.min(60,Math.max(1,Math.round(Number(level)||1)));
     const material=template.slot==='weapon'&&random()<.12?pick(Object.keys(weaponMaterials),random):undefined;
-    return assemble(template,sourceLevel,rarity,tierFor(sourceLevel),{uid:uuid,uuid},random,{role,weaponMaterial:material});
+    const stack=assemble(template,sourceLevel,rarity,tierFor(sourceLevel),{uid:uuid,uuid},random,{role,weaponMaterial:material});
+    const civil=civilizationSetId(civilizationBlock);
+    if(civil&&stack.tier>=3&&civilizationChance>0&&random()<civilizationChance){
+      stack.civilizationSet=civil;stack.setId??=civil;
+    }
+    if(forge&&stack.tier===6&&stack.rarity==='mythic')stack.mythicSkillMod=rollMythicSkillMod([template.role??role],random);
+    return stack;
   },
   reforge(stack,locked,random){
     const template=gearTemplate(stack.id);
     const affixes=locked?stack.affixes.filter(affix=>affix.id===locked):[];
     return assemble(template,stack.level,stack.rarity,tierOf(stack),stack,random,{...stack,affixes});
   },
-  awaken(stack,random){
+  awaken(stack,random,role){
     const template=gearTemplate(stack.id);
-    return assemble(template,stack.level,'mythic',tierOf(stack),stack,random,{affixes:stack.affixes,favoriteLocked:stack.favoriteLocked,weaponMaterial:stack.weaponMaterial});
+    const roles=role?[role]:template.role?[template.role]:Object.keys(armorClasses).filter(key=>!template.armorClass||armorClasses[key]===template.armorClass);
+    return assemble(template,stack.level,'mythic',tierOf(stack),stack,random,{affixes:stack.affixes,favoriteLocked:stack.favoriteLocked,
+      weaponMaterial:stack.weaponMaterial,civilizationSet:stack.civilizationSet??stack.setId,mythicSkillMod:rollMythicSkillMod(roles,random)});
   },
 });
 export function normalizeEquipmentStack(stack){
@@ -346,6 +357,13 @@ export function equipmentBonus(gear={}){
     if(bonus?.ranks&&stack.durability!==0)result.skillRanks[bonus.skillId]=(result.skillRanks[bonus.skillId]??0)+bonus.ranks;
     if(bonus?.amount&&stack.durability!==0)result.skills[bonus.skillId]=(result.skills[bonus.skillId]??0)+bonus.amount;
   }
+  result.mythicSkillMods={};
+  for(const stack of Object.values(gear))if(stack?.durability!==0&&stack?.mythicSkillMod)
+    result.mythicSkillMods[stack.mythicSkillMod.skillId]??=stack.mythicSkillMod;
+  result.civilizationSets=civilizationSetProgress(gear);
+  for(const set of result.civilizationSets)for(const [threshold,stats] of [[2,set.stats],[4,set.effect]]){
+    if(set.count>=threshold)for(const [key,value] of Object.entries(stats))result[key]=(result[key]??0)+value;
+  }
   result.sets=equipmentSetProgress(gear);
   for(const set of result.sets)for(const [threshold,stats] of Object.entries(mythicSetEffects[set.route]??{})){
     if(set.count<Number(threshold))continue;
@@ -379,6 +397,16 @@ export function mythicPolymorph(gear={},role){
     !coreAt('ring1','ring1')&&!coreAt('ring2','ring1'))return null;
   return {...mythicPolymorphBonus,setId:set.setId,route:set.route};
 }
+export function civilizationSetProgress(gear={}){
+  const counts=new Map(),seen=new Set();
+  for(const [slot,stack] of Object.entries(gear)){
+    const id=cleanCivilizationSet(stack?.civilizationSet??stack?.setId),uid=stack?.uuid??stack?.uid??slot;
+    if(!id||stack.durability===0||seen.has(uid))continue;
+    seen.add(uid);counts.set(id,(counts.get(id)??0)+1);
+  }
+  return [...counts].map(([id,count])=>({id,count,...civilizationSets[id]}));
+}
+
 export function equipmentSetProgress(gear={}){
   const counts=new Map();
   for(const stack of Object.values(gear)){

@@ -1,5 +1,7 @@
 import { footprint,siegeStructures,villageBuildingMax,villageReserve,villageTerrain,villageUnitStats } from './map-village-rts.js';
 import { resourceNodes,villageBuildings,villageCampaigns,villageCenter,villageFlag,villageSize,villageUnits } from './map-village-rts-data.js';
+import { paintSceneShadow } from './map-scene-sprites.js';
+import { paintFootprintOcclusion } from './map-post-processing.js';
 import { getHeroRole } from './map-hero-roles.js';
 import { heroHeadingOf,heroMotionFrame,paintHero } from './map-hero-art.js';
 import { getPaintedMonsterFrame,paintedAnchor,paintedCellSize } from './map-monster-raster.js';
@@ -42,11 +44,8 @@ function softStamp(size,stops){
   for(const [point,color] of stops)gradient.addColorStop(point,color);
   c.fillStyle=gradient;c.fillRect(0,0,size,size);return canvas;
 }
-let shadeStamp,lightStamp,dustStamp;
-function shadow(c,x,y,w,h){
-  shadeStamp??=softStamp(64,[[0,'#080d08df'],[.59,'#101509a1'],[1,'#11150c00']]);
-  c.drawImage(shadeStamp,x-w/2,y-h/2,w,h);
-}
+let lightStamp,dustStamp;
+const shadow=(c,x,y,w,h)=>paintSceneShadow(c,x,y,w,.90,h);
 function firelight(c,x,y,scale,time,smoke=false){
   lightStamp??=softStamp(48,[[0,'#ffeebe'],[.16,'#fbc96ddf'],[.44,'#e5853444'],[1,'#b05b1700']]);
   const pulse=.78+Math.sin(time/177+x)*.15+Math.sin(time/66)*.06;
@@ -123,7 +122,10 @@ function house(c,x,y,building,age,time,{campaign=null,reduced=false,preview=fals
   const kind=building.kind,{name,size,shade}=structureStyle(building,age,campaign);
   const underway=Boolean(building.work)||destroyed;
   const foot=y+size*(kind==='center'?.18:kind==='wall'?.12:.14);
-  if(!preview)shadow(c,x+4,foot-5,size*.91,size*.27);
+  if(!preview){
+    shadow(c,x+4,foot-5,size*.91,size*.27);
+    if(['center','wall','gate','house','tower'].includes(kind))paintFootprintOcclusion(c,x,foot-5,size*.72);
+  }
   if(underway){
     paintVillageSprite(c,'scaffold',x,foot,size*.78,{shade:destroyed?'brightness(.54) saturate(.55)':''});
     if(!reduced&&!destroyed)dust(c,x+8,foot-12,1,time,4);

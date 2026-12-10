@@ -280,8 +280,9 @@ export function mountVillageCommunity({session,loot,roleAt,stats,announce,sound,
     row('職業被動','研究院 Lv.1–3 開放基礎，Lv.4–8 開放進階。');
     const academyLevel=village.buildings.find(b=>b.kind==='academy'&&b.hp>0&&b.work<=0)?.level??1;
     const role=roleAt();
-    for(const skill of passivesFor(role)){
+    for(const skill of passivesFor(role).filter(item=>!item.innate)){
       const gate=academyGate(skill.id),advanced=academyAdvanced(skill.id);
+      if(skill.companion)row('專屬召喚被動',skill.description);
       if(skill.id.endsWith('-1')||skill.id.endsWith('-5'))row(advanced?'進階奧義被動（5～8）':'基礎流派被動（1～4）',advanced?'精英、地圖首領、區域首領掉落素材':'一般怪物掉落研究素材');
       const rank=loot.skillProgress(role.id,skill.id).rank,cost=academyCost(rank+1,advanced),gold=(rank+1)*(advanced?500:100);
       const material=cost?'研究院 Lv.'+gate+' · 潮紋幣 '+number(loot.wallet)+'／'+number(gold)+' · '+Object.entries(cost).map(([id,n])=>commodityName(id)+' '+loot.countItem(id)+'／'+n).join(' · '):'已達 Lv.5';

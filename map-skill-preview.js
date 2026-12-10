@@ -3,7 +3,7 @@ import { heroHeadingOf, heroMotionFrame, paintHero } from './map-hero-art.js';
 import { createHeroSkills } from './map-hero-skill-combat.js';
 import { paintSkillEffects } from './map-skill-fx.js';
 import { conditions, skillCosts, skillConditions } from './map-skill-conditions.js';
-import { skillsFor } from './map-hero-skills.js';
+import { skillsFor,taoistSummon } from './map-hero-skills.js';
 import { attackAfflictions, counterFor } from './map-hero-afflictions.js';
 import { paintProtection, paintSupportGround, paintSupportEffects, paintSupportMarks, paintSupportPet } from './map-support-fx.js';
 import { paintPhysicalGround, paintPhysicalHits, strikeContact } from './map-strike-effects.js';
@@ -104,7 +104,12 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
     const begin=2200;
     const seeded=skill.requiresSummon||skill.consume||markDemo;
     if(seeded){
-      engine.cast(1,hero,0);
+      if(role.id==='taoist'){
+        for(let hit=1-taoistSummon.hits;hit<=0;hit++){
+          const at=hit*taoistSummon.interval;
+          engine.recordTaoistAttack(hero,at,at);
+        }
+      }else engine.cast(1,hero,0);
       for(let time=0;time<begin;time+=16)engine.update(time,hero);
       // Keep the summoned template in the preview, and start the chosen spell with a clean visual timeline.
       engine.visuals.length=0;

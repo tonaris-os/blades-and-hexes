@@ -9,10 +9,11 @@ assert.equal(heroRoles.length,11);
 for(const role of heroRoles){
   assert.ok(ClassVFXRegistry.basic(role.id)?.clip);
   const skills=skillsFor(role);
-  assert.equal(skills.length,10);
-  assert.equal(new Set(skills.map(skill=>skill.name)).size,10);
+  const expected=Array.from({length:10},(_,index)=>index+1).filter(index=>role.id!=='taoist'||index!==2);
+  assert.equal(skills.length,expected.length);
+  assert.equal(new Set(skills.map(skill=>skill.name)).size,expected.length);
   for(const [slot,skill] of skills.entries()){
-    assert.equal(skill.id,role.id+'-cast-'+(slot+1));
+    assert.equal(skill.id,role.id+'-cast-'+expected[slot]);
     assert.ok(skill.description);
     const vfx=ClassVFXRegistry.skill(skill.id);
     assert.ok(vfx?.body&&vfx.ground&&vfx.clip,skill.name);
@@ -54,4 +55,4 @@ assert.equal(execute('samurai',1,{wall:true}).steps.length,0);
 const charge=execute('knight',5);
 assert.ok(charge.steps[0].x>charge.dummy.x&&charge.steps[0].mode==='run');
 assert.equal(charge.hits.length,1);
-console.log('Verified 110 stable cast IDs and VFX profiles, five melee lunges, nine-step orbit, iai execution, wall collision and shield charge.');
+console.log('Verified 109 stable cast IDs and VFX profiles, five melee lunges, nine-step orbit, iai execution, wall collision and shield charge.');

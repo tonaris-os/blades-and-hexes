@@ -119,7 +119,7 @@ function mountCatalog() {
 }
 
 export function mountLootPane({
-  loot, combatAt, profileAt, roleAt, openReset, useTravelScroll, useAdventureSupply, learnManual, learnTome, openRewardBox, getBookmarkPoint, bookmarkMapName, walkToBookmark, beforeOpen, refreshScene, onEquipment=()=>{},openCollection=()=>{},timeAt=()=>performance.now(),useCombatPotion=()=>false,onPickup=()=>{},
+  loot, combatAt, profileAt, roleAt, openReset, openHandover, useTravelScroll, useAdventureSupply, learnManual, learnTome, openRewardBox, getBookmarkPoint, bookmarkMapName, walkToBookmark, beforeOpen, refreshScene, onEquipment=()=>{},openCollection=()=>{},timeAt=()=>performance.now(),useCombatPotion=()=>false,onPickup=()=>{},
 }) {
   const dialog = byId('loot-dialog'), bag = byId('loot-bag'), rates = byId('loot-rates');
   const catalog=byId('loot-catalog'),bookmarks=byId('loot-bookmarks');
@@ -235,7 +235,7 @@ export function mountLootPane({
         field.append(selection);
         detail.append(field);
       }
-      detail.append(requirements,equipmentComparison(stack,worn[selectedCompare],selectedCompare,'背包選擇',role),...equipmentNotes(stack));
+      detail.append(requirements,equipmentComparison(stack,worn[selectedCompare],selectedCompare,'背包選擇',role),...equipmentNotes(stack,worn));
       const wornHere=owner===role&&wornSlot===selectedCompare;
       const action=document.createElement('button');
       action.type='button';action.dataset.action=wornHere?'unequip':'equip';action.dataset.slot=selectedCompare;
@@ -427,6 +427,7 @@ export function mountLootPane({
       if(result.status==='success')openRewardBox?.();
       showBag();refreshScene();return;
     }
+    if(item?.effect==='handover_choice'){dialog.close();openHandover?.();return;}
     if(item?.effect==='respec'){dialog.close();openReset();return;}
     if(item?.effect==='sailor_cache'){
       const result=loot.openSailorCache();
@@ -496,6 +497,6 @@ export function mountLootPane({
     else if (dialog.open && !bookmarks.hidden) memory.refresh();
   }
 
-  return {dialog,tick};
+  return {dialog,tick,inspect(uid){selected=uid;selectedPile=0;compareSlot=null;open('bag');}};
 }
 

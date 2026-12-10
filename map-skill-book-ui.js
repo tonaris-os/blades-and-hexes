@@ -67,7 +67,7 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
     const availableBooks=loot.bookCount(item.id);
     const book=bookForSkill(item.id), source=bookSources[book?.bookTier];
     const academy=academyOnly(role,item.id);
-    const progressText=maxed?'已滿級':academy?(academyAdvanced(item.id)?'進階':'基礎')+'被動 · 研究院 Lv.'+academyGate(item.id)+' 解鎖 · '+(academyAdvanced(item.id)?'精英、地圖與區域首領素材':'一般怪物素材')+'及潮紋幣':[
+    const progressText=item.innate?'初始習得 · 自動生效':maxed?'已滿級':academy?(academyAdvanced(item.id)?'進階':'基礎')+'被動 · 研究院 Lv.'+academyGate(item.id)+' 解鎖 · '+(academyAdvanced(item.id)?'精英、地圖與區域首領素材':'一般怪物素材')+'及潮紋幣':[
       progress.practiceCost?'熟練度 '+num.format(progress.practice)+' / '+num.format(progress.practiceCost)+' · 技能命中 +1／+2':null,
       progress.books?'同名書 '+availableBooks+' / '+progress.books:null,
       !progress.rank&&source?source+'／拍賣行':null,
@@ -169,8 +169,10 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
     const rows=category==='passive'?[...passivesFor(role),...bookPassives]:skillsFor(role).filter(skill=>skill.category===category);
     if(category==='passive'){
       const heading=label=>{const li=make('li',label);li.className='skill-group';return li;};
-      list.replaceChildren(heading('基礎流派被動（1～4）'),...rows.filter(item=>academyOnly(role,item.id)&&!academyAdvanced(item.id)).map(item=>skillRow(item,role,bar)),
-        heading('進階奧義被動（5～8）'),...rows.filter(item=>academyOnly(role,item.id)&&academyAdvanced(item.id)).map(item=>skillRow(item,role,bar)),
+      const innate=rows.filter(item=>item.innate);
+      list.replaceChildren(...(innate.length?[heading('天生被動'),...innate.map(item=>skillRow(item,role,bar))]:[]),heading('基礎流派被動（1～4）'),...rows.filter(item=>academyOnly(role,item.id)&&!academyAdvanced(item.id)).map(item=>skillRow(item,role,bar)),
+        heading('進階奧義被動（5～8）'),...rows.filter(item=>!item.companion&&academyOnly(role,item.id)&&academyAdvanced(item.id)).map(item=>skillRow(item,role,bar)),
+        ...(rows.some(item=>item.companion)?[heading('專屬召喚被動'),...rows.filter(item=>item.companion).map(item=>skillRow(item,role,bar))]:[]),
         heading('通用被動 · 最多裝備 '+loot.collection.passiveSlots+' 個'),...universalPassives.map(item=>universalRow(item,role)),
         ...bookPassives.map(item=>skillRow(item,role,bar)));
     }else list.replaceChildren(...rows.map(item=>skillRow(item,role,bar)));

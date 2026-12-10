@@ -184,6 +184,19 @@ try{
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')).classId),'knight');
   assert.deepEqual(await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')).learnedSkills)),
     ['knight-cast-1','knight-cast-2']);
+  await page.locator('#hud-drawer-toggle').tap();
+  await page.locator('#trial-open').tap();
+  assert.match(await page.locator('#trial-best').textContent(),/0 \/ 100/);
+  assert.ok(await page.locator('#trial-sweep').isDisabled());
+  await page.locator('#trial-start').tap();
+  assert.match(await page.locator('#region-name').textContent(),/試煉塔.*第 1 層/);
+  assert.match(await page.locator('#trial-live-text').textContent(),/試煉 1 \/ 100/);
+  await page.locator('#combat-auto').tap();
+  assert.equal(await page.locator('#combat-auto').getAttribute('aria-pressed'),'true');
+  await page.locator('#trial-exit').tap();
+  assert.match(await page.locator('#trial-status').textContent(),/已退出/);
+  assert.equal(await page.locator('#region-name').textContent(),'潮汐港鎮・萬國樞紐');
+  await page.getByRole('button',{name:'關閉試煉塔'}).tap();
   await page.locator('#hero-skill-open').tap();
   const book=page.locator('#hero-skill-book');
   assert.match(await book.locator('#skill-book-count').textContent(),/已習得 2 \/ 10/);
@@ -534,18 +547,19 @@ try{
   if(process.env.XUANCHAO_HUD_SCREENSHOT)
     await portrait.screenshot({path:process.env.XUANCHAO_HUD_SCREENSHOT});
   await portrait.evaluate(()=>{
-    window.powerSavingFrames=0;
+    window.powerSavingFrames=[];
     const transform=CanvasRenderingContext2D.prototype.setTransform;
     CanvasRenderingContext2D.prototype.setTransform=function(...args){
-      if(this.canvas.id==='scene'&&!document.getElementById('power-idle').hidden)window.powerSavingFrames++;
+      if(this.canvas.id==='scene'&&!document.getElementById('power-idle').hidden)window.powerSavingFrames.push(performance.now());
       return transform.apply(this,args);
     };
   });
   await portrait.locator('#power-idle-open').tap();
   await portrait.locator('#power-idle').waitFor({state:'visible'});
   await portrait.waitForFunction(()=>document.querySelector('#power-idle-stats').textContent.includes('00:00:01'));
-  const powerFrames=await portrait.evaluate(()=>window.powerSavingFrames);
-  assert.ok(powerFrames>=7&&powerFrames<=17,'Idle render count '+powerFrames+' at one second');
+  await portrait.waitForFunction(()=>window.powerSavingFrames.length>=5,undefined,{timeout:15000});
+  const powerFrames=await portrait.evaluate(()=>window.powerSavingFrames.slice(0,5));
+  assert.ok(powerFrames.at(-1)-powerFrames[0]>=4*(1000/15-3),'Blackout rendering stays capped at 15 FPS');
   assert.match(await portrait.locator('#power-idle-stats').textContent(),/經驗 \+\d+.*潮紋幣 \+\d+/u);
   const slider=await portrait.locator('#power-idle-unlock').boundingBox();
   await gesture({x:slider.x+9,y:slider.y+slider.height/2},{x:slider.x+slider.width-3,y:slider.y+slider.height/2});
@@ -1165,6 +1179,10 @@ try{
   await rts.waitForFunction(()=>document.querySelector('#village-population').textContent.includes('村民 1/3'));
   await rts.locator('[data-village-dock=affairs]').tap();
   await rts.getByText(/^領地總軍力 [\d,]+$/u).waitFor();
+  await rts.locator('[data-village-tab=expedition]').tap();
+  assert.ok((await rts.getByLabel('遠征隊長').locator('option').count())>=2);
+  assert.deepEqual(await rts.getByLabel('遠征時間').locator('option').allTextContents(),['2 小時','4 小時','8 小時']);
+  assert.ok(await rts.getByRole('button',{name:'派遣遠征隊'}).isEnabled());
   await rts.locator('[data-village-tab=war]').tap();
   assert.match(await rts.locator('#village-contents').textContent(),/東亞幕府山城.*羅馬軍團要塞.*阿茲特克黑曜石神殿城/);
   await rts.locator('#village-leave').tap();

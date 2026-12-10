@@ -3,7 +3,11 @@ import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
 import {questApproaches,questArrivalRadius} from './map-auto-combat.js';
 import {questArrivalAction,questGroups} from './map-quest-system.js';
-import {MonsterTier} from './map-monster-tiers.js';
+import {MonsterTier,monsterTier} from './map-monster-tiers.js';
+import {createCombat} from './map-combat.js';
+import {createLayout} from './map-layout.js';
+import {getRegion} from './map-world.js';
+import {worldMapId} from './map-world-regions.js';
 import {createPathSearch,pathSearchLimit} from './map-path.js';
 import {questBoardingRule} from './map-transport-routes.js';
 import {nearestQuestLanding} from './map-zone-manager.js';
@@ -11,6 +15,14 @@ const points=questApproaches({getCell:()=>({blocked:false})},{x:10,y:10},{x:0,y:
 assert.ok(points.length&&points.every(p=>Math.hypot(p.x-10,p.y-10)<=questArrivalRadius));
 assert.deepEqual(Object.keys(questGroups),['main','daily','side','weekly']);
 assert.equal(questArrivalAction({event:'kill',route:{tier:MonsterTier.MAP_BOSS}}),'boss');
+{
+  const starter=getRegion(worldMapId(1)), layout=createLayout(starter), at=starter.spawn;
+  const game=createCombat(starter,layout);
+  // A fast zone transition can resume navigation before the first combat update.
+  const mob=game.huntTarget(at,0,target=>monsterTier(target)===MonsterTier.NORMAL,at,Math.hypot(starter.width,starter.height));
+  assert.ok(mob?.hp,'Starter hunt can select a live target before the first combat update');
+  assert.equal(monsterTier(mob),MonsterTier.NORMAL);
+}
 assert.equal(questBoardingRule('core-harbor','pantheon-181',{level:24}),'permit');
 assert.equal(questBoardingRule('pantheon-003','pantheon-181',{level:24}),'permit');
 assert.equal(questBoardingRule('core-harbor','pantheon-181',{level:24,pass:true}),'');

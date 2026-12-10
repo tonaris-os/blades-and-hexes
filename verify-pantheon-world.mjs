@@ -126,7 +126,7 @@ for(let i=0;i<4;i++){
   const placed=placeWorldBoss(finalMap,layoutAt(finalMap),slot);
   worldActors.push(placed);
   assert.equal(placed.type.behavior,expected.behavior);
-  assert.equal(placed.level,58);
+  assert.equal(placed.level,70);
   const cooldown=registry.defeatCore(slot,placed.home??placed);
   assert.equal(cooldown.readyAt-time,MonsterTierConfig[WORLD_BOSS].respawnMs);
   assert.equal(registry.coreSlots(worldBossMapId).find(record=>record.tier===WORLD_BOSS).name,pantheonWorldBosses[(i+1)%3].name);
@@ -140,7 +140,7 @@ function activeFight(spec){
   const map={...finalMap,portals:[],spawn:point};
   const hero={x:21,y:20};
   const combat=createCombat(map,layout,0,null,null,role,{profile:()=>({...build.profile,maxHp:60_000})},
-    ()=>build.loadout,{random:()=>.25,sandbox:{targets:[{...spec,...point}],rules:{}}});
+    ()=>build.loadout,{random:()=>.01,sandbox:{targets:[{...spec,...point}],rules:{}}});
   combat.update(0,hero);
   const [mob]=combat.units;
   mob.hp=Math.round(mob.attrs.hp*.65);mob.nextAction=Infinity;mob.nextSkill=Infinity;

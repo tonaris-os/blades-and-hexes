@@ -112,6 +112,11 @@ export function skillLuckyCondition(skill){
   return item&&{...item,chance:.04,style:styleByDot[item.type],color:colorsByDot[item.type]};
 }
 
+export function skillUsesRitual(role,skill){
+  return Boolean(role==='hexer'&&(skill.power||skill.buff?.type==='guard')||
+    role==='taoist'&&(skill.summon||skill.consume||skill.requiresSummon)||
+    role==='alchemist'&&(skill.throwable||skill.volatile));
+}
 export function skillCosts(skill){
   const authored=[...asEffects(skill.selfDebuff),...asEffects(skill.costEffects??skill.costEffect)];
   return (authored.length?authored:asEffects(costs[skill.id])).flatMap(item=>{

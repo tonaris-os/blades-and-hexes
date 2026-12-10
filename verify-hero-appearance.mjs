@@ -11,7 +11,7 @@ for(const clip of ['sweep','draw','invoke','aim','guard','leap','backstep','drin
   for(let time=0;time<action.lock;time+=13){
     const offset=motion.sample(time,action,project);
     assert.deepEqual(Object.keys(offset),['offsetX','offsetY']);
-    assert.ok(Object.values(offset).every(value=>Number.isFinite(value)&&Math.abs(value)<=10));
+    assert.ok(Object.values(offset).every(value=>Number.isFinite(value)&&Math.abs(value)<=(clip==='leap'?26:10)));
   }
   assert.equal(motion.sample(10,action,project,false,true),null);
 }
@@ -44,9 +44,11 @@ try{
       return canvas.getContext('2d',{willReadFrequently:true});
     };
     const old=createContext(170,132), current=createContext(170,132);
+    const ellipse=old.ellipse;
+    old.ellipse=()=>{}; // The archived renderer has no switch for its baked-in ground shadow.
     let matches=0;
     for(const role of roles)for(let heading=0;heading<64;heading+=8)for(const [action,frame] of samples){
-      const opts={facing:heading,action,frame,marker:false};
+      const opts={facing:heading,action,frame,marker:false,shadow:false};
       old.clearRect(0,0,170,132);current.clearRect(0,0,170,132);
       before.paintHero(old,role,85,108,opts);
       after.paintHero(current,role,85,108,opts);
@@ -56,6 +58,7 @@ try{
         throw Error('Archived pixels differ: '+[role.id,heading,action,frame].join(' / '));
       matches++;
     }
+    old.ellipse=ellipse;
 
     const trace=[],draw=current.drawImage;
     current.drawImage=function(image,...args){

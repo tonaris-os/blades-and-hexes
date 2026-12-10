@@ -1,8 +1,9 @@
+import { civilizationSets,describeMythicSkillMod } from './map-equipment-sets.js';
 import { rarityInfo } from './map-loot-catalog.js';
 import { lootIcon } from './map-loot-art.js';
 import { gearLabel } from './map-equipment-rules.js';
 import { equipmentSlots,gearTemplate,armorLabels,tierOf,itemEquipmentStats,affixLabels,printAffix,mythicEffect,handLocked,inherentBootSpeed,
-  equipmentSet, equipmentSetProgress,mythicSetText } from './map-equipment-system.js';
+  equipmentSet, equipmentSetProgress,civilizationSetProgress,mythicSetText } from './map-equipment-system.js';
 import { skillsFor } from './map-hero-skills.js';
 import { paintHero } from './map-hero-art.js';
 import { HeroGait } from './map-class-gait.js';
@@ -45,12 +46,23 @@ function itemHeading(stack,side,role){
   return section;
 }
 
-export function equipmentNotes(stack){
+export function equipmentNotes(stack,gear={}){
   const entries=[];
   entries.push(node('p','耐久 '+(stack.durability??100)+'／100'+(stack.durability===0?' · 已破損，裝備效果暫停':''),
     stack.durability===0?'gear-mythic':undefined));
   const set=equipmentSet(stack.setId);
   if(set)entries.push(node('p',set.name+' · '+set.id,'gear-perk'));
+  const civilId=stack.civilizationSet??stack.setId,civil=civilizationSets[civilId];
+  if(civil){
+    const count=civilizationSetProgress(gear).find(entry=>entry.id===civilId)?.count??0;
+    const resonance=node('div',undefined,'gear-resonance');
+    resonance.append(node('strong',civil.name+' · 已穿戴 '+count+' 件'),
+      node('p','2 件 · '+civil.two+(count>=2?'（已生效）':'')),
+      node('p','4 件 · '+civil.four+(count>=4?'（已生效）':'')));
+    entries.push(resonance);
+  }
+  const mutation=describeMythicSkillMod(stack.mythicSkillMod);
+  if(mutation)entries.push(node('p','神話技能變異 · '+mutation,'gear-mythic gear-resonance'));
   const bootSpeed=inherentBootSpeed(stack);
   if(bootSpeed)entries.push(node('p','固有詞綴 · 移動速度 +'+percent.format(bootSpeed),'gear-perk'));
   if(stack.affixes.length)entries.push(node('p',stack.affixes.map(printAffix).join(' · ')));
@@ -189,7 +201,7 @@ export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,
         render();
       });
       remove.id='gear-unequip';
-      strip.append(...equipmentNotes(stack),remove);
+      strip.append(...equipmentNotes(stack,gear),remove);
       details.replaceChildren(strip);
     }else details.replaceChildren(node('p',selected==='offhand'&&locked?'雙手武器使用中，此欄位已鎖定。':
       equipmentSlots[selected]+'尚未穿戴裝備。'));

@@ -14,10 +14,10 @@ import { castMotionOf } from './map-hero-cast-motion.js';
 import { ProceduralActionAnimator } from './map-procedural-action-animator.js';
 import { skillsFor } from './map-hero-skills.js';
 
-assert.deepEqual(new Set(Object.keys(skillVFX)),new Set(heroRoles.flatMap(role=>skillsFor(role).map(skill=>skill.id))));
+assert.deepEqual(new Set(Object.keys(skillVFX).filter(id=>id!=='taoist-cast-2')),new Set(heroRoles.flatMap(role=>skillsFor(role).map(skill=>skill.id))));
 for(const role of heroRoles){
   const profiles=[ClassVFXRegistry.basic(role.id),...skillsFor(role).map(skill=>ClassVFXRegistry.skill(skill.id))];
-  assert.equal(profiles.length,11);
+  assert.equal(profiles.length,role.id==='taoist'?10:11);
   for(const profile of profiles)assert.ok(profile.ground&&profile.body&&profile.glow&&profile.clip);
 }
 const runner=new ActionTimelineRunner(), emitted=[];
@@ -260,6 +260,6 @@ assert.ok(animator.sample(270,test,project).offsetX<1);
 const quick={...test,clip:'draw'};
 assert.deepEqual(animator.sample(100,quick,project),{offsetX:5,offsetY:0});
 assert.equal(animator.sample(280,quick,project),null);
-console.log('110 skills and 11 basic profiles, moving ground light, 2.5-tile fire blast, 5px impact shake, lightning flash and 400 combat particles verified.');
+console.log('109 skills and 11 basic profiles, moving ground light, 2.5-tile fire blast, 5px impact shake, lightning flash and 400 combat particles verified.');
 console.log('35° melee spray, 8–18/25–35 drops per burst, material palettes, boss bracing, display modes and 96/120 resident caps verified.');
 

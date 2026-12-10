@@ -263,7 +263,7 @@ const storage=()=>{
 };
 const registry=createBossRegistry(storage(),{now:()=>start,random:()=>.42,worldRegions:regions});
 const bossMap=getRegion('pantheon-012'),bossLayout=createLayout(bossMap);
-const bossCombat=createCombat(bossMap,bossLayout,0,registry);
+const bossCombat=createCombat(bossMap,bossLayout,0,registry,null,undefined,undefined,null,{random:()=>0});
 bossCombat.observeCarriageTravel(bossMap.spawn,1);
 const nearbyBoss=bossCombat.units.find(unit=>unit.tier==='MAP_BOSS');
 const closeToBoss=[{x:nearbyBoss.x+1,y:nearbyBoss.y},{x:nearbyBoss.x-1,y:nearbyBoss.y},

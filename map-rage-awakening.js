@@ -2,7 +2,7 @@ export const rageRules=Object.freeze({max:100,duration:15_000,idle:12_000,decay:
   hit:4,critical:7,received:5,attackSpeed:.25,damage:.30,cooldown:.30});
 
 export const rageForms=Object.freeze({
-  samurai:{name:'修羅鬼神',color:'#ff5253',palette:[[29,6,19],[177,24,38],[255,235,184]],sprite:'shura',style:'inferno'},
+  samurai:{name:'修羅鬼神',color:'#ff5253',palette:[[29,6,19],[177,24,38],[255,235,184]],sprite:'shura',style:'inferno',damage:.14},
   ninja:{name:'逢魔幽靈',color:'#7b8fff',palette:[[14,13,48],[98,78,224],[169,255,255]],sprite:'hannya',style:'ghost',critical:.30,phase:true},
   taoist:{name:'道神附身',color:'#ffcc74',palette:[[35,12,49],[183,95,195],[255,247,169]],sprite:'bagua',style:'talisman'},
   berserker:{name:'熊靈附體',color:'#ffae55',palette:[[57,21,8],[208,105,24],[255,246,177]],sprite:'bear',style:'quake'},
@@ -14,6 +14,8 @@ export const rageForms=Object.freeze({
   mage:{name:'元素星靈大魔導',color:'#aab9ff',palette:[[21,17,60],[110,83,228],[222,246,255]],sprite:'astrolabe',style:'stars'},
   priest:{name:'聖光熾天使',color:'#ffe6a9',palette:[[75,45,20],[214,175,93],[255,255,240]],sprite:'wings',style:'seraph'},
 });
+
+export const rageDamageBonus=role=>rageForms[role]?.damage??rageRules.damage;
 
 export class RageGauge {
   value=0;

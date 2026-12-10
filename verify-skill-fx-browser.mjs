@@ -59,7 +59,8 @@ try{
         const engine=createHeroSkills({player,roleAt:()=>role,selectedAt:()=>foe,unitsAt:()=>[foe],safe:()=>false,clear:()=>true,positionAt:x=>x,
           loadoutAt:()=>skills,hurt(mob,n,time){hits.push(time);mob.hp-=n;},notify(){}});
         if(skill.requiresSummon||skill.consume){
-          engine.cast(1,hero,0);
+          if(role.id==='taoist')for(let i=-19;i<=0;i++)engine.recordTaoistAttack(hero,i*1500,i*1500);
+          else engine.cast(1,hero,0);
           for(let time=0;time<2000;time+=20)engine.update(time,hero);
           engine.visuals.length=0;
           hits.length=0;
@@ -85,7 +86,7 @@ try{
     return {total,timed,issue};
   });
   assert.deepEqual(verification.issue,[]);
-  assert.equal(verification.total,110);
+  assert.equal(verification.total,109);
   assert.ok(verification.timed>65);
   assert.deepEqual(errors,[]);
   console.log(verification);

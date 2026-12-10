@@ -1,5 +1,6 @@
 import { additive,crescentRibbon,drawSprite,energyTail } from './map-vfx-drawing.js';
 import { getHeroPaletteCel,heroWeaponLight,paintHeroRim } from './map-hero-palette.js';
+import { paintSceneShadow } from './map-scene-sprites.js';
 import { mythicLightStyle } from './map-equipment-appearance.js';
 import { paintMythicAir,paintMythicGround } from './map-mythic-art.js';
 import { knightMountPose,paintRageAdornment } from './map-rage-art.js';
@@ -12,6 +13,13 @@ export function heroHeadingOf(dx, dy, fallback = 8) {
   if (Math.hypot(dx, dy) < .0001) return fallback;
   const angle = Math.atan2((dy - dx) * .5, dx + dy);
   return (Math.round(angle / fullTurn * heroDirections) + heroDirections) % heroDirections;
+}
+
+export function heroHeadingVector(facing){
+  const angle=facing*fullTurn/heroDirections;
+  const right=Math.cos(angle)*.5, down=Math.sin(angle);
+  const x=right-down, y=right+down, length=Math.hypot(x,y);
+  return {x:x/length,y:y/length};
 }
 
 async function decodeArt(source, columns, rows, width, height) {
@@ -125,10 +133,7 @@ export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame 
   ctx.save();
   ctx.translate(x, y);
   if(mythic&&mythicEffects&&mythicGround)paintMythicGround(ctx,0,0,mythic,time,scale,reduced);
-  if(shadow){
-    ctx.fillStyle='#1317156f';
-    ctx.beginPath();ctx.ellipse(0,1,13*scale,4*scale,0,0,fullTurn);ctx.fill();
-  }
+  if(shadow)paintSceneShadow(ctx,0,1,(mount?61:38)*scale,.83,(mount?23:13)*scale);
   if (marker && !fallen) {
     const angle = facing * fullTurn / heroDirections, dx = Math.cos(angle), dy = Math.sin(angle);
     const radius = 13 * scale;

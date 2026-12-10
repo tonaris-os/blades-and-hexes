@@ -15,7 +15,7 @@ const practiceLimit=practiceCosts.reduce((a,b)=>a+b);
 export const skillRoles=['greatsword','samurai','knight','taoist','hexer','mage','priest','alchemist','archer','berserker','ninja'];
 function roleSkills(role){return [...skillsFor(role),...passivesFor(role)];}
 const classSkills=Object.fromEntries(skillRoles.flatMap(role=>roleSkills(role).map(s=>[s.id,s])));
-const starters=Object.fromEntries(skillRoles.map(role=>[role,new Set(starterSkillsFor(role).map(skill=>skill.id))]));
+const starters=Object.fromEntries(skillRoles.map(role=>[role,new Set([...starterSkillsFor(role),...passivesFor(role).filter(skill=>skill.innate)].map(skill=>skill.id))]));
 export const knowsSkill=(role,id,record)=>Boolean(record?.rank||starters[role]?.has(id));
 export const masterySkill= id=>Object.hasOwn(classSkills,id)?classSkills[id]:manualItems[id];
 export const classBooks=Object.fromEntries(skillRoles.flatMap(role=>roleSkills(role).map(s=>{
@@ -24,7 +24,7 @@ export const classBooks=Object.fromEntries(skillRoles.flatMap(role=>roleSkills(r
   const bookTier=skillBookTier(role,s);
   const item=Object.freeze({id,role,skillId:s.id,name:getHeroRole(role).name+'秘傳：'+s.name,kind:'manual',icon:22,level:1,
     rarity:passive?'rare':'epic',color:s.color,mark:passive?'被':'技',bookTier,
-    description:passive?'舊版秘傳。此被動現於自己的村莊研究院學習，消耗各地怪物掉落的研究素材。':
+    description:s.innate?'舊版秘傳。道士創角時已習得這項被動，無需使用技能書。':passive?'舊版秘傳。此被動現於自己的村莊研究院學習，消耗各地怪物掉落的研究素材。':
       '限'+getHeroRole(role).name+'。首次使用領悟「'+s.name+'」Lv.1。Lv.1～4 再使用可增加 '+duplicateBookPractice+' 熟練度，Lv.6～10 突破時消耗同名書。'});
   return [id,item];
 })));
@@ -47,7 +47,7 @@ export function masteryState(role,id,record){
   if(!available(role,id))return null;
   const skill=masterySkill(id);
   const passive=skill.kind==='manual'||skill.category==='passive';
-  const max=passive?passiveSkillCap:castSkillCap;
+  const max=skill.innate?1:passive?passiveSkillCap:castSkillCap;
   const initial=starters[role]?.has(id)?1:0;
   const rank=Number.isSafeInteger(record?.rank)?Math.max(initial,Math.min(max,record.rank)):initial;
   const practice=!rank||passive||!Number.isFinite(record?.practice)||rank===max?0:

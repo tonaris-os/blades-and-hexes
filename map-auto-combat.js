@@ -37,7 +37,7 @@ export const buffRefreshWindowMs=1000;
 export const maintainedBuff=skill=>Boolean(skill?.buff?.duration||skill?.swiftStep);
 
 export function autoRotation(loadout,{enabled=()=>true,ready=()=>true,hp,mp,fighting,castingLocked,restrained,canCleanse,
-  activeBuff=()=>false,buffRemaining=id=>activeBuff(id)?Infinity:0,liveSummons,marked,role,bossFight=false,burstScore=()=>0}){
+  activeBuff=()=>false,buffRemaining=id=>activeBuff(id)?Infinity:0,liveSummons,marked,role,bossFight=false,targetStatus=()=>false,burstScore=()=>0}){
   return loadout.slice(0,skillSlotCount).flatMap((skill,slot)=>{
     if(!skill||!enabled(skill.id)||!ready(slot))return [];
     const counter=counterFor(skill);
@@ -66,6 +66,10 @@ export function autoRotation(loadout,{enabled=()=>true,ready=()=>true,hp,mp,figh
       return (!defensive||bossFight)&&!activeBuff(skill.id)?[{slot,priority:81}]:[];
     }
     if(skill.retreat&&!bossFight||skill.heal||skill.renew||skill.mana)return [];
+    if(role==='hexer'&&bossFight){
+      if(skill.id==='hexer-cast-1'&&!targetStatus('exposed'))return [{slot,priority:79}];
+      if(['hexer-cast-2','hexer-cast-5'].includes(skill.id)&&!targetStatus('poison'))return [{slot,priority:78}];
+    }
     if(skill.markedBonus)return marked?[{slot,priority:76}]:[];
     if(!marked&&['hexer','alchemist'].includes(role)&&skillConditions(skill).some(item=>setupStatuses.has(item.type)))
       return [{slot,priority:69}];
@@ -87,8 +91,9 @@ export function combatAutoSlots(combat,loadout,role,now,target,fighting,enabled=
     castingLocked:skills.casting||now<(skills.motion?.lock??0)||now<(player.attackLockedUntil??0),
     restrained:!afflictions.can('skill',now),canCleanse:kind=>afflictions.wouldCleanse(kind,now),
     activeBuff:id=>timedBySkill.has(id),buffRemaining:id=>timedBySkill.get(id)??0,
-    liveSummons:skills.summons.filter(pet=>pet.hp&&pet.expires>now).length,
-    marked:target&&['poison','fracture','exposed'].some(status=>skills.status(target,status,now)),role:role.id,...options,
+    liveSummons:skills.summons.filter(pet=>!pet.kuman&&pet.hp&&pet.expires>now).length,
+    marked:target&&['poison','fracture','exposed'].some(status=>skills.status(target,status,now)),
+    targetStatus:status=>Boolean(target&&skills.status(target,status,now)),role:role.id,...options,
   });
 }
 
@@ -99,7 +104,7 @@ export function potionFamily(item){
 }
 
 const preferenceKey='xuanchao-hunting-v1';
-const threshold=(value,fallback)=>Number.isFinite(value)?Math.max(0,Math.min(90,Math.round(value))):fallback;
+const threshold=(value,fallback,max=90)=>Number.isFinite(value)?Math.max(0,Math.min(max,Math.round(value))):fallback;
 export function loadHuntPreferences(storage){
   let saved;
   try{saved=JSON.parse(storage?.getItem(preferenceKey)??'null');}catch{ /* Use defaults. */ }
@@ -108,7 +113,8 @@ export function loadHuntPreferences(storage){
   // Older saves used an opt-in list. Only explicit opt-outs made under the new rules are migrated.
   const disabled=new Set(Array.isArray(saved?.disabledSkills)?saved.disabledSkills.filter(id=>typeof id==='string'):[]);
   let potions={hp:threshold(saved?.potions?.hp,60),mp:threshold(saved?.potions?.mp,25),
-    empty:saved?.potions?.empty===true,weight:saved?.potions?.weight!==false};
+    empty:saved?.potions?.empty===true,weight:saved?.potions?.weight!==false,
+    resupply:saved?.potions?.resupply===true,restockHp:threshold(saved?.potions?.restockHp,25,99),restockMp:threshold(saved?.potions?.restockMp,25,99)};
   function save(){try{storage?.setItem(preferenceKey,JSON.stringify({autoAttackBosses,autoRage,disabledSkills:[...disabled],potions}));}catch{ /* Keep settings for this session. */ }}
   return {
     get autoAttackBosses(){return autoAttackBosses;},
@@ -119,8 +125,8 @@ export function loadHuntPreferences(storage){
     toggleSkill(id){if(disabled.has(id))disabled.delete(id);else disabled.add(id);save();return !disabled.has(id);},
     get potions(){return {...potions};},
     setPotion(key,value){
-      if(key==='hp'||key==='mp')potions={...potions,[key]:threshold(value,potions[key])};
-      else if(key==='empty'||key==='weight')potions={...potions,[key]:value===true};
+      if(['hp','mp','restockHp','restockMp'].includes(key))potions={...potions,[key]:threshold(value,potions[key],key.startsWith('restock')?99:90)};
+      else if(['empty','weight','resupply'].includes(key))potions={...potions,[key]:value===true};
       else return;
       save();
     },
@@ -140,7 +146,8 @@ export class AutoPotionManager {
     const prefs=this.preferences.potions, {used,limit}=this.inventory.load;
     const critical=boss&&hp>0&&(hp/maxHp<autoBossRetreatHpRatio||nextHit>=hp);
     const reason=critical?'首領戰危急':prefs.weight&&used/limit>=autoReturnLoadRatio?'背包負重達 82%':
-      prefs.empty&&!this.inventory.potionStock('hp').length?'HP 藥水耗盡':'';
+      prefs.empty&&!this.inventory.potionStock('hp').length?'HP 藥水耗盡':
+      prefs.empty&&prefs.resupply&&prefs.mp>0&&prefs.restockMp>0&&!this.inventory.potionStock('mp').length?'MP 藥水耗盡':'';
     if(!reason)return false;
     this.retreat(reason);return true;
   }

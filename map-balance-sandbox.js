@@ -35,7 +35,7 @@ const buildBooks={
 const skillChoices={
   greatsword:[0,1,2,3,4,8,9],samurai:[0,1,2,3,4,6,8],knight:[0,1,2,4,5,7,9],
   berserker:[0,1,2,3,6,8,9],ninja:[0,1,2,3,4,7,9],archer:[0,1,2,3,4,5,8],
-  taoist:[0,1,2,3,5,7,9],hexer:[0,1,2,3,6,7,9],alchemist:[0,1,2,3,4,7,9],
+  taoist:[0,2,3,4,5,7,9],hexer:[0,1,2,3,6,7,9],alchemist:[0,1,2,3,4,7,9],
   mage:[0,1,2,4,6,7,8],priest:[0,1,2,3,4,7,8],
 };
 const buildPriority={
@@ -51,7 +51,7 @@ export function balanceRandom(seed){
   let state=seed>>>0;
   return ()=>((state=(Math.imul(1664525,state)+1013904223)>>>0)/4294967296);
 }
-export function buildLoadout(role){return skillChoices[role.id].map(index=>skillsFor(role)[index]);}
+export function buildLoadout(role){return skillChoices[role.id].map(index=>skillsFor(role).find(skill=>skill.id===role.id+'-cast-'+(index+1)));}
 function allocate(role,level){
   const priority=buildPriority[role.id];
   const base=startingAttributes(role),attrs={...base};

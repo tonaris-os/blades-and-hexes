@@ -72,6 +72,7 @@ assert.equal(daily().rows[0].steps[0].done,0);
 for(let i=0;i<count;i++)loot.recordBountyKill({id:'normal-'+i,tier:MonsterTier.NORMAL},match.zone);
 assert.equal(daily().rows[0].ready,true);
 assert.equal(loot.questAction('claim',patrol.key,initialDaily.current.daily.at).status,'success');
+assert.equal(loot.handover().state.daily.points,25);
 const material=daily().rows.find(row=>row.id==='supply-0'), requirement=material.steps[0];
 patchLoot({bag:[bagItem(requirement.match.item,requirement.count)]});
 assert.equal(loot.questAction('accept',material.key,initialDaily.current.daily.at).status,'success');

@@ -181,6 +181,14 @@ assert.deepEqual([6,7,10,15].map(n=>enchantGlow(n)?.tier??0),[0,1,2,3]);
   assert.equal(overloaded.game.heroStrike,null);
 }
 
+{
+  const capped=make('resupply-coin-overflow',[gear('resupply-keep')],first,{initialWallet:Number.MAX_SAFE_INTEGER});
+  assert.equal(capped.setFilters({salvage:'common'}).status,'success');
+  assert.equal(capped.resupplyHunt({hp:0,mp:0},[]).status,'walletFull');
+  assert.equal(capped.bag.find(item=>item.uid==='resupply-keep')?.quantity,1);
+  assert.equal(capped.wallet,Number.MAX_SAFE_INTEGER);
+  check(capped,'enchant_dust',0);
+}
 console.log('Loot tiers, walkable ground scatter, filters, all enchant outcomes, gear persistence, exchange, and load penalties passed.');
 
 

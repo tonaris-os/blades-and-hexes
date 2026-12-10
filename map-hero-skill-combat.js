@@ -1,15 +1,19 @@
 import { potionResearch } from './map-research.js';
-import { MonsterTier,monsterTier,immovableMonster,suppressedLevelGap } from './map-monster-tiers.js';
+import { bossControlPoise,MonsterTier,monsterTier,immovableMonster,suppressedLevelGap } from './map-monster-tiers.js';
 import { clampAim,groundTargetable } from './map-ground-target.js';
 import { skillTravelPoint } from './map-action-timeline-runner.js';
-import { skillsFor } from './map-hero-skills.js';
+import { kumanPassive,skillsFor,taoistSummon } from './map-hero-skills.js';
+import { advanceTaoistHop,placeTaoistFollower,taoistFormationPoint } from './map-taoist-followers.js';
+import { createKumanBond,followKuman,pruneKuman } from './map-kuman-thong.js';
+import { backlashForms,rampageDuration,rampageProfile,rampageStatMultiplier } from './map-backlash-rampage.js';
+import { applyMythicSkillMod } from './map-equipment-sets.js';
 import { scaleCast } from './map-skill-mastery.js';
 import { buffRefreshWindowMs,maintainedBuff } from './map-auto-combat.js';
 import { skillStrikeType } from './map-strike-effects.js';
 import { attackCritical, attackCritMultiplier, heroHitChance, universalWeakness } from './map-basic-strike.js';
 import { isUnholyMonster,monsterFrostWeakness } from './map-monster-stats.js';
 import { rageRules } from './map-rage-awakening.js';
-import { conditions,conditionType,hardControl,bossReducedCondition,skillCosts,skillCombo,skillConditions,skillLuckyCondition } from './map-skill-conditions.js';
+import { conditions,conditionType,hardControl,bossReducedCondition,skillCosts,skillUsesRitual,skillCombo,skillConditions,skillLuckyCondition } from './map-skill-conditions.js';
 import { counterFor, createAfflictions } from './map-hero-afflictions.js';
 import { castMotionOf } from './map-hero-cast-motion.js';
 import { accumulateStatus,actionTiming,activeCondition,activeConditions,advanceConditions,canApplyCondition,conditionSpeed,defensePenalty,
@@ -28,15 +32,18 @@ const aim = (a,b) => {
 };
 const move = (a,d,r) => ({x:a.x+d.x*r,y:a.y+d.y*r});
 const defaultHitInterval = 112;
+const summonActionMemory = 12_000;
 const flying=new Set(['seals','pierce','dragons','waves','shuriken','boomerang','hammerReturn','rush','frostBolt','rapidShot','forgeBurst','arcLance','acid','net']);
 
 export function createEnemyStatusState(){
   return {effects:new Map(),resistance:new WeakMap()};
 }
 
+export function createTaoistBond(){return {pets:[],rebirths:[],actions:new Map(),hits:0,lastHit:-Infinity,serial:0};}
+
 export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,safe,clear,canTarget=()=>true,hurt,notify,
   loadoutAt=()=>skillsFor(roleAt()),rankAt=()=>1,initialMp,talents,onHeavy=()=>{},onRelease=()=>{},random=()=>Math.random(),
-  onThreat=()=>{}, onControl=()=>false, onBossControl=()=>false,onPractice=()=>{},onSupportPractice=()=>{}, onStrainHit=()=>{}, strainZone=()=>false, strainByRole=new Map(),
+  onRampage=()=>{},onThreat=()=>{}, onControl=()=>false, onBossControl=()=>false,onPractice=()=>{},onSupportPractice=()=>{}, onStrainHit=()=>{}, strainZone=()=>false, strainByRole=new Map(),taoistBond=createTaoistBond(),kumanBond=createKumanBond(),heroFacing=()=>({x:1,y:0}),taoistFacing=heroFacing,
   sandboxRules,damageSelf=damage=>{player.hp=Math.max(0,player.hp-damage);return damage;},onManaSkill=()=>{},
   enemyStatusState=createEnemyStatusState(),alliesAt=()=>[],overloaded=()=>false,recoveryRate=()=>1,sheltered=()=>false}) {
   const buffs=new Map(), cooldowns=new Map();
@@ -45,12 +52,13 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
   const statusOwner=Symbol();
   const maxMp = () => player.profile?.maxMp ?? 100;
   let mp = clamp(initialMp??maxMp(),0,maxMp()), lastUpdate = null, pending = null, headingCast = null, renewal=null;
-  let requestedMove = null, moveWindow = 0;
+  let requestedMove = null, moveWindow = 0, rampage=null;
   const skillAt=slot=>loadoutAt()[slot];
   const passives=()=>player.profile?.passives??{};
   const afflictions=createAfflictions(passives,()=>player.profile?.vitalityReduction??0,{
     resistChance:()=>player.profile?.statusResistance??0,bonusResistance:()=>player.profile?.statusMilestoneResistance??0,
-    spirit:()=>player.profile?.attributes?.spi??0,controlReduction:()=>player.profile?.universalPassives?.controlReduction??0,random,
+    spirit:()=>player.profile?.attributes?.spi??0,controlReduction:()=>player.profile?.universalPassives?.controlReduction??0,
+    immuneTo:(type,time)=>Boolean(currentRampage(time))&&['root','stagger','silence'].includes(type),random,
   });
   function clearOwnedStatuses(){
     for(const [mob,entries] of statuses){
@@ -64,7 +72,191 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
   }
 
   const karmaLimit=()=>player.profile?.karmaLimit??100;
-  const summonLimit=(base=roleAt().id==='hexer'?1:2)=>base+(player.profile?.summonBonus??0);
+  const summonLimit=(base=1)=>roleAt().id==='taoist'?taoistSummon.capacity:base+(player.profile?.summonBonus??0);
+  let bondPlaced=false,kumanPlaced=false;
+  const kumanFlights=[];
+
+  function resetTaoistBond(){
+    if(roleAt().id!=='taoist')return;
+    Object.assign(taoistBond,createTaoistBond());
+    bondPlaced=false;
+  }
+
+  function syncTaoistProfile(pet){
+    const owner=player.profile;
+    if(pet.ownerProfile===owner&&pet.ownerMaxHp===player.maxHp)return;
+    const inheritance=taoistSummon.inheritance;
+    const maxHp=Math.max(1,Math.round(player.maxHp*inheritance));
+    pet.hp=pet.hp>0?Math.max(1,Math.round(pet.hp*maxHp/pet.maxHp)):0;
+    pet.maxHp=maxHp;
+    pet.ownerProfile=owner;
+    pet.ownerMaxHp=player.maxHp;
+    pet.level=player.level;
+    pet.inheritedPower=(owner?.physicalPower??owner?.power??roleAt().power)*inheritance;
+    pet.profile={level:pet.level,attributes:Object.fromEntries(['str','vit','agi','dex','int','spi']
+      .map(key=>[key,(owner?.attributes?.[key]??0)*inheritance])),
+      armor:(owner?.armor??0)*inheritance,magicArmor:(owner?.magicArmor??0)*inheritance,
+      accuracyBonus:(owner?.accuracyBonus??0)*inheritance,
+      evasion:(owner?.evasion??0)*inheritance,attackSpeed:(owner?.attackSpeed??0)*inheritance};
+  }
+
+  function spawnTaoistPet(hero,time,attackReady=0){
+    const slot=taoistBond.serial++;
+    const facing=taoistFacing();
+    const at=taoistFormationPoint(hero,facing,taoistBond.pets.length,clear);
+    const pet={...at,bonded:true,slot,id:'jiangshi-bond-'+slot,skillId:taoistSummon.id,
+      maxHp:player.maxHp,hp:player.maxHp,tomeScale:1,expires:time+taoistSummon.lifetime,
+      ready:Math.max(time+680,attackReady),attackAt:-Infinity,aim:facing,moving:false,hopReady:time,born:time};
+    syncTaoistProfile(pet);
+    taoistBond.pets.push(pet);
+    summons.push(pet);
+    present('summon',time,at,{role:'taoist',duration:1100});
+    notify(hero,time,'陰兵召喚 · '+taoistBond.pets.length+' / '+taoistSummon.capacity,'#f7dc9b');
+  }
+
+  function removeTaoistPet(pet){
+    const index=taoistBond.pets.indexOf(pet);
+    if(index!==-1)taoistBond.pets.splice(index,1);
+  }
+
+  function placeTaoistBond(hero,time){
+    if(bondPlaced)return;
+    bondPlaced=true;
+    const facing=taoistFacing();
+    for(const [index,pet] of taoistBond.pets.entries()){
+      placeTaoistFollower(pet,taoistFormationPoint(hero,facing,index,clear),facing,time);
+      pet.ready=Math.max(pet.ready,time+680);
+      if(!summons.includes(pet))summons.push(pet);
+    }
+  }
+
+  function recordTaoistAttack(hero,time,action){
+    if(roleAt().id!=='taoist'||!player.hp||safe(hero)||!Number.isFinite(action))return;
+    placeTaoistBond(hero,time);
+    for(const [id,at] of taoistBond.actions)if(time-at>summonActionMemory)taoistBond.actions.delete(id);
+    if(taoistBond.actions.has(action))return;
+    taoistBond.actions.set(action,time);
+    if(taoistBond.pets.length+taoistBond.rebirths.length>=taoistSummon.capacity||time-taoistBond.lastHit<taoistSummon.interval)return;
+    taoistBond.lastHit=time;
+    if(++taoistBond.hits>=taoistSummon.hits){
+      taoistBond.hits=0;
+      spawnTaoistPet(hero,time);
+    }
+  }
+
+  function resetKumanBond(){
+    if(roleAt().id!=='hexer')return;
+    Object.assign(kumanBond,createKumanBond());
+    kumanPlaced=false;
+    kumanFlights.length=0;
+  }
+
+  function placeKumanBond(hero,time){
+    if(kumanPlaced)return;
+    kumanPlaced=true;
+    pruneKuman(kumanBond,time);
+    const facing=heroFacing();
+    for(const pet of kumanBond.pets){
+      followKuman(pet,hero,facing,0,clear,true);
+      pet.ready=Math.max(pet.ready,time+440);
+      summons.push(pet);
+    }
+  }
+
+  function syncKumanDefense(pet){
+    const profile=player.profile, ratio=kumanPassive.inheritance;
+    if(pet.ownerProfile===profile&&pet.ownerMaxHp===player.maxHp)return;
+    const maxHp=Math.max(1,Math.round(player.maxHp*ratio));
+    pet.hp=Math.max(1,Math.round(pet.hp*maxHp/pet.maxHp));
+    pet.maxHp=maxHp;
+    pet.ownerProfile=profile;
+    pet.ownerMaxHp=player.maxHp;
+    pet.level=player.level;
+    pet.profile={level:player.level,armor:(profile?.armor??0)*ratio,magicArmor:(profile?.magicArmor??0)*ratio};
+  }
+
+  function recordKumanAttack(hero,time,action){
+    if(roleAt().id!=='hexer'||!rankAt(kumanPassive.id)||!player.hp||safe(hero)||!Number.isFinite(action))return;
+    const {actions}=kumanBond;
+    for(const [id,at] of actions)if(time-at>summonActionMemory)actions.delete(id);
+    if(actions.has(action))return;
+    actions.set(action,time);
+    if(++kumanBond.charge<kumanPassive.hits)return;
+    kumanBond.charge=0;
+    placeKumanBond(hero,time);
+    pruneKuman(kumanBond,time);
+    if(kumanBond.pets.length>=kumanPassive.capacity){
+      const pet=kumanBond.pets.reduce((first,next)=>first.expires<=next.expires?first:next);
+      syncKumanDefense(pet);
+      pet.hp=pet.maxHp;
+      pet.expires=time+kumanPassive.lifetime;
+      present('heal',time,pet,{role:'hexer',color:'#92ffc1',duration:530});
+      notify(hero,time,'陰靈契 · 古曼童續命','#92ffc1');
+      return;
+    }
+    const orbit=[0,1,2].find(slot=>!kumanBond.pets.some(pet=>pet.orbit===slot));
+    const pet={...point(hero),id:'kuman-'+kumanBond.serial++,skillId:kumanPassive.id,kuman:true,orbit,
+      born:time,expires:time+kumanPassive.lifetime,ready:time+560,hp:1,maxHp:1};
+    syncKumanDefense(pet);
+    followKuman(pet,hero,heroFacing(),0,clear,true);
+    kumanBond.pets.push(pet);
+    summons.push(pet);
+    present('summon',time,pet,{role:'hexer',color:'#39ff88',duration:760});
+    notify(hero,time,'古曼童 '+kumanBond.pets.length+' / '+kumanPassive.capacity,'#92ffc1');
+  }
+
+  function updateKuman(hero,time,dt){
+    if(roleAt().id!=='hexer')return;
+    const rank=rankAt(kumanPassive.id);
+    if(!rank)return;
+    placeKumanBond(hero,time);
+    pruneKuman(kumanBond,time);
+    const inSafety=safe(hero), facing=heroFacing();
+    const eligible=mob=>Boolean(mob?.hp&&mob.active&&!mob.localRival&&!mob.trainingDummy);
+    for(let i=kumanFlights.length-1;i>=0;i--){
+      const shot=kumanFlights[i];
+      const live=!inSafety&&eligible(shot.unit)&&canReach(hero,shot.unit,kumanPassive.range+2.2,time,false)&&
+        canReach(shot.origin,shot.unit,kumanPassive.range+1.3,time,false);
+      if(live)shot.target=point(positionAt(shot.unit,time));
+      if(live&&time<shot.ends)continue;
+      kumanFlights.splice(i,1);
+      shot.ends=Math.min(shot.ends,time);
+      if(live){
+        const profile=player.profile;
+        const base=(profile?.spellPower??roleAt().power+player.level*1.1)*(.43+(rank-1)*.075)+(profile?.attributes?.int??0)*.30;
+        hurt(shot.unit,Math.max(1,Math.round(base)),time,'#39ff88',{
+          style:'kumanOrb',origin:shot.origin,sourceUnit:shot.pet,skillId:kumanPassive.id,magic:true,
+        });
+      }
+    }
+    for(const pet of kumanBond.pets){
+      syncKumanDefense(pet);
+      followKuman(pet,hero,facing,dt,clear);
+      if(inSafety||safe(pet)){pet.volley=null;continue;}
+      const allowed=mob=>eligible(mob)&&canReach(pet,mob,kumanPassive.range,time,false);
+      if(pet.volley){
+        const {unit,release}=pet.volley;
+        if(time<release)continue;
+        pet.volley=null;
+        if(!allowed(unit))continue;
+        const origin=point(pet),target=point(positionAt(unit,time));
+        const shot={style:'kumanOrb',origin,target,pet,unit,starts:time,ends:time+Math.max(140,gap(origin,target)*58)};
+        visuals.push(shot);
+        kumanFlights.push(shot);
+      }else if(time>=pet.ready){
+        const selected=selectedAt();
+        const unit=allowed(selected)?selected:unitsAt().reduce((nearest,mob)=>{
+          if(!allowed(mob))return nearest;
+          return !nearest||gap(pet,positionAt(mob,time))<gap(pet,positionAt(nearest,time))?mob:nearest;
+        },null);
+        if(!unit)continue;
+        pet.aim=pet.castAim=aim(pet,positionAt(unit,time));
+        pet.attackAt=time;
+        pet.ready=time+2750-(rank-1)*95;
+        pet.volley={unit,release:time+190};
+      }
+    }
+  }
 
   function ritualState(role=roleAt()){
     if(!strainByRole.has(role.id))strainByRole.set(role.id,{value:0});
@@ -72,15 +264,59 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
   }
 
   function ritualCost(role,skill,unit){
-    const ritual=role.id==='hexer'&&(skill.power||skill.buff?.type==='guard') ||
-      role.id==='taoist'&&(skill.summon||skill.consume||skill.requiresSummon) ||
-      role.id==='alchemist'&&(skill.throwable||skill.volatile);
-    if(!ritual)return 0;
+    if(!skillUsesRitual(role.id,skill))return 0;
     const base=skill.consume?28:skill.summon?24:skill.markedBonus?21:skill.volatile?16:skill.requiresSummon?14:12;
     const spi=player.profile?.attributes?.spi??8;
     const excess=Math.max(0,(unit?.level??player.level)-player.level-Math.floor(Math.max(0,spi-8)/3));
     const stress=Math.min(38,excess*(role.id==='hexer'?2.65:1.75)+(unit?.rank==='boss'?5:0));
-    return (base+stress)*(1-spiritualAffinity(role,player.profile));
+    const attuned=role.id==='hexer'&&immovableMonster(unit)&&!excess;
+    return (base+stress)*(1-spiritualAffinity(role,player.profile))*(attuned?.55:1);
+  }
+
+  function currentRampage(time){
+    return rampage&&time<rampage.ends&&player.hp?rampage:null;
+  }
+
+  function formProfile(base,maxHp=base?.maxHp??player.maxHp){
+    if(!rampage)return base;
+    rampage.base=base;
+    rampage.baseMaxHp=maxHp;
+    return rampageProfile(base,maxHp);
+  }
+
+  function beginRampage(hero,time){
+    const form=backlashForms[roleAt().id];
+    if(!form||rampage||!player.hp||safe(hero))return false;
+    const state=ritualState(), base=player.profile, baseMaxHp=player.maxHp;
+    rampage={...form,state,base,baseMaxHp,starts:time,ends:time+rampageDuration};
+    state.value=karmaLimit();
+    player.profile=formProfile(base,baseMaxHp);
+    player.maxHp=baseMaxHp*rampageStatMultiplier;
+    player.hp=Math.min(player.maxHp,player.hp*rampageStatMultiplier);
+    player.poiseLoad=(player.poiseLoad??0)*rampageStatMultiplier;
+    player.staggerUntil=player.attackLockedUntil=0;
+    player.resting=false;
+    if(pending)pending.effect.ends=time;
+    pending=headingCast=requestedMove=null;
+    respond({cleanse:'control'},time,hero,form.role,0);
+    notify(hero,time,'反噬暴走 · '+form.name,form.color);
+    present('backlash',time,hero,{role:form.role,color:form.accent,duration:950});
+    onRampage(rampage,time);
+    return true;
+  }
+
+  function endRampage(){
+    if(!rampage)return false;
+    const {base,baseMaxHp,state}=rampage, maxHp=player.maxHp;
+    rampage=null;
+    player.profile=base;
+    player.maxHp=baseMaxHp;
+    player.hp=player.hp>0?Math.max(1,Math.min(baseMaxHp,Math.round(player.hp*baseMaxHp/maxHp))):0;
+    player.poiseLoad=(player.poiseLoad??0)/rampageStatMultiplier;
+    state.value=0;
+    state.warned=false;
+    onRampage(null,lastUpdate??0);
+    return true;
   }
 
   function rebound(cast,hero,time){
@@ -100,6 +336,12 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     state.value=Math.min(limit,state.value+cast.strainCost);
     cast.strainCost=0;
     if(state.value<limit)return true;
+    if(backlashForms[cast.role.id]){
+      cast.hitCount=cast.skill.hits??1;
+      cast.effect.ends=time;
+      if(!beginRampage(hero,time))state.value=0;
+      return false;
+    }
     state.value=limit*.66;
     rebound(cast,hero,time);
     afflict({type:'backlash',duration:1600,value:.20,stackMode:'refresh'},time,hero,0,{forced:true,cost:true});
@@ -222,8 +464,9 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       const affinity=spiritualAffinity(role,player.profile);
       const potency=(player.profile?.statusHitBonus??.032)+affinity*.16;
       const resist=mob.profile?.vitalityReduction??mob.attrs?.debuffReduction??0;
+      const retention=def.dot&&immovableMonster(mob)?Math.max(.65,1-resist):1-resist;
       const duration=type==='taunt'?item.duration:Math.round(item.duration*cycle.scale*
-        (1-resist)*(1+(profile?.tomes?.statusDuration??0)));
+        retention*(1+(profile?.tomes?.statusDuration??0)));
       if(duration<=0)continue;
       const skillPower=profile?.spellPower??role.power+player.level*1.1;
       const basePower=type==='bleed'?skillPower:profile?.dotPower??skillPower;
@@ -414,6 +657,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
         }
         if(skill.consume){
           present('dismiss',time,summons[index],{role:roleAt().id,duration:730});
+          if(summons[index].bonded)removeTaoistPet(summons[index]);
           summons.splice(index,1);
         }
       }
@@ -456,10 +700,13 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
         present('range',time,origin,{...appearance,radius:skill.radius??skill.range,kind:skill.taunt?'taunt':'weaken'});
       if(skill.summon){
         if(!cast.refill){
-          for(const pet of summons)present('dismiss',time,pet,{role:roleAt().id,duration:730});
-          summons.length=0;
+          for(let i=summons.length-1;i>=0;i--){
+            if(summons[i].kuman)continue;
+            present('dismiss',time,summons[i],{role:roleAt().id,duration:730});
+            summons.splice(i,1);
+          }
         }
-        const living=summons.filter(pet=>pet.hp&&pet.expires>time).length;
+        const living=summons.filter(pet=>!pet.kuman&&pet.hp&&pet.expires>time).length;
         spawn(origin,time,Math.max(0,summonLimit(skill.summon)-living),skill.id,cast.permit);
       }
       if(!skill.travel&&(skill.advance||skill.retreat)) {
@@ -497,7 +744,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     if(first&&skill.coverShot){
       const foe=selectedAt();
       if(foe&&(!cast.permit||cast.permit(foe))&&canReach(origin,foe,7,time)){
-        const defense=defenseReduction(foe.attrs.armor,player.level,{fracture:status(foe,'fracture',time),armorBreak:profile?.armorBreak});
+        const defense=defenseReduction(foe.attrs.armor,player.level,{fracture:status(foe,'fracture',time),armorBreak:profile?.armorBreak,target:foe});
         const damage=Math.max(1,Math.round((profile?.power??role.power)*.55*(1-defense)));
         if(!suppressedLevelGap(player.level,foe)||random()<hitChance(foe,true,false,time))
           hurt(foe,damage,time,skill.color,{style:'pierce',origin,skillId:skill.id,actor:false,magic:false});
@@ -519,10 +766,10 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
         const power=(skill.throwable?profile?.thrownPower:profile?.spellPower)??role.power+player.level*1.38;
         const penetration=(passives().penetration??0)+(passives().skillPenetration??0)+(magic?profile?.tomes?.magicPenetration??0:0)+
           (!magic&&mob.localRival?(profile?.universalPassives?.pvpPenetration??0):0);
-        const defense=(magic?(mob.attrs.magicArmor??mob.attrs.armor):mob.attrs.armor)*
-          (1-mythicDefenseBypass(profile?.gear,mob,monsterTier(mob)!==MonsterTier.NORMAL));
-        const reduction=defenseReduction(defense*(skill.armor??1),player.level,
-          {fracture:defensePenalty(type=>status(mob,type,time),magic),armorBreak:magic?0:profile?.armorBreak,penetration});
+        const defense=magic?(mob.attrs.magicArmor??mob.attrs.armor):mob.attrs.armor;
+        const defenseFactor=(skill.armor??1)*(1-mythicDefenseBypass(profile?.gear,mob,monsterTier(mob)!==MonsterTier.NORMAL));
+        const reduction=defenseReduction(defense,player.level,
+          {fracture:defensePenalty(type=>status(mob,type,time),magic),armorBreak:magic?0:profile?.armorBreak,penetration,defenseFactor,target:mob});
         const swing=power*(1-reduction);
         const execute=skill.execute&&mob.rank==='normal'&&!suppressedLevelGap(player.level,mob)&&mob.hp<=(typeof skill.execute==='number'?skill.execute:.16)*mob.attrs.hp;
         const weak=universalWeakness(profile,mob);
@@ -582,14 +829,23 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
   }
 
   function updateSummons(hero,time,dt) {
+    const taoist=roleAt().id==='taoist';
+    if(taoist)placeTaoistBond(hero,time);
     const researchScale=1+(player.profile?.research?.summon??0);
+    const facing=taoist?taoistFacing():null;
     for(let i=summons.length-1;i>=0;i--) {
       const pet=summons[i];
       if(!pet.hp||pet.expires<=time) {
         present('dismiss',time,pet,{role:roleAt().id,duration:730});
+        if(pet.bonded){
+          removeTaoistPet(pet);
+          if(!pet.hp&&pet.expires>time)taoistBond.rebirths.push({at:time+taoistSummon.interval,attackReady:pet.ready});
+        }
         summons.splice(i,1); continue;
       }
-      if(researchScale!==(pet.researchScale??1)){
+      if(pet.kuman)continue;
+      if(pet.bonded)syncTaoistProfile(pet);
+      if(!pet.bonded&&researchScale!==(pet.researchScale??1)){
         const ratio=researchScale/(pet.researchScale??1),maxHp=Math.round(pet.maxHp*ratio);
         pet.hp=Math.max(1,Math.round(pet.hp*maxHp/pet.maxHp));pet.maxHp=maxHp;
         pet.researchScale=researchScale;pet.tomeScale*=ratio;
@@ -598,21 +854,25 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       }
       const affinity=spiritualAffinity(roleAt(),player.profile);
       const strain=ritualState().value/karmaLimit()*100;
-      if(!safe(hero)&&strain>=80+affinity*28&&gap(pet,hero)<3.2&&time>=(pet.frenzyReady??pet.born+1000)){
+      if(!pet.bonded&&!safe(hero)&&strain>=80+affinity*28&&gap(pet,hero)<3.2&&time>=(pet.frenzyReady??pet.born+1000)){
         pet.frenzyReady=time+12000;
         pet.frenzyUntil=time+2300;
         strainHit(hero,time,player.maxHp*.055,'使魔失控');
       }
       if(time<(pet.frenzyUntil??0)){pet.moving=false;continue;}
       const target=!safe(hero) && unitsAt().reduce((best,mob)=>
-        (mob.rank!=='boss'||mob.active||pet.permit?.(mob)) && (!pet.permit||pet.permit(mob)) &&
+        (pet.bonded?mob.active&&!mob.localRival:(mob.rank!=='boss'||mob.active||pet.permit?.(mob))) && (!pet.permit||pet.permit(mob)) &&
         canReach(hero,mob,6.4,time) && gap(pet,positionAt(mob,time))<(best?gap(pet,positionAt(best,time)):7.5)?mob:best,null);
-      const goal=target?positionAt(target,time):hero;
+      const goal=target?positionAt(target,time):pet.bonded?
+        taoistFormationPoint(hero,facing,i,clear):hero;
       const distance=gap(pet,goal);
       const direction=aim(pet,goal);
-      const moving=distance>(target?1.08:2.0);
-      pet.moving=moving;
-      if(moving){
+      const reach=target?1.08:2;
+      if(pet.bonded){
+        const passable=target?(a,b)=>clear(a,b)&&!safe(b):clear;
+        if(!advanceTaoistHop(pet,goal,target?direction:facing,time,passable,target?reach:undefined))continue;
+      }else if(distance>reach){
+        pet.moving=true;
         const stride=Math.min(distance,.0038*dt*pet.tomeScale);
         const choices=[0,.6,-.6,1.22,-1.22];
         for(const angle of choices) {
@@ -623,16 +883,29 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
           pet.aim=d;
           break;
         }
-      }else if(target && time>=pet.ready){
-        pet.ready=time+(1040+i*85)/pet.tomeScale;
+        continue;
+      }
+      pet.moving=false;
+      if(target && time>=pet.ready){
+        const spirit=player.profile?.attributes?.spi??0;
+        const interval=pet.bonded?
+          Math.max(taoistSummon.attackInterval,Math.ceil(taoistSummon.attackBaseInterval*taoistSummon.attackSpiritScale/(taoistSummon.attackSpiritScale+spirit))):
+          (1040+i*85)/(pet.tomeScale*(1+(pet.profile?.attackSpeed??0)));
+        pet.ready=time+interval;
         pet.attackAt=time;
         pet.aim=direction;
         const force=1+(passives().pet??0)+buff('summonPower',time);
-        if(!suppressedLevelGap(player.level,target)||random()<heroHitChance(player.profile,target,true,true))
-          hurt(target,Math.max(5,Math.round((7+player.level*.44+pet.inheritedPower)*force*pet.tomeScale)),time,'#f4cb80',{style:'zombieHit',origin:pet,skillId:pet.skillId,sourceUnit:pet});
+        const hit=pet.bonded?random()<heroHitChance(pet.profile,target,true,true):
+          !suppressedLevelGap(player.level,target)||random()<heroHitChance(player.profile,target,true,true);
+        const power=pet.bonded?pet.inheritedPower:7+player.level*.44+pet.inheritedPower;
+        if(hit)hurt(target,Math.max(1,Math.round(power*force*pet.tomeScale)),time,'#f4cb80',{style:'zombieHit',origin:pet,skillId:pet.skillId,sourceUnit:pet});
         else notify(positionAt(target,time),time,'未命中','#d0d1c9');
         visuals.push({ style:'zombieHit', color:'#ffe5a6',origin:point(pet),target:point(goal),starts:time,ends:time+485 });
       }
+    }
+    while(taoist&&taoistBond.rebirths[0]?.at<=time&&taoistBond.pets.length<taoistSummon.capacity){
+      const {attackReady}=taoistBond.rebirths.shift();
+      spawnTaoistPet(hero,time,attackReady);
     }
   }
 
@@ -641,11 +914,22 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     lastUpdate=time;
     const state=ritualState();
     const pressure=!safe(hero)&&strainZone()?1.85:0;
-    const upkeep=summons.filter(pet=>pet.hp&&pet.expires>time).length*.54;
-    const ease=player.resting?4.5:pressure?0:.6;
+    const upkeep=summons.filter(pet=>!pet.bonded&&!pet.kuman&&pet.hp&&pet.expires>time).length*.54;
+    const target=selectedAt();
+    const attuned=roleAt().id==='hexer'&&target?.hp&&target.active&&immovableMonster(target)&&
+      !suppressedLevelGap(player.level,target)&&!safe(hero)&&gap(target,hero)<=10;
+    const ease=player.resting?4.5:attuned?3.4:pressure?0:.6;
     const affinity=spiritualAffinity(roleAt(),player.profile);
-    state.value=clamp(state.value+dt/1000*((pressure+upkeep)*(1-affinity)-ease),0,karmaLimit());
-    if(player.hp&&state.value>=karmaLimit()*.88&&!state.warned){
+    const cap=karmaLimit();
+    if(rampage&&(!currentRampage(time)||safe(hero)))endRampage();
+    if(rampage)state.value=cap*(rampage.ends-time)/rampageDuration;
+    else{
+      state.value=state.value>=cap?cap:clamp(state.value+dt/1000*((pressure+upkeep)*(1-affinity)-ease),0,cap);
+      if(state.value>=cap&&backlashForms[roleAt().id]){
+        if(!beginRampage(hero,time))state.value=0;
+      }
+    }
+    if(player.hp&&!rampage&&state.value>=cap*.88&&!state.warned){
       state.warned=true;
       notify(hero,time,'感到不祥的耳語','#df8af3');
       present('backlash',time,hero,{role:roleAt().id,color:'#be89e1',duration:1050});
@@ -656,7 +940,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       if(loss>0)notify(hero,time,'−'+loss+' '+conditions[type].name,conditions[type].color);
       return player.hp>0;
     });
-    if(!player.hp) { pending=renewal=null; traps.length=0; summons.length=0; supportEffects.length=0; buffs.clear(); clearOwnedStatuses(); afflictions.clear(); return; }
+    if(!player.hp) { endRampage(); resetTaoistBond(); resetKumanBond(); pending=renewal=null; traps.length=0; summons.length=0; supportEffects.length=0; buffs.clear(); clearOwnedStatuses(); afflictions.clear(); return; }
     mp=Math.min(maxMp(),mp+dt*(player.profile?.manaRegen??10)*recoveryRate(hero)/1000);
     for(let i=supportEffects.length-1;i>=0;i--) if(supportEffects[i].until<=time) supportEffects.splice(i,1);
     for(const [id,entry] of buffs){
@@ -718,7 +1002,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
         pending=null;
       }else{
         processHit(pending,time,hero);
-        if(pending.hitCount>=(pending.skill.hits??1))pending=null;
+        if(pending&&pending.hitCount>=(pending.skill.hits??1))pending=null;
       }
     }
     for(let i=traps.length-1;i>=0;i--){
@@ -730,6 +1014,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       traps.splice(i,1);
     }
     updateSummons(hero,time,dt);
+    updateKuman(hero,time,dt);
   }
 
   function effectiveCast(slot,time=lastUpdate??0){
@@ -737,8 +1022,10 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     if(!item)return null;
     const rank=rankAt(item.id);
     if(rank<1)return null;
-    const scaled=scaleCast(item,rank+(player.profile?.gear?.skillRanks?.[item.id]??0));
-    if(!scaled)return null;
+    const base=scaleCast(item,rank+(player.profile?.gear?.skillRanks?.[item.id]??0));
+    if(!base)return null;
+    const mod=player.profile?.gear?.mythicSkillMods?.[item.id];
+    const scaled=applyMythicSkillMod(base,mod);
     const clip=castMotionOf(role,scaled), timing=actionTiming(scaled,clip,player.profile), form=talents?.form(time);
     const windup=form&&role.id==='alchemist'&&scaled.throwable?0:timing.windup, recovery=timing.recovery;
     const aura=scaled.aura?player.profile?.auraPower??0:0;
@@ -751,7 +1038,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     const mp=skillManaCost(scaled,player.profile);
     const spec=windup===scaled.windup&&!aura&&range===scaled.range&&cooldown===scaled.cooldown&&mp===scaled.mp?
       scaled:{...scaled,windup,radius,range,cooldown,mp};
-    return {role,spec,clip,windup,recovery};
+    return {role,spec,clip,windup,recovery,mythicMod:mod};
   }
 
   const canPayMana=cost=>Boolean(sandboxRules?.infiniteMana)||mp+1e-9>=cost;
@@ -762,6 +1049,14 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     const pace=attackRate(player.profile??{},speedStages(time))*conditionSpeed(afflictions.value('attackSpeed',time));
     const interval=closeCombo?Math.max(65,Math.round(defaultHitInterval/pace)):defaultHitInterval;
     return {flight,interval};
+  }
+
+  function canBreakCast(spec,mob){
+    const bonus=(player.profile?.gear?.bossPoise??0)+(player.profile?.universalPassives?.bossPoise??0);
+    const effects=skillConditions(spec);
+    if(effects.some(item=>item.type==='silence'))return true;
+    return immovableMonster(mob)&&mob.poise>0&&effects.filter(item=>item.type==='stagger'||item.type==='root')
+      .reduce((loss,item)=>loss+bossControlPoise(item.duration,bonus),0)>=mob.poise;
   }
 
   function assistTiming(slot,hero,mob,time){
@@ -790,13 +1085,14 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
   }
 
   function cast(slot,hero,time,auto,aimPoint){
+    if(currentRampage(time))return {error:'反噬暴走中，無法施放一般技能。'};
     if(overloaded())return {error:'背包超重，無法施放技能。'};
     const prepared=effectiveCast(slot,time);
     if(!prepared)return {error:'此技能格尚未設定。'};
-    const {role,spec,clip,windup,recovery}=prepared;
+    const {role,spec,clip,windup,recovery,mythicMod}=prepared;
     const enemyCast=auto?.interrupt;
     if(enemyCast&&(enemyCast.bar!=='spell'||enemyCast.mob?.cast!==enemyCast||enemyCast.hit||enemyCast.cancelled||
-      !enemyCast.mob.hp||!skillConditions(spec).some(item=>item.type==='silence')))
+      !enemyCast.mob.hp||!canBreakCast(spec,enemyCast.mob)))
       return {error:'無法打斷這次詠唱。'};
     const counter=counterFor(spec), restrained=!afflictions.can('skill',time);
     const emergency=counter?.emergency&&afflictions.wouldCleanse('control',time);
@@ -828,7 +1124,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
         if(!renewsBuff&&(spec.heal||spec.renew)&&!spec.mana&&hpRatio>.70) return {error:'生命充足。'};
         if(spec.mana&&mp/maxMp()>.63&&(!spec.heal||hpRatio>.70)) return {error:'法力充足。'};
         if(!renewsBuff&&spec.buff&&(!auto.fighting||(buffs.get(spec.id)?.until??0)>time)) return {error:'增益仍有效或尚未交戰。'};
-        if(spec.summon&&(!auto.fighting||summons.filter(pet=>pet.hp&&pet.expires>time).length>=(role.id==='taoist'?2:1))) return {error:'召喚物仍在場或尚未交戰。'};
+        if(spec.summon&&(!auto.fighting||summons.some(pet=>!pet.kuman&&pet.hp&&pet.expires>time))) return {error:'召喚物仍在場或尚未交戰。'};
         if(!renewsBuff&&spec.retreat&&(!auto.fighting||hpRatio>.40)) return {error:'暫無撤退需要。'};
       }
     }
@@ -848,8 +1144,10 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       time+windup+flight+65>=enemyCast.hitAt||spec.trapDuration))return {error:'來不及命中首領的詠唱。'};
     const pressureTarget=spec.kind==='pool'?unitsAt().reduce((stronger,mob)=>
       allowed(mob)&&canReach(target,mob,spec.radius,time)&&(mob.level??0)>(stronger?.level??0)?mob:stronger,unit):unit;
-    const costs=skillCosts(spec);
-    const strainCost=ritualCost(role,spec,pressureTarget)+costs.reduce((sum,item)=>sum+(item.type==='strain'?item.value:0),0);
+    const costScale=mythicMod?.kind==='cost'?.5:1;
+    const costs=skillCosts(spec).map(item=>item.type==='strain'||item.type==='selfDamage'?
+      {...item,value:item.value*costScale}:{...item,duration:Math.max(1,Math.round(item.duration*costScale))});
+    const strainCost=ritualCost(role,spec,pressureTarget)*costScale+costs.reduce((sum,item)=>sum+(item.type==='strain'?item.value:0),0);
     if(auto&&strainCost&&ritualState().value+strainCost>=karmaLimit())return {error:'反噬值過高，已暫停自動施放。'};
     const threat=spec.retreat ? selected?.hp?selected:unitsAt().filter(mob=>mob.hp)
       .sort((a,b)=>gap(origin,a)-gap(origin,b))[0] : null;
@@ -877,7 +1175,10 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       mp-=spent;
       talents?.manaSpent(spent,time);
     }
-    cooldowns.set(spec.id,time+spec.cooldown);
+    const freeCooldown=player.profile?.gear?.freeSkillCooldown??0;
+    if(freeCooldown>0&&random()<freeCooldown){
+      cooldowns.delete(spec.id);notify(hero,time,'海神共鳴 · 技能就緒','#ffe3a6');
+    }else cooldowns.set(spec.id,time+spec.cooldown);
     return {spec,origin,target,unit};
   }
 
@@ -885,8 +1186,15 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
 
   return {
     update,cast,canPayMana,specAt:slot=>effectiveCast(slot)?.spec,visuals,summons,supportEffects,status,buff,boons,speedStages,afflictions,afflict,respond,interrupt,
-    assistTiming,interrupting,yieldAction,
+    assistTiming,canBreakCast,interrupting,yieldAction,recordTaoistAttack,resetTaoistBond,recordKumanAttack,resetKumanBond,
+    rampageAt:currentRampage,endRampage,formProfile,
+    normalHealth(){return rampage&&player.hp>0?Math.max(1,Math.round(player.hp*rampage.baseMaxHp/player.maxHp)):player.hp;},
+    get taoistCharge(){return taoistBond.hits;},
+    get kumanCharge(){return kumanBond.charge;},
+    get kumanCount(){return kumanBond.pets.filter(pet=>pet.hp&&pet.expires>(lastUpdate??0)).length;},
+    get knowsKuman(){return roleAt().id==='hexer'&&Boolean(rankAt(kumanPassive.id));},
     castUniversal(tome,rank,hero,time){
+      if(currentRampage(time))return '反噬暴走中，無法施放秘技。';
       const {mode,mana,duration,power}=tome.spell,breakControl=mode==='resolve'||mode==='aegis';
       if(!player.hp||overloaded()||pending)return '現在無法施放秘技。';
       if(!breakControl&&(!afflictions.can('skill',time)||time<(player.staggerUntil??0)))return '受到控制，暫時無法施放。';
@@ -937,7 +1245,11 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     useClassSupply(time,color){
       buffs.set('classSupply',{type:'power',name:'職業補給',value:.12,start:time,until:time+12000,role:roleAt().id,color});
     },
-    easeStrain(amount){const state=ritualState();state.value=Math.max(0,state.value-amount);},
+    easeStrain(amount){
+      if(rampage)return;
+      const state=ritualState();
+      state.value=Math.max(0,state.value-amount);
+    },
     requestBlink(dest,time){requestedMove={...dest,blink:true};moveWindow=time+180;},
     hastenCooldowns(time,factor){
       for(const [id,until] of cooldowns)if(until>time)cooldowns.set(id,time+(until-time)*(1-factor));
@@ -976,6 +1288,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     get armedTraps(){return traps.length;},
     receiveBlessing:blessing,
     displace(hero,source,time,distance){
+      if(currentRampage(time))return;
       requestedMove={...shift(hero,aim(source,hero),distance),forced:true};
       moveWindow=time+180;
     },
@@ -1029,6 +1342,9 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       return dest;
     },
     cancelRole(){
+      endRampage();
+      bondPlaced=kumanPlaced=false;
+      kumanFlights.length=0;
       afflictions.clearProtection();
       pending=renewal=null; headingCast=null; requestedMove=null; traps.length=0; summons.length=0; buffs.clear(); visuals.length=0; supportEffects.length=0; clearOwnedStatuses();
     },

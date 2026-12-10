@@ -94,7 +94,7 @@ export function bossDodgeRoute({layout,origin,start,now,speed,radius,windows,bos
 export function bossInterruptTiming(skills,slot,skill,hero,boss,now){
   const cast=boss?.cast;
   if(!skill||cast?.bar!=='spell'||cast.hit||cast.cancelled||cast.hitAt<=now||
-    !skillConditions(skill).some(effect=>effect.type==='silence'))return null;
+    !(skills.canBreakCast?.(skill,boss)??skillConditions(skill).some(effect=>effect.type==='silence')))return null;
   const timing=skills.assistTiming(slot,hero,boss,now);
   return timing&&now+timing.contact+65<cast.hitAt?timing:null;
 }

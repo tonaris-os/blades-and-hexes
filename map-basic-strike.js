@@ -45,12 +45,12 @@ export function attackCritMultiplier(profile,magic){
   return (magic?profile.criticalDamage:profile.physicalCriticalDamage??profile.criticalDamage)??1.55;
 }
 
-export function basicDamage(profile,armor,{crit=0,fracture=0,exposed=0,power=0,random=Math.random,throwing=false,target}={}){
+export function basicDamage(profile,armor,{crit=0,fracture=0,exposed=0,power=0,random=Math.random,throwing=false,target,defenseFactor=1}={}){
   const magic=profile.attackType==='magic',weak=universalWeakness(profile,target);
   const critical=attackCritical(profile,crit+weak.chance,random,throwing);
   const penetration=(profile.passives.penetration??0)+(magic?profile.tomes?.magicPenetration??0:0)+
     (!magic&&target?.localRival?(profile.universalPassives?.pvpPenetration??0):0);
-  const reduction=defenseReduction(armor,profile.level,{fracture,penetration,armorBreak:magic?0:profile.armorBreak});
+  const reduction=defenseReduction(armor,profile.level,{fracture,penetration,defenseFactor,target,armorBreak:magic?0:profile.armorBreak});
   const loss=Math.max(1,Math.round(profile.power*(1-reduction)*(1+exposed)*(1+power)*(critical?attackCritMultiplier(profile,magic&&!throwing)+weak.damage:1)));
   return {loss,critical,magic};
 }

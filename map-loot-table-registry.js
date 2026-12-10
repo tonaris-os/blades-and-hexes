@@ -37,9 +37,9 @@ export const baseCoinFactors=[1.2,2.5];
 export const lootTiers=Object.keys(tables);
 const levelRate=(bounds,level)=>bounds[0]+(bounds[1]-bounds[0])*level;
 const trophyRates={normal:[.006,.012],elite:[.03,.05],small:[.15,.15],grand:[.25,.25],world:[.35,.35]};
-export function rollCollectionTrophy(mob,zone,tier,level,random=Math.random){
+export function rollCollectionTrophy(mob,zone,tier,level,random=Math.random,bonus=1){
   const trophy=trophyForMonster(mob,zone);
-  return trophy&&random()<LootTableRegistry.chance(tier,level).trophy?
+  return trophy&&random()<Math.min(1,LootTableRegistry.chance(tier,level).trophy*bonus)?
     {id:trophy.id,rarity:trophy.rarity,level:1,quantity:1}:null;
 }
 

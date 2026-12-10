@@ -15,7 +15,7 @@ const kits = {
     skill('沉星墜劍','quake','pool',3.2,2.8,23,13400,'meteor',sword,'沉肩劈地，範圍內造成重傷並擊退。',{radius:2.35,push:1.1,windup:680}),
   ],
   samurai: [
-    skill('九頭龍閃','rush','line',5,1.95,19,9100,'dragons',ink,'九道分開的龍影依序穿刺前方的敵人。',{width:.83,hits:9,windup:315}),
+    skill('九頭龍閃','rush','line',5,1.39,19,9100,'dragons',ink,'九道分開的龍影依序穿刺前方的敵人。',{width:.83,hits:9,windup:315}),
     skill('一刀居合・獅子猛進','sword','target',3.2,2.4,16,7300,'lion','#ffcc78','拔刀命中顯化獅首。可處決生命低於 16% 的普通怪。',{stagger:420,windup:235,execute:true}),
     skill('鬼斬','shadow','line',5.2,1.86,18,8500,'ghost','#c3a3ff','拖刀越過敵人，鬼影在沿途合計斬擊七次。',{hits:7,advance:5.5,width:1.02,windup:280}),
     skill('波動連斬','arc','line',8,1.8,16,6500,'waves','#ffd362','三道火焰半月向前飛出，沿途皆可命中。',{hits:3,width:1.08,windup:355}),
@@ -28,7 +28,7 @@ const kits = {
   ],
   taoist: [
     skill('五雷轟頂','bolt','pool',6.3,1.95,17,7600,'thunder','#b0d9ff','符陣引下五道雷，打擊標記區域。',{radius:2.25,hits:5,windup:510}),
-    skill('操屍術','spirit','self',0,0,22,18000,'summon',talisman,'召出兩隻清裝殭屍，九十秒內跟隨並主動攻擊。',{summon:2,windup:630}),
+    null, // taoist-cast-2 is now the innate passive. Keep the remaining IDs stable.
     skill('御靈術','wave','selfRing',0,2.62,21,9500,'spiritRing',talisman,'消耗一隻殭屍，十一道屍影向四周撲擊。',{radius:4.25,consume:1,stagger:680,windup:500}),
     skill('斬誅斬辟滅符','paper','line',7.4,1.66,14,5400,'seals',talisman,'飛符穿過一列敵人，對亡靈與闇屬性造成額外傷害。',{width:.92,holy:1.5,windup:300}),
   ],
@@ -77,8 +77,8 @@ const kits = {
 };
 
 export const battlePassiveDescriptions=Object.freeze({
-  samurai:[['嗜血刀意','普攻與主動技造成傷害時吸取 8%～15% 生命。'],['心眼反擊','受到近戰物理攻擊時有 18%～28% 機率格擋並必暴反擊。']],
-  ninja:[['影襲瞬殺','煙幕或潛形中攻擊，有 25%～40% 機率傳至背後造成 3.5 倍暴擊。可斬殺低於 45% HP 的一般怪。']],
+  samurai:[['嗜血刀意','普攻與主動技造成傷害時吸取 5%～10% 生命，對首領效率為 40%。'],['心眼反擊','受到近戰物理攻擊時有 18%～28% 機率格擋並必暴反擊。']],
+  ninja:[['影襲瞬殺','煙幕或潛形中攻擊，有 25%～40% 機率傳至背後造成 3.5 倍暴擊。可斬殺低於 30% HP 的一般怪。']],
   taoist:[['雷符御靈','符籙有 25% 起跳機率引雷。殭屍命中替主人回魔並降低反噬。']],
   berserker:[['浴血碎甲','每損失 10% HP，攻速與暴率各增加 5%。重擊有機率破甲。']],
   greatsword:[['重鋒連斬','普攻有 25% 起跳機率追加一斬，對首領破韌效率增加 30%。']],
@@ -100,7 +100,6 @@ const castUpdates={
   'samurai-4':{conditions:[bleed(.08)]},
   'samurai-5':{conditions:[bleed()]},
   'samurai-6':{dot:null,conditions:[bleed(.16)]},
-  'samurai-7':{buff:{type:'power',value:1.20,duration:120000}},
   'samurai-8':{kind:'self',retreat:0,swiftStep:0,parry:true,duration:1250,buff:{type:'guard',value:.28,duration:1250}},
   'samurai-9':{hits:1,dotStyle:'emberCoat',dot:{factor:.14,duration:4000}},
   'samurai-10':{parry:false,mana:.22},
@@ -122,30 +121,47 @@ const castUpdates={
   'alchemist-4':{throwable:true},'alchemist-5':{kind:'pool',radius:2.15},'alchemist-6':{chain:true},
   'mage-1':{conditions:[{type:'root',value:1,duration:720},
     {type:'attackSpeed',value:.10,duration:4200,stackMode:'stack',maxStacks:2,perHit:true}]},
-  'mage-2':{costEffects:[{type:'strain',value:22}]},
+  'mage-2':{costEffects:[{type:'strain',value:14}]},
   'mage-6':{kind:'line',width:.83,style:'arcLance'},
   'priest-2':{dot:{factor:.11,duration:4000}},
   'priest-5':{purge:true},'priest-6':{heal:.12,push:1.12},'priest-10':{stagger:850},
 };
 
+export const taoistSummon=Object.freeze({
+  id:'taoist-cast-2',name:'茅山趕屍・陰兵召喚',icon:'spirit',category:'passive',innate:true,color:talisman,mods:{},
+  hits:20,interval:1500,attackInterval:10_000,attackBaseInterval:20_000,attackSpiritScale:75,
+  capacity:6,inheritance:.75,lifetime:30*60*1000,
+  description:'初始習得。道士每累計 20 次有效命中召喚一隻殭屍，計數間隔為 1.5 秒。最多 6 隻，各承襲主人 75% 六圍，平時在背後排成兩列跳躍跟隨。存續 30 分鐘，期間攻擊次數無上限。主人精神越高，殭屍出手越快，最短間隔 10 秒。戰死後自動重召。',
+});
+
+export const kumanPassive=Object.freeze({
+  id:'hexer-passive-9',name:'陰靈契・古曼童',icon:'spirit',category:'passive',companion:true,color:poison,mods:{},
+  academyLevel:8,hits:15,capacity:3,lifetime:60_000,inheritance:.45,range:8.2,
+  description:'研究院 Lv.8 解鎖。每 15 次有效攻擊召喚 1 隻古曼童，多段與範圍技每次出招只計一次。最多 3 隻，存續 60 秒。滿員時替最早到期的古曼童回滿生命並重設存續時間。古曼童繼承 45% 生命與雙防，列成三角陣隨行，優先朝當前目標發射 8.2 格射程的幽綠鬼火。傷害隨法術強度、智力與被動階級提高。',
+});
+
 const catalog=Object.fromEntries(Object.entries(kits).map(([role,base])=>{
-  const casts=[...base,...extraSkills[role]].map((item,index)=>{
+  const casts=[...base,...extraSkills[role]].flatMap((item,index)=>{
+    if(!item)return [];
     const spec={...item,...castUpdates[role+'-'+(index+1)]};
     const [name,copy]=classCulture[role][index];
-    return Object.freeze({...spec,name,description:copy+(spec.push||spec.pull?' 對地圖首領（三階）以上目標無效。':''),
-      id:role+'-cast-'+(index+1),category:spec.power>0?'attack':'support'});
+    if((role==='archer'||role==='alchemist')&&spec.power>0)spec.power=Math.round(spec.power*1100)/1000;
+    return [Object.freeze({...spec,name,description:copy+(spec.push||spec.pull?' 對地圖首領（三階）以上目標無效。':''),
+      id:role+'-cast-'+(index+1),category:spec.power>0?'attack':'support'})];
   });
   const passive=passiveSkills[role].map((item,index)=>Object.freeze({
     ...item,id:role+'-passive-'+(index+1),category:'passive',
     description:item.description+(battlePassiveDescriptions[role]?.[index]?' '+battlePassiveDescriptions[role][index].join(' · '):'')+
       (index===5?' 爆擊時追加 28%–48% 傷害，冷卻 2.5 秒。':index===6?' 生命低於或等於 35% 受擊時獲得最大生命 8%–16% 護盾，持續 5 秒，冷卻 30 秒。':index===7?' 技能命中時對附近其他敵人追加 22%–38% 傷害，冷卻 4 秒。':''),
   }));
-  return [role,{casts:Object.freeze(casts),passive:Object.freeze(passive)}];
+  return [role,{casts:Object.freeze(casts),
+    passive:Object.freeze(role==='taoist'?[...passive,taoistSummon]:role==='hexer'?[...passive,kumanPassive]:passive)}];
 }));
 export function skillsFor(role) {return catalog[role?.id??role]?.casts??[];}
 export function passivesFor(role) {return catalog[role?.id??role]?.passive??[];}
-export const academyOnly=(role,id)=>passivesFor(role).some(skill=>skill.id===id);
-export const academyGate=id=>[1,1,2,3,4,5,6,8][Number(id.split('-').at(-1))-1]??Infinity;
+export const academyOnly=(role,id)=>passivesFor(role).some(skill=>skill.id===id&&!skill.innate);
+export const academyGate=id=>id===kumanPassive.id?kumanPassive.academyLevel:
+  [1,1,2,3,4,5,6,8][Number(id.split('-').at(-1))-1]??Infinity;
 export const academyAdvanced=id=>academyGate(id)>=4;
 
 // Skill IDs stay stable across save, loot, and animation registries.
@@ -153,7 +169,7 @@ const bookProgression={
   greatsword:{starter:[1,7],basic:[2,3,6],signature:[4,10]},
   samurai:{starter:[5,10],basic:[4,6,8],signature:[1,2,9]},
   knight:{starter:[1,2],basic:[4,5,10],signature:[7,8]},
-  taoist:{starter:[5,10],basic:[2,6,9],signature:[1,3,8]},
+  taoist:{starter:[5,10],basic:[6,9],signature:[1,3,8]},
   hexer:{starter:[5,7],basic:[1,2,10],signature:[4,6]},
   mage:{starter:[5,9],basic:[4,6,7],signature:[1,2,8]},
   priest:{starter:[2,1],basic:[3,5,7],signature:[4,10]},
@@ -165,7 +181,7 @@ const bookProgression={
 
 export function starterSkillsFor(role){
   const id=role?.id??role;
-  return (bookProgression[id]?.starter??[]).map(index=>skillsFor(id)[index-1]);
+  return (bookProgression[id]?.starter??[]).map(index=>skillsFor(id).find(skill=>skill.id===id+'-cast-'+index));
 }
 
 export function skillBookTier(role,skill){

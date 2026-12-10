@@ -1,5 +1,5 @@
 import { facingVector } from './map-monster-facing.js';
-import { MonsterTier,monsterTier,suppressedDamage,suppressedLevelGap } from './map-monster-tiers.js';
+import { MonsterTier,monsterTier,suppressedDamage,suppressedLevelGap,bossLifeStealFactor } from './map-monster-tiers.js';
 import { isUnholyMonster } from './map-monster-stats.js';
 import { attackCritMultiplier } from './map-basic-strike.js';
 import { rageRules,rageForms } from './map-rage-awakening.js';
@@ -13,7 +13,7 @@ const castSource=effect=>effect.basic||effect.skillId;
 
 export function createBattleTalents({player,roleAt,rankAt,gauge,skills,units,pointAt,canHit,blinkBehind,hasShield,hit,show,random}) {
   const pending=[],rammed=new WeakMap(),poisoned=new WeakMap();
-  let ward=0,wardUntil=0,lastElement=null,lastElementAt=0,lifesaverReady=0,
+  let ward=0,wardUntil=0,lastElement=null,lastElementAt=0,resonanceReady=0,lifesaverReady=0,
     stealthUsed=-1,windUntil=0,previousPoint=null,advancedCritReady=0,advancedWardReady=0,advancedSkillReady=0,plagueReady=0;
   const role=()=>roleAt().id;
   const rank=(slot=1)=>rankAt(role()+'-passive-'+slot);
@@ -62,7 +62,7 @@ export function createBattleTalents({player,roleAt,rankAt,gauge,skills,units,poi
           const dest=blinkBehind(at,vector,hero,time);
           if(dest){
             const normal=monsterTier(mob)===MonsterTier.NORMAL&&!mob.localRival&&!mob.trainingDummy;
-            const execute=normal&&!suppressedLevelGap(player.level,mob)&&mob.hp<mob.attrs.hp*.45;
+            const execute=normal&&!suppressedLevelGap(player.level,mob)&&mob.hp<mob.attrs.hp*.30;
             show(execute?'execute':'backstab',hero,at,time,execute?'瞬殺！':'影襲瞬殺');
             return {loss:execute?mob.hp:loss*(effect.critical?3.5/Math.max(1,effect.critFactor??1.55):3.5),
               effect:{...effect,origin:dest,critical:true,execute,heavy:true}};
@@ -124,7 +124,12 @@ export function createBattleTalents({player,roleAt,rankAt,gauge,skills,units,poi
       area(at,loss*rankScale(rank(8),.22,.38),later,id==='hexer'?'miasma':id==='archer'?'wind':id==='priest'||id==='knight'?'holy':'alchemy',option,mob,2.7);
     }
     if(level){
-      if(id==='samurai')skills().recoverTomeHealth(hero,time,Math.max(1,Math.round(loss*rankScale(level,.08,.15)*(rank(7)&&skills().boons(time).some(boon=>boon.id==='samurai-cast-7')?1+rankScale(rank(7),.20,.40):1))));
+      if(id==='samurai'){
+        const bloodPetals=rank(7)&&skills().boons(time).some(boon=>boon.id==='samurai-cast-7');
+        const rate=rankScale(level,.05,.10)*bossLifeStealFactor(mob)*(bloodPetals?1+rankScale(rank(7),.20,.40):1);
+        const healing=Math.round(loss*rate);
+        if(healing>0)skills().recoverTomeHealth(hero,time,healing);
+      }
       if(id==='greatsword'&&effect.basic&&chance(level,.25,.39))
         schedule(mob,loss*rankScale(level,.44,.70),later,hero,'cleave',{...option,magic:false});
       if(id==='taoist'&&effect.rune&&chance(level,.25,.40))
@@ -145,7 +150,15 @@ export function createBattleTalents({player,roleAt,rankAt,gauge,skills,units,poi
       effect.elementCombo.used=true;
       const alternate=lastElement&&lastElement!==effect.element&&time-lastElementAt<=7000;
       lastElement=effect.element;lastElementAt=time;
-      if(level&&alternate)schedule(mob,loss*rankScale(level,.35,.62),later,at,effect.element==='火'?'fire':'thunder',option);
+      if(level&&alternate){
+        schedule(mob,loss*rankScale(level,.35,.62),later,at,effect.element==='火'?'fire':'thunder',option);
+        if(time>=resonanceReady){
+          resonanceReady=time+6000;
+          const runtime=skills();
+          runtime.restoreTomeMana(hero,time,Math.ceil(runtime.maxMp*.02));
+          wardUp(player.maxHp*.05,time,5000);
+        }
+      }
       if(active){
         for(const [index,element] of ['冰','火','雷'].entries()){
           if(element===effect.element)continue;

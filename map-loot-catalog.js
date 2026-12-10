@@ -53,6 +53,8 @@ export const lootItems = {
       description:academyMaterials[material].source+'掉落。用於村莊研究院研發'+name+'。'}])),
   ...Object.fromEntries(Object.entries(forgeCores).map(([id,core])=>[id,{id,name:core.name,kind:'material',icon:22,weight:.1,
     description:'鐵匠專用的鍛造核心，僅由 '+core.source+' 掉落。'}])),
+  handover_legendary_choice:{id:'handover_legendary_choice',name:'傳說裝備自選箱',kind:'consumable',effect:'handover_choice',icon:22,weight:0,
+    description:'在七日遠征慶典選擇一件本職業 Lv.40 傳說套裝。'},
   research_hourglass:{id:'research_hourglass',name:'秘術沙漏',kind:'material',icon:22,weight:0,
     description:'在潮汐秘術研究所消耗一個，立即完成一項進行中的研究。'},
   research_bone:{id:'research_bone',name:'亡靈骨粉',kind:'material',icon:19,weight:.08,

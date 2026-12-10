@@ -106,8 +106,9 @@ export function mountResearchLab({loot,available,read,onChanged,onOpen}){
       bar.value=Math.max(0,Math.min(bar.max,now-project.startedAt));
     }
   }
-  function open(){
+  function open(techId){
     if(!available()||dialog.open)return false;
+    if(ResearchTechRegistry[techId])domain=ResearchTechRegistry[techId].domain;
     onOpen();status.textContent='';stamp='';
     dialog.showModal();render(true);timer=visibleInterval(render,1000);return true;
   }

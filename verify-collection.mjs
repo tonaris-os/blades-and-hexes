@@ -125,7 +125,7 @@ assert.equal(loot.collection.levelCap,70);
 assert.equal(collectionBenefits(collectionGroups.find(row=>row.reward==='cap65').ids).levelCap,65);
 slot.storage.setItem(levelKey,JSON.stringify({xp:heroXpAt(70)-1,statVersion:statLayoutVersion,xpCurveVersion}));
 assert.equal(growth.level(role),69);
-assert.equal(growth.award(role,{level:58,rank:'boss',bodyTier:MonsterTierConfig[WORLD_BOSS].loot}).levels,1);
+assert.equal(growth.award(role,{level:70,rank:'boss',bodyTier:MonsterTierConfig[WORLD_BOSS].loot}).levels,1);
 assert.equal(growth.level(role),70);
 assert.equal(growth.profile(role).earned,345);
 assert.equal(growth.profile(role).next,0);

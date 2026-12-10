@@ -48,7 +48,7 @@ const attacks={
 
 export const attackAfflictions=kind=>attacks[kind]??[];
 
-export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,bonusResistance=()=>0,spirit=()=>0,controlReduction=()=>0,random=Math.random}={}){
+export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,bonusResistance=()=>0,spirit=()=>0,controlReduction=()=>0,immuneTo=()=>false,random=Math.random}={}){
   const effects=new Map(), wards=new Map(), history=new Map(),controlHistory=new Map();
 
   function value(type,time){
@@ -70,7 +70,7 @@ export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,
   function apply(item,time,damage,{forced=false,cost=false,sourceSpi,baseHit=.90,source,controlResist=0,controlDuration=0,dotMultiplier=1}={}){
     const type=conditionType(item.type),def=conditions[type];
     if(!Object.hasOwn(conditions,type)||!Number.isFinite(item.duration)||item.duration<=0)return 'invalid';
-    if(!forced&&protectedBy(time).some(([group])=>includes(group,type)))return 'immune';
+    if(immuneTo(type,time)||!forced&&protectedBy(time).some(([group])=>includes(group,type)))return 'immune';
     const streak=!forced&&!cost&&hardControl(type)?controlStreakAt(controlHistory,type,time):null;
     if(streak?.immuneUntil>time)return 'immune';
     const family=cost||streak?null:statusFamily(type,def);

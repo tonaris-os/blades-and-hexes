@@ -58,12 +58,18 @@ const ecologyArchetypes={
   'feather-warden':'sovereign','andean-warden':'bulwark',jackal:'skirmisher',mummy:'occult',scarab:'bulwark',
   siren:'occult',tentacle:'occult','high-priest':'occult','deep-guardian':'sovereign',
 };
+const rangedSpecies={
+  lantern:'鬼火飛彈','shrine-warden':'鎮符飛焰',banshee:'怨靈音波',salamander:'火蜥吐焰',
+  'dart-frog':'毒液飛矢','skull-priest':'亡靈咒彈','feather-warden':'羽焰飛彈',
+  mummy:'裹屍咒彈',siren:'塞壬水彈',tentacle:'深淵暗彈','high-priest':'神殿冥火','deep-guardian':'潮汐飛彈',
+};
 function localSpecies(entry,map,elite=false){
   const [key,family,name,element,culture]=entry;
   const impactMaterial=['gargoyle','salamander','inca-colossus'].includes(key)?'mineral':undefined;
   const art=key==='boar'?'beast':key==='jiangshi'?'jiangshi-original':key;
   return species(elite?'exp-elite-'+map+'-'+key:'exp-'+map+'-'+key,family,name,element,tone[element]??palettes.earth,culture,
-    {art,collectionKey:key,archetype:ecologyArchetypes[key],impactMaterial,aggro:elite||!['boar','frog','dart-frog','kappa'].includes(key)});
+    {art,collectionKey:key,archetype:ecologyArchetypes[key],impactMaterial,
+      rangedAttack:rangedSpecies[key]?{name:rangedSpecies[key],elemental:key!=='dart-frog',range:elite?7.25:6.25}:undefined,aggro:elite||!['boar','frog','dart-frog','kappa'].includes(key)});
 }
 
 const mapLeaders={
@@ -92,7 +98,7 @@ const regionalLeaders={
   50:['tide-maw','九尾妖狐・玉藻前','warg',18,'火','east','tamamo','sovereign',1.12],
   100:['ghost-admiral','冥界死神男爵・薩麥迪','priest',34,'亡靈','atlantic','samedi','occult',1.15],
   150:['ash-drake','焚天羽蛇炎龍・魁札爾科亞特爾','drake',48,'火','mexica','quetzal','sovereign',1.18],
-  195:['cerberus','冥界三頭地獄犬・刻耳柏洛斯','warg',54,'亡靈','greek','cerberus','sovereign',1.16],
+  195:['cerberus','冥界三頭地獄犬・刻耳柏洛斯','warg',66,'亡靈','greek','cerberus','sovereign',1.16],
 };
 const mapLeaderArt=(block,index)=>block==='east'&&index===2?'boss-small-crab':'map-'+block+'-'+index;
 const moveNames={crab:['spike','礁甲刺擊'],warg:['pounce','猛獸橫襲'],general:['hammerfall','碎地重擊'],
@@ -105,11 +111,11 @@ function expeditionLeader(id,name,family,level,element,culture,art,archetype=bos
 }
 
 export const pantheonWorldBosses=Object.freeze([
-  {id:'leviathan',name:'深海骸骨冥王・奧西里斯',level:58,element:'亡靈',familyKey:'drake',culture:'egypt',behavior:'abyssDragon',
+  {id:'leviathan',name:'深海骸骨冥王・奧西里斯',level:70,element:'亡靈',familyKey:'drake',culture:'egypt',behavior:'abyssDragon',
     archetype:'sovereign',worldOrder:1,art:'boss-world-leviathan',sheet:'boss-world-leviathan',color:'#80e9ec',size:2.2,weight:1.13},
-  {id:'yamata',name:'百鬼妖皇・八岐大蛇',level:58,element:'雷',familyKey:'drake',culture:'east',behavior:'yamata',
+  {id:'yamata',name:'百鬼妖皇・八岐大蛇',level:70,element:'雷',familyKey:'drake',culture:'east',behavior:'yamata',
     archetype:'sovereign',worldOrder:2,art:'yamata',sheet:'boss-grand-drake-tempest',color:'#c2acff',size:2.2,weight:1.13},
-  {id:'huitzilopochtli',name:'太陽神殿毀滅者・維齊洛波奇特利',level:58,element:'火',familyKey:'priest',culture:'mexica',behavior:'solarDestroyer',
+  {id:'huitzilopochtli',name:'太陽神殿毀滅者・維齊洛波奇特利',level:70,element:'火',familyKey:'priest',culture:'mexica',behavior:'solarDestroyer',
     archetype:'sovereign',worldOrder:3,art:'huitzilopochtli',sheet:'boss-world-astral',color:'#ffc170',size:2.2,weight:1.13},
 ]);
 export const pantheonBossFor=generation=>pantheonWorldBosses[(Math.max(1,generation??1)-1)%pantheonWorldBosses.length];

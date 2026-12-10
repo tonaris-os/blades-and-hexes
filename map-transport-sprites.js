@@ -4,7 +4,7 @@ import { paintSceneTile,sceneFrame } from './map-scene-sprites.js';
 import { path } from './map-vfx-drawing.js';
 
 const left=-268,top=-236,width=536,height=407;
-const cache=new Map();
+const cache=new Map(),pending=new Set();
 const iso=(x,y,z=0)=>isoTilemap.worldToScreen(x,y,undefined,z);
 const outline=[[-6.45,-2.05],[-5.45,-3.2],[-3.4,-3.65],[2.9,-3.65],[4.55,-3.4],
   [5.7,-2.67],[7.1,-1.46],[8.92,0],[7.1,1.46],[5.7,2.67],[4.55,3.4],
@@ -275,9 +275,21 @@ function airEngine(c,x,y){
   c.restore();
 }
 
-export function transportSprites(kind){
+export function warmTransportSprites(kind,onReady){
+  if(cache.has(kind)||pending.has(kind)||!sceneFrame('deck-planks'))return;
+  pending.add(kind);
+  const bake=()=>{
+    pending.delete(kind);
+    transportSprites(kind);
+    onReady?.();
+  };
+  if(globalThis.requestIdleCallback)requestIdleCallback(bake,{timeout:100});
+  else setTimeout(bake,16);
+}
+
+export function transportSprites(kind,{cachedOnly=false}={}){
   let art=cache.get(kind);
-  if(art)return art;
+  if(art||cachedOnly)return art;
   if(!sceneFrame('deck-planks'))return null;
   const air=kind==='airship',smuggler=kind==='smuggler';
   art={

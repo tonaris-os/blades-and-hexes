@@ -64,6 +64,9 @@ const capitalHouses = ['world-house-coast', 'valley-house-plaster', 'valley-hous
   'world-house-coast', 'valley-house-stone', 'valley-hall'];
 
 const sprites = new Map();
+const houseSources = new Map();
+const pendingHouses = new Map();
+let houseWarmupScheduled = false;
 const WIDTH = 144, HEIGHT = 198, BASE_X = 72, BASE_Y = 164;
 export const RESOLUTION = 3;
 const HALF_WIDTH = 48, FRONT = 24;
@@ -102,37 +105,71 @@ async function loadHouses(source, catalogue, width, height) {
   if (image.naturalWidth !== width || image.naturalHeight !== height) {
     throw new Error('Unexpected house atlas dimensions');
   }
-  for (const [kind, form] of catalogue) {
-    const canvas = document.createElement('canvas');
-    canvas.width = WIDTH * RESOLUTION;
-    canvas.height = HEIGHT * RESOLUTION;
-    const ctx = canvas.getContext('2d');
-    ctx.scale(RESOLUTION, RESOLUTION);
-    ctx.imageSmoothingQuality = 'high';
-    projectHouse(ctx, image, form);
-    saveSprite(kind, canvas, BASE_X, BASE_Y);
-  }
+  await Promise.all([...catalogue].map(async ([kind, form]) => {
+    const [x, y, width, height] = form.box;
+    const previewWidth = Math.ceil(width / RESOLUTION);
+    const previewHeight = Math.ceil(height / RESOLUTION);
+    let preview;
+    if (globalThis.createImageBitmap) {
+      try {
+        preview = await createImageBitmap(image, x, y, width, height, {
+          resizeWidth: previewWidth, resizeHeight: previewHeight, resizeQuality: 'high',
+        });
+      } catch { /* Fall back to a regular Canvas on older browsers. */ }
+    }
+    if (!preview) {
+      preview = document.createElement('canvas');
+      preview.width = previewWidth;
+      preview.height = previewHeight;
+      preview.getContext('2d').drawImage(image, x, y, width, height, 0, 0, previewWidth, previewHeight);
+    }
+    houseSources.set(kind, {image, form, preview});
+  }));
 }
 
-export function saveSprite(kind, canvas, anchorX, anchorY) {
-  const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-  sprites.set(kind, { canvas, pixels, anchorX, anchorY });
+function scheduleHouseWarmup() {
+  if (houseWarmupScheduled) return;
+  houseWarmupScheduled = true;
+  const warm = deadline => {
+    houseWarmupScheduled = false;
+    const stop = performance.now() + Math.min(4, deadline?.timeRemaining() || 2);
+    do {
+      const [kind, job] = pendingHouses.entries().next().value;
+      if (job.next().done) pendingHouses.delete(kind);
+    } while (pendingHouses.size && performance.now() < stop);
+    if (pendingHouses.size) scheduleHouseWarmup();
+  };
+  if (globalThis.requestIdleCallback) requestIdleCallback(warm, {timeout: 140});
+  else setTimeout(warm, 16);
 }
 
-function projectHouse(ctx, image, form) {
+function* bakeHouse(kind, image, form) {
+  const canvas = document.createElement('canvas');
+  canvas.width = WIDTH * RESOLUTION;
+  canvas.height = HEIGHT * RESOLUTION;
+  const ctx = canvas.getContext('2d', {willReadFrequently: true});
+  ctx.scale(RESOLUTION, RESOLUTION);
+  ctx.imageSmoothingQuality = 'high';
   // The footprint center projects 12 px above its frontmost cell anchor.
   ctx.translate(BASE_X, BASE_Y - 12);
   paintFoundation(ctx, form);
-
-  drawHouseWalls(ctx, image, form);
+  yield* drawHouseWalls(ctx, image, form);
   drawHouseRoof(ctx, image, form);
+  yield;
+  // Resolve deferred Canvas work before the world layer draws this sprite.
+  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+  saveSprite(kind, canvas, BASE_X, BASE_Y, pixels);
+}
+
+export function saveSprite(kind, canvas, anchorX, anchorY, pixels = null) {
+  sprites.set(kind, {canvas, pixels, anchorX, anchorY});
 }
 
 function lineY(a, b, x) {
   return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]);
 }
 
-function drawHouseWalls(ctx, image, form) {
+function* drawHouseWalls(ctx, image, form) {
   const [left, front, right] = form.sill;
   const [boxX, boxY, width, height] = form.box;
   const [leftEave, nearEave, rightEave] = form.roof.eaves;
@@ -145,6 +182,7 @@ function drawHouseWalls(ctx, image, form) {
     const outerEave = side < 0 ? leftEave : rightEave;
     const sourceStep = Math.abs(sourceCorner[0] - front[0]) * step / HALF_WIDTH;
     for (let column = 0; column < HALF_WIDTH * RESOLUTION; column++) {
+      if (column > 0 && column % 32 === 0) yield;
       const x = side < 0 ? -(column + 1) * step : column * step;
       const sourceX = front[0] + x * sourceStep / step;
       if (sourceX < boxX || sourceX + sourceStep > boxX + width) continue;
@@ -405,8 +443,10 @@ function coversExplorer(sprite, left, top, explorer) {
   const x = Math.round((explorer.x - left) * RESOLUTION);
   return [-26, -15, -5].some(offset => {
     const y = Math.round((explorer.y + offset - top) * RESOLUTION);
-    return x >= 0 && x < sprite.canvas.width && y >= 0 && y < sprite.canvas.height &&
-      sprite.pixels[(y * sprite.canvas.width + x) * 4 + 3] > 155;
+    const {canvas}=sprite;
+    if(x<0||x>=canvas.width||y<0||y>=canvas.height)return false;
+    sprite.pixels??=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+    return sprite.pixels[(y*canvas.width+x)*4+3]>155;
   });
 }
 
@@ -433,7 +473,22 @@ function softenAroundExplorer(sprite, left, top, explorer) {
 
 export function paintValleyHouse(ctx, kind, anchorX, anchorY, explorer) {
   const sprite = sprites.get(kind);
-  if (!sprite) return false;
+  if (!sprite) {
+    const source = houseSources.get(kind);
+    if (!source) return false;
+    if (!pendingHouses.has(kind)) {
+      pendingHouses.set(kind, bakeHouse(kind, source.image, source.form));
+      scheduleHouseWarmup();
+    }
+    const {preview, form} = source;
+    const [x, y, width, height] = form.box;
+    const [sillX, sillY] = form.sill[1];
+    const scaleX = HALF_WIDTH * 2 / (form.sill[2][0] - form.sill[0][0]);
+    const scaleY = (form.eaveHeight + form.roof.rise) / (sillY - y);
+    ctx.drawImage(preview, anchorX - (sillX - x) * scaleX, anchorY + 12 - (sillY - y) * scaleY,
+      width * scaleX, height * scaleY);
+    return true;
+  }
   const left = anchorX - sprite.anchorX, top = anchorY - sprite.anchorY;
   const artwork = coversExplorer(sprite, left, top, explorer) ?
     softenAroundExplorer(sprite, left, top, explorer) : sprite.canvas;

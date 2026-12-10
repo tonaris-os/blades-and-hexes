@@ -526,7 +526,7 @@ function move(unit,target,distance,board,paths){
   return false;
 }
 
-function workVillagers(state,board,paths){
+function workVillagers(state,board,paths,onHarvest){
   if(state.wageDebt>0&&state.time%10>=3)return;
   const center=findCenter(state),prosperity=villageHousing(state).prosperity;
   for(const worker of state.units.filter(u=>u.kind==='villager'&&u.hp>0)){
@@ -552,7 +552,9 @@ function workVillagers(state,board,paths){
       const kind=worker.carryKind??worker.job;
       const depot=nearest(state.buildings.filter(b=>ready(b)&&villageBuildings[b.kind].depot?.includes(kind)),worker)??center;
       if(walk(doorstep(board,depot.kind,depot,worker))){
+        const before=state.resources[kind];
         deposit(state,{[kind]:worker.cargo});
+        onHarvest?.(state.resources[kind]-before,state.time);
         worker.cargo=0;worker.mode='to';worker.carryKind=null;
       }
       continue;
@@ -901,7 +903,7 @@ export function advanceVillage(state,now=Date.now(),maxSteps=Infinity,payWages=n
       scheduleRaid(state);
       if(!state.raid)raidStart(state);
     }
-    workVillagers(state,board,paths);
+    workVillagers(state,board,paths,defense?.onHarvest);
     workQueues(state,board);
     if(!state.onboardingComplete&&villageOnboardingComplete(state))state.onboardingComplete=true;
     const force=state.units.filter(u=>armyMember(u)&&u.hp>0);

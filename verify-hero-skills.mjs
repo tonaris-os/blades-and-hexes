@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
-import { skillsFor } from './map-hero-skills.js';
-import { createEnemyStatusState, createHeroSkills } from './map-hero-skill-combat.js';
+import { passivesFor,skillsFor,taoistSummon } from './map-hero-skills.js';
+import { taoistHopHeight } from './map-taoist-followers.js';
+import { autoRotation } from './map-auto-combat.js';
+import { rageDamageBonus } from './map-rage-awakening.js';
+import { createEnemyStatusState, createHeroSkills,createTaoistBond } from './map-hero-skill-combat.js';
 import { heroProfile, heroXpAt, statLayoutVersion } from './map-hero-progression.js';
 import { heroRoles } from './map-hero-roles.js';
 import { heroDirections, heroHeadingOf } from './map-hero-art.js';
@@ -9,13 +12,25 @@ import { createAfflictions,counterFor } from './map-hero-afflictions.js';
 import { heroHitChance } from './map-basic-strike.js';
 import { skillConditions } from './map-skill-conditions.js';
 
+const samurai=skillsFor('samurai');
+assert.equal(samurai.find(skill=>skill.id==='samurai-cast-7').buff.value,.45);
+assert.equal(samurai[0].hits,9);
+assert.equal(passivesFor('samurai')[0].mods.penetration,.22);
+assert.equal(rageDamageBonus('samurai'),.14);
+assert.equal(rageDamageBonus('ninja'),.30);
+const curses=[0,1,3,4].map(index=>skillsFor('hexer')[index]);
+const rotation={role:'hexer',bossFight:true,fighting:true,hp:1,mp:1,liveSummons:0,canCleanse:()=>false};
+assert.deepEqual(autoRotation(curses,rotation),[0,1,3]);
+assert.deepEqual(autoRotation(curses,{...rotation,marked:true,targetStatus:type=>type==='poison'}),[0,2,1,3]);
+assert.deepEqual(autoRotation(curses,{...rotation,marked:true,targetStatus:()=>true}),[2,0,1,3]);
+
 const hero={x:2,y:2};
-function harness(role,{safe=()=>false,clear=()=>true,count=3,initialMp,strainByRole,profile,alliesAt,loadoutAt,onBossControl,random=()=>.5}={}) {
+function harness(role,{safe=()=>false,clear=()=>true,count=3,initialMp,strainByRole,profile,alliesAt,loadoutAt,onBossControl,taoistBond,taoistFacing,random=()=>.5}={}) {
   const player={hp:111,maxHp:210,level:20,profile};
   const monsters=Array.from({length:count},(_,i)=>({x:4.15+i*.16,y:2+(i%3-1)*.21,hp:10000,attrs:{armor:12},family:'wisp',rank:'normal'}));
   const hits=[], notices=[];
   const engine=createHeroSkills({player,roleAt:()=>role,selectedAt:()=>monsters[0],unitsAt:()=>monsters,
-    positionAt:mob=>mob,safe,clear,initialMp,strainByRole,alliesAt,loadoutAt,onBossControl,random,notify(...args){notices.push(args);},hurt(mob,amount,time,color){ mob.hp-=amount;hits.push([mob,amount,time,color]); }});
+    positionAt:mob=>mob,safe,clear,initialMp,strainByRole,taoistBond,taoistFacing,alliesAt,loadoutAt,onBossControl,random,notify(...args){notices.push(args);},hurt(mob,amount,time,color){ mob.hp-=amount;hits.push([mob,amount,time,color]); }});
   const run=(start,end,step=24)=>{
     for(let n=start;n<=end;n+=step) engine.update(n,hero);
   };
@@ -23,14 +38,14 @@ function harness(role,{safe=()=>false,clear=()=>true,count=3,initialMp,strainByR
 }
 for(const role of heroRoles) {
   const loadout=skillsFor(role);
-  assert.equal(loadout.length,10);
+  assert.equal(loadout.length,role.id==='taoist'?9:10);
   for(const [slot,skill] of loadout.entries()){
     const h=harness(role);
     h.run(0,90);
     if(skill.consume||skill.requiresSummon){
-      assert.ok(h.engine.cast(1,hero,100).spec);
+      chargeTaoist(h.engine,-28500);
       h.run(110,1000);
-      assert.equal(h.engine.summons.length,2);
+      assert.equal(h.engine.summons.length,1);
     }
     const start=skill.consume||skill.requiresSummon?1040:100;
     const mpBeforeCast=h.engine.mp;
@@ -44,7 +59,7 @@ for(const role of heroRoles) {
     if(skill.power) assert.ok(h.hits.length>=1,skill.name);
     if(skill.heal) assert.ok(h.player.hp>111,skill.name);
     if(skill.summon) assert.equal(h.engine.summons.length,skill.summon);
-    if(skill.consume) assert.equal(h.engine.summons.length,1);
+    if(skill.consume) assert.equal(h.engine.summons.length,0);
   }
 }
 {
@@ -114,7 +129,7 @@ for(const role of heroRoles) {
   hammer.run(100,1550);
   assert.equal(hammer.player.hp,103);
   assert.equal(hammer.engine.afflictions.value('moveSpeed',1500),.18);
-  const spell=harness(mage,{strainByRole:new Map([['mage',{value:85}]])});
+  const spell=harness(mage,{strainByRole:new Map([['mage',{value:90}]])});
   assert.match(spell.engine.cast(1,hero,100,{fighting:true}).error,/反噬/);
   assert.ok(spell.engine.cast(1,hero,100).spec);
   spell.run(100,1400);
@@ -190,15 +205,118 @@ for(const role of heroRoles) {
   assert.equal(damage(true,false),damage(false,false));
   assert.ok(Math.abs(damage(true,true)-damage(false,true)*1.25)<=1);
 }
-const tao=harness(heroRoles.find(role=>role.id==='taoist'));
-assert.match(tao.engine.cast(2,hero,0).error,/需要/);
-assert.ok(tao.engine.cast(1,hero,100).spec);
-tao.run(130,3600);
-assert.equal(tao.engine.summons.length,2);
-assert.ok(tao.hits.length>=2);
-assert.ok(tao.engine.summons.every(pet=>pet.expires>=90000));
-tao.run(90533,91000);
+function chargeTaoist(engine,start,count=20){
+  for(let i=0;i<count;i++)engine.recordTaoistAttack(hero,start+i*1500,start+i*1500);
+}
+const bond=createTaoistBond(),taoistRole=heroRoles.find(role=>role.id==='taoist');
+const profile={attributes:{str:20,vit:15,agi:18,dex:11,int:22,spi:50},power:80,armor:44,magicArmor:60};
+const tao=harness(taoistRole,{profile,taoistBond:bond});
+assert.match(tao.engine.cast(1,hero,0).error,/需要/);
+chargeTaoist(tao.engine,0,19);
+tao.engine.recordTaoistAttack(hero,28499,28499);
+tao.engine.recordTaoistAttack(hero,28500,27000);
 assert.equal(tao.engine.summons.length,0);
+tao.engine.recordTaoistAttack(hero,28500,28500);
+const [firstPet]=tao.engine.summons;
+assert.equal(firstPet.expires-firstPet.born,30*60*1000);
+assert.equal(firstPet.maxHp,158);
+assert.equal(firstPet.profile.magicArmor,45);
+assert.deepEqual(firstPet.profile.attributes,{str:15,vit:11.25,agi:13.5,dex:8.25,int:16.5,spi:37.5});
+for(const mob of tao.monsters)mob.active=true;
+tao.run(28500,30800);
+assert.ok(tao.hits.length>=1);
+for(let start=31500;start<=181500;start+=30000)chargeTaoist(tao.engine,start);
+assert.equal(tao.engine.summonCapacity,6);
+assert.equal(tao.engine.summons.length,6);
+assert.equal(tao.engine.taoistCharge,0);
+firstPet.hp=0;
+tao.engine.update(211000,hero);
+tao.engine.update(212499,hero);
+assert.equal(tao.engine.summons.length,5);
+tao.engine.update(212500,hero);
+assert.equal(tao.engine.summons.length,6);
+assert.ok(!tao.engine.summons.includes(firstPet));
+const transferred=harness(taoistRole,{profile,taoistBond:bond});
+transferred.engine.update(213000,{x:9,y:10});
+assert.ok(transferred.engine.summons.every(pet=>pet.x<9&&Math.hypot(pet.x-9,pet.y-10)<3.7));
+assert.equal(new Set(transferred.engine.summons).size,6);
+transferred.engine.update(2030000,hero);
+assert.equal(transferred.engine.summons.length,0);
+chargeTaoist(transferred.engine,2031500,19);
+transferred.engine.update(2071000,hero);
+assert.equal(transferred.engine.taoistCharge,19);
+transferred.engine.recordTaoistAttack(hero,2071000,2071000);
+assert.equal(transferred.engine.taoistCharge,0);
+assert.equal(transferred.engine.summons.length,1);
+assert.equal(taoistSummon.innate,true);
+{
+  let facing={x:1,y:0};
+  const field=harness(taoistRole,{profile,count:0,taoistFacing:()=>facing});
+  for(let start=0;start<180000;start+=30000)chargeTaoist(field.engine,start);
+  const pets=field.engine.summons;
+  const verifyFormation=(owner,forward,lateral)=>{
+    for(const [index,pet] of pets.entries()){
+      const back=(owner.x-pet.x)*forward.x+(owner.y-pet.y)*forward.y;
+      const side=(pet.x-owner.x)*lateral.x+(pet.y-owner.y)*lateral.y;
+      assert.ok(Math.abs(back-(1.35+Math.floor(index/2)*1.1))<=.16);
+      assert.ok(Math.abs(side-(index%2?.60:-.60))<=.16);
+    }
+  };
+  verifyFormation(hero,facing,{x:0,y:1});
+  facing={x:0,y:1};
+  const owner={x:5,y:6};
+  const start=180000;
+  field.engine.update(start,owner);
+  assert.equal(taoistHopHeight(pets[0],start),0);
+  field.engine.update(start+115,owner);
+  assert.equal(taoistHopHeight(pets[0],start+115),13);
+  field.engine.update(start+240,owner);
+  assert.equal(taoistHopHeight(pets[0],start+240),0);
+  for(let time=start+270;time<=start+2900;time+=30)field.engine.update(time,owner);
+  verifyFormation(owner,facing,{x:-1,y:0});
+}
+{
+  const bond=createTaoistBond(),profile={power:40,attackSpeed:8,attributes:{spi:75}};
+  const field=harness(taoistRole,{profile,taoistBond:bond,count:1});
+  chargeTaoist(field.engine,0);
+  const [pet]=field.engine.summons;
+  const [target]=field.monsters;
+  Object.assign(target,{x:pet.x+.5,y:pet.y,active:true});
+  const firstAttack=pet.ready;
+  field.engine.update(firstAttack,hero);
+  assert.equal(field.hits.length,1);
+  assert.equal(pet.ready,firstAttack+10000);
+  field.engine.update(firstAttack+9999,hero);
+  assert.equal(field.hits.length,1);
+  field.engine.update(firstAttack+10000,hero);
+  assert.equal(field.hits.length,2);
+
+  const nextField=harness(taoistRole,{profile,taoistBond:bond,count:1});
+  const arrivingAt=firstAttack+11000;
+  nextField.engine.update(arrivingAt,hero);
+  assert.equal(pet.ready,firstAttack+20000);
+  pet.hp=0;
+  nextField.engine.update(arrivingAt,hero);
+  nextField.engine.update(arrivingAt+1500,hero);
+  const [replacement]=nextField.engine.summons;
+  assert.ok(replacement);
+  assert.equal(replacement.ready,firstAttack+20000);
+  Object.assign(nextField.monsters[0],{x:replacement.x+.5,y:replacement.y,active:true});
+  nextField.engine.update(firstAttack+19999,hero);
+  assert.equal(nextField.hits.length,0);
+  nextField.engine.update(firstAttack+20000,hero);
+  assert.equal(nextField.hits.length,1);
+  for(let i=1;i<=22;i++)nextField.engine.update(firstAttack+20000+i*10000,hero);
+  assert.equal(nextField.hits.length,23);
+}
+for(const [spi,milliseconds] of [[25,15000],[50,12000],[150,10000]]){
+  const field=harness(taoistRole,{profile:{power:40,attributes:{spi}},count:1});
+  chargeTaoist(field.engine,0);
+  const [pet]=field.engine.summons;
+  Object.assign(field.monsters[0],{x:pet.x+.5,y:pet.y,active:true});
+  field.engine.update(pet.ready,hero);
+  assert.equal(pet.ready-pet.attackAt,milliseconds);
+}
 const hexer=harness(heroRoles.find(role=>role.id==='hexer'));
 hexer.engine.cast(0,hero,100);
 hexer.run(100,780);
@@ -319,26 +437,26 @@ const strained=harness(heroRoles.find(role=>role.id==='hexer'),{strainByRole:cur
 assert.match(strained.engine.cast(0,hero,100,{fighting:true}).error,/反噬值過高/);
 const risk=strained.engine.cast(0,hero,110);
 strained.engine.update(110+risk.spec.windup,hero);
-assert.ok(strained.player.hp<111);
+assert.equal(strained.player.hp,333);
 assert.equal(strained.engine.status(strained.monsters[0],'exposed',900),0);
-assert.equal(strained.engine.afflictions.value('fear',900),1);
-assert.ok(strained.engine.strain<75);
+assert.equal(strained.engine.afflictions.value('fear',900),0);
+assert.equal(strained.engine.rampageAt(900).role,'hexer');
+assert.equal(strained.engine.strain,100);
 
 function summonWithSpi(spi){
   const state=new Map();
   const h=harness(heroRoles.find(role=>role.id==='taoist'),{strainByRole:state,profile:{attributes:{spi,int:12}}});
-  const cast=h.engine.cast(1,hero,100);
-  const release=100+cast.spec.windup;
-  h.engine.update(release,hero);
+  chargeTaoist(h.engine,0);
+  h.engine.update(28500,hero);
   state.get('taoist').value=84;
-  h.engine.update(release+1100,hero);
+  h.engine.update(29600,hero);
   return h;
 }
 const weakRitual=summonWithSpi(8), strongRitual=summonWithSpi(28);
-assert.ok(weakRitual.player.hp<strongRitual.player.hp);
-assert.ok(weakRitual.engine.summons.some(pet=>pet.frenzyUntil));
+assert.equal(weakRitual.player.hp,strongRitual.player.hp);
+assert.ok(weakRitual.engine.summons.every(pet=>!pet.frenzyUntil));
 assert.ok(strongRitual.engine.summons.every(pet=>!pet.frenzyUntil));
-assert.ok(strongRitual.engine.summons[0].maxHp>weakRitual.engine.summons[0].maxHp);
+assert.equal(strongRitual.engine.summons[0].maxHp,weakRitual.engine.summons[0].maxHp);
 
 {
   const enemyStatusState=createEnemyStatusState();
@@ -402,9 +520,10 @@ assert.ok(strongRitual.engine.summons[0].maxHp>weakRitual.engine.summons[0].maxH
   const settled=curseOverLevel(8,20), risky=curseOverLevel(8,48), disciplined=curseOverLevel(32,48);
   assert.ok(settled.hits.length&&disciplined.hits.length);
   assert.equal(risky.hits.length,0);
-  assert.ok(risky.player.hp<settled.player.hp);
-  assert.equal(risky.engine.afflictions.value('poison',650),1);
-  assert.equal(risky.engine.afflictions.value('fear',650),1);
+  assert.equal(risky.player.hp,settled.player.hp*3);
+  assert.equal(risky.engine.rampageAt(650).role,'hexer');
+  assert.equal(risky.engine.afflictions.value('poison',650),0);
+  assert.equal(risky.engine.afflictions.value('fear',650),0);
   assert.equal(disciplined.engine.afflictions.value('poison',650),0);
 }
 {
@@ -471,7 +590,7 @@ assert.ok(strongRitual.engine.summons[0].maxHp>weakRitual.engine.summons[0].maxH
 {
   const attributes=Object.fromEntries(heroRoles.filter(role=>['taoist','hexer'].includes(role.id)).map(role=>
     [role.id,heroProfile(role,{xp:heroXpAt(20),statVersion:statLayoutVersion,spent:[0,0,0,0,0,25]})]));
-  for(const [id,slot,expected] of [['taoist',1,3],['hexer',6,2]]){
+  for(const [id,slot,expected] of [['hexer',6,2]]){
     const role=heroRoles.find(row=>row.id===id);
     const h=harness(role,{profile:attributes[id]});
     const result=h.engine.cast(slot,hero,100);
@@ -490,7 +609,9 @@ assert.ok(strongRitual.engine.summons[0].maxHp>weakRitual.engine.summons[0].maxH
     return h;
   }
   const weaker=useRite(5), stronger=useRite(30);
-  assert.ok(weaker.player.hp<stronger.player.hp);
+  assert.equal(weaker.player.hp,stronger.player.hp*3);
+  assert.equal(weaker.engine.rampageAt(900).role,'hexer');
+  assert.equal(stronger.engine.rampageAt(900),null);
   assert.equal(weaker.hits.length,0);
   assert.ok(stronger.hits.length);
 }
@@ -509,5 +630,5 @@ assert.ok(strongRitual.engine.summons[0].maxHp>weakRitual.engine.summons[0].maxH
   });
   assert.ok(rates[1]<rates[0]);
 }
-console.log('110 castable skills, summon duration and attack, poison ticks, debuffs, ward, ten-target taunt, blocked LOS, and 64 movement headings verified.');
+console.log('109 castable skills, summon duration and attack, poison ticks, debuffs, ward, ten-target taunt, blocked LOS, and 64 movement headings verified.');
 

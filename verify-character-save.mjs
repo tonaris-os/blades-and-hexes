@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { SaveManager, autosaveMs } from './map-save.js';
+import { SaveManager,accountKey,autosaveMs } from './map-save.js';
 import { createHeroProgression,heroXpAt } from './map-hero-progression.js';
 import { getHeroRole } from './map-hero-roles.js';
 import { createLootStore } from './map-loot.js';
@@ -149,9 +149,26 @@ assert.equal(legacy.inspect(1).data.characterName,'紫符');
 assert.match(legacy.inspect(1).data.characterId,/^\d{10}$/u);
 assert.equal(legacy.inspect(1).data.gold,109);
 assert.equal(legacy.inspect(1).data.tutorialSeen,true);
-assert.equal(Object.keys(legacy.inspect(1).data.learnedSkills).filter(id=>id.includes('-cast-')).length,10);
+assert.deepEqual(legacy.inspect(1).data.learnedSkills['taoist-cast-2'],{rank:1,practice:0});
+assert.equal(Object.keys(legacy.inspect(1).data.learnedSkills).filter(id=>id.includes('-cast-')&&id!=='taoist-cast-2').length,9);
+assert.ok(!legacy.inspect(1).data.hotbarSlots.includes('taoist-cast-2'));
 legacy.remove(1,'紫符');legacy.migrateLegacy();
 assert.equal(legacy.inspect(1).state,'empty');
+const partialStore=memoryStorage({'xuanchao-save-slot-v2:1':JSON.stringify({
+  saveVersion:7,classId:'samurai',characterName:'部分舊檔',gold:51,inventoryItems:[item('return_scroll')],
+  migrationWarehouse:{map:true},modules:{'xuanchao-adventure-loot-v1':'true'},
+})});
+const partial=new SaveManager(partialStore);
+const recovered=partial.inspect(1);
+assert.equal(recovered.state,'ready');
+assert.equal(recovered.data.gold,51);
+assert.equal(recovered.data.inventoryItems[0].id,'return_scroll');
+assert.deepEqual(recovered.data.migrationWarehouse,[]);
+for(const other of [[null,{slot:1,raw:42}],0,false,'']){
+  partialStore.setItem(accountKey,JSON.stringify({sharedStorage:[],pending:{slot:2,raw:'{}',other}}));
+  assert.equal(partial.inspect(1).state,'ready');
+  assert.throws(()=>partial.settleAccount(),/領地交易紀錄無法讀取/);
+}
 console.log('Verified ten-digit character IDs, isolated slots, legacy migration, points, loadouts, loot, affixes, Unicode import/export, corruption and stale-session protection.');
 
 if(process.argv.includes('--browser')){
@@ -196,7 +213,7 @@ if(process.argv.includes('--browser')){
     assert.ok(createButton.y+createButton.height<=390,'create button fits in the landscape viewport');
     if(process.argv.includes('--proof'))await page.screenshot({path:'玄潮群島-角色大廳實測.png'});
     await tap('#creation-skill');
-    assert.equal(await page.locator('#creation-demo h3').textContent(),'茅山趕屍・陰兵召喚');
+    assert.equal(await page.locator('#creation-demo h3').textContent(),'上清・五雷正法天雷咒');
     await page.waitForFunction(()=>Boolean(document.querySelector('#creation-demo [role="status"]').textContent));
     await tap('#creation-demo [data-close-skill-preview]');
     const previews={

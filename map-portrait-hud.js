@@ -18,7 +18,7 @@ export function mountTargetBar(root,{drops=()=>[],navigate}={}){
   const button=root.querySelector('#combat-target-toggle');
   if(!button)return null;
   const hp=root.querySelector('#combat-target-hp'), name=root.querySelector('#combat-target-name');
-  const warning=root.querySelector('#combat-level-warning');
+  const warning=root.querySelector('#combat-level-warning'), broken=root.querySelector('#combat-poise-break');
   const details=root.querySelector('#combat-target-details'), stats=root.querySelector('#combat-target-stats');
   const weakness=root.querySelector('#combat-scout-weakness'), list=root.querySelector('#combat-scout-drops');
   const attributes=root.querySelector('#combat-scout-attributes');
@@ -99,7 +99,8 @@ export function mountTargetBar(root,{drops=()=>[],navigate}={}){
   document.addEventListener('pointerdown',event=>{if(!root.contains(event.target)&&!details.hidden)show(false);});
   addEventListener('keydown',event=>{if(event.key==='Escape'&&!details.hidden){show(false);button.focus();}});
   addEventListener('blur',cancel);
-  return (target,detail,heroLevel)=>{
+  return (target,detail,heroLevel,breakSeconds=0)=>{
+    if(broken){broken.hidden=!breakSeconds;broken.textContent=breakSeconds?'破韌 +35% · '+breakSeconds+' 秒':'';}
     if(target!==current){current=target;paintedAttrs=null;lootFor=null;cancel();show(false);}
     root.hidden=!target;
     if(!target)return;
@@ -125,7 +126,7 @@ export function mountPortraitHud(game,{useSupply,modeChanged,paintSkill,changed}
   const supportGrid=byId('combat-support-grid'),openSupplies=byId('combat-open-supplies');
   const secondPage=supportGrid?'support':'supplies';
   const potions=game.querySelector('.combat-potions'), auto=byId('combat-auto');
-  const drawers=['village-open','atlas-toggle','route-exit','adventure-guide-open','quest-open','bounty-open','gear-open','collection-open','tome-open','bookmark-open',
+  const drawers=['village-open','trial-open','atlas-toggle','route-exit','adventure-guide-open','quest-open','handover-open','bounty-open','gear-open','collection-open','tome-open','bookmark-open',
     'grand-roster','research-open','auction-open','ancient-heroes-open','hud-settings-open','combat-rest','local-rival','capital-overview','worker-roster'];
   if(!game.closest('.workspace').hidden)drawers.push('balance-version');
   const moves=drawers.flatMap(id=>{

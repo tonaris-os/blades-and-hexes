@@ -54,7 +54,7 @@ for(let map=1;map<=200;map++){
 }
 assert.equal(academyDrop('core-harbor','world',()=>0,1),null);
 assert.equal(Object.values(booksByTier).flat().filter(book=>book.mark==='被').length,0);
-assert.equal(heroRoles.flatMap(passivesFor).length,88);
+assert.equal(heroRoles.flatMap(passivesFor).filter(skill=>!skill.innate).length,88);
 for(const [tier,id] of [['elite','academy_elite'],['small','academy_boss'],['grand','academy_region']])
   assert.equal(academyDrop(worldMapId(1),tier,()=>0,1).id,id);
 assert.ok(academyCost(5,true).academy_region);

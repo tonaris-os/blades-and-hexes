@@ -4,7 +4,7 @@ import { HeroGait } from './map-class-gait.js';
 import { paintHero, paintHeroPortrait } from './map-hero-art.js';
 import { baseWalkTiles,classMoveFactors } from './map-hero-movement.js';
 import { heroProfile, heroStatKeys, heroStatInfo } from './map-hero-progression.js';
-import { skillsFor } from './map-hero-skills.js';
+import { skillsFor,taoistSummon } from './map-hero-skills.js';
 import { mountSkillPreview } from './map-skill-preview.js';
 import { mountTitleEffects } from './map-title-effects.js';
 import { cleanName, slotIds } from './map-save.js';
@@ -16,7 +16,7 @@ const details={
   berserker:['來自礁岸部族的雙槌鬥士，擅以重擊打亂敵陣。','力量提升近戰攻擊，體質提供 1.3 倍生命成長，每滿 30 點增加一層霸體護盾。',6],
   ninja:['隱於港都暗巷的斥候，以雙刃與忍術突襲。','敏捷提升攻速與閃避，智力額外強化忍術。',4],
   archer:['熟悉海風的列島獵手，擅長遠距截擊。','靈巧轉為遠程攻擊與命中，同時增加暴擊傷害。',3],
-  taoist:['踏罡執符的驅魔行者，能召喚清裝殭屍協戰。','精神提高召喚物屬性繼承，每滿 30 點增加召喚上限；靈巧縮短畫符前搖。',2],
+  taoist:['踏罡執符的驅魔行者，能召喚清裝殭屍協戰。','天生被動每累計 '+taoistSummon.hits+' 次有效命中召喚一隻殭屍，最多 '+taoistSummon.capacity+' 隻，各承襲 '+Math.round(taoistSummon.inheritance*100)+'% 六圍，並在身後排成兩列跳躍前進。',1],
   hexer:['以頭骨刻印、用銅缽聚怨的秘術師。','精神提高詛咒命中與抗反噬上限，智力增加蠱毒持續傷害。',1],
   alchemist:['在碼頭工坊製備藥劑與投擲瓶的工匠。','靈巧轉為投擲攻擊並縮短藥劑冷卻；智力增加酸液和燃燒的持續傷害。',4],
   mage:['研習風暴與寒潮的學院施法者。','智力轉為元素傷害與法力，靈巧每滿 30 點額外縮短 10% 前搖。',2],
@@ -272,7 +272,7 @@ export function mountSaveLobby(manager,errorMessage=''){
 
   function representative(hero){
     const list=skillsFor(hero);
-    return list[details[hero.id][2]-1]??list[0];
+    return list.find(skill=>skill.id===hero.id+'-cast-'+details[hero.id][2])??list[0];
   }
 
   function openCreation(id){

@@ -194,7 +194,7 @@ const origin={x:40,y:40};
 fight.update(0,origin);
 const target=fight.units[0];
 for(const mob of fight.units){mob.nextAction=Infinity;mob.attrs.alert=0;}
-Object.assign(target,{x:41,y:40,home:{x:41,y:40},step:null,attrs:{...target.attrs,attack:65,hp:2500,armor:0,alert:0},hp:2500});
+Object.assign(target,{x:41,y:40,home:{x:41,y:40},step:null,rank:'normal',tier:'NORMAL',poise:500,attrs:{...target.attrs,attack:65,hp:2500,armor:0,alert:0},hp:2500});
 target.ai.reset(0);
 target.nextAction=Infinity;target.nextSkill=Infinity;
 fight.player.hp=Math.floor(fight.player.maxHp*.65);
