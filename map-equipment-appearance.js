@@ -8,7 +8,7 @@ const weaponLights={
 };
 const classLights={
   greatsword:['赤金烈陽','solar','#ffac42','#ff6331','#fff3bc'],
-  samurai:['緋紅修羅','sakura','#ff6587','#ba4bd5','#ffc0ad'],
+  samurai:['妖刀緋櫻','sakura','#f84763','#9239b6','#ff9f94'],
   knight:['聖白金十字','cross','#ffe29a','#bfe1ff','#fff9de'],
   berserker:['金紫雷霆','thunder','#ffcf50','#9c62ff','#fff0a3'],
   ninja:['幽冥青紫','phantom','#8d79ff','#36d8ce','#d7caff'],
@@ -48,6 +48,11 @@ function appearance(stack,role){
 }
 export function equipmentAppearance(gear={},role){
   const main=appearance(gear.weapon,role),offhand=appearance(gear.offhand,role);
+  if(role==='samurai'&&main&&main.tier<6){
+    const {glow}=main;
+    if(glow)main.blade={metal:'#653968',trim:glow.highlight};
+    else if(main.tier>1)main.blade={metal:'#52304d',trim:'#fb7690'};
+  }
   const polymorph=mythicPolymorph(gear,role);
   return {main,offhand,body:appearance(gear.body,role),head:appearance(gear.head,role),feet:appearance(gear.feet,role),polymorph,
     mythicLight:mythicLightStyle(role,polymorph?.route)};

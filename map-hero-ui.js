@@ -85,7 +85,7 @@ export function mountHeroRoster({ roles, current, choose, beforeOpen, profileFor
     const distance=action==='walk'?elapsed/1000*baseWalkTiles*classMoveFactors[candidate.id]:0;
     const gait=previewGait.advance(candidate,now,{heading:facing,moving:action==='walk',distance,reduced:reducedMotion.matches});
     paintHero(canvas,candidate,preview.width/2,preview.height-27,{facing,scale:1.94,action,frame:cel,
-      gait:action==='walk'||action==='idle'?gait:null});
+      gait:action==='walk'||action==='idle'?gait:null,time:now,reduced:reducedMotion.matches});
     if (dialog.open) frame = requestAnimationFrame(animate);
   }
 

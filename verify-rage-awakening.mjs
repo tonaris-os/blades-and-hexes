@@ -22,7 +22,8 @@ assert.equal(gauge.view(13_201,'knight').form.name,'幽靈戰馬騎乘');
 assert.ok(gauge.active(28_199));
 assert.ok(!gauge.active(28_200));
 assert.equal(Object.keys(rageForms).length,11);
-assert.ok(heroRoles.every(role=>rageForms[role.id]&&passivesFor(role).filter(skill=>!skill.innate).length===8));
+assert.ok(heroRoles.every(role=>rageForms[role.id]&&
+  passivesFor(role).filter(skill=>!skill.innate).length===(role.id==='hexer'?9:8)));
 assert.equal(hasReadiedShield({offhand:{id:'gear_tide_buckler'}}),true);
 assert.equal(hasReadiedShield({offhand:{id:'gear_tide_buckler',durability:0}}),false);
 assert.equal(hasReadiedShield({offhand:{id:'gear_offhand_taoist'}}),false);

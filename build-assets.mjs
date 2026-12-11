@@ -10,6 +10,8 @@ export const assetFiles = [
   ['capital-keep', './capital-keep.webp', 'webp'], ['capital-market', './capital-market.webp', 'webp'],
   ['town-npc', './town-npcs.webp', 'webp'],
   ['hero', './world-heroes.webp', 'webp'],
+  ['samurai', './world-samurai-sengoku.webp', 'webp'],
+  ['samurai-shura', './world-samurai-shura.webp', 'webp'],
   ['pixel-battle', './world-pixel-battle.webp', 'webp'],
   ['summon', './world-summoned-jiangshi.webp', 'webp'],
   ['taoist-jiangshi', './world-taoist-jiangshi.webp', 'webp'],

@@ -1,5 +1,6 @@
 import { offscreenSurface } from './map-render-viewport.js';
 import { mythicLightStyle } from './map-equipment-appearance.js';
+import { samuraiPaletteAnchors } from './map-samurai-art.js';
 
 // Per-cel sampling anchors in the original atlas, relative to its foot pivot.
 const anchors={
@@ -58,12 +59,12 @@ function echoFor(cel){
   return cel.echo;
 }
 
-function originalCel(atlas,role,column,cache){
-  const key=role.id+'/'+column;
+function originalCel(atlas,row,column,cache){
+  const key=row+'/'+column;
   if(cache.original.has(key))return cache.original.get(key);
   const context=cache.reader;
   context.clearRect(0,0,width,height);
-  context.drawImage(atlas,column*width,role.row*height,width,height,0,0,width,height);
+  context.drawImage(atlas,column*width,row*height,width,height,0,0,width,height);
   const source=context.getImageData(0,0,width,height);
   const entry={source};
   cache.original.set(key,entry);
@@ -120,7 +121,8 @@ function glowFor(cel,tone){
   return {inner:layer(tone.edge,2.9,.76,.88),outer:layer(tone.halo,10.4,.49,2)};
 }
 
-export function getHeroPaletteCel(atlas,role,column,appearance,route,rage=null){
+export function getHeroPaletteCel(atlas,role,column,appearance,route,rage=null,row=role.row){
+  const demon=role.id==='samurai'&&row!==role.row;
   if(!anchors[role.id]||typeof document==='undefined')return null;
   const {head,body,feet,main}=appearance??{};
   const tiers=[head,body,feet,main].map(part=>palettes[part?.tier]?part.tier:0);
@@ -136,7 +138,7 @@ export function getHeroPaletteCel(atlas,role,column,appearance,route,rage=null){
     cache.colored.delete(cacheKey);cache.colored.set(cacheKey,entry);
     return entry;
   }
-  const cel=originalCel(atlas,role,column,cache);
+  const cel=originalCel(atlas,row,column,cache);
   const mythic=route?(appearance?.mythicLight??mythicLightStyle(role,route)):null;
   const glowTone=rage?.palette?{halo:rage.palette[1],edge:rage.palette[2]}:mythic;
   if(glowTone){
@@ -149,16 +151,16 @@ export function getHeroPaletteCel(atlas,role,column,appearance,route,rage=null){
   const pixels=context.createImageData(width,height);
   pixels.data.set(cel.source.data);
   const [headTone,bodyTone,feetTone,weaponTone]=tiers.map((tier,i)=>paletteFor(tier,role.id,i));
-  const [hx,hy,hipX,hipY]=anchors[role.id][column];
+  const [hx,hy,hipX,hipY]=(demon?samuraiPaletteAnchors:anchors[role.id])[column];
   const shoulder=(hx+hipX)*.5;
-  const blade=weaponRegions[role.id][column],stride=column%3===2?8:5;
+  const blade=demon?null:weaponRegions[role.id][column],stride=demon?10:column%3===2?8:5;
   for(let i=0;i<pixels.data.length;i+=4){
     if(!pixels.data[i+3])continue;
     const pixel=i/4,x=pixel%width-width/2,y=Math.floor(pixel/width)-pivot;
     const r=pixels.data[i],g=pixels.data[i+1],b=pixels.data[i+2];
-    // The face and hands stay unchanged, including warm, antialiased skin pixels.
-    if(role.id!=='knight'&&y>=hy-3&&y<=hy+8&&Math.abs(x-hx)<5)continue;
-    const steel=weaponTone?weaponWeight(x+width/2,y+pivot,blade):0;
+    // Preserve the Hannya mask, hair and topknot when changing armor tier.
+    if(demon&&y<-63||role.id!=='knight'&&y>=hy-3&&y<=hy+8&&Math.abs(x-hx)<5)continue;
+    const steel=weaponTone&&blade?weaponWeight(x+width/2,y+pivot,blade):0;
     const skin=r>=132&&r>g*1.22&&g>b*1.2&&Math.abs(x-shoulder)>(role.id==='berserker'?6:13)&&
       y>hy+8&&y<hipY+6;
     if(skin&&steel<.55)continue;

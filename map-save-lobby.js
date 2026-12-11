@@ -164,13 +164,13 @@ export function mountSaveLobby(manager,errorMessage=''){
       const distance=moving?elapsed/1000*baseWalkTiles*classMoveFactors[role.id]:0;
       const gait=stageGait.advance(role,now,{moving,heading,distance,reduced:reduced.matches});
       const action=moving&&!reduced.matches?'walk':'idle';
-      paintHero(ctx,role,canvas.width*.5,canvas.height*.71,{facing:heading,scale:1.87,action,gait,marker:false});
+      paintHero(ctx,role,canvas.width*.5,canvas.height*.71,{facing:heading,scale:1.87,action,gait,marker:false,time:now,reduced:reduced.matches});
     }
     if(screen==='roster'){
       for(const {art,hero,gait} of portraits){
         art.clearRect(0,0,art.canvas.width,art.canvas.height);
         paintHero(art,hero,72,106,{scale:1.13,facing:8,marker:false,
-          gait:gait.advance(hero,now,{heading:8,reduced:reduced.matches})});
+          gait:gait.advance(hero,now,{heading:8,reduced:reduced.matches}),time:now,reduced:reduced.matches});
       }
     }
     lastFrame=now;

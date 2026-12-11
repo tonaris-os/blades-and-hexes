@@ -1,6 +1,7 @@
 import { additive,circle,crescentRibbon,diamond,ease,energyTail,fillOval,glow,ground,path,TAU,unit } from './map-vfx-drawing.js';
 import { energyStroke } from './map-skill-impact-art.js';
 import { energyTone } from './map-class-vfx-registry.js';
+import { paintDemonSlash,samuraiScarlet,samuraiViolet } from './map-samurai-art.js';
 
 const core='#fff8e6', iceRim='#a8ebff', PI=Math.PI;
 const lerp=(a,b,t)=>a+(b-a)*t;
@@ -153,6 +154,7 @@ function eyeMask(c,x,y,r,tint,lit,lion){
 function projectile(c,profile,x,y,a,t,pulse,lit,quality=2){
   const {body,tint,flavor}=profile;
   const wheel=body==='kunai'&&flavor==='fire', tone=energyTone(profile)??tint;
+  const demon=profile.role==='samurai';
   if(lit&&!wheel&&body!=='fireArc'){
     const broad=body==='dragon'||body==='spear'||flavor==='fang';
     const length=broad?66:body==='arrow'||body==='rain'?49:34;
@@ -190,7 +192,9 @@ function projectile(c,profile,x,y,a,t,pulse,lit,quality=2){
   }else if(wheel){
     fireWheel(c,x,y,a,t,lit);
   }else if(body==='fireArc'){
-    crescent(c,x-8,y,a,flavor==='fireCrescent'?56:31,1.9,flavor==='waves'?'#eafaff':tone,lit,flavor==='fireCrescent'?19:11);
+    const radius=flavor==='fireCrescent'?56:31,width=flavor==='fireCrescent'?19:11;
+    if(demon){if(!lit)paintDemonSlash(c,x-8,y,a,radius,1.9,width,t,quality===0);}
+    else crescent(c,x-8,y,a,radius,1.9,tone,lit,width);
     if(lit)glow(c,x,y,29,tone,.48);
   }else if(body==='orb'){
     fillOval(c,x,y,lit?6.4:8.7,lit?5.4:7.4,lit?'#FFFFFF':tint,a);
@@ -206,8 +210,9 @@ function projectile(c,profile,x,y,a,t,pulse,lit,quality=2){
     }else eyeMask(c,x,y,.34,tint,lit,false);
     if(lit)path(c,[polar(x,y,26,a+PI),[x,y]],tint,2);
   }else{
-    ray(c,x,y,a,flavor==='fang'?62:flavor==='venom'?20:27,flavor==='fang'?7:4,tint,lit?null:tint+'b0');
-    if(lit)path(c,[polar(x,y,flavor==='fang'?72:40,a+PI),[x,y]],core,1.05);
+    ray(c,x,y,a,flavor==='fang'?62:flavor==='venom'?20:27,flavor==='fang'?7:4,tint,lit?null:demon?'#48123cc9':tint+'b0');
+    if(demon&&!lit)paintDemonSlash(c,x-12,y,a,25,1.25,6,t,quality===0);
+    if(lit)path(c,[polar(x,y,flavor==='fang'?72:40,a+PI),[x,y]],demon?samuraiScarlet:core,1.05);
   }
 }
 
@@ -508,12 +513,21 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2,
       const phase=unit(bodyElapsed/250);
       c.save();c.globalAlpha*=1-phase;
       const angle=body==='fracture'?(flavor==='vertical'?PI*.53:a+PI*.37):a+(hammer?side*.60:(sam&&e.basic?side*.48:0));
-      crescent(c,x+side*(hammer?7:0),y-(body==='slam'?10:24),angle,r*(.86+phase*.32),span,tint,lit,
-        sam?8:profile.role==='greatsword'?13:hammer?11:9);
-      if(sam&&e.basic&&e.side===2&&lit)energyStroke(c,[[x,y-25],[x+Math.cos(a)*67,y-25+Math.sin(a)*67]],'#fff7ed',4);
-      if(flavor==='returnBlade'&&lit)crescent(c,x,y-24,a-.8,r,span,'#ffccd4',true,8);
+      const radius=r*(.86+phase*.32);
+      if(sam){
+        if(!lit){
+          paintDemonSlash(c,x,y-24,angle,radius,span,9,phase,quality===0);
+          if(flavor==='returnBlade')paintDemonSlash(c,x,y-24,a-.8,r,span,7,phase,true);
+          if(e.basic&&e.side===2){
+            const endpoint=[x+Math.cos(a)*67,y-25+Math.sin(a)*67];
+            path(c,[[x,y-25],endpoint],samuraiViolet,4);
+            path(c,[[x,y-25],endpoint],samuraiScarlet,1.7);
+          }
+        }
+      }else crescent(c,x+side*(hammer?7:0),y-(body==='slam'?10:24),angle,radius,span,tint,lit,
+        profile.role==='greatsword'?13:hammer?11:9);
       if(follow&&knight&&lit)energyStroke(c,[[x,y-25],[x+Math.cos(a)*55,y-25+Math.sin(a)*55]],'#fff3bb',5);
-      if(sam&&lit&&phase>.45)glow(c,x+Math.cos(a)*18,y-27,11+phase*5,'#FFFFFF',.70);
+      if(sam&&lit&&phase>.45)glow(c,x+Math.cos(a)*18,y-27,11+phase*5,samuraiViolet,.56);
       if((body==='dash'||flavor==='iai')&&lit)energyTail(c,x+Math.cos(a)*36,y-20,a,68,9,tint,phase);
       if(body==='whirl'&&lit){
         for(let i=0;i<3;i++)crescent(c,x,y-15-i*8,now/100+i*2.1,34+i*5,2.3,tint,true,5);
@@ -525,13 +539,11 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2,
       c.save();c.globalAlpha*=1-t;
       if(flavor==='nine'){
         const heading=a+pulse.index*PI*.75;
-        const slash=pulse.index%2?'#ff496b':'#fae5ef';
         const [sx,sy]=polar(px,py-25,13,heading+PI);
-        crescent(c,sx,sy,heading,28+18*ease(t),PI*.77,slash,lit,9);
-        if(pulse.index===8&&lit){
-          for(let i=0;i<9;i++)crescent(c,px,py-25,a+i*TAU/9,18+25*ease(t),.74,i%2?'#ff3858':'#fbd6dd',true,6);
-          glow(c,px,py-25,23+18*ease(t),'#ff576b',.62*(1-t));
-        }
+        if(!lit){
+          paintDemonSlash(c,sx,sy,heading,28+18*ease(t),PI*.77,9,t,quality===0);
+          if(pulse.index===8)for(let i=0;i<9;i++)paintDemonSlash(c,px,py-25,a+i*TAU/9,18+25*ease(t),.74,6,t,true);
+        }else if(pulse.index===8)glow(c,px,py-25,23+18*ease(t),samuraiScarlet,.62*(1-t));
       }else if(body==='fracture'||flavor==='shieldQuake'){
         fracture(c,px,py-23,tint,28,pulse.index,lit);
         c.save();c.translate(px,py-23);c.rotate(PI*.50);fracture(c,0,0,tint,23,1,lit);c.restore();

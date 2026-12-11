@@ -875,11 +875,11 @@ try{
     const canvas=document.createElement('canvas');canvas.width=144;canvas.height=120;
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
     const drawImage=ctx.drawImage.bind(ctx);
-    let trace,rims=0,actorTrails=[],usedOriginal=false;
+    let trace,rims=0,actorTrails=[],usedOriginal=false,activeRole;
     ctx.drawImage=(image,...args)=>{
-      if(image===heroAtlas()||(args.length===8&&args[2]===144&&args[3]===112)){
+      if(image===heroAtlas(activeRole)||(args.length===8&&args[2]===144&&args[3]===112)){
         const {a,b,c,d}=ctx.getTransform();trace=[a,b,c,d,args[6],args[7]];
-        usedOriginal=image===heroAtlas();
+        usedOriginal=image===heroAtlas(activeRole);
       }else if(args.length===4&&ctx.globalCompositeOperation==='lighter'){
         if(image.width===166&&image.height===134){
           rims++;
@@ -901,11 +901,13 @@ try{
     }
     function frame(role,facing,action,cel,appearance,{only=true,reduced=true,time=1150,rage=null}={}){
       ctx.clearRect(0,0,144,120);
-      rims=0; actorTrails=[];
+      rims=0; actorTrails=[];activeRole=role;
       // Compare native sprite pixels to avoid browser-specific downsampling of Image and Canvas sources.
-      paintHero(ctx,role,72,103,{facing,action,frame:cel,appearance,scale:1/.93,time,marker:false,shadow:false,reduced,mythicEffects:!only,rageEffects:!only,rage});
+      paintHero(ctx,role,72,103,{facing,action,frame:cel,appearance,scale:1/.93,time,marker:false,shadow:false,reduced,mythicEffects:!only,rageEffects:!only,samuraiEffects:false,rage});
       const [a,b,c,d,width,height]=trace;
-      if(Math.abs(a)!==1||b!==0||c!==0||d!==1||Math.abs(width-144)>1e-9||Math.abs(height-112)>1e-9)
+      const gaitSlice=role.id==='samurai'&&action==='walk'&&!reduced;
+      if(Math.abs(a)!==1||b!==0||c!==0||d!==1||Math.abs(width-144)>1e-9||
+        (gaitSlice?!(height>70&&height<=112):Math.abs(height-112)>1e-9))
         throw Error('Stretched base sprite');
       return ctx.getImageData(0,0,144,120).data;
     }

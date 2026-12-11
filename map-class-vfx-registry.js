@@ -22,6 +22,7 @@ const elementalTones={
 export function energyTone(profile){
   if(!profile)return null;
   const {role,body,flavor,ground}=profile;
+  if(role==='samurai')return profile.tint;
   const type=body==='storm'||body==='lightning'||['shock','thunderWard','returnHammer','titan'].includes(flavor)?'lightning':
     body==='ice'||body==='blizzard'||ground==='ice'||flavor==='frost'||body==='dual'?'frost':
     body==='meteor'||['fire','fireBottle','fireSword','blast','fallingStar','redCrystal','dualSlam','eighteen','fallingBlade'].includes(flavor)||
@@ -48,11 +49,11 @@ const groups={
     ['rage','fault','#ff6e42','edgeCharge','劍身蓄力與上升戰意'],['ward','stone','#ff9b52','lastStand','赤金岩盾與回生光點'],
   ],
   samurai:[
-    ['blade','ring','#ffd9df','nine','九道銀紅交錯新月'],['dash','ring','#fff0ba','iai','白金居合一閃'],
-    ['fracture','fault','#fff2df','vertical','八相縱向重劈'],['fireArc','wind','#eafaff','waves','三道銀白真空刀氣'],
-    ['blade','ring','#f4fbff','returnBlade','燕返交叉新月'],['fireLine','fault','#fff1de','fang','貫心直刺軌跡'],
-    ['rage','ring','#ff91af','sakura','血櫻繞刃','sakura'],['ward','water','#bcefff','parry','心眼彈反'],
-    ['fireArc','fault','#ff7130','fireCrescent','赤金業火新月'],['ward','water','#a9eaff','calm','回復法力與淨化光波'],
+    ['blade','ring','#ff4668','nine','九道緋紅與暗紫交錯月牙及血櫻'],['dash','ring','#ff526e','iai','黑紅居合一閃與紫焰殘影'],
+    ['fracture','fault','#eb4163','vertical','八相重劈與紫紅裂痕'],['fireArc','wind','#cb52d4','waves','三道黑紫緋紅真空刀氣'],
+    ['blade','ring','#f75d7c','returnBlade','燕返交叉妖刀月牙'],['fireLine','fault','#ff4b6b','fang','貫心直刺與暗紫火線'],
+    ['rage','ring','#e54e80','sakura','血櫻繞刃','sakura'],['ward','water','#b654cb','parry','心眼彈反'],
+    ['fireArc','fault','#f9464f','fireCrescent','緋紅業火與暗紫月牙'],['ward','water','#bd739e','calm','回復法力與淨化光波'],
   ],
   knight:[
     ['shieldThrow','ring','#ffe07c','boomerang','金盾橢圓往返與金帶拖尾'],['dome','hex','#ffe183','bastion','蜂巢半罩與三面公轉金盾','dome'],
@@ -127,7 +128,7 @@ const legacyColors={storm:'#a7dbff',corpse:'#83e4a1',spirits:'#a5e6a2',sealRay:'
   toxin:'#a0e951',chains:'#b080ff',rupture:'#e5a2ff',boneRot:'#dd84dc',swarm:'#a9e35c',drain:'#ff719c',inhale:'#bf97ff'};
 const basics={
   greatsword:['blade','fault','#ff8654','sweep','150 度厚重橘紅半月與火星'],
-  samurai:['blade','ring','#c4f3ff','draw','青白細刀光與收刀白十字'],
+  samurai:['blade','ring','#f94b67','draw','居合妖刀三連擊與血櫻'],
   knight:['blade','star','#fff0b3','thrust','白金短斬與碎金火星'],
   taoist:['talisman','rune','#ffd072','throw','金色飛符與符光餘燼'],
   hexer:['skull','rune','#c47de8','curse','暗紫頭骨怨靈飛霧'],

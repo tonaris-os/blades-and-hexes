@@ -1,9 +1,11 @@
-import { additive,circle,crescentRibbon,diamond,energyTail,glow,ground,path,TAU } from './map-vfx-drawing.js';
+import { additive,circle,crescentRibbon,diamond,energyTail,glow,ground,lowPowerEffects,path,TAU } from './map-vfx-drawing.js';
+import { paintDemonKatana } from './map-gait-weapons.js';
+import { paintBloodSakura,paintDemonSlash,samuraiScarlet,samuraiViolet } from './map-samurai-art.js';
 
 const frames={horse:0,bear:1,wings:2,bagua:3,sword:4,astrolabe:5};
 const spiritFrames={shura:0,'shura-strike':1,hannya:2,'hannya-flare':3};
 const avatarFrames={'warhorse':0,dullahan:1,'war-god':2,'truth-gate':3,'hex-idol':4,'wind-wings':5,'storm-bow':6,'storm-bow-drawn':7};
-let art,spirits,avatars;
+let art,spirits,avatars,shura;
 
 async function decodeAtlas(source,width,height){
   const image=new Image();
@@ -14,9 +16,10 @@ async function decodeAtlas(source,width,height){
   return image;
 }
 
-export async function loadRageArt(source='./world-rage-relics.webp',spiritSource='./world-rage-spirits.webp',avatarSource='./world-rage-avatars.webp'){
-  [art,spirits,avatars]=await Promise.all([
-    decodeAtlas(source,576,384),decodeAtlas(spiritSource,384,384),decodeAtlas(avatarSource,768,384),
+export async function loadRageArt(source='./world-rage-relics.webp',spiritSource='./world-rage-spirits.webp',avatarSource='./world-rage-avatars.webp',
+  shuraSource=document.body?.dataset.samuraiShuraArt??'./world-samurai-shura.webp'){
+  [art,spirits,avatars,shura]=await Promise.all([
+    decodeAtlas(source,576,384),decodeAtlas(spiritSource,384,384),decodeAtlas(avatarSource,768,384),decodeAtlas(shuraSource,256,288),
   ]);
 }
 
@@ -128,6 +131,46 @@ function paintWarhorse(ctx,mount,foreground){
   ctx.restore();
 }
 
+function paintShura(ctx,x,y,{flip,pulse,release,sweep,reduced}){
+  if(!shura)return;
+  ctx.save();ctx.translate(x,y-88+pulse*2);
+  if(flip)ctx.scale(-1,1);
+  ctx.globalAlpha*=.76;
+  const strike=release?Math.sin(sweep*Math.PI)*.95:0;
+  for(let i=0;i<4;i++){
+    const side=i%2?1:-1, low=i>=2;
+    const shoulder=[side*(low?32:36),low?12:-3];
+    const swing=release?sweep*1.96-.57:0;
+    const elbow=[side*(low?58:55)+strike*13,low?24:-17];
+    const grip={x:side*(low?72:63)+strike*33,y:(low?10:-26)+swing*(low?22:17)+pulse*2};
+    const angle=side>0?(low?.09:-.98)+swing:(low?3.06:-2.14)-swing;
+    const limb=[shoulder,elbow,[grip.x,grip.y]];
+    path(ctx,limb,'#21101f',low?14:17);
+    path(ctx,limb,i%2?'#722940':'#4b1d38',low?9:12);
+    path(ctx,[elbow,[grip.x,grip.y]],'#a64b4c',low?3:4.2);
+    for(let r=0;r<3;r++){
+      const ratio=.35+r*.2,px=elbow[0]+(grip.x-elbow[0])*ratio,py=elbow[1]+(grip.y-elbow[1])*ratio;
+      path(ctx,[[px-2,py-3],[px+1.5,py+3]],'#d08b60',.9);
+    }
+    const length=low?51:57;
+    const tip={x:grip.x+Math.cos(angle)*length,y:grip.y+Math.sin(angle)*length};
+    paintDemonKatana(ctx,grip,tip,{trim:low?samuraiViolet:samuraiScarlet,metal:'#57243c'});
+  }
+  if(!reduced)paintBloodSakura(ctx,0,19,pulse*.2+.35,5);
+  ctx.drawImage(shura,0,0,256,288,-55,-75,110,124);
+  ctx.restore();
+}
+
+function paintShuraWaves(ctx,x,y,angle,phase,reduced){
+  ctx.save();
+  ctx.globalAlpha*=1-phase*.75;
+  paintDemonSlash(ctx,x,y,angle,48,1.95,10,phase,reduced);
+  ctx.globalAlpha*=.91;
+  crescentRibbon(ctx,x+Math.sin(angle)*13,y-12,angle+.24,40,1.72,samuraiViolet,12,false,phase);
+  crescentRibbon(ctx,x+Math.sin(angle)*13,y-12,angle+.24,40,1.72,'#ce6bf5',3,false,phase);
+  ctx.restore();
+}
+
 export function paintRageAdornment(ctx,form,x,y,time,{facing=8,reduced=false,layer='back',action='idle',frame=0,
   scale=1,mount}={}){
   if(!form)return;
@@ -142,9 +185,7 @@ export function paintRageAdornment(ctx,form,x,y,time,{facing=8,reduced=false,lay
     ctx.translate(x,y);ctx.scale(scale,scale);x=0;y=0;
   }
   if(layer==='back'){
-    if(form.sprite==='shura'){
-      sprite(ctx,release?'shura-strike':'shura',x+(release?side*sweep*13:0),y-72+pulse*2,160,150,{flip,alpha:release?.75:.65+pulse*.04});
-    }
+    if(form.sprite==='shura')paintShura(ctx,x,y,{flip,pulse,release,sweep,reduced:reduced||lowPowerEffects(ctx)});
     if(form.sprite==='hannya')sprite(ctx,release?'hannya-flare':'hannya',x,y-84+pulse*3,88,92,{flip,alpha:.63+pulse*.09});
     if(form.sprite==='dullahan'){
       sprite(ctx,'dullahan',x+side*7,y-88+pulse*3,152,135,{flip,alpha:.67});
@@ -171,13 +212,9 @@ export function paintRageAdornment(ctx,form,x,y,time,{facing=8,reduced=false,lay
     additive(ctx,c=>glow(c,x,y-38,36,form.color,.12));
   }
   if(layer==='front'){
-    if(form.sprite==='shura'&&release&&!reduced){
-      const angle=flip?Math.PI-.42:.42;
-      additive(ctx,c=>{
-        c.globalAlpha*=1-sweep*.55;
-        crescentRibbon(c,x+side*49,y-61,angle,43,2.2,'#ff304f',12,true,sweep);
-        crescentRibbon(c,x+side*37,y-42,angle+.24,30,1.45,'#d93c33',7,true,sweep);
-      });
+    if(form.sprite==='shura'&&release){
+      const angle=facing*TAU/64;
+      paintShuraWaves(ctx,x+Math.cos(angle)*29,y-61+Math.sin(angle)*12,angle,sweep,reduced||lowPowerEffects(ctx));
     }
     if(form.sprite==='dullahan'){
       paintWarhorse(ctx,mount,true);
@@ -201,9 +238,9 @@ export function paintRageAdornment(ctx,form,x,y,time,{facing=8,reduced=false,lay
       crescentRibbon(c,x+side*51,y-38,angle,32,1.77,'#9dffac',5,true,sweep);
     });
     additive(ctx,c=>{
-      if(reduced)return;
-      for(let i=0;i<7;i++){
-        const phase=(time*.00045+i/7)%1;
+      const count=reduced?0:lowPowerEffects(c)?2:7;
+      for(let i=0;i<count;i++){
+        const phase=(time*.00045+i/count)%1;
         const px=x+Math.sin(i*2.4+time/900)*(12+i*1.7);
         const py=y-4-phase*76;
         const flame=form.style==='inferno'||form.style==='charge';
@@ -228,7 +265,10 @@ export function paintRageEvents(ctx,events,project,time,reduced=false){
       c.save();c.globalAlpha*=alpha;
       const color=event.color??'#ffd79a';
       const angle=Math.atan2(y-oy,x-ox);
-      if(['cleave','blades','backstab','execute','inferno','talisman','wind','charge'].includes(event.kind)){
+      if(event.kind==='inferno'){
+        const travel=Math.min(1,age/210);
+        paintShuraWaves(c,ox+(x-ox)*travel,oy+(y-oy)*travel-29,angle,t,reduced||lowPowerEffects(c));
+      }else if(['cleave','blades','backstab','execute','talisman','wind','charge'].includes(event.kind)){
         const travel=Math.min(1,age/180),px=ox+(x-ox)*travel,py=oy+(y-oy)*travel-28;
         energyTail(c,px,py,angle,31,5,color,age/850);
         if(event.kind==='talisman'&&travel<1){

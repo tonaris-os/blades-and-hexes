@@ -158,7 +158,7 @@ function paintMonsterBody(ctx,mob,x,y,size,time,feedback,reduced){
     const cap=action==='idle'?3:action==='attack'?5:6;
     paintHero(ctx,robe?{id:'jiangshi'}:getHeroRole('samurai'),0,0,{facing:heroHeadingOf(aim.x,aim.y),action,
       frame:Math.min(cap-1,Math.floor(pose.phase*cap)),scale:size*(robe?.72:.75),marker:false,shadow:false,hit:{flash},
-      appearance:robe?null:{body:{metal:'#877256',cloth:'#543922',trim:'#a27e4d'}}});
+      legacySamurai:robber,appearance:robe?null:{body:{metal:'#877256',cloth:'#543922',trim:'#a27e4d'}}});
   }else if(raster){
     if(!mob.trainingDummy&&(facing<8||facing>=24))ctx.scale(-1,1);
     const unit=.83*size, dy=pose.action==='idle'&&!death&&!reduced?Math.round(Math.sin(time*.004+(facing*.21)))*size:0;

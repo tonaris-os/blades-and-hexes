@@ -1803,7 +1803,7 @@ function drawScene(now) {
   scenePost.paintReflections(ctx,()=>{
     if(heroOptions&&!surveyingCapital&&!heroOptions.fallen)
       scenePost.reflect(ctx,sx,sy,c=>form?paintBacklashForm(c,form,0,0,now,{...formPaint,reflection:true}):
-        paintHero(c,heroRole,0,0,{...heroOptions,marker:false,shadow:false,mythicEffects:false,rage:null}));
+        paintHero(c,heroRole,0,0,{...heroOptions,marker:false,shadow:false,mythicEffects:false,samuraiEffects:false,rage:null}));
     for(const node of foreground)if(node.monster?.hp)
       scenePost.reflect(ctx,node.sx,node.sy,c=>paintMonsterReflection(c,node.monster,now));
     vfx?.visitLights(({x,y,radius,color,intensity})=>scenePost.reflect(ctx,x,y+6,c=>{
@@ -4837,7 +4837,7 @@ reducedMotion.addEventListener('change', requestFrame);
 visibleInterval(()=>{if(region){refreshFieldNpcs(loot.now());requestFrame();}},2000);
 
 const heroArtReady=Promise.all([
-  loadHeroArt(document.body.dataset.heroArt ?? './world-heroes.webp', heroRoles.length),
+  loadHeroArt(document.body.dataset.heroArt ?? './world-heroes.webp',heroRoles.length,document.body.dataset.samuraiArt),
   loadPixelBattle(document.body.dataset.pixelBattleArt ?? './world-pixel-battle.webp'),
   loadSummonArt(document.body.dataset.summonArt ?? './world-summoned-jiangshi.webp'),
   loadTaoistJiangshiArt(document.body.dataset.taoistJiangshiArt ?? './world-taoist-jiangshi.webp'),
@@ -4851,7 +4851,7 @@ else await Promise.all([heroArtReady,
   loadSceneSprites(document.body.dataset.sceneArt ?? './world-scene-atlas.webp'),
   loadRageArt(document.body.dataset.rageRelicsArt ?? './world-rage-relics.webp',
     document.body.dataset.rageSpiritsArt ?? './world-rage-spirits.webp',
-    document.body.dataset.rageAvatarsArt ?? './world-rage-avatars.webp'),
+    document.body.dataset.rageAvatarsArt ?? './world-rage-avatars.webp',document.body.dataset.samuraiShuraArt),
   loadGearIconArt(document.body.dataset.itemRelicArt ?? './item-relic-atlas.webp'),
   loadVillageUnitArt(document.body.dataset.villageUnitsArt,document.body.dataset.villageFieldArt),
   loadValleyTreeArt(document.body.dataset.treeArt ?? './valley-trees.png'),

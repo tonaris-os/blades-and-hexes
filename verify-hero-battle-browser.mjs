@@ -9,7 +9,7 @@ function trackAtlas(){
   const draw=CanvasRenderingContext2D.prototype.drawImage;
   CanvasRenderingContext2D.prototype.drawImage=function(image,...args){
     const w=image.naturalWidth,h=image.naturalHeight;
-    if(args.length===8&&((w===864&&h===1232&&args[2]===144&&args[3]===112)||
+    if(args.length===8&&(((w===864&&h===1232||w===1152&&h===112)&&args[2]===144&&args[3]===112)||
         (w===2080&&h===384&&args[2]===104&&args[3]===96))){
       window.actorCels.push([this.canvas.id,w,args[0],args[1]]);
       if(window.actorCels.length>800)window.actorCels.shift();
@@ -40,8 +40,9 @@ try{
       for(const action of ['attack','skill']){
         await page.evaluate(()=>{window.actorCels.length=0;});
         await mode.selectOption(action);
-        await page.waitForFunction(([row,column])=>window.actorCels.some(([canvas,width,sx,sy])=>
-          canvas==='hero-roster-preview'&&width===864&&sx===column*144&&sy===row*112),[role.row,facing>32?5:2]);
+        const expected=role.id==='samurai'?[1152,0,facing/8]:[864,role.row,facing>32?5:2];
+        await page.waitForFunction(([atlas,row,column])=>window.actorCels.some(([canvas,width,sx,sy])=>
+          canvas==='hero-roster-preview'&&width===atlas&&sx===column*144&&sy===row*112),expected);
       }
     }
   }
@@ -57,6 +58,7 @@ try{
     {role:'taoist',name:'召喚測試',slot:1,skill:'taoist-cast-4',cast:'天師鎮魔・三清斬邪符'},
     {role:'mage',name:'冰晶測試',slot:2,cast:null},
     {role:'hexer',name:'毒霧測試',slot:3,skill:'hexer-cast-2',cast:'五毒瘴氣・腐屍毒霧'},
+    {role:'samurai',name:'居合測試',slot:4,skill:'samurai-cast-2',cast:'神速居合・一閃'},
   ];
   for(const test of tests){
     const learned=test.skill?{training:{[test.skill]:{rank:1}},hotbar:[test.skill]}:{};
@@ -78,6 +80,9 @@ try{
       await page.waitForFunction(()=>document.querySelector('#combat-mana').textContent.includes('下次召喚'));
       await page.waitForFunction(()=>document.querySelector('#combat-mana').textContent.includes('殭屍 1 / 6'),
         undefined,{timeout:12000});
+    }else if(test.role==='samurai'){
+      await page.waitForFunction(()=>window.actorCels.some(([canvas,width])=>canvas==='scene'&&width===1152));
+      await page.waitForFunction(()=>document.querySelector('#combat-target-hp')?.value<1);
     }else{
       const target=page.locator('#combat-target');
       await target.waitFor();
@@ -113,6 +118,6 @@ try{
   await page.waitForFunction(()=>window.jiangshiAtlases.wild>0&&window.jiangshiAtlases.guard>=2);
   if(process.env.XUANCHAO_JIANGSHI_CAPTURE)await page.screenshot({path:process.env.XUANCHAO_JIANGSHI_CAPTURE});
   assert.deepEqual(errors,[]);
-  console.log('Eleven roles render front and rear attack and skill cels on the 864×1232 atlas. Live timed passive summoning, starter basic attack and learned curse verified.');
+  console.log('Eleven roles render front and rear attack and skill cels, including the dedicated Sengoku atlas. Live timed passive summoning, starter basic attack and learned curse verified.');
   console.log('Two Purple-Gold Corpse Guards and Xiangxi white-haired jiangshi use distinct sprite sheets in the same battle scene.');
 }finally{await browser.close();}

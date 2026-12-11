@@ -1,4 +1,5 @@
-import { groundScale } from './map-vfx-drawing.js';
+import { groundScale,lowPowerEffects } from './map-vfx-drawing.js';
+import { paintDemonSlash } from './map-samurai-art.js';
 import { isMeleeWeaponImpact } from './map-hit-feedback.js';
 
 const PI=Math.PI, TAU=PI*2;
@@ -13,7 +14,7 @@ const random=(seed,index)=>{
 
 const looks={
   blade:{ink:'#532d28',edge:'#f29f66',light:'#fff0cb',radius:43,width:11,stop:43,weight:1.12},
-  iai:{ink:'#362741',edge:'#f2a569',light:'#fff5de',radius:36,width:6,stop:29,weight:.79},
+  iai:{ink:'#35133c',edge:'#c43765',light:'#ffa0a5',radius:36,width:6,stop:29,weight:.79},
   shield:{ink:'#574023',edge:'#efbf69',light:'#fff4be',radius:34,width:13,stop:41,weight:1.04},
   hammer:{ink:'#571f27',edge:'#ff7850',light:'#fff0b6',radius:39,width:16,stop:50,weight:1.24},
   twin:{ink:'#312842',edge:'#bb9bef',light:'#f5eaff',radius:27,width:6,stop:24,weight:.69},
@@ -155,7 +156,11 @@ export function paintPhysicalSwing(c,action,project,now,hero){
   if(type==='iai')angle=a+lerp(-.65,.78,sweep);
   if(type==='hammer')angle=a+lerp(-1.45,.62,sweep)*(index%2?-1:1);
   const scale=combo>1?(index===combo-1?1.21:.92):strength;
-  ribbon(c,x,y,angle,look.radius*scale,span,look,sweep,type==='iai'?a*.57:0,fade*.93);
+  if(type==='iai'){
+    c.save();c.globalAlpha*=fade;
+    paintDemonSlash(c,x,y,angle,look.radius*scale,span,8,sweep,lowPowerEffects(c));
+    c.restore();
+  }else ribbon(c,x,y,angle,look.radius*scale,span,look,sweep,0,fade*.93);
   if(type==='hammer'||type==='twin'){
     ribbon(c,x-4,y+4,angle+(type==='hammer'?.53:.94),look.radius*.83,1.27,look,sweep*.86,.22,fade*.72);
   }

@@ -218,7 +218,7 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
       const opacity=auras.some(entry=>entry.id==='ninja-cast-7')?.66:1;
       const active=action==='skill'?motion:action==='attack'?strike:null;
       const spriteFrame=active?heroMotionFrame(action,poseTime-active.time,(active.lock??active.ends)-active.time):0;
-      paintHero(ctx,role,...project(hero.x,hero.y),{facing:heroHeadingOf(monster.x-hero.x,monster.y-hero.y,direction),scale:.94,marker:false,action,pose,frame:spriteFrame,opacity});
+      paintHero(ctx,role,...project(hero.x,hero.y),{facing:heroHeadingOf(monster.x-hero.x,monster.y-hero.y,direction),scale:.94,marker:false,action,pose,frame:spriteFrame,opacity,time});
       for(const dummy of byDepth)if(dummy.y-dummy.x>=heroDepth)drawDummy(dummy);
       vfx.paintSustained(ctx,auras,...project(hero.x,hero.y),direction,time);
       vfx.paintLights(ctx,true);

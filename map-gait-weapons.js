@@ -33,17 +33,45 @@ function straightBlade(c,length,width,wood=false,finish){
   orb(c,-10,0,2.15,'#ccb781','#554529');
 }
 
+function demonBlade(c,length,finish){
+  const lacquer=c.createLinearGradient(0,-6,0,4);
+  lacquer.addColorStop(0,finish?.trim??'#79475f');
+  lacquer.addColorStop(.32,finish?.metal??'#39253c');
+  lacquer.addColorStop(.74,'#180e20');lacquer.addColorStop(1,'#660e2e');
+  c.beginPath();c.moveTo(4,-2.2);
+  c.bezierCurveTo(length*.44,-1.7,length*.78,-4,length+1,-8);
+  c.lineTo(length-1,-3.6);c.bezierCurveTo(length*.69,2.6,length*.30,3.1,4,2.6);
+  c.closePath();c.fillStyle=lacquer;c.fill();c.lineWidth=.82;c.strokeStyle='#170b17';c.stroke();
+  c.beginPath();c.moveTo(4,2);c.bezierCurveTo(length*.41,2.3,length*.78,.4,length,-5.6);
+  c.strokeStyle=finish?.trim??'#ff6484';c.lineWidth=1.04;c.stroke();
+  c.beginPath();c.moveTo(6,.55);
+  for(let i=1;i<10;i++){
+    const q=i/10;
+    c.lineTo(length*q+5,1-6*q*q*q+Math.sin(i*Math.PI*.55)*.68);
+  }
+  c.strokeStyle=finish?.metal??'#bc344f';c.lineWidth=.53;c.stroke();
+  outline(c,[[-11,-1.8],[4,-1.6],[4,2],[-11,1.8]],'#251e22','#533750');
+  for(let x=-9;x<2;x+=3){
+    line(c,[[x,-1.3],[x+2.5,1.3]],'#e0be92',.47);
+    line(c,[[x,1.3],[x+2.5,-1.3]],'#8c4155',.47);
+  }
+  c.beginPath();c.ellipse(4,0,2,4.35,0,0,Math.PI*2);
+  c.fillStyle='#473038';c.fill();c.strokeStyle='#c39455';c.lineWidth=.75;c.stroke();
+  line(c,[[-10.8,-1.4],[-10.8,1.6]],'#d6a970',1);
+}
+
+export function paintDemonKatana(c,grip,tip,finish){
+  c.save();c.translate(grip.x,grip.y);
+  c.rotate(Math.atan2(tip.y-grip.y,tip.x-grip.x));
+  demonBlade(c,Math.hypot(tip.x-grip.x,tip.y-grip.y),finish);
+  c.restore();
+}
+
 function weaponProfile(c,type,length,face,finish){
   if(type==='sword'||type==='greatsword'||type==='peach'){
     straightBlade(c,length,type==='greatsword'?11:type==='peach'?5:6,type==='peach',finish);
   }else if(type==='katana'){
-    c.beginPath();c.moveTo(-7,-1.4);c.lineTo(length*.84,-1.9);
-    c.quadraticCurveTo(length*.96,-2.2,length+2,-6);
-    c.lineTo(length+1,-2.5);c.quadraticCurveTo(length*.93,1.7,length*.75,2.2);
-    c.lineTo(-7,2.5);c.closePath();c.fillStyle=finish?.metal??'#23252e';c.fill();c.strokeStyle=finish?.trim??'#a08867';c.lineWidth=.85;c.stroke();
-    for(let i=-8;i<1;i+=2)line(c,[[i,-2],[i+1.5,2]],'#c5ac83',.7);
-    outline(c,[[-.6,-4.2],[1.2,-4],[1.5,4],[-.3,4.3]],'#9e7c51');
-    line(c,[[3,-1],[length*.76,-1.2],[length,-3.7]],'#66565a',.55);
+    demonBlade(c,length,finish);
   }else if(type==='hammer'){
     const metal=c.createLinearGradient(0,-7,0,7);
     metal.addColorStop(0,finish?.trim??'#e0bf93');metal.addColorStop(.35,finish?.metal??'#817a73');metal.addColorStop(1,'#3c3537');
