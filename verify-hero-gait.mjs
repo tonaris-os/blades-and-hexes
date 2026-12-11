@@ -6,6 +6,7 @@ import {ClassGaitConfig, HeroGait, gaitDirection, gaitDirections} from './map-cl
 import {solveHeroLocomotion} from './map-hero-locomotion-rig.js';
 import {heroRoles} from './map-hero-roles.js';
 import {joystickDirection} from './map-hero-joystick.js';
+import {createTaoistProcession} from './map-taoist-procession.js';
 
 assert.equal(Object.keys(ClassGaitConfig).length,11);
 const gaits=new Set();
@@ -63,10 +64,38 @@ for(let k=0;k<8;k++){
   assert.ok(plant.tail>lift.tail);
 }
 console.log('11 translation-only bob profiles, eased stops, and independent NPC rig hand attachments verified.');
+{
+  const rings=[],offerings=[],position={x:4,y:6};
+  let now;
+  const procession=createTaoistProcession({ring:()=>rings.push(now),paper:(at,time)=>offerings.push({at,time}),random:()=>.5});
+  for(now=0;now<9000;now+=50)procession.update(now,true,()=>false,position);
+  assert.deepEqual(rings,[0,1600,3200,4800,6400,8000]);
+  assert.deepEqual(offerings.map(({time})=>time),Array.from({length:14},(_,index)=>index*650));
+  assert.ok(offerings.every(({at})=>at===position));
+  assert.equal(procession.call,null);
+  procession.update(9000,true,()=>false,position);
+  assert.equal(procession.call.text,'陰兵借道，生人迴避——');
+  procession.update(9001,false,()=>false,position);
+  assert.equal(procession.walking,false);
+  procession.update(11_600,false,()=>false,position);
+  assert.equal(procession.call,null);
+  procession.reset();
+  procession.update(12_000,true,()=>true,position);
+  assert.equal(procession.call.text,'生人勿近——');
+  procession.update(14_601,true,()=>true,position);
+  assert.equal(procession.call,null,'Only one early warning during an uninterrupted walk');
+  procession.reset();rings.length=0;
+  for(const [time,onLanding] of [[0,false],[1600,false],[1680,true],[3280,false],[3400,false]]){
+    now=time;
+    procession.update(now,true,()=>false,position,onLanding);
+  }
+  assert.deepEqual(rings,[0,1680,3400]);
+}
 if(process.argv.includes('--unit'))process.exit();
 
-const {chromium}=createRequire(import.meta.url)('C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
-const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+const {chromium}=createRequire(import.meta.url)(process.env.XUANCHAO_PLAYWRIGHT??
+  'C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
+const browser=await chromium.launch({executablePath:process.env.XUANCHAO_CHROME??'C:/Program Files/Google/Chrome/Application/chrome.exe'});
 const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
 const errors=[];page.on('pageerror',error=>errors.push(error.message));
 const url=pathToFileURL(resolve('玄潮群島-十一職成長試玩.html')).href;

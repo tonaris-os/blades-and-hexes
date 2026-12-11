@@ -4,8 +4,9 @@ import { paintSceneShadow } from './map-scene-sprites.js';
 import { mythicLightStyle } from './map-equipment-appearance.js';
 import { paintMythicAir,paintMythicGround } from './map-mythic-art.js';
 import { knightMountPose,paintRageAdornment } from './map-rage-art.js';
+import { paintSpiritBell } from './map-taoist-procession.js';
 
-let original, summoned;
+let original, summoned, taoistJiangshi;
 const fullTurn = Math.PI * 2;
 export const heroDirections = 64;
 
@@ -38,6 +39,10 @@ export async function loadHeroArt(source, roleCount) {
 
 export async function loadSummonArt(source) {
   summoned = await decodeArt(source, 20, 4, 104, 96);
+}
+
+export async function loadTaoistJiangshiArt(source) {
+  taoistJiangshi = await decodeArt(source, 20, 4, 104, 96);
 }
 
 export const heroAtlas=()=>original;
@@ -114,9 +119,10 @@ function clipKnightShield(ctx,column,size){
   ctx.closePath();ctx.clip();
 }
 
-export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame = 0, scale = 1, fallen = false, marker = true, shadow = true, pose, hit, emerge=1, gait, opacity=1, appearance, rage=null, rageStrength=1, rageFrame=frame, time=0, reduced=false, mythicEffects=true, mythicGround=true, rageEffects=true } = {}) {
-  const pet = role.id === 'jiangshi';
-  const sheet=pet?summoned:original;
+export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame = 0, scale = 1, fallen = false, marker = true, shadow = true, pose, hit, emerge=1, gait, opacity=1, appearance, rage=null, rageStrength=1, rageFrame=frame, time=0, reduced=false, mythicEffects=true, mythicGround=true, rageEffects=true, spiritBellAt } = {}) {
+  const taoistGuard=role.id==='taoist-jiangshi';
+  const pet=taoistGuard||role.id==='jiangshi';
+  const sheet=taoistGuard?taoistJiangshi:pet?summoned:original;
   if(!sheet)return;
   if(action==='walk'&&gait?.walkFrame!==undefined)frame=gait.walkFrame;
   // Keep the authored head, body and equipment together as one cel.
@@ -187,6 +193,8 @@ export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame 
   const gearTint=awakened?null:palette?.image;
   drawSprite(ctx,gearTint??sheet,hit?.flash,gearTint?0:source.column*width,gearTint?0:row*height,
     width,height,-width*size/2,-anchor*size,width*size,height*size);
+  if(role.id==='taoist'&&action==='walk'&&!fallen&&spiritBellAt!==undefined)
+    paintSpiritBell(ctx,size,time,spiritBellAt,{rear:source.column>=3,reduced});
   if(mount){
     ctx.restore();
     ctx.save();ctx.globalAlpha*=intensity;

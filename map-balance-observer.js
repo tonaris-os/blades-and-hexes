@@ -1,4 +1,5 @@
 import { heroHeadingOf,heroMotionFrame,paintHero } from './map-hero-art.js';
+import { paintTaoistJiangshi } from './map-taoist-jiangshi-art.js';
 import { paintMonster,paintMonsterCastBar,paintMonsterWarnings } from './map-monster-art.js';
 import { positionAt } from './map-combat.js';
 import { fallbackImpact,VFXManager } from './map-vfx-manager.js';
@@ -56,8 +57,12 @@ export function balanceObserver(canvas,impactMode=()=> 'full'){
       const [sx,sy]=project(actor.x,actor.y);
       if(actor.mob)paintMonster(ctx,actor.mob,sx,sy,time,actor.mob===trial.boss,true,feedback.pose(actor.mob,time,reduced.matches),0,reduced.matches);
       else if(actor.pet){
-        paintHero(ctx,{id:'jiangshi'},sx,sy,{facing,marker:false,scale:.73,emerge:Math.min(1,(time-actor.pet.born)/610)});
-        paintSupportPet(ctx,sx,sy,auras.find(entry=>entry.type==='summonPower'),time);
+        const boon=auras.find(entry=>entry.type==='summonPower');
+        if(actor.pet.bonded)paintTaoistJiangshi(ctx,actor.pet,sx,sy,time,{boon,project,scale:.73,reduced:reduced.matches});
+        else{
+          paintHero(ctx,{id:'jiangshi'},sx,sy,{facing,marker:false,scale:.73,emerge:Math.min(1,(time-actor.pet.born)/610)});
+          paintSupportPet(ctx,sx,sy,boon,time);
+        }
       }else{
         const active=action==='skill'?motion:action==='attack'?strike:null;
         const poseTime=feedback.actorTime(time,active?.time,reduced.matches);

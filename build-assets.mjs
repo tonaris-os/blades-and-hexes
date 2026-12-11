@@ -12,6 +12,7 @@ export const assetFiles = [
   ['hero', './world-heroes.webp', 'webp'],
   ['pixel-battle', './world-pixel-battle.webp', 'webp'],
   ['summon', './world-summoned-jiangshi.webp', 'webp'],
+  ['taoist-jiangshi', './world-taoist-jiangshi.webp', 'webp'],
   ['kuman', './world-summoned-kuman-thong.webp', 'webp'],
   ['backlash-taoist', './world-backlash-jiangshi-king.webp', 'webp'],
   ['backlash-hexer', './world-backlash-krasue.webp', 'webp'],

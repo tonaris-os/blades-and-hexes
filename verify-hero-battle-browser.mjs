@@ -5,6 +5,7 @@ import {productionBrowser,seedCombatSlot} from './qa-production-browser.mjs';
 
 function trackAtlas(){
   window.actorCels=[];
+  window.jiangshiAtlases={wild:0,guard:0};
   const draw=CanvasRenderingContext2D.prototype.drawImage;
   CanvasRenderingContext2D.prototype.drawImage=function(image,...args){
     const w=image.naturalWidth,h=image.naturalHeight;
@@ -12,6 +13,10 @@ function trackAtlas(){
         (w===2080&&h===384&&args[2]===104&&args[3]===96))){
       window.actorCels.push([this.canvas.id,w,args[0],args[1]]);
       if(window.actorCels.length>800)window.actorCels.shift();
+      if(this.canvas.id==='scene'&&w===2080){
+        if(image.src?.endsWith('/world-summoned-jiangshi.webp'))window.jiangshiAtlases.wild++;
+        if(image.src?.endsWith('/world-taoist-jiangshi.webp'))window.jiangshiAtlases.guard++;
+      }
     }
     return draw.call(this,image,...args);
   };
@@ -82,6 +87,32 @@ try{
         canvas==='scene'&&width===864&&x%432===288&&y===row*112),heroRoles.find(role=>role.id===test.role).row);
     }
   }
+  const whiteJiangshiMap=await page.evaluate(async assets=>{
+    const [{SaveManager},{getRegion},{createLayout},{createMonsterPopulation},{traceWalkable},{worldMapId}]=await Promise.all(
+      ['map-save.js','map-world.js','map-layout.js','map-monsters.js','map-path.js','map-world-regions.js'].map(file=>import(assets+file)));
+    for(const number of [1,2,3]){
+      const zone=getRegion(worldMapId(number)),layout=createLayout(zone);
+      const enemies=createMonsterPopulation(zone,layout).entry.filter(mob=>mob.name==='湘西白毛殭屍');
+      for(const enemy of enemies){
+        const at=[[3,0],[-3,0],[0,3],[0,-3]].map(([dx,dy])=>({x:enemy.x+dx,y:enemy.y+dy}))
+          .find(at=>!layout.isSafeArea(at.x,at.y)&&traceWalkable(layout,at,enemy));
+        if(!at)continue;
+        const saves=new SaveManager(localStorage);
+        const session=saves.open(1);
+        session.bind(()=>({currentZoneId:zone.id,gridX:at.x,gridY:at.y}));
+        session.dismissTutorial();
+        return zone.id;
+      }
+    }
+    throw Error('Could not place a Taoist next to an actual Xiangxi jiangshi spawn.');
+  },assets);
+  await page.goto(origin+'/play/jiangshi?zone='+whiteJiangshiMap+'#play-1');
+  await page.waitForFunction(()=>document.querySelector('#combat-mana')?.textContent.includes('殭屍 2 / 6'),
+    null,{timeout:18000});
+  await page.evaluate(()=>{window.jiangshiAtlases={wild:0,guard:0};});
+  await page.waitForFunction(()=>window.jiangshiAtlases.wild>0&&window.jiangshiAtlases.guard>=2);
+  if(process.env.XUANCHAO_JIANGSHI_CAPTURE)await page.screenshot({path:process.env.XUANCHAO_JIANGSHI_CAPTURE});
   assert.deepEqual(errors,[]);
   console.log('Eleven roles render front and rear attack and skill cels on the 864×1232 atlas. Live timed passive summoning, starter basic attack and learned curse verified.');
+  console.log('Two Purple-Gold Corpse Guards and Xiangxi white-haired jiangshi use distinct sprite sheets in the same battle scene.');
 }finally{await browser.close();}

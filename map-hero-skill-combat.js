@@ -811,6 +811,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
           (1040+i*85)/(pet.tomeScale*(1+(pet.profile?.attackSpeed??0)));
         pet.ready=time+interval;
         pet.attackAt=time;
+        if(pet.bonded)pet.strikeAim=direction;
         pet.aim=direction;
         const force=1+(passives().pet??0)+buff('summonPower',time);
         const hit=pet.bonded?random()<heroHitChance(pet.profile,target,true,true):

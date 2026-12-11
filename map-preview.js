@@ -68,7 +68,7 @@ import { monsterArenaRadius } from './map-monster-ai.js';
 import { createMonsterPopulation } from './map-monsters.js';
 import { clampAim,groundTargetable,paintGroundTarget,paintTargetLock } from './map-ground-target.js';
 import { mountHeroJoystick } from './map-hero-joystick.js';
-import { heroHeadingOf, heroHeadingVector, heroMotionFrame, loadHeroArt, loadSummonArt, paintHero, paintHeroPortrait } from './map-hero-art.js';
+import { heroHeadingOf, heroHeadingVector, heroMotionFrame, loadHeroArt, loadSummonArt, loadTaoistJiangshiArt, paintHero, paintHeroPortrait } from './map-hero-art.js';
 import { installHudGlyphs, mountPlayerHud, mountRageHud, startTaipeiClock } from './map-hud.js';
 import { RageGauge } from './map-rage-awakening.js';
 import { paintMythicGround } from './map-mythic-art.js';
@@ -99,6 +99,8 @@ import { advanceKumanSummon,createKumanBond,followKuman,pruneKuman } from './map
 import { loadKumanArt,paintKuman } from './map-kuman-thong-art.js';
 import { loadBacklashArt,paintBacklashAttack,paintBacklashForm } from './map-backlash-art.js';
 import { advanceTaoistHop,advanceTaoistSummon,placeTaoistFollower,taoistFormationPoint,taoistHopHeight } from './map-taoist-followers.js';
+import { paintTaoistJiangshi } from './map-taoist-jiangshi-art.js';
+import { createTaoistProcession,paintProcessionCall } from './map-taoist-procession.js';
 import { guideScoutSpecies,mountQuestJournal,mountSmartGuide } from './map-quest-ui.js';
 import { questArrivalAction,questEventMatches,questGroups } from './map-quest-system.js';
 import { villageRelation } from './map-village-network.js';
@@ -175,7 +177,14 @@ let region, layout, districtView, harborView, gates = new Map(), landmarks = new
 let player = { x: 0, y: 0 }, points = [], step = null, heading = 1, destination = null, pathJob=null;
 let heroFacing=8, heroPrayerAt=-Infinity, gaitPose=null;
 const locomotion=new HeroGait();
-let townDust=null,tpDustUntil=0;
+let townDust=null,tpDustUntil=0,processionPaperUntil=0;
+const procession=createTaoistProcession({
+  ring:()=>gameAudio.playSpiritBell(),
+  paper(at,now){
+    const vfx=combat?battleEffects():(townDust??=new VFXManager());
+    processionPaperUntil=vfx.offerSpiritPaper(at,now,heroFacing*Math.PI/32,renderSettings.lowPowerRender);
+  },
+});
 let frameRequested = false,sceneAnimation=0, width = 0, height = 0, scale = 1, ratio = 1;
 let currentMini = '';
 let surveyingCapital = false;
@@ -1180,7 +1189,7 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   rivalButton.hidden=Boolean(sandbox||next.trial||!combat||!next.core);
   pickupFlights=[];
   heroPrayerAt=-Infinity;
-  locomotion.reset();gaitPose=null;townDust=null;tpDustUntil=0;
+  locomotion.reset();gaitPose=null;townDust=null;tpDustUntil=processionPaperUntil=0;procession.reset();
   joystick.cancel();stopManualAttack();clearGroundAim();
   const trialTrail = startNearBoss === 'world' ? combat?.worldTarget :
     startNearBoss === 'grand' ? combat?.grandTarget : startNearBoss ? combat?.bossTarget : null;
@@ -1392,19 +1401,34 @@ function drawExplorer(sx,sy,now,seed,gait){
   paintVillageSprite(ctx,name,sx,sy-bob,57,{flip:(gait?.heading??1)<0,shade:colors[(seed>>>0)%colors.length]});
 }
 
+function pedestrianAt([a,b],index,now){
+  const dx=b.x-a.x,dy=b.y-a.y,distance=Math.abs(dx)+Math.abs(dy);
+  const progress=(now/880+index*1.35+1)%(2*distance);
+  const forward=progress<distance,phase=(forward?progress:2*distance-progress)/distance;
+  return {x:a.x+dx*phase,y:a.y+dy*phase,phase,heading:Math.sign(dx+dy)*(forward?1:-1)};
+}
+
+function nearProcessionListeners(at,now){
+  const close=npc=>!npc.hostile&&Math.hypot(npc.x-at.x,npc.y-at.y)<=5.5;
+  const time=reducedMotion.matches?0:now;
+  return layout.npcs.some(close)||fieldNpcs.some(close)||
+    (layout.walks??[]).some((walk,index)=>close(pedestrianAt(walk,index,time)));
+}
+
+function battleEffects(){
+  let vfx=battleVFX.get(combat);
+  if(!vfx){vfx=new VFXManager();battleVFX.set(combat,vfx);}
+  return vfx;
+}
+
 function placePedestrians(foreground, camera, now, width, height,view) {
   const time = reducedMotion.matches || surveyingCapital ? 0 : now;
-  for (const [index, [a, b]] of (layout.walks ?? []).entries()) {
-    const dx = b.x - a.x, dy = b.y - a.y;
-    const distance = Math.abs(dx) + Math.abs(dy);
-    const progress = (time / 880 + index * 1.35 + 1) % (2 * distance);
-    const phase = progress < distance ? progress / distance : (2 * distance - progress) / distance;
-    const at={x:a.x+dx*phase,y:a.y+dy*phase};
+  for (const [index, route] of (layout.walks ?? []).entries()) {
+    const at=pedestrianAt(route,index,time);
     const [sx,sy]=project(at.x,at.y,camera);
     if (sx < -12 || sx > width + 12 || sy < 0 || sy > height + 34) continue;
     if(view&&time)atmosphere.track('walker-'+index,at,layout,now,view);
-    const gait = { heading: Math.sign(dx + dy) * (progress < distance ? 1 : -1),
-      stride: time ? Math.sin(progress * Math.PI * 3) * 1.8 : 0 };
+    const gait = { heading:at.heading,stride:time?Math.sin(at.phase*Math.PI*3)*1.8:0 };
     foreground.push({ prop: 'capital-citizen', seed: index + 3, sx, sy, gait });
   }
 }
@@ -1688,10 +1712,9 @@ function drawScene(now) {
     const [x,y]=battleProject(pile.x,pile.y);
     if(!core||intersectsViewport(x,y,w,h,{side:50,above:150,below:18}))foreground.push({sx:x,sy:y,loot:pile});
   }
-  let vfx=combat&&!quiet?battleVFX.get(combat):null;
+  const vfx=combat&&!quiet?battleEffects():null;
   const subjects=[];
   const secondaryImpacts=!quiet?combat?.impacts.filter(fallbackImpact):null;
-  if(combat&&!quiet&&!vfx){vfx=new VFXManager();battleVFX.set(combat,vfx);}
   const supportState=!quiet?combat?.skills.supportState(now)??[]:[];
   const petBoon=supportState.find(entry=>entry.type==='summonPower');
   if(!quiet&&gaitPose?.dust&&!surveyingCapital){
@@ -1854,6 +1877,9 @@ function drawScene(now) {
       const action=striking?'attack':ally.moving?'walk':'idle';
       if(ally.kuman){
         paintKuman(ctx,ally,node.sx,node.sy,now,{lowPower,reduced:reducedMotion.matches});
+      }else if(ally.bonded){
+        paintTaoistJiangshi(ctx,ally,node.sx,node.sy,now,
+          {boon:petBoon,project:battleProject,lowPower,reduced:reducedMotion.matches});
       }else if(ally.familiar){
         paintMonster(ctx,{...ally,family:'wisp',rank:'normal',type:{size:.52},hue:232,facing:facingOf(ally.aim.x,ally.aim.y),
           cast:striking?{kind:'melee',starts:ally.attackAt,hitAt:ally.attackAt+160,ends:ally.attackAt+370}:null},
@@ -1861,11 +1887,11 @@ function drawScene(now) {
       }else paintHero(ctx,allies,node.sx,node.sy,{action,scale:.91,marker:false,emerge:Math.min(1,(now-ally.born)/610),facing:heroHeadingOf(ally.aim.x,ally.aim.y),
         gait:lift?{bob:lift}:undefined,
         frame:heroMotionFrame(action,striking?now-ally.attackAt:now-(ally.hop?.start??ally.born),striking?370:560)});
-      paintSupportPet(ctx,node.sx,node.sy,petBoon,now);
+      if(!ally.bonded)paintSupportPet(ctx,node.sx,node.sy,petBoon,now);
       const frenzy=now<(ally.frenzyUntil??0);
       if(frenzy||ally.hp<ally.maxHp){
         ctx.fillStyle='#171019';
-        const top=node.sy-49-lift*.91;
+        const top=node.sy-(ally.bonded?96:49)-lift*.91;
         ctx.fillRect(node.sx-15,top,30,4);
         ctx.fillStyle=frenzy?'#db469d':'#9fc979';
         ctx.fillRect(node.sx-14,top+1,28*ally.hp/ally.maxHp,2);
@@ -1973,12 +1999,16 @@ function drawScene(now) {
     vfx.paintBasic(ctx,combat.heroStrike,battleProject,now,battleViewport.quality,explorer);
     if(!lowPower)paintEnchantedBasic(ctx,combat.heroStrike,battleProject,now);
     combat.feedback.paintLightningFlash(ctx,w,h,now,lowPower||reducedMotion.matches);
-  }else if(!quiet&&townDust&&now<tpDustUntil)townDust.paintAir(ctx,[],[],battleProject,explorer,now);
+  }else if(!quiet&&townDust&&now<Math.max(tpDustUntil,processionPaperUntil))
+    townDust.paintAir(ctx,[],[],battleProject,explorer,now,battleViewport);
   finishSceneLighting();
+  const callBounds=!quiet&&!form&&!heroNameplate.hidden?
+    paintProcessionCall(ctx,procession.call,sx,sy-79-25/scale,w,now):undefined;
   if(npcLabels.length){
     const nameWidth=Math.min(170,heroNameplate.textContent.length*12+12)/(2*scale);
     const nameTop=sy-79-20/scale;
     const avoid=heroNameplate.hidden?[]:[{left:sx-nameWidth,right:sx+nameWidth,top:nameTop,bottom:sy-79}];
+    if(callBounds)avoid.push(callBounds);
     paintNpcMarkers(ctx,npcLabels,{player:explorer,width:w,height:h,compact:region===mainTown,avoid});
   }
   if(vfx){
@@ -2014,6 +2044,7 @@ function drawScene(now) {
     const hit=combat?.feedback.pose(combat.player,now,reducedMotion.matches);
     const gait=(action==='walk'||action==='idle')&&!step?.forced?gaitPose:null;
     return {facing:heroFacing,action,frame,pose,hit,gait,opacity,appearance:heroOutfit,mythicGround:false,
+      spiritBellAt:procession.walking?procession.bellAt:undefined,
       mythicEffects:!lowPower,rage:quiet?null:rage,rageStrength,rageFrame,time:now,reduced:reducedMotion.matches,
       fallen:(combat?.player.hp??townVitals?.hp)===0};
   }
@@ -2871,6 +2902,7 @@ function refreshFieldQuest(){
   }
 }
 function parkScene(){
+  procession.reset();
   held.clear();joystick.cancel();
   if(groundAim)clearGroundAim();
   clearTimeout(streetTimer);streetTimer=undefined;
@@ -3075,6 +3107,13 @@ function tick(realNow) {
   if(!combat&&simulate&&!carriage.riding&&townFollowersActive())updateTownFollowers(displayedPlayer(now),now,walkingProfile());
   gaitPose=locomotion.advance(heroRole,now,{distance:walkedDistance,moving:Boolean(step?.locomotion&&canMove),
     heading:heroFacing,reduced:reducedMotion.matches});
+  const entourage=heroRole.id==='taoist'&&simulate&&step?.locomotion&&gaitPose.moving&&
+    !form&&!powerIdle.active&&!surveyingCapital&&!carriage.riding&&canMove&&
+    now>=actionUntil&&!combat?.skills.casting?sceneSummons():null;
+  const marching=entourage?.some(pet=>pet.bonded&&pet.hp>0&&pet.expires>now);
+  const processionAt=marching?displayedPlayer(now):null;
+  const hopBeat=entourage?.some(pet=>pet.bonded&&now-(pet.landedAt??-Infinity)<75);
+  procession.update(now,marching,()=>nearProcessionListeners(processionAt,now),processionAt,Boolean(hopBeat));
   if(!carriage.onBoard)lootPane.tick(now,region.id,displayedPlayer(now),(combat?.player.hp??townVitals?.hp)>0&&!deathDialog?.open);
   const automatic=Boolean(form||huntAnchor||worldNavigation&&!worldNavigation.paused);
   const renderFps=effectiveRenderFps(renderSettings.fpsCap,automatic,realNow-lastPlayerInput,powerIdle.active);
@@ -3115,7 +3154,7 @@ function tick(realNow) {
   const inMotion=(combat?.heroStrike?.ends??-Infinity)>now||(combat?.skills.motion?.lock??-Infinity)>now;
   const animateBiome=region.core&&simulate&&!document.hidden&&!reducedMotion.matches;
   if(!rendered||form||animateBiome||pathJob&&walkAllowed||carriage.active||regionTransit||returnChannel.channel||step||walkAllowed&&canMove&&points.length || (simulate&&!document.hidden&&!reducedMotion.matches&&(contact||inMotion||gaitPose?.settling||now<tpDustUntil))) requestFrame();
-  else if ((combat||townFollowersActive()||soulWeaknessUntil>0||townVitals&&(townVitals.hp<townVitals.maxHp||townVitals.mp<townVitals.maxMp)|| ((!surveyingCapital && (region.capital || workingStreet || gaitPose) || portraitWorker) && !reducedMotion.matches)) &&
+  else if ((combat||townFollowersActive()||procession.call||now<processionPaperUntil||soulWeaknessUntil>0||townVitals&&(townVitals.hp<townVitals.maxHp||townVitals.mp<townVitals.maxMp)|| ((!surveyingCapital && (region.capital || workingStreet || gaitPose) || portraitWorker) && !reducedMotion.matches)) &&
     !document.hidden && streetTimer === undefined) {
     streetTimer = setTimeout(() => {
       streetTimer = undefined;
@@ -4801,6 +4840,7 @@ const heroArtReady=Promise.all([
   loadHeroArt(document.body.dataset.heroArt ?? './world-heroes.webp', heroRoles.length),
   loadPixelBattle(document.body.dataset.pixelBattleArt ?? './world-pixel-battle.webp'),
   loadSummonArt(document.body.dataset.summonArt ?? './world-summoned-jiangshi.webp'),
+  loadTaoistJiangshiArt(document.body.dataset.taoistJiangshiArt ?? './world-taoist-jiangshi.webp'),
   loadKumanArt(document.body.dataset.kumanArt ?? './world-summoned-kuman-thong.webp'),
   loadBacklashArt('taoist',document.body.dataset.backlashTaoistArt??'./world-backlash-jiangshi-king.webp'),
   loadBacklashArt('hexer',document.body.dataset.backlashHexerArt??'./world-backlash-krasue.webp'),

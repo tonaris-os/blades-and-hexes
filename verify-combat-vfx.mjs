@@ -37,6 +37,22 @@ pool.each(100);
 assert.equal(pool.size,0);
 assert.ok(first===pool.acquire({start:110,end:120})||first===pool.acquire({start:110,end:120}));
 
+{
+  const regular=new VFXManager(),lowPower=new VFXManager(),hero={x:3,y:6};
+  regular.offerSpiritPaper(hero,0,0,false,()=>.75);
+  lowPower.offerSpiritPaper(hero,0,0,true,()=>.75);
+  assert.equal(regular.particles.size,3);
+  assert.equal(lowPower.particles.size,1);
+  regular.particles.each(740,paper=>{
+    assert.equal(paper.shape,'paperMoney');
+    assert.equal(paper.end-paper.flight,1500);
+  });
+  regular.particles.each(2240);
+  assert.equal(regular.particles.size,0);
+  for(let i=0;i<vfxCapacity.particles;i++)regular.offerSpiritPaper(hero,3000,0,false,()=>.75);
+  assert.equal(regular.particles.size,vfxCapacity.particles);
+}
+
 const hit=new HitFeedback(), target={hp:100};
 const impact={x:3,y:4,time:100,origin:{x:2,y:4},actionStart:50,amount:15};
 hit.hit(target,impact);

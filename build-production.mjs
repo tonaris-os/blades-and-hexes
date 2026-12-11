@@ -116,7 +116,7 @@ for(const file of htmlLinks){
 html=replaceOnce(html,'<script type="module" src="'+assetRoot+'map-preview.js"></script>',
   '<script type="module" src="'+assetRoot+'register-pwa.js"></script>\n  <script type="module" src="'+assetRoot+'map-preview.js"></script>');
 
-const offlineArt=assetFiles.filter(([key])=>key.startsWith('village-')||key.startsWith('backlash-')||['title','hero','pixel-battle','summon','kuman','scene','item-relic','rage-relics','rage-spirits','rage-avatars'].includes(key))
+const offlineArt=assetFiles.filter(([key])=>key.startsWith('village-')||key.startsWith('backlash-')||['title','hero','pixel-battle','summon','taoist-jiangshi','kuman','scene','item-relic','rage-relics','rage-spirits','rage-avatars'].includes(key))
   .map(([,reference])=>assetRoot+resolveReference('index.html',reference));
 const shell=['/','/manifest.webmanifest',...iconFiles.map(file=>'/'+file),
   ...[...modules,...stylesheets].map(file=>assetRoot+file),...offlineArt];

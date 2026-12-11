@@ -85,6 +85,24 @@ function paper(c,x,y,angle,s,tint){
   c.restore();
 }
 
+function paperMoney(c,e,x,y,now,viewport){
+  const age=now-e.start, progress=unit(age/e.flight);
+  const swing=Math.sin(progress*TAU+e.phase)*Math.sin(progress*Math.PI)*7;
+  const px=x+e.dx+e.vx*progress+swing;
+  const py=y+e.vy*progress-(1-progress)*24-Math.sin(progress*Math.PI)*29;
+  if(viewport&&(px< -12||px>viewport.width+12||py< -12||py>viewport.height+12))return false;
+  const flip=.22+.78*Math.abs(Math.cos(e.phase+progress*13));
+  const opacity=1-unit((age-e.flight)/1500);
+  c.save();c.globalAlpha*=opacity*.86;
+  c.translate(px,py);c.rotate(e.phase+progress*2.5);c.scale(flip,1-progress*.57);
+  c.fillStyle=e.color;c.strokeStyle='#ad853c';c.lineWidth=.75;
+  c.beginPath();c.arc(0,0,e.size,0,TAU);
+  const hole=e.size*.62;c.rect(-hole/2,-hole/2,hole,hole);
+  c.fill('evenodd');c.stroke();
+  c.restore();
+  return true;
+}
+
 export class VFXManager {
   particles=new ObjectPool(vfxCapacity.particles);
   floating=new ObjectPool(122);
@@ -116,6 +134,22 @@ export class VFXManager {
         vx:Math.cos(direction)*speed,vy:Math.sin(direction)*speed*.50-.055,gravity,
         start:time,end:time+320+i%4*76,color:tint,size:size*(.55+i%3*.26),shape,lit});
     }
+  }
+
+  offerSpiritPaper(at,time,heading,lowPower=false,random=Math.random){
+    this.particles.each(time);
+    const count=random()<.5?2:3;
+    const requested=lowPower?1+Number(count===3&&random()<.5):count;
+    const room=Math.min(requested,this.particles.free);
+    const side=random()<.5?-1:1, angle=heading+side*Math.PI/2;
+    for(let i=0;i<room;i++){
+      const drift=16+random()*22, flight=560+random()*240;
+      this.particles.acquire({x:at.x,y:at.y,dx:Math.cos(angle)*8,dy:0,
+        vx:Math.cos(angle)*drift-Math.cos(heading)*9,vy:Math.sin(angle)*drift*.5,
+        phase:random()*TAU,start:time,end:time+flight+1500,flight,
+        color:i%2?'#ffebbf':'#efd48e',size:3.5+random()*1.3,shape:'paperMoney'});
+    }
+    return time+2300;
   }
 
   #contact(at,origin,time,kind,tint,mark,role){
@@ -587,6 +621,10 @@ export class VFXManager {
       if(density<1&&seed-Math.floor(seed)>density)return;
       const t=unit((now-e.start)/(e.end-e.start));
       const [x,y]=project(e.x,e.y);
+      if(e.shape==='paperMoney'){
+        if(paperMoney(c,e,x,y,now,viewport))room--;
+        return;
+      }
       const dt=now-e.start, px=x+e.dx+e.vx*dt, py=y+e.dy+e.vy*dt+(e.gravity??0)*dt*dt*.5;
       if(viewport&&(px< -32||py< -40||px>viewport.width+32||py>viewport.height+40))return;
       room--;

@@ -62,6 +62,15 @@ function lootChime(synth,bus,time,notes){
   });
 }
 
+export function playSpiritBell(synth,bus,time,random=Math.random){
+  const pitch=658*(.97+random()*.06);
+  synth.tone(bus,time,pitch,.88,.075,{wave:'triangle',attack:.006,sustain:.15,cutoff:2800});
+  synth.tone(bus,time,pitch*2.43,.55,.054,{attack:.003,sustain:.12});
+  synth.tone(bus,time+.012,pitch*3.81,.34,.025,{attack:.003});
+  synth.tone(bus,time+.042,pitch*1.51,.71,.035,{attack:.012,sustain:.13});
+  synth.tone(bus,time+.076,pitch*2.46,.40,.024,{attack:.004});
+}
+
 const rewards={
   success:[60,64,67,72,76],escort:[60,65,69,72],quest:[65,69,72,77],
   level:[55,62,67,71,74],protected:[69,65],downgraded:[64,59,55],
@@ -83,6 +92,7 @@ export function playEffect(synth,bus,time,id,{impact=false,critical=false,melee=
     return;
   }
   switch(id){
+    case 'spiritBell':playSpiritBell(synth,bus,time,random);break;
     case 'siegeBeacon':
       for(const [start,hz,volume] of [[time,91,.22],[time+.18,79,.18],[time+.40,62,.28]]){
         note(hz,.24,volume,{to:38,wave:'sine',attack:.003},start);

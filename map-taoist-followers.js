@@ -62,7 +62,7 @@ export function taoistFormationPoint(hero,facing,index,clear){
 }
 
 export function placeTaoistFollower(pet,position,facing,time){
-  Object.assign(pet,position,{aim:facing,moving:false,hop:null,hopReady:time,attackAt:-Infinity});
+  Object.assign(pet,position,{aim:facing,moving:false,hop:null,hopReady:time,attackAt:-Infinity,landedAt:-Infinity});
 }
 
 export function advanceTaoistHop(pet,goal,facing,time,clear,reach=.15){
@@ -73,7 +73,10 @@ export function advanceTaoistHop(pet,goal,facing,time,clear,reach=.15){
     pet.y=hop.from.y+(hop.to.y-hop.from.y)*progress;
     if(progress<1)return false;
     pet.hop=null;
-    pet.hopReady=hop.start+hopDuration+hopRest;
+    pet.landedAt=hop.start+hopDuration;
+    pet.landedX=pet.x;
+    pet.landedY=pet.y;
+    pet.hopReady=pet.landedAt+hopRest;
   }
   pet.moving=false;
   const distance=gap(pet,goal);
@@ -100,6 +103,10 @@ export function advanceTaoistHop(pet,goal,facing,time,clear,reach=.15){
 
 export function taoistHopHeight(pet,time){
   if(!pet.hop)return 0;
-  const progress=Math.max(0,Math.min(1,(time-pet.hop.start)/hopDuration));
+  const progress=taoistHopProgress(pet,time);
   return 13*4*progress*(1-progress);
+}
+
+export function taoistHopProgress(pet,time){
+  return pet.hop?Math.max(0,Math.min(1,(time-pet.hop.start)/hopDuration)):0;
 }

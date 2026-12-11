@@ -1,5 +1,6 @@
 import { basicChainLength,demoStrikeRange } from './map-action-timeline-runner.js';
 import { heroHeadingOf, heroMotionFrame, paintHero } from './map-hero-art.js';
+import { paintTaoistJiangshi } from './map-taoist-jiangshi-art.js';
 import { createHeroSkills } from './map-hero-skill-combat.js';
 import { paintSkillEffects } from './map-skill-fx.js';
 import { conditions, skillCosts, skillConditions } from './map-skill-conditions.js';
@@ -205,8 +206,11 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
       const poseTime=feedback.actorTime(time,motion?.time??strike?.time,reduced.matches);
       for(const pet of engine.summons){
         const [x,y]=project(pet.x,pet.y);
-        paintHero(ctx,jungle,x,y,{facing:direction,marker:false,scale:.69,emerge:Math.min(1,(time-pet.born)/610)});
-        paintSupportPet(ctx,x,y,petBoon,time);
+        if(pet.bonded)paintTaoistJiangshi(ctx,pet,x,y,time,{boon:petBoon,project,scale:.69,reduced:reduced.matches});
+        else{
+          paintHero(ctx,jungle,x,y,{facing:direction,marker:false,scale:.69,emerge:Math.min(1,(time-pet.born)/610)});
+          paintSupportPet(ctx,x,y,petBoon,time);
+        }
       }
       const action=motion&&time<motion.lock?'skill':strike&&time<strike.ends?'attack':'idle';
       const pose=action==='attack'?animator.sampleBasic(poseTime,strike,project,reduced.matches):
