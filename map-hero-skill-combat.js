@@ -1184,7 +1184,8 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     rampageAt:currentRampage,endRampage,formProfile,
     normalHealth(){return rampage&&player.hp>0?Math.max(1,Math.round(player.hp*rampage.baseMaxHp/player.maxHp)):player.hp;},
     taoistSummonSeconds(time){
-      return taoistBond.summonAt===null?null:Math.max(0,Math.ceil((taoistBond.summonAt-time)/1000));
+      if(taoistBond.summonAt===null)return null;
+      return Math.ceil(clamp(taoistBond.summonAt-time,0,taoistSummon.summonInterval)/1000);
     },
     get kumanCharge(){return kumanBond.charge;},
     get kumanCount(){return kumanBond.pets.filter(pet=>pet.hp&&pet.expires>(lastUpdate??0)).length;},

@@ -214,6 +214,7 @@ const tao=harness(taoistRole,{profile,taoistBond:bond});
 assert.match(tao.engine.cast(1,hero,0).error,/需要/);
 tao.engine.update(0,hero);
 assert.equal(tao.engine.taoistSummonSeconds(0),5);
+assert.equal(tao.engine.taoistSummonSeconds(-1),5);
 tao.engine.update(4999,hero);
 assert.equal(tao.engine.summons.length,0);
 tao.engine.update(5000,hero);
