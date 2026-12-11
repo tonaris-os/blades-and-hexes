@@ -1,7 +1,48 @@
+import { taoistSummon } from './map-hero-skills.js';
+
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const hopDuration=230;
 const hopRest=55;
 const hopAngles=[0,.64,-.64,1.18,-1.18];
+
+export function createTaoistBond(){return {pets:[],rebirths:[],summonAt:null,serial:0};}
+
+export function syncTaoistProfile(pet,player,basePower){
+  const owner=player.profile;
+  if(pet.ownerProfile===owner&&pet.ownerMaxHp===player.maxHp)return;
+  const inheritance=taoistSummon.inheritance;
+  const maxHp=Math.max(1,Math.round(player.maxHp*inheritance));
+  pet.hp=pet.hp>0?Math.max(1,Math.round(pet.hp*maxHp/pet.maxHp)):0;
+  pet.maxHp=maxHp;
+  pet.ownerProfile=owner;
+  pet.ownerMaxHp=player.maxHp;
+  pet.level=player.level;
+  pet.inheritedPower=(owner?.physicalPower??owner?.power??basePower)*inheritance;
+  pet.profile={level:pet.level,attributes:Object.fromEntries(['str','vit','agi','dex','int','spi']
+    .map(key=>[key,(owner?.attributes?.[key]??0)*inheritance])),
+    armor:(owner?.armor??0)*inheritance,magicArmor:(owner?.magicArmor??0)*inheritance,
+    accuracyBonus:(owner?.accuracyBonus??0)*inheritance,
+    evasion:(owner?.evasion??0)*inheritance,attackSpeed:(owner?.attackSpeed??0)*inheritance};
+}
+
+export function advanceTaoistSummon(bond,hero,time,{facing,clear,player,basePower}){
+  if(bond.pets.length>=taoistSummon.capacity){
+    bond.summonAt=null;
+    return null;
+  }
+  bond.summonAt??=time+taoistSummon.summonInterval;
+  if(time<bond.summonAt)return null;
+  const slot=bond.serial++;
+  const at=taoistFormationPoint(hero,facing,bond.pets.length,clear);
+  const attackReady=bond.rebirths.shift()??0;
+  const pet={...at,bonded:true,slot,id:'jiangshi-bond-'+slot,skillId:taoistSummon.id,
+    maxHp:player.maxHp,hp:player.maxHp,tomeScale:1,expires:time+taoistSummon.lifetime,
+    ready:Math.max(time+680,attackReady),attackAt:-Infinity,aim:facing,moving:false,hopReady:time,born:time};
+  syncTaoistProfile(pet,player,basePower);
+  bond.pets.push(pet);
+  bond.summonAt=bond.pets.length<taoistSummon.capacity?time+taoistSummon.summonInterval:null;
+  return pet;
+}
 
 export function taoistFormationPoint(hero,facing,index,clear){
   const rank=Math.floor(index/2);

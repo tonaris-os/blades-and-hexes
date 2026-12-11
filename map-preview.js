@@ -95,10 +95,10 @@ import { materialHuntSource,powerSuggestions } from './map-power-advisor.js';
 import { mountHeroStats } from './map-hero-stat-ui.js';
 import { kumanPassive,passivesFor } from './map-hero-skills.js';
 import { createTaoistBond } from './map-hero-skill-combat.js';
-import { createKumanBond,followKuman,pruneKuman } from './map-kuman-thong.js';
+import { advanceKumanSummon,createKumanBond,followKuman,pruneKuman } from './map-kuman-thong.js';
 import { loadKumanArt,paintKuman } from './map-kuman-thong-art.js';
 import { loadBacklashArt,paintBacklashAttack,paintBacklashForm } from './map-backlash-art.js';
-import { advanceTaoistHop,placeTaoistFollower,taoistFormationPoint,taoistHopHeight } from './map-taoist-followers.js';
+import { advanceTaoistHop,advanceTaoistSummon,placeTaoistFollower,taoistFormationPoint,taoistHopHeight } from './map-taoist-followers.js';
 import { guideScoutSpecies,mountQuestJournal,mountSmartGuide } from './map-quest-ui.js';
 import { questArrivalAction,questEventMatches,questGroups } from './map-quest-system.js';
 import { villageRelation } from './map-village-network.js';
@@ -1153,7 +1153,6 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   capitalOverview.textContent = '城防全景';
   updateCameraScale();
   const entering=gameClock.now(), profile=progression.profile(heroRole);
-  if(next.kind==='settlement')taoistBond.summonAt=null;
   combat=next.kind==='settlement'?null:createCombat(region,layout,entering,sandbox||next.trial?null:bossRegistry,loot,heroRole,progression,skillLoadouts.combatBar,
     {strainByRole,taoistBond:next.trial?undefined:taoistBond,kumanBond:next.trial?undefined:kumanBond,heroFacing:summonFacing,zoneManager,allowHostileTarget:huntAllowsBoss,rage:rageGauge,autoRage:()=>rageAllowed(displayedPlayer(gameClock.now()))&&huntPreferences.autoRage,impactMode:powerIdle.active?'off':impactSettings.value,participantId:loot.tradeOwner??'local-player',onBossRespawn:mob=>{
       if(mob.coreSlot)announceBoss(mob.coreSlot);
@@ -1190,7 +1189,7 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   const initial=legal&&!layout.getCell(at.x,at.y).blocked?at:
     !legal&&layout.sanctuary?layout.sanctuary.entry:next.spawn;
   player = { x: initial.x, y: initial.y };
-  if(!combat)updateTownFollowers(player,entering,true);
+  if(!combat)updateTownFollowers(player,entering,profile,true);
   bossOption = grandOption = worldOption = null;
   combatPanel.hidden = !combat;
   refreshNameplate();
@@ -1336,19 +1335,25 @@ function sceneSummons(){
   return combat?.skills.summons??(heroRole.id==='taoist'?taoistBond.pets:heroRole.id==='hexer'?kumanBond.pets:[]);
 }
 
-function updateTownFollowers(hero,now,place=false){
+function townFollowersActive(){
+  return !combat&&townVitals?.hp&&(heroRole.id==='taoist'||heroRole.id==='hexer'&&loot.skillProgress(heroRole.id,kumanPassive.id).rank>0);
+}
+
+function updateTownFollowers(hero,now,profile,place=false){
   const dt=Math.min(80,Math.max(0,now-townFollowerTime));
   townFollowerTime=now;
-  const pets=sceneSummons();
-  if(!pets.length)return;
+  if(!townFollowersActive())return;
   const facing=summonFacing(),alignment=hardStats().alignment;
   const clear=(from,to)=>traceWalkable(layout,from,to,(x,y)=>
     zoneManager.permitsSanctuaryEntry(layout,{x,y},alignment));
+  const owner={profile,maxHp:townVitals.maxHp,level:profile.level};
   if(heroRole.id==='hexer'){
     pruneKuman(kumanBond,now);
-    for(const pet of pets)followKuman(pet,hero,facing,dt,clear,place);
+    for(const pet of kumanBond.pets)followKuman(pet,hero,facing,dt,clear,place);
+    advanceKumanSummon(kumanBond,hero,now,{facing,clear,player:owner});
     return;
   }
+  const {pets}=taoistBond;
   for(let i=pets.length-1;i>=0;i--){
     if(!pets[i].hp||pets[i].expires<=now)pets.splice(i,1);
   }
@@ -1357,6 +1362,7 @@ function updateTownFollowers(hero,now,place=false){
     if(place)placeTaoistFollower(pet,goal,facing,now);
     else advanceTaoistHop(pet,goal,facing,now,clear);
   }
+  advanceTaoistSummon(taoistBond,hero,now,{facing,clear,basePower:heroRole.power,player:owner});
 }
 
 function displayMovement(profile,now=gameClock.now()){
@@ -3066,7 +3072,7 @@ function tick(realNow) {
       gameAudio.step(walkedDistance,cell.shallow?'shallow-water':cell.terrain);
     }
   }
-  if(!combat&&simulate&&!carriage.riding)updateTownFollowers(displayedPlayer(now),now);
+  if(!combat&&simulate&&!carriage.riding&&townFollowersActive())updateTownFollowers(displayedPlayer(now),now,walkingProfile());
   gaitPose=locomotion.advance(heroRole,now,{distance:walkedDistance,moving:Boolean(step?.locomotion&&canMove),
     heading:heroFacing,reduced:reducedMotion.matches});
   if(!carriage.onBoard)lootPane.tick(now,region.id,displayedPlayer(now),(combat?.player.hp??townVitals?.hp)>0&&!deathDialog?.open);
@@ -3109,7 +3115,7 @@ function tick(realNow) {
   const inMotion=(combat?.heroStrike?.ends??-Infinity)>now||(combat?.skills.motion?.lock??-Infinity)>now;
   const animateBiome=region.core&&simulate&&!document.hidden&&!reducedMotion.matches;
   if(!rendered||form||animateBiome||pathJob&&walkAllowed||carriage.active||regionTransit||returnChannel.channel||step||walkAllowed&&canMove&&points.length || (simulate&&!document.hidden&&!reducedMotion.matches&&(contact||inMotion||gaitPose?.settling||now<tpDustUntil))) requestFrame();
-  else if ((combat||soulWeaknessUntil>0||townVitals&&(townVitals.hp<townVitals.maxHp||townVitals.mp<townVitals.maxMp)|| ((!surveyingCapital && (region.capital || workingStreet || gaitPose) || portraitWorker) && !reducedMotion.matches)) &&
+  else if ((combat||townFollowersActive()||soulWeaknessUntil>0||townVitals&&(townVitals.hp<townVitals.maxHp||townVitals.mp<townVitals.maxMp)|| ((!surveyingCapital && (region.capital || workingStreet || gaitPose) || portraitWorker) && !reducedMotion.matches)) &&
     !document.hidden && streetTimer === undefined) {
     streetTimer = setTimeout(() => {
       streetTimer = undefined;
@@ -3259,9 +3265,10 @@ function refreshCombatPanel(now) {
   syncSkillBar(loadout,readiness);
   syncQuickPotions(now);
   syncPortraitSupplies(loadout.slice(0,tacticalSkillIndex),readiness,now);
-  const summonSeconds=heroRole.id==='taoist'&&!inSafety?combat.skills.taoistSummonSeconds(now):null;
+  const summonSeconds=heroRole.id==='taoist'?combat.skills.taoistSummonSeconds(now):
+    combat.skills.knowsKuman?combat.skills.kumanSummonSeconds(now):null;
   const key = [heroRole.id, hero.hp, hero.resting, hero.potions, hero.profile.xp, hero.profile.remaining, overloaded, raging, Boolean(manualFoe), hero.level, target?.id, target?.hp, target?.phase, broken, combat.status, inSafety,locked,staggerLocked,
-    combat.skills.mp,combat.skills.summons.length,summonSeconds,combat.skills.knowsKuman,combat.skills.kumanCount,combat.skills.kumanCharge,...playerStates,...boons,...protections,...labels,...loadout.map(item=>item?.id),
+    combat.skills.mp,combat.skills.summons.length,summonSeconds,combat.skills.knowsKuman,combat.skills.kumanCount,...playerStates,...boons,...protections,...labels,...loadout.map(item=>item?.id),
     ...readiness.flatMap(item=>item?[item.seconds,item.disabled,item.rank,item.auto]:[]),
     ...slots.flatMap(slot => [slot.trail?.label, slot.seconds, slot.engaged]),
     now < hero.attackReady, now < hero.rollReady, now < hero.prayerReady,now<hero.supplyReady].join('|');
@@ -3282,9 +3289,10 @@ function refreshCombatPanel(now) {
     status.textContent = seconds ? rank + '重生倒數 ' + formatBossWait(seconds) :
       engaged ? rank + '反擊中' : trail ? rank + '在場・受到攻擊才會反擊' : '搜尋首領蹤跡中';
   }
+  const summonCountdown=summonSeconds===null?'':' · 下次召喚 '+summonSeconds+' 秒';
   const companionStatus=heroRole.id==='taoist'?
-    '殭屍 '+combat.skills.summons.length+' / '+combat.skills.summonCapacity+(summonSeconds===null?'':' · 下次召喚 '+summonSeconds+' 秒'):
-    combat.skills.knowsKuman?'古曼童 '+combat.skills.kumanCount+' / '+kumanPassive.capacity+' · 召喚進度 '+combat.skills.kumanCharge+' / '+kumanPassive.hits:
+    '殭屍 '+combat.skills.summons.length+' / '+combat.skills.summonCapacity+summonCountdown:
+    combat.skills.knowsKuman?'古曼童 '+combat.skills.kumanCount+' / '+kumanPassive.capacity+summonCountdown:
     heroRole.id==='hexer'&&!boons.length?'小鬼 '+combat.skills.summons.length+' / '+combat.skills.summonCapacity:'';
   syncPlayerHud(heroRole,hero.profile,hero.hp,combat.skills.mp,
     [...protections,playerStates[0],companionStatus,hero.resting?'坐下休息':'',boons.at(-1)].filter(Boolean).join(' · '));
@@ -4893,7 +4901,8 @@ function settlePendingDeath(){
 }
 
 function recordDeath(at,source=deathSource()){
-  combat?.skills.resetTaoistBond();
+  if(combat)combat.skills.resetTaoistBond();
+  else if(heroRole.id==='taoist')Object.assign(taoistBond,createTaoistBond());
   if(heroRole.id==='hexer'){
     if(combat)combat.skills.resetKumanBond();
     else Object.assign(kumanBond,createKumanBond());

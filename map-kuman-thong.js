@@ -1,8 +1,47 @@
+import { kumanPassive } from './map-hero-skills.js';
+
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const slots=[[-.23,.97],[-.23,-.97],[-1,0]];
 
 export function createKumanBond(){
-  return {pets:[],actions:new Map(),charge:0,serial:0};
+  return {pets:[],summonAt:null,serial:0};
+}
+
+export function kumanSummonSeconds(bond,time){
+  if(bond.summonAt===null)return null;
+  return Math.ceil(Math.max(0,bond.summonAt-time)/1000);
+}
+
+export function syncKumanDefense(pet,player){
+  const profile=player.profile, ratio=kumanPassive.inheritance;
+  if(pet.ownerProfile===profile&&pet.ownerMaxHp===player.maxHp)return;
+  const maxHp=Math.max(1,Math.round(player.maxHp*ratio));
+  pet.hp=Math.max(1,Math.round(pet.hp*maxHp/pet.maxHp));
+  pet.maxHp=maxHp;
+  pet.ownerProfile=profile;
+  pet.ownerMaxHp=player.maxHp;
+  pet.level=player.level;
+  pet.profile={level:player.level,armor:(profile?.armor??0)*ratio,magicArmor:(profile?.magicArmor??0)*ratio};
+}
+
+export function advanceKumanSummon(bond,hero,time,{facing,clear,player}){
+  bond.summonAt??=time+kumanPassive.summonInterval;
+  if(time<bond.summonAt)return null;
+  bond.summonAt=time+kumanPassive.summonInterval;
+  if(bond.pets.length>=kumanPassive.capacity){
+    const pet=bond.pets.reduce((first,next)=>first.expires<=next.expires?first:next);
+    syncKumanDefense(pet,player);
+    pet.hp=pet.maxHp;
+    pet.expires=time+kumanPassive.lifetime;
+    return {pet,spawned:false};
+  }
+  const orbit=slots.findIndex((_,slot)=>!bond.pets.some(pet=>pet.orbit===slot));
+  const pet={x:hero.x,y:hero.y,id:'kuman-'+bond.serial++,skillId:kumanPassive.id,kuman:true,orbit,
+    born:time,expires:time+kumanPassive.lifetime,ready:time+560,hp:1,maxHp:1};
+  syncKumanDefense(pet,player);
+  followKuman(pet,hero,facing,0,clear,true);
+  bond.pets.push(pet);
+  return {pet,spawned:true};
 }
 
 export function pruneKuman(bond,time){

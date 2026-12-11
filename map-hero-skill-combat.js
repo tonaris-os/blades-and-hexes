@@ -3,8 +3,8 @@ import { bossControlPoise,MonsterTier,monsterTier,immovableMonster,suppressedLev
 import { clampAim,groundTargetable } from './map-ground-target.js';
 import { skillTravelPoint } from './map-action-timeline-runner.js';
 import { kumanPassive,skillsFor,taoistSummon } from './map-hero-skills.js';
-import { advanceTaoistHop,placeTaoistFollower,taoistFormationPoint } from './map-taoist-followers.js';
-import { createKumanBond,followKuman,pruneKuman } from './map-kuman-thong.js';
+import { advanceTaoistHop,advanceTaoistSummon,createTaoistBond,placeTaoistFollower,syncTaoistProfile,taoistFormationPoint } from './map-taoist-followers.js';
+import { advanceKumanSummon,createKumanBond,followKuman,kumanSummonSeconds,pruneKuman,syncKumanDefense } from './map-kuman-thong.js';
 import { backlashForms,rampageDuration,rampageProfile,rampageStatMultiplier } from './map-backlash-rampage.js';
 import { applyMythicSkillMod } from './map-equipment-sets.js';
 import { scaleCast } from './map-skill-mastery.js';
@@ -32,17 +32,16 @@ const aim = (a,b) => {
 };
 const move = (a,d,r) => ({x:a.x+d.x*r,y:a.y+d.y*r});
 const defaultHitInterval = 112;
-const summonActionMemory = 12_000;
 const flying=new Set(['seals','pierce','dragons','waves','shuriken','boomerang','hammerReturn','rush','frostBolt','rapidShot','forgeBurst','arcLance','acid','net']);
 
 export function createEnemyStatusState(){
   return {effects:new Map(),resistance:new WeakMap()};
 }
 
-export function createTaoistBond(){return {pets:[],rebirths:[],summonAt:null,serial:0};}
+export { createTaoistBond };
 
 export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,safe,clear,canTarget=()=>true,hurt,notify,
-  loadoutAt=()=>skillsFor(roleAt()),rankAt=()=>1,initialMp,talents,onHeavy=()=>{},onRelease=()=>{},random=()=>Math.random(),
+  loadoutAt=()=>skillsFor(roleAt()),rankAt=id=>id===kumanPassive.id?0:1,initialMp,talents,onHeavy=()=>{},onRelease=()=>{},random=()=>Math.random(),
   onRampage=()=>{},onThreat=()=>{}, onControl=()=>false, onBossControl=()=>false,onPractice=()=>{},onSupportPractice=()=>{}, onStrainHit=()=>{}, strainZone=()=>false, strainByRole=new Map(),taoistBond=createTaoistBond(),kumanBond=createKumanBond(),heroFacing=()=>({x:1,y:0}),taoistFacing=heroFacing,
   sandboxRules,damageSelf=damage=>{player.hp=Math.max(0,player.hp-damage);return damage;},onManaSkill=()=>{},
   enemyStatusState=createEnemyStatusState(),alliesAt=()=>[],overloaded=()=>false,recoveryRate=()=>1,sheltered=()=>false}) {
@@ -82,38 +81,6 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     bondPlaced=false;
   }
 
-  function syncTaoistProfile(pet){
-    const owner=player.profile;
-    if(pet.ownerProfile===owner&&pet.ownerMaxHp===player.maxHp)return;
-    const inheritance=taoistSummon.inheritance;
-    const maxHp=Math.max(1,Math.round(player.maxHp*inheritance));
-    pet.hp=pet.hp>0?Math.max(1,Math.round(pet.hp*maxHp/pet.maxHp)):0;
-    pet.maxHp=maxHp;
-    pet.ownerProfile=owner;
-    pet.ownerMaxHp=player.maxHp;
-    pet.level=player.level;
-    pet.inheritedPower=(owner?.physicalPower??owner?.power??roleAt().power)*inheritance;
-    pet.profile={level:pet.level,attributes:Object.fromEntries(['str','vit','agi','dex','int','spi']
-      .map(key=>[key,(owner?.attributes?.[key]??0)*inheritance])),
-      armor:(owner?.armor??0)*inheritance,magicArmor:(owner?.magicArmor??0)*inheritance,
-      accuracyBonus:(owner?.accuracyBonus??0)*inheritance,
-      evasion:(owner?.evasion??0)*inheritance,attackSpeed:(owner?.attackSpeed??0)*inheritance};
-  }
-
-  function spawnTaoistPet(hero,time,attackReady=0){
-    const slot=taoistBond.serial++;
-    const facing=taoistFacing();
-    const at=taoistFormationPoint(hero,facing,taoistBond.pets.length,clear);
-    const pet={...at,bonded:true,slot,id:'jiangshi-bond-'+slot,skillId:taoistSummon.id,
-      maxHp:player.maxHp,hp:player.maxHp,tomeScale:1,expires:time+taoistSummon.lifetime,
-      ready:Math.max(time+680,attackReady),attackAt:-Infinity,aim:facing,moving:false,hopReady:time,born:time};
-    syncTaoistProfile(pet);
-    taoistBond.pets.push(pet);
-    summons.push(pet);
-    present('summon',time,at,{role:'taoist',duration:1100});
-    notify(hero,time,'陰兵召喚 · '+taoistBond.pets.length+' / '+taoistSummon.capacity,'#f7dc9b');
-  }
-
   function removeTaoistPet(pet){
     const index=taoistBond.pets.indexOf(pet);
     if(index!==-1)taoistBond.pets.splice(index,1);
@@ -128,17 +95,6 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       pet.ready=Math.max(pet.ready,time+680);
       if(!summons.includes(pet))summons.push(pet);
     }
-  }
-
-  function advanceTaoistSummon(hero,time){
-    if(safe(hero)||taoistBond.pets.length>=taoistSummon.capacity){
-      taoistBond.summonAt=null;
-      return;
-    }
-    taoistBond.summonAt??=time+taoistSummon.summonInterval;
-    if(time<taoistBond.summonAt)return;
-    spawnTaoistPet(hero,time,taoistBond.rebirths.shift());
-    taoistBond.summonAt=taoistBond.pets.length<taoistSummon.capacity?time+taoistSummon.summonInterval:null;
   }
 
   function resetKumanBond(){
@@ -160,55 +116,20 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
     }
   }
 
-  function syncKumanDefense(pet){
-    const profile=player.profile, ratio=kumanPassive.inheritance;
-    if(pet.ownerProfile===profile&&pet.ownerMaxHp===player.maxHp)return;
-    const maxHp=Math.max(1,Math.round(player.maxHp*ratio));
-    pet.hp=Math.max(1,Math.round(pet.hp*maxHp/pet.maxHp));
-    pet.maxHp=maxHp;
-    pet.ownerProfile=profile;
-    pet.ownerMaxHp=player.maxHp;
-    pet.level=player.level;
-    pet.profile={level:player.level,armor:(profile?.armor??0)*ratio,magicArmor:(profile?.magicArmor??0)*ratio};
-  }
-
-  function recordKumanAttack(hero,time,action){
-    if(roleAt().id!=='hexer'||!rankAt(kumanPassive.id)||!player.hp||safe(hero)||!Number.isFinite(action))return;
-    const {actions}=kumanBond;
-    for(const [id,at] of actions)if(time-at>summonActionMemory)actions.delete(id);
-    if(actions.has(action))return;
-    actions.set(action,time);
-    if(++kumanBond.charge<kumanPassive.hits)return;
-    kumanBond.charge=0;
-    placeKumanBond(hero,time);
-    pruneKuman(kumanBond,time);
-    if(kumanBond.pets.length>=kumanPassive.capacity){
-      const pet=kumanBond.pets.reduce((first,next)=>first.expires<=next.expires?first:next);
-      syncKumanDefense(pet);
-      pet.hp=pet.maxHp;
-      pet.expires=time+kumanPassive.lifetime;
-      present('heal',time,pet,{role:'hexer',color:'#92ffc1',duration:530});
-      notify(hero,time,'陰靈契 · 古曼童續命','#92ffc1');
-      return;
-    }
-    const orbit=[0,1,2].find(slot=>!kumanBond.pets.some(pet=>pet.orbit===slot));
-    const pet={...point(hero),id:'kuman-'+kumanBond.serial++,skillId:kumanPassive.id,kuman:true,orbit,
-      born:time,expires:time+kumanPassive.lifetime,ready:time+560,hp:1,maxHp:1};
-    syncKumanDefense(pet);
-    followKuman(pet,hero,heroFacing(),0,clear,true);
-    kumanBond.pets.push(pet);
-    summons.push(pet);
-    present('summon',time,pet,{role:'hexer',color:'#39ff88',duration:760});
-    notify(hero,time,'古曼童 '+kumanBond.pets.length+' / '+kumanPassive.capacity,'#92ffc1');
-  }
-
   function updateKuman(hero,time,dt){
     if(roleAt().id!=='hexer')return;
     const rank=rankAt(kumanPassive.id);
-    if(!rank)return;
+    if(!rank||!player.hp)return;
     placeKumanBond(hero,time);
     pruneKuman(kumanBond,time);
     const inSafety=safe(hero), facing=heroFacing();
+    const result=advanceKumanSummon(kumanBond,hero,time,{facing,clear,player});
+    if(result){
+      const {pet,spawned}=result;
+      if(spawned)summons.push(pet);
+      present(spawned?'summon':'heal',time,pet,{role:'hexer',color:spawned?'#39ff88':'#92ffc1',duration:spawned?760:530});
+      notify(hero,time,spawned?'古曼童 '+kumanBond.pets.length+' / '+kumanPassive.capacity:'陰靈契 · 古曼童續命','#92ffc1');
+    }
     const eligible=mob=>Boolean(mob?.hp&&mob.active&&!mob.localRival&&!mob.trainingDummy);
     for(let i=kumanFlights.length-1;i>=0;i--){
       const shot=kumanFlights[i];
@@ -227,7 +148,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
       }
     }
     for(const pet of kumanBond.pets){
-      syncKumanDefense(pet);
+      syncKumanDefense(pet,player);
       followKuman(pet,hero,facing,dt,clear);
       if(inSafety||safe(pet)){pet.volley=null;continue;}
       const allowed=mob=>eligible(mob)&&canReach(pet,mob,kumanPassive.range,time,false);
@@ -841,7 +762,7 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
         summons.splice(i,1); continue;
       }
       if(pet.kuman)continue;
-      if(pet.bonded)syncTaoistProfile(pet);
+      if(pet.bonded)syncTaoistProfile(pet,player,roleAt().power);
       if(!pet.bonded&&researchScale!==(pet.researchScale??1)){
         const ratio=researchScale/(pet.researchScale??1),maxHp=Math.round(pet.maxHp*ratio);
         pet.hp=Math.max(1,Math.round(pet.hp*maxHp/pet.maxHp));pet.maxHp=maxHp;
@@ -900,7 +821,14 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
         visuals.push({ style:'zombieHit', color:'#ffe5a6',origin:point(pet),target:point(goal),starts:time,ends:time+485 });
       }
     }
-    if(taoist)advanceTaoistSummon(hero,time);
+    if(taoist){
+      const pet=advanceTaoistSummon(taoistBond,hero,time,{facing,clear,player,basePower:roleAt().power});
+      if(pet){
+        summons.push(pet);
+        present('summon',time,point(pet),{role:'taoist',duration:1100});
+        notify(hero,time,'陰兵召喚 · '+taoistBond.pets.length+' / '+taoistSummon.capacity,'#f7dc9b');
+      }
+    }
   }
 
   function update(time,hero) {
@@ -1180,14 +1108,14 @@ export function createHeroSkills({player,roleAt,selectedAt,unitsAt,positionAt,sa
 
   return {
     update,cast,canPayMana,specAt:slot=>effectiveCast(slot)?.spec,visuals,summons,supportEffects,status,buff,boons,speedStages,afflictions,afflict,respond,interrupt,
-    assistTiming,canBreakCast,interrupting,yieldAction,resetTaoistBond,recordKumanAttack,resetKumanBond,
+    assistTiming,canBreakCast,interrupting,yieldAction,resetTaoistBond,resetKumanBond,
     rampageAt:currentRampage,endRampage,formProfile,
     normalHealth(){return rampage&&player.hp>0?Math.max(1,Math.round(player.hp*rampage.baseMaxHp/player.maxHp)):player.hp;},
     taoistSummonSeconds(time){
       if(taoistBond.summonAt===null)return null;
       return Math.ceil(clamp(taoistBond.summonAt-time,0,taoistSummon.summonInterval)/1000);
     },
-    get kumanCharge(){return kumanBond.charge;},
+    kumanSummonSeconds:time=>kumanSummonSeconds(kumanBond,time),
     get kumanCount(){return kumanBond.pets.filter(pet=>pet.hp&&pet.expires>(lastUpdate??0)).length;},
     get knowsKuman(){return roleAt().id==='hexer'&&Boolean(rankAt(kumanPassive.id));},
     castUniversal(tome,rank,hero,time){

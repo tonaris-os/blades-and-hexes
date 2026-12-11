@@ -1405,9 +1405,6 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     recordThreat(mob,effect.sourceUnit??player,actualAmount,time);
     recordContribution(mob,effect.sourceUnit??player,'damage',actualAmount,actualAmount>=mob.hp);
     mob.hp = Math.max(0, mob.hp - loss);
-    if(role.id==='hexer'&&actualAmount>0&&lastHero&&!mob.localRival&&!mob.trainingDummy&&!effect.condition&&!effect.proc&&!effect.sourceUnit){
-      skills.recordKumanAttack(lastHero,time,effect.actionStart);
-    }
     if(lastHero&&actualAmount>0&&effect.condition&&!externalHit&&gearBonus?.dotRestore&&player.hp&&time>=nextSetLeech){
       nextSetLeech=time+1000;
       skills.recoverTomeHealth(lastHero,time,Math.ceil(player.maxHp*gearBonus.dotRestore));

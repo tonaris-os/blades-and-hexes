@@ -131,13 +131,13 @@ export const taoistSummon=Object.freeze({
   id:'taoist-cast-2',name:'茅山趕屍・陰兵召喚',icon:'spirit',category:'passive',innate:true,color:talisman,mods:{},
   summonInterval:5000,attackInterval:10_000,attackBaseInterval:20_000,attackSpiritScale:75,
   capacity:6,inheritance:.75,lifetime:30*60*1000,
-  description:'初始習得。道士在安全區外每 5 秒自動召喚一隻殭屍，最多 6 隻。各承襲主人 75% 六圍，平時在背後排成兩列跳躍跟隨。存續 30 分鐘，期間攻擊次數無上限。主人精神越高，殭屍出手越快，最短間隔 10 秒。空缺依同一召喚倒數補上。',
+  description:'初始習得。道士每 5 秒自動召喚一隻殭屍，安全區內也能召喚，最多 6 隻。各承襲主人 75% 六圍，平時在背後排成兩列跳躍跟隨。存續 30 分鐘，期間攻擊次數無上限。主人精神越高，殭屍出手越快，最短間隔 10 秒。空缺依同一召喚倒數補上。',
 });
 
 export const kumanPassive=Object.freeze({
   id:'hexer-passive-9',name:'陰靈契・古曼童',icon:'spirit',category:'passive',companion:true,color:poison,mods:{},
-  academyLevel:8,hits:15,capacity:3,lifetime:60_000,inheritance:.45,range:8.2,
-  description:'研究院 Lv.8 解鎖。每 15 次有效攻擊召喚 1 隻古曼童，多段與範圍技每次出招只計一次。最多 3 隻，存續 60 秒。滿員時替最早到期的古曼童回滿生命並重設存續時間。古曼童繼承 45% 生命與雙防，列成三角陣隨行，優先朝當前目標發射 8.2 格射程的幽綠鬼火。傷害隨法術強度、智力與被動階級提高。',
+  academyLevel:8,summonInterval:5000,capacity:3,lifetime:60_000,inheritance:.45,range:8.2,
+  description:'研究院 Lv.8 解鎖。每 5 秒自動召喚 1 隻古曼童，安全區內也能召喚。最多 3 隻，每隻存續 60 秒。滿員後每 5 秒替最早到期的古曼童回滿生命並重設存續時間。古曼童繼承 45% 生命與雙防，列成三角陣隨行。在戰鬥中會優先朝當前目標發射 8.2 格射程的幽綠鬼火。傷害隨法術強度、智力與被動階級提高。',
 });
 
 const catalog=Object.fromEntries(Object.entries(kits).map(([role,base])=>{
