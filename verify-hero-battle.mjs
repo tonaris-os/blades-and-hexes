@@ -388,19 +388,18 @@ function landMonsterMove(combat,target,kind,time){
   target.x=origin.x+2.3;
   target.y=origin.y;
   target.hp=target.attrs.hp=50000;
-  for(let i=0;i<20;i++){
-    const at=100+i*1600;
-    combat.update(at,origin);
-    combat.attack(origin,at,target);
-    combat.update(at+1200,origin);
-    assert.equal(combat.skills.taoistCharge,(i+1)%20);
-  }
+  combat.update(100,origin);
+  combat.attack(origin,100,target);
+  combat.update(1300,origin);
+  combat.update(4999,origin);
+  assert.equal(combat.skills.summons.length,0);
+  combat.update(5000,origin);
   const [pet]=combat.skills.summons;
   assert.ok(pet);
   const playerId=[...target.ai.threat.keys()][0];
   target.ai.threat.set(playerId,0);
-  let time=32200;
-  for(;time<35200&&combat.aggroTarget(target,origin,time)===origin;time+=40)combat.update(time,origin);
+  let time=5040;
+  for(;time<9400&&combat.aggroTarget(target,origin,time)===origin;time+=40)combat.update(time,origin);
   assert.equal(combat.aggroTarget(target,origin,time),pet);
   const before=pet.hp;
   target.cast={mob:target,kind:'pool',origin:{x:target.x,y:target.y},target:{x:pet.x,y:pet.y},

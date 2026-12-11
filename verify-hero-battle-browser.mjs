@@ -70,8 +70,9 @@ try{
       await page.locator('#combat-attack').tap();
     }
     if(test.role==='taoist'){
-      await page.waitForFunction(()=>document.querySelector('#combat-mana').textContent.includes('召喚進度 1 / 20'));
-      assert.match(await page.locator('#combat-mana').textContent(),/殭屍 0 \/ 6/u);
+      await page.waitForFunction(()=>document.querySelector('#combat-mana').textContent.includes('下次召喚'));
+      await page.waitForFunction(()=>document.querySelector('#combat-mana').textContent.includes('殭屍 1 / 6'),
+        undefined,{timeout:12000});
     }else{
       const target=page.locator('#combat-target');
       await target.waitFor();
@@ -82,5 +83,5 @@ try{
     }
   }
   assert.deepEqual(errors,[]);
-  console.log('Eleven roles render front and rear attack and skill cels on the 864×1232 atlas. Live passive summon charge, starter basic attack and learned curse verified.');
+  console.log('Eleven roles render front and rear attack and skill cels on the 864×1232 atlas. Live timed passive summoning, starter basic attack and learned curse verified.');
 }finally{await browser.close();}

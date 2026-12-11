@@ -105,7 +105,8 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
     const seeded=skill.requiresSummon||skill.consume||markDemo;
     if(seeded){
       if(role.id==='taoist'){
-        for(let hit=1-taoistSummon.hits;hit<=0;hit++)engine.recordTaoistAttack(hero,0,hit);
+        engine.update(-taoistSummon.summonInterval,hero);
+        engine.update(0,hero);
       }else engine.cast(1,hero,0);
       for(let time=0;time<begin;time+=16)engine.update(time,hero);
       // Keep the summoned template in the preview, and start the chosen spell with a clean visual timeline.

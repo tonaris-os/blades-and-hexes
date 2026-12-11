@@ -93,7 +93,7 @@ import { createHeroProgression,heroExpReward } from './map-hero-progression.js';
 import { alignmentStatus,pantheonPrayer,penitence,vitalityCap } from './map-dev08.js';
 import { materialHuntSource,powerSuggestions } from './map-power-advisor.js';
 import { mountHeroStats } from './map-hero-stat-ui.js';
-import { kumanPassive,passivesFor,taoistSummon } from './map-hero-skills.js';
+import { kumanPassive,passivesFor } from './map-hero-skills.js';
 import { createTaoistBond } from './map-hero-skill-combat.js';
 import { createKumanBond,followKuman,pruneKuman } from './map-kuman-thong.js';
 import { loadKumanArt,paintKuman } from './map-kuman-thong-art.js';
@@ -1153,6 +1153,7 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   capitalOverview.textContent = '城防全景';
   updateCameraScale();
   const entering=gameClock.now(), profile=progression.profile(heroRole);
+  if(next.kind==='settlement')taoistBond.summonAt=null;
   combat=next.kind==='settlement'?null:createCombat(region,layout,entering,sandbox||next.trial?null:bossRegistry,loot,heroRole,progression,skillLoadouts.combatBar,
     {strainByRole,taoistBond:next.trial?undefined:taoistBond,kumanBond:next.trial?undefined:kumanBond,heroFacing:summonFacing,zoneManager,allowHostileTarget:huntAllowsBoss,rage:rageGauge,autoRage:()=>rageAllowed(displayedPlayer(gameClock.now()))&&huntPreferences.autoRage,impactMode:powerIdle.active?'off':impactSettings.value,participantId:loot.tradeOwner??'local-player',onBossRespawn:mob=>{
       if(mob.coreSlot)announceBoss(mob.coreSlot);
@@ -3258,8 +3259,9 @@ function refreshCombatPanel(now) {
   syncSkillBar(loadout,readiness);
   syncQuickPotions(now);
   syncPortraitSupplies(loadout.slice(0,tacticalSkillIndex),readiness,now);
+  const summonSeconds=heroRole.id==='taoist'&&!inSafety?combat.skills.taoistSummonSeconds(now):null;
   const key = [heroRole.id, hero.hp, hero.resting, hero.potions, hero.profile.xp, hero.profile.remaining, overloaded, raging, Boolean(manualFoe), hero.level, target?.id, target?.hp, target?.phase, broken, combat.status, inSafety,locked,staggerLocked,
-    combat.skills.mp,combat.skills.summons.length,combat.skills.taoistCharge,combat.skills.knowsKuman,combat.skills.kumanCount,combat.skills.kumanCharge,...playerStates,...boons,...protections,...labels,...loadout.map(item=>item?.id),
+    combat.skills.mp,combat.skills.summons.length,summonSeconds,combat.skills.knowsKuman,combat.skills.kumanCount,combat.skills.kumanCharge,...playerStates,...boons,...protections,...labels,...loadout.map(item=>item?.id),
     ...readiness.flatMap(item=>item?[item.seconds,item.disabled,item.rank,item.auto]:[]),
     ...slots.flatMap(slot => [slot.trail?.label, slot.seconds, slot.engaged]),
     now < hero.attackReady, now < hero.rollReady, now < hero.prayerReady,now<hero.supplyReady].join('|');
@@ -3281,7 +3283,7 @@ function refreshCombatPanel(now) {
       engaged ? rank + '反擊中' : trail ? rank + '在場・受到攻擊才會反擊' : '搜尋首領蹤跡中';
   }
   const companionStatus=heroRole.id==='taoist'?
-    '殭屍 '+combat.skills.summons.length+' / '+combat.skills.summonCapacity+' · 召喚進度 '+combat.skills.taoistCharge+' / '+taoistSummon.hits:
+    '殭屍 '+combat.skills.summons.length+' / '+combat.skills.summonCapacity+(summonSeconds===null?'':' · 下次召喚 '+summonSeconds+' 秒'):
     combat.skills.knowsKuman?'古曼童 '+combat.skills.kumanCount+' / '+kumanPassive.capacity+' · 召喚進度 '+combat.skills.kumanCharge+' / '+kumanPassive.hits:
     heroRole.id==='hexer'&&!boons.length?'小鬼 '+combat.skills.summons.length+' / '+combat.skills.summonCapacity:'';
   syncPlayerHud(heroRole,hero.profile,hero.hp,combat.skills.mp,

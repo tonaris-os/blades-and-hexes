@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const {chromium}=createRequire(import.meta.url)('C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
+const {chromium}=createRequire(import.meta.url)(process.env.XUANCHAO_PLAYWRIGHT??'playwright');
 const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
 const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -39,7 +39,7 @@ try{
   console.log('All 11 public mobile skill previews rendered from the combat engine.');
   const verification=await page.evaluate(async()=>{
     const {heroRoles}=await import('@xuanchao/map-hero-roles.js');
-    const {skillsFor}=await import('@xuanchao/map-hero-skills.js');
+    const {skillsFor,taoistSummon}=await import('@xuanchao/map-hero-skills.js');
     const {createHeroSkills}=await import('@xuanchao/map-hero-skill-combat.js');
     const {paintSkillEffects}=await import('@xuanchao/map-skill-fx.js');
     const canvas=document.createElement('canvas');canvas.width=360;canvas.height=195;
@@ -59,8 +59,10 @@ try{
         const engine=createHeroSkills({player,roleAt:()=>role,selectedAt:()=>foe,unitsAt:()=>[foe],safe:()=>false,clear:()=>true,positionAt:x=>x,
           loadoutAt:()=>skills,hurt(mob,n,time){hits.push(time);mob.hp-=n;},notify(){}});
         if(skill.requiresSummon||skill.consume){
-          if(role.id==='taoist')for(let i=-19;i<=0;i++)engine.recordTaoistAttack(hero,i*1500,i*1500);
-          else engine.cast(1,hero,0);
+          if(role.id==='taoist'){
+            engine.update(-taoistSummon.summonInterval,hero);
+            engine.update(0,hero);
+          }else engine.cast(1,hero,0);
           for(let time=0;time<2000;time+=20)engine.update(time,hero);
           engine.visuals.length=0;
           hits.length=0;

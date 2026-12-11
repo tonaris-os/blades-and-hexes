@@ -41,12 +41,11 @@ for(const role of heroRoles) {
   assert.equal(loadout.length,role.id==='taoist'?9:10);
   for(const [slot,skill] of loadout.entries()){
     const h=harness(role);
-    h.run(0,90);
     if(skill.consume||skill.requiresSummon){
-      chargeTaoist(h.engine,-28500);
-      h.run(110,1000);
+      prepareTaoist(h.engine);
       assert.equal(h.engine.summons.length,1);
     }
+    h.run(0,90);
     const start=skill.consume||skill.requiresSummon?1040:100;
     const mpBeforeCast=h.engine.mp;
     const result=h.engine.cast(slot,hero,start);
@@ -205,61 +204,79 @@ for(const role of heroRoles) {
   assert.equal(damage(true,false),damage(false,false));
   assert.ok(Math.abs(damage(true,true)-damage(false,true)*1.25)<=1);
 }
-function chargeTaoist(engine,start,count=20,spacing=1500){
-  for(let i=0;i<count;i++){
-    const time=start+i*spacing;
-    engine.recordTaoistAttack(hero,time,time);
-  }
+function prepareTaoist(engine,at=0){
+  engine.update(at-taoistSummon.summonInterval,hero);
+  engine.update(at,hero);
 }
 const bond=createTaoistBond(),taoistRole=heroRoles.find(role=>role.id==='taoist');
 const profile={attributes:{str:20,vit:15,agi:18,dex:11,int:22,spi:50},power:80,armor:44,magicArmor:60};
 const tao=harness(taoistRole,{profile,taoistBond:bond});
 assert.match(tao.engine.cast(1,hero,0).error,/需要/);
-const fastestHitSpacing=120, twentiethHit=28500;
-chargeTaoist(tao.engine,twentiethHit-19*fastestHitSpacing,19,fastestHitSpacing);
-assert.equal(tao.engine.taoistCharge,19);
-tao.engine.recordTaoistAttack(hero,twentiethHit-1,twentiethHit-fastestHitSpacing);
-assert.equal(tao.engine.taoistCharge,19,'Multi-hit attacks count once');
+tao.engine.update(0,hero);
+assert.equal(tao.engine.taoistSummonSeconds(0),5);
+tao.engine.update(4999,hero);
 assert.equal(tao.engine.summons.length,0);
-tao.engine.recordTaoistAttack(hero,twentiethHit,twentiethHit);
-assert.equal(tao.engine.taoistCharge,0);
-assert.equal(tao.engine.summons.length,1,'Twenty rapid hits summon without a 1.5-second gate');
+tao.engine.update(5000,hero);
+assert.equal(tao.engine.summons.length,1,'Summon after five seconds without a hit');
 const [firstPet]=tao.engine.summons;
 assert.equal(firstPet.expires-firstPet.born,30*60*1000);
 assert.equal(firstPet.maxHp,158);
 assert.equal(firstPet.profile.magicArmor,45);
 assert.deepEqual(firstPet.profile.attributes,{str:15,vit:11.25,agi:13.5,dex:8.25,int:16.5,spi:37.5});
 for(const mob of tao.monsters)mob.active=true;
-tao.run(28500,30800);
+tao.run(5000,7300);
 assert.ok(tao.hits.length>=1);
-for(let start=31500;start<=181500;start+=30000)chargeTaoist(tao.engine,start);
+for(let time=10_000;time<=30_000;time+=5000)tao.engine.update(time,hero);
 assert.equal(tao.engine.summonCapacity,6);
 assert.equal(tao.engine.summons.length,6);
-assert.equal(tao.engine.taoistCharge,0);
+assert.equal(tao.engine.taoistSummonSeconds(30_000),null);
 firstPet.hp=0;
-tao.engine.update(211000,hero);
-tao.engine.update(212499,hero);
+tao.engine.update(32_000,hero);
+tao.engine.update(36_999,hero);
 assert.equal(tao.engine.summons.length,5);
-tao.engine.update(212500,hero);
+tao.engine.update(37_000,hero);
 assert.equal(tao.engine.summons.length,6);
 assert.ok(!tao.engine.summons.includes(firstPet));
 const transferred=harness(taoistRole,{profile,taoistBond:bond});
-transferred.engine.update(213000,{x:9,y:10});
+transferred.engine.update(38_000,{x:9,y:10});
 assert.ok(transferred.engine.summons.every(pet=>pet.x<9&&Math.hypot(pet.x-9,pet.y-10)<3.7));
 assert.equal(new Set(transferred.engine.summons).size,6);
 transferred.engine.update(2030000,hero);
 assert.equal(transferred.engine.summons.length,0);
-chargeTaoist(transferred.engine,2031500,19);
-transferred.engine.update(2071000,hero);
-assert.equal(transferred.engine.taoistCharge,19);
-transferred.engine.recordTaoistAttack(hero,2071000,2071000);
-assert.equal(transferred.engine.taoistCharge,0);
+transferred.engine.update(2_034_999,hero);
+assert.equal(transferred.engine.summons.length,0);
+transferred.engine.update(2_035_000,hero);
 assert.equal(transferred.engine.summons.length,1);
 assert.equal(taoistSummon.innate,true);
 {
+  let inSafety=false;
+  const bond=createTaoistBond();
+  const first=harness(taoistRole,{count:0,taoistBond:bond,safe:()=>inSafety});
+  first.engine.update(0,hero);
+  first.engine.update(2000,hero);
+  const next=harness(taoistRole,{count:0,taoistBond:bond,safe:()=>inSafety});
+  next.engine.update(4999,hero);
+  assert.equal(next.engine.summons.length,0);
+  next.engine.update(5000,hero);
+  assert.equal(next.engine.summons.length,1,'Progress carries across field maps');
+  inSafety=true;
+  next.engine.update(7000,hero);
+  next.engine.update(45_000,hero);
+  assert.equal(next.engine.summons.length,1);
+  assert.equal(next.engine.taoistSummonSeconds(45_000),null);
+  inSafety=false;
+  next.engine.update(46_000,hero);
+  next.engine.update(50_999,hero);
+  assert.equal(next.engine.summons.length,1);
+  next.engine.update(51_000,hero);
+  assert.equal(next.engine.summons.length,2);
+  next.engine.update(99_000,hero);
+  assert.equal(next.engine.summons.length,3,'A stalled frame does not spawn a backlog');
+}
+{
   let facing={x:1,y:0};
   const field=harness(taoistRole,{profile,count:0,taoistFacing:()=>facing});
-  for(let start=0;start<180000;start+=30000)chargeTaoist(field.engine,start);
+  for(let time=0;time<=30_000;time+=5000)field.engine.update(time,hero);
   const pets=field.engine.summons;
   const verifyFormation=(owner,forward,lateral)=>{
     for(const [index,pet] of pets.entries()){
@@ -285,7 +302,7 @@ assert.equal(taoistSummon.innate,true);
 {
   const bond=createTaoistBond(),profile={power:40,attackSpeed:8,attributes:{spi:75}};
   const field=harness(taoistRole,{profile,taoistBond:bond,count:1});
-  chargeTaoist(field.engine,0);
+  prepareTaoist(field.engine);
   const [pet]=field.engine.summons;
   const [target]=field.monsters;
   Object.assign(target,{x:pet.x+.5,y:pet.y,active:true});
@@ -304,21 +321,26 @@ assert.equal(taoistSummon.innate,true);
   assert.equal(pet.ready,firstAttack+20000);
   pet.hp=0;
   nextField.engine.update(arrivingAt,hero);
-  nextField.engine.update(arrivingAt+1500,hero);
-  const [replacement]=nextField.engine.summons;
+  const earlier=new Set(nextField.engine.summons);
+  nextField.engine.update(arrivingAt+5000,hero);
+  const replacement=nextField.engine.summons.find(unit=>!earlier.has(unit));
   assert.ok(replacement);
+  for(const unit of nextField.engine.summons)if(unit!==replacement)unit.ready=Infinity;
   assert.equal(replacement.ready,firstAttack+20000);
   Object.assign(nextField.monsters[0],{x:replacement.x+.5,y:replacement.y,active:true});
   nextField.engine.update(firstAttack+19999,hero);
   assert.equal(nextField.hits.length,0);
   nextField.engine.update(firstAttack+20000,hero);
   assert.equal(nextField.hits.length,1);
-  for(let i=1;i<=22;i++)nextField.engine.update(firstAttack+20000+i*10000,hero);
+  for(let i=1;i<=22;i++){
+    for(const unit of nextField.engine.summons)if(unit!==replacement)unit.ready=Infinity;
+    nextField.engine.update(firstAttack+20000+i*10000,hero);
+  }
   assert.equal(nextField.hits.length,23);
 }
 for(const [spi,milliseconds] of [[25,15000],[50,12000],[150,10000]]){
   const field=harness(taoistRole,{profile:{power:40,attributes:{spi}},count:1});
-  chargeTaoist(field.engine,0);
+  prepareTaoist(field.engine);
   const [pet]=field.engine.summons;
   Object.assign(field.monsters[0],{x:pet.x+.5,y:pet.y,active:true});
   field.engine.update(pet.ready,hero);
@@ -453,8 +475,7 @@ assert.equal(strained.engine.strain,100);
 function summonWithSpi(spi){
   const state=new Map();
   const h=harness(heroRoles.find(role=>role.id==='taoist'),{strainByRole:state,profile:{attributes:{spi,int:12}}});
-  chargeTaoist(h.engine,0);
-  h.engine.update(28500,hero);
+  prepareTaoist(h.engine,28_500);
   state.get('taoist').value=84;
   h.engine.update(29600,hero);
   return h;
