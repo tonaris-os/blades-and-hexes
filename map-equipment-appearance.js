@@ -49,6 +49,11 @@ function appearance(stack,role){
 }
 export function equipmentAppearance(gear={},role){
   const main=appearance(gear.weapon,role),offhand=appearance(gear.offhand,role);
+  if(role==='samurai'&&main&&main.tier<6){
+    const {glow}=main;
+    if(glow)main.blade={metal:'#653968',trim:glow.highlight};
+    else if(main.tier>1)main.blade={metal:'#52304d',trim:'#fb7690'};
+  }
   const polymorph=mythicPolymorph(gear,role);
   const samurai=role==='samurai'||!role&&gearTemplate(gear.weapon?.id)?.role==='samurai';
   const dualBlades=Boolean(samurai&&polymorph&&offhand&&gear.offhand.rarity==='mythic'&&
