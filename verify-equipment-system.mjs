@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
+import { gearIconKey } from './map-gear-icons.js';
+import { forgeLootPool } from './map-loot-table-registry.js';
 import { createRequire } from 'node:module';
 import {
   EquipmentRegistry,EquipmentGenerator,EquipmentSlots,EquipmentRarity,armorClasses,
   tierFor,itemEquipmentStats,equipStatus,handLocked,normalizeEquipmentStack,legacyEquipment,
-  equipmentSets,equipmentBonus,equipmentSetProgress,mitigateMythicPvp,pvpRetaliation,vocationArmorStyles,equipmentPartName,mythicPolymorph,
+  equipmentSet,equipmentSets,equipmentBonus,equipmentSetProgress,mitigateMythicPvp,pvpRetaliation,vocationArmorStyles,equipmentPartName,mythicPolymorph,gearTemplate,samuraiBladeTemplates,lightWeaponTemplates,equipmentBlueprint,
 } from './map-equipment-system.js';
-import { gearLabel } from './map-equipment-rules.js';
+import { enchantQuote,gearLabel } from './map-equipment-rules.js';
 import { createLootStore } from './map-loot.js';
 import { SaveManager } from './map-save.js';
-import { heroProfile,heroXpAt } from './map-hero-progression.js';
+import { heroProfile,heroXpAt,statLayoutVersion,xpCurveVersion } from './map-hero-progression.js';
 import { getHeroRole,heroRoles } from './map-hero-roles.js';
 import { skillsFor } from './map-hero-skills.js';
 import { equipmentAppearance } from './map-equipment-appearance.js';
@@ -25,9 +27,9 @@ const memory=()=>{
 };
 const sword='gear_weapon_knight', ring='gear_tide_ring', chest='gear_warden_armor';
 assert.equal(new Set(Object.values(EquipmentSlots)).size,8);
-assert.equal(heroRoles.length,11);
-assert.equal(legacyEquipment.filter(item=>item.slot==='weapon').length,11);
-assert.deepEqual([1,2,3,4,5,6].map(tier=>equipmentSets.filter(set=>set.tier===tier).length),[3,6,9,11,11,22]);
+assert.equal(heroRoles.length,12);
+assert.equal(legacyEquipment.filter(item=>item.slot==='weapon').length,12);
+assert.deepEqual([1,2,3,4,5,6].map(tier=>equipmentSets.filter(set=>set.tier===tier).length),[3,6,9,12,12,24]);
 for(const role of heroRoles){
   const vocation=vocationArmorStyles[role.id];
   assert.ok(vocation.head&&vocation.body&&vocation.feet);
@@ -39,7 +41,7 @@ for(const role of heroRoles){
       assert.equal(item.armorClass,armorClasses[role.id]);
       assert.equal(equipStatus(item,stack,role.id,60),'success');
       assert.equal(gearLabel(stack,role.id),equipmentPartName(item,tier,role.id));
-      assert.equal(gearLabel(stack,role.id).includes(vocation[slot]),tier>=3);
+      assert.equal(gearLabel(stack,role.id).includes(vocation[slot]),tier>=3&&!(role.id==='samurai'&&tier>=4));
       return [slot,stack];
     }));
     const appearance=equipmentAppearance(pieces,role.id);
@@ -105,6 +107,28 @@ for(const role of heroRoles){
   const item=make(legendary.parts[0],40,'legendary',role.id);
   assert.equal(equipmentBonus({weapon:item}).skillRanks[item.skillEnhancement.skillId],1);
 }
+{
+  for(const set of equipmentSets.filter(set=>set.role==='berserker'||(!set.role&&set.armorClass==='HEAVY'))){
+    const axes=set.parts.map(gearTemplate).filter(item=>item.role==='berserker'&&item.weaponKind);
+    assert.deepEqual(axes.map(item=>item.weaponKind),['emberAxe','frostAxe']);
+    const worn={};
+    for(const axe of axes){
+      assert.match(axe.name,/斧/);
+      assert.equal(equipmentBlueprint(axe.id,set.tier).item,axe);
+      const old=make(axe.id,60,set.rarity,'berserker');
+      const skillEnhancement={classId:'berserker',skillId:'berserker-cast-3',ranks:1};
+      const legacy=normalizeEquipmentStack({...old,name:'舊戰槌',enchant:3,skillEnhancement});
+      assert.equal(legacy.enchant,3);
+      if(set.tier===5)assert.equal(legacy.skillEnhancement.skillId,'berserker-atk-6');
+      assert.equal(legacy.uid,old.uid);
+      assert.equal(legacy.durability,old.durability);
+      assert.equal(equipStatus(axe,legacy,'berserker',60),'success');
+      assert.match(gearLabel(legacy,'berserker'),/斧/);
+      worn[axe.slot]=legacy;
+    }
+    assert.equal(handLocked(worn),false);
+  }
+}
 const sharedRobe=equipmentSets.find(set=>set.tier===3&&set.armorClass==='ROBE');
 const shawl=make(sharedRobe.parts.find(id=>EquipmentRegistry[id].slot==='body'),20,'rare','taoist');
 assert.match(gearLabel(shawl,'taoist'),/八卦寬袖道袍/);
@@ -168,16 +192,64 @@ assert.equal(draft.equipped.greatsword.offhand,undefined);
 assert.ok(draft.bag.some(item=>item.uid===shield.uid));
 assert.ok(handLocked({weapon:broad}));
 
+const samuraiSetNames={
+  t4_samurai:['黑鐵鬼武者・二天具足','黑鋼太刀','影流脇差','黑鐵半面鬼面','黑漆金邊輕鎧','踏風腳絆草鞋','修羅玉佩','劍豪指環'],
+  t5_samurai:['妖刀村正・血櫻戰裝','妖刀・村正','妖脇差・貞宗','暗紅抹額鬼面兜','血櫻戰國輕鎧','鬼步疾行草鞋','血櫻勾玉','二天印戒'],
+  t6_samurai_pve:['二天一流・劍聖獵神套','天叢雲・緋紅神太刀','布都御魂・暗紫神脇差','劍聖羅剎鬼面','獵神戰國大鎧','無想踏空履','八咫瓊勾玉','修羅神戒'],
+  t6_samurai_pvp:['第六天魔王・修羅霸主套','鬼丸國綱・滅世妖刀','三日月宗近・破陣脇差','魔王雙角鬼面','霸主黑金具足','影殺瞬步履','修羅血晶墜','鬼神霸戒'],
+};
+const samuraiSets=equipmentSets.filter(set=>set.role==='samurai');
+for(const set of samuraiSets){
+  assert.deepEqual([set.name,...set.parts.map(id=>gearTemplate(id).name)],samuraiSetNames[set.id]);
+}
+for(let tier=1;tier<=6;tier++){
+  const pairs=Map.groupBy(samuraiBladeTemplates(tier),item=>item.setId);
+  assert.equal(pairs.size,[1,2,3,1,1,2][tier-1]);
+  for(const pair of pairs.values()){
+    const [main,offhand]=pair.map(item=>make(item.id,60,item.rarity,'samurai'));
+    assert.deepEqual(pair.map(item=>item.weaponKind),['katana','wakizashi']);
+    assert.equal(handLocked({weapon:main}),false);
+    const build={bag:[main,offhand],equipped:{}};
+    assert.equal(equipGear(build,'ninja',offhand.uid,true,70).status,'class');
+    assert.equal(equipGear(build,'samurai',offhand.uid,true,70).status,'success');
+    assert.equal(equipGear(build,'samurai',main.uid,true,70).clearedOffhand,false);
+    assert.deepEqual(build.equipped.samurai,{offhand:offhand.uid,weapon:main.uid});
+    assert.equal(enchantQuote(offhand).scrollId,'enchant_weapon');
+  }
+}
+const hunt=samuraiSets.find(set=>set.route==='pve'),duel=samuraiSets.find(set=>set.route==='pvp');
+const wornHunt=Object.fromEntries(hunt.parts.map(id=>[gearTemplate(id).slot,make(id,60,'mythic','samurai')]));
+const [main,side]=[wornHunt.weapon,wornHunt.offhand];
+const pair=equipmentBonus({weapon:main,offhand:side});
+assert.equal(pair.samuraiComboDamage,.05);
+assert.equal(pair.bossPoise,undefined);
+assert.ok(Math.abs(equipmentBonus({weapon:main,offhand:side,head:wornHunt.head,body:wornHunt.body}).bossPoise-.45)<1e-9);
+assert.equal(equipmentBonus(wornHunt).samuraiBleedDamage,.08);
+assert.equal(equipmentSetProgress(wornHunt)[0].count,7);
+assert.equal(equipmentAppearance(wornHunt,'samurai').dualBlades,true);
+assert.equal(equipmentAppearance({...wornHunt,offhand:{...side,durability:0}},'samurai').dualBlades,false);
+const different=make(duel.parts.find(id=>gearTemplate(id).slot==='offhand'),60,'mythic','samurai');
+assert.equal(equipmentBonus({...wornHunt,offhand:different}).samuraiComboDamage,undefined);
+assert.equal(equipmentAppearance({...wornHunt,offhand:different},'samurai').dualBlades,false);
+assert.equal(mythicPolymorph({...wornHunt,offhand:null},'samurai').setId,hunt.id);
+
 const warrior=getHeroRole('knight'), level40={xp:heroXpAt(40)};
 const bare=heroProfile(warrior,level40), dressed=heroProfile(warrior,level40,{},()=>0,undefined,{weapon:make(sword,40,'mythic'),body:armor});
 assert.ok(dressed.physicalPower>bare.physicalPower&&dressed.armor>bare.armor&&dressed.magicArmor>bare.magicArmor&&dressed.maxHp>bare.maxHp);
 const old={id:chest,uid:'old-light-armor',rarity:'rare',level:20,quantity:1,enchant:7,affixes:[{id:'armor',amount:3}]};
 assert.equal(normalizeEquipmentStack(old).uuid,normalizeEquipmentStack(old).uuid);
 const manager=new SaveManager(memory());
-const legacy={saveVersion:3,characterName:'穿裝遷移',classId:'samurai',exp:heroXpAt(20),inventoryItems:[{...old,enchantLevel:7}],
-  equippedItems:{body:old.uid}};
+const legacyMain={...make('gear_weapon_samurai',20,'legendary','samurai'),enchantLevel:6,
+  skillEnhancement:{classId:'samurai',skillId:'samurai-cast-1',amount:.10}};
+const legacy={saveVersion:3,characterName:'穿裝遷移',classId:'samurai',exp:heroXpAt(20),
+  inventoryItems:[{...old,enchantLevel:7},legacyMain],equippedItems:{body:old.uid,weapon:legacyMain.uid}};
+const migratedBlade=normalizeEquipmentStack(legacyMain);
+assert.equal(migratedBlade.skillEnhancement.skillId,'samurai-atk-5');
 const migrated=await manager.import(Buffer.from(JSON.stringify(legacy)).toString('base64'),1);
 assert.equal(migrated.equippedItems.body.templateId,'gear_light_body');
+assert.equal(migrated.equippedItems.weapon.uuid,legacyMain.uuid);
+assert.equal(migrated.equippedItems.weapon.enchantLevel,6);
+assert.equal(migrated.equippedItems.offhand,undefined);
 assert.equal(migrated.equippedItems.body.enchantLevel,7);
 assert.equal(migrated.equippedItems.body.tier,3);
 assert.deepEqual(migrated.equippedItems.body.affixes[0],old.affixes[0]);
@@ -202,10 +274,27 @@ function powerOfItem(stack){
   return 100_000-target.hp;
 }
 assert.ok(powerOfItem(legendary)>powerOfItem({...legendary,skillEnhancement:null}));
-console.log('11 weapons, three armor classes, six tiers/grades, affix counts, mythic maxima, all eight slots, exclusions, final stats, legendary damage and save migration verified.');
+
+for(const tier of [1,2,3,4,5,6]){
+  for(const [id,pair] of Map.groupBy(lightWeaponTemplates('jester',tier),piece=>piece.setId)){
+    assert.deepEqual(pair.map(piece=>[piece.slot,gearIconKey(piece),piece.twoHanded??false]),[['weapon','cards',false],['offhand','roulette',false]]);
+    for(const piece of pair){
+      assert.ok(equipmentBlueprint(piece.id,tier),piece.id+' forge recipe');
+      assert.equal(equipStatus(piece,{},'jester',70),'success');
+      assert.equal(equipStatus(piece,{},'ninja',70),'class');
+    }
+    assert.ok(equipmentSet(id));
+  }
+  assert.ok(lightWeaponTemplates('jester',tier).length>=2);
+}
+for(const [tier,level,dropTier] of [[1,1,'normal'],[2,10,'normal'],[3,20,'elite'],[4,30,'small'],[5,40,'grand'],[6,60,'world']]){
+  assert.ok(forgeLootPool('pantheon-150',dropTier,'jester',level).equipment.some(id=>gearTemplate(id).weaponKind==='roulette'&&gearTemplate(id).setTier===tier));
+}
+
+console.log('12 weapons, three armor classes, six tiers/grades, affix counts, mythic maxima, all eight slots, exclusions, final stats, legendary damage and save migration verified.');
 
 if(process.argv.includes('--browser')){
-  const {chromium}=createRequire(import.meta.url)('C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
+  const {chromium}=createRequire(import.meta.url)(process.env.XUANCHAO_PLAYWRIGHT??'C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
   const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
   const preview=new URL('./玄潮群島-角色大廳試玩.html',import.meta.url).href;
   try{
@@ -216,18 +305,25 @@ if(process.argv.includes('--browser')){
     const main={...make(sword,40,'legendary'),enchant:10};
     const character=[main,make('gear_tide_buckler',30,'epic'),make('gear_heavy_head',20,'rare'),
       make(chest,40,'mythic'),make('gear_heavy_feet',30,'epic'),make('gear_reef_pendant',20,'rare'),...rings.slice(0,2)];
-    const base={saveVersion:4,characterName:'白鷺裝備試驗',classId:'knight',exp:heroXpAt(40),inventoryItems:[low,high,...character],
+    const progressModule=role=>({['xuanchao-role-progress-v1-'+role]:JSON.stringify({statVersion:statLayoutVersion,xpCurveVersion,
+      xp:heroXpAt(40),spent:[]})});
+    const base={saveVersion:4,characterName:'白鷺裝備試驗',classId:'knight',modules:progressModule('knight'),inventoryItems:[low,high,...character],
       currentZoneId:'core-harbor',tutorialSeen:true};
     await page.goto(preview);
     const tap=selector=>page.locator(selector).tap();
+    const openGear=async()=>{
+      if(!await page.locator('#gear-open').isVisible())await tap('#hud-drawer-toggle');
+      await tap('#gear-open');
+    };
     const saved=id=>page.evaluate(slot=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:'+slot)),id);
     await tap('#title-start');await tap('#roster-import');
     await page.locator('#save-code').fill(Buffer.from(JSON.stringify(base)).toString('base64'));
     await tap('#save-import');await tap('#save-transfer button[aria-label="關閉存檔備份"]');
     await tap('[data-slot="1"] .slot-card');
-    await page.waitForFunction(()=>document.querySelector('#region-name')?.textContent==='潮汐港鎮');
+    await page.waitForFunction(()=>document.querySelector('#region-name')?.textContent.startsWith('潮汐港鎮'));
     const portrait=page.locator('#gear-paper-canvas'), snapshot=()=>portrait.evaluate(canvas=>canvas.toDataURL());
-    await tap('#gear-open');
+    await openGear();
+    assert.match(await page.locator('#gear-role').textContent(),/Lv\.40/);
     await page.waitForFunction(()=>document.querySelector('#gear-paper-canvas').getContext('2d').getImageData(126,170,1,1).data[3]>0);
     const blank=await snapshot();
     await tap('#gear-bag');
@@ -259,23 +355,39 @@ if(process.argv.includes('--browser')){
     assert.equal((await saved(1)).equippedItems.ring2,undefined);
     assert.ok((await saved(1)).inventoryItems.some(item=>item.uuid===character[7].uuid));
     await page.reload();await tap('#title-start');await tap('[data-slot="1"] .slot-card');
-    await page.waitForFunction(()=>document.querySelector('#region-name')?.textContent==='潮汐港鎮');
-    await tap('#gear-open');
+    await page.waitForFunction(()=>document.querySelector('#region-name')?.textContent.startsWith('潮汐港鎮'));
+    await openGear();
     assert.equal(await page.locator('#gear-paper-slots .gear-slot-flag').count(),7);
     await page.reload();await tap('#title-start');await tap('#roster-import');
     const katana=make('gear_weapon_samurai',40,'legendary','samurai');
-    const twoHands={...base,classId:'samurai',characterName:'居合雙手',inventoryItems:[katana,shield],
-      equippedItems:{offhand:shield.uid}};
+    const wakizashi=make('gear_t4_samurai_offhand_samurai',40,'epic','samurai');
+    const contract=equipmentBlueprint('gear_t1_light_1_offhand_samurai',1);
+    const materials=contract.materials.map(({id,count})=>({id,quantity:count,level:1,rarity:'common'}));
+    const twoHands={...base,classId:'samurai',characterName:'二刀流試驗',gold:500,modules:progressModule('samurai'),inventoryItems:[katana,wakizashi,...materials],
+      equippedItems:{weapon:katana.uid}};
     await page.locator('#save-code').fill(Buffer.from(JSON.stringify(twoHands)).toString('base64'));
     await page.locator('#save-import-slot').selectOption('2');
     await tap('#save-import');await tap('#save-transfer button[aria-label="關閉存檔備份"]');
     await tap('[data-slot="2"] .slot-card');
-    await page.waitForFunction(()=>document.querySelector('#region-name')?.textContent==='潮汐港鎮');
-    await tap('#loot-open');await tap('[data-item="'+katana.uid+'"]');await tap('#loot-detail [data-action="equip"]');
+    await page.waitForFunction(()=>document.querySelector('#region-name')?.textContent.startsWith('潮汐港鎮'));
+    await tap('#loot-open');await tap('[data-item="'+wakizashi.uid+'"]');await tap('#loot-detail [data-action="equip"]');
     await tap('#bag-gear-open');
-    assert.equal(await page.locator('[data-gear-slot="offhand"]').getAttribute('data-locked'),'true');
-    assert.equal((await saved(2)).equippedItems.offhand,undefined);
-    assert.ok((await saved(2)).inventoryItems.some(stack=>stack.uid===shield.uid));
+    const sideSlot=page.locator('[data-gear-slot="offhand"]');
+    assert.equal(await sideSlot.getAttribute('data-locked'),null);
+    assert.match(await sideSlot.getAttribute('title'),/副手・脇差.*影流脇差/);
+    assert.equal((await saved(2)).equippedItems.weapon.uuid,katana.uuid);
+    assert.equal((await saved(2)).equippedItems.offhand.uuid,wakizashi.uuid);
+    await page.locator('#character-equipment').evaluate(dialog=>dialog.close());
+    const menu=page.locator('#hud-drawer-toggle');
+    if(await menu.getAttribute('aria-expanded')!=='true')await menu.tap();
+    await tap('.hud-navigation summary');
+    await page.locator('#exit-select').selectOption('npc-smith');
+    await tap('#route-exit');
+    await page.locator('#npc-dialog').waitFor({state:'visible',timeout:24000});
+    await tap('#npc-economy [data-mode=samurai-forge]');
+    await page.getByLabel('二刀流武器').selectOption(contract.item.id);
+    await page.getByRole('button',{name:'委託鍛造'}).tap();
+    assert.ok((await saved(2)).inventoryItems.some(stack=>stack.templateId===contract.item.id));
     assert.deepEqual(errors,[]);
     console.log('Phone-size UI verified: eight wearable slots, ring selection, downgrade arrows, level blocking, updated eight-heading art, unequip and reload.');
   }finally{await browser.close();}

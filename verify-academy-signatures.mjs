@@ -3,15 +3,16 @@ import {createBattleTalents} from './map-battle-talents.js';
 
 function fixture(role,slot){
   const target={x:1,y:0,hp:1000,attrs:{hp:1000},name:'敵人',element:'無'},neighbor={...target,x:2};
-  const player={hp:300,maxHp:1000,profile:{power:100,spellPower:100,dotPower:100}};
-  const applied=[],cleanses=[],damage=[];
+  const player={hp:299,maxHp:1000,profile:{power:100,spellPower:100,dotPower:100}};
+  const applied=[],cleanses=[],damage=[],deadlines=[];
   const skills={boons:()=>[],summons:[],supportMarks:()=>[['fracture',{value:.2,until:9000}]],
-    spreadTalentStatus:(mob,marks,time)=>applied.push({mob,marks,time}),priestWard:(...args)=>cleanses.push(args)};
+    spreadTalentStatus:(mob,marks,time)=>applied.push({mob,marks,time}),priestWard:(...args)=>cleanses.push(args),
+    showKnightDeadline:(...args)=>deadlines.push(args)};
   const talents=createBattleTalents({player,roleAt:()=>({id:role}),rankAt:id=>id.endsWith('-'+slot)?1:0,
     gauge:{active:()=>false,add:()=>{}},skills:()=>skills,units:()=>[target,neighbor],pointAt:mob=>mob,
     canHit:mob=>mob.hp>0,blinkBehind:()=>null,hasShield:()=>false,
     hit:(...args)=>damage.push(args),show:()=>{},random:()=>.99});
-  return {talents,target,neighbor,applied,cleanses,damage};
+  return {talents,target,neighbor,applied,cleanses,damage,deadlines};
 }
 for(const [role,slot] of [['ninja',6],['archer',8]]){
   const f=fixture(role,slot),hero={x:0,y:0};
@@ -39,6 +40,11 @@ for(const role of ['knight','taoist','priest']){
   const f=fixture(role,7);
   f.talents.incoming(f.target,1,100,{x:0,y:0},false,false);
   assert.equal(f.cleanses.length,1,role+' cleanse');
+  if(role==='knight'){
+    assert.equal(f.deadlines.length,1);
+    assert.equal(f.talents.deadline(100),6100);
+    assert.equal(f.talents.deadline(6100),0);
+  }
   f.talents.incoming(f.target,1,200,{x:0,y:0},false,false);
   assert.equal(f.cleanses.length,1,role+' cleanse cooldown');
 }

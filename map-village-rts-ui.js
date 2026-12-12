@@ -1,3 +1,5 @@
+import { chargeEligible,chargeReadyAt } from './map-village-tactics.js';
+import { eventDay } from './map-handover-events.js';
 import { canAffordVillage,canPlaceVillageBuilding,createVillage,advanceVillage,hasVillageBuilding,villageBirthLevel,villageOrder,
   villagePopulation,villageTrainingSpace,villageSquads,villageUnitStats,villageSiegeProtection,rationSeconds,villageCenterLevel,villageBuildingUpgrade,
   villageMonsterRange,villageTerrain,villageFieldStrike,villageSafePoint,villageMilitaryPower,
@@ -8,6 +10,7 @@ import { estimateEstate,estateTax } from './map-village-estate.js';
 import { VillageScene,villageOverviewZoom } from './map-village-rts-art.js';
 import { villageBuildingPortrait,villageWorkerPortrait } from './map-village-art-assets.js';
 import { villageGuide } from './map-village-guide.js';
+import { mountExpeditionPane } from './map-expedition-ui.js';
 import { mountVillageCommunity } from './map-village-community-ui.js';
 import { worldBlockId } from './map-world-regions.js';
 import { armorClasses,armorLabels,eligibleVillageForge,equipmentBlueprint,equipmentPartName,
@@ -15,10 +18,10 @@ import { armorClasses,armorLabels,eligibleVillageForge,equipmentBlueprint,equipm
 import { gearLabel } from './map-equipment-rules.js';
 import { lootItems,rarityInfo } from './map-loot-catalog.js';
 import { resourceNames,resourceNodes,villageAges,villageBuildings,villageCampaigns,villageCaps,
-  villageCenter,villageOfflineHours,villageSize,villageUnits } from './map-village-rts-data.js';
+  villageCenter,villageCultures,villageOfflineHours,villageSize,villageUnits } from './map-village-rts-data.js';
 
 const messages={funds:'領地資源不足。',locked:'請確認時代、前置建築與生產佇列。',cap:'編制已滿。村民需增建民宅，軍隊需增建或升級同兵種軍事建築。',
-  coins:'潮紋幣不足，無法募兵。',
+  coins:'潮紋幣不足，無法募兵。',chargeCooldown:'全軍衝鋒冷卻中。',
   worker:'請先選擇村民，或指派一名可用村民。',place:'無法在這裡建造。請換到領地內的空地。',
   army:'請選擇境內軍隊。',siege:'遠征須至少 3 人，且至少一件攻城武器。',invalid:'目前無法執行這項命令。'};
 const byId=id=>document.getElementById('village-'+id);
@@ -42,7 +45,7 @@ const primaryTabs={workers:'workers',build:'build',military:'train',affairs:'ove
 const buildOrder=['house','lumber','mill','mint','barracks','academy','blacksmith','market','tower','wall','farm','mine','range','stable','workshop','gate'];
 const emptySelection=()=>({building:1,units:new Set(),worker:null});
 
-export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,zoneAt,stats,statsChanged,openQuests}){
+export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,zoneAt,stats,statsChanged,openQuests,materialGuide,lowPower=()=>false}){
   const dialog=byId('rts');
   if(!session||!dialog)return {open:()=>false,openBorder:()=>false,openHeroes:()=>false,openEstate:()=>false,openQuestTab:()=>false,canForge:()=>false,background(){},worldClock(){}};
   const canvas=byId('field'), scene=new VillageScene(canvas,byId('radar'));
@@ -54,6 +57,8 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
   const closeDrawer=byId('collapse'),workerActions=byId('worker-actions'),recruitWorker=byId('train-villager');
   const guideButton=byId('next-step'),guideCopy=byId('next-copy'),navigation=dialog.querySelector('.village-navigation');
   const blueprintControls=new Map();
+  const chargeButton=byId('charge'),followButton=byId('follow-marshal');
+  let followMarshal=false;
   let guide=null,noticeTimer=0,adventureEntry=false;
   const workerControls=new Map();
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -63,7 +68,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
   const chosenArmy=new Set();
   const homeArmy=()=>village.units.filter(military);
   const chosen=()=>homeArmy().filter(unit=>chosenArmy.has(unit.id));
-  let savePending=false,catchingUp=false,catchupTimer=0,wageCharges=0;
+  let savePending=false,catchingUp=false,catchupTimer=0,wageCharges=0,harvest=null;
   let forgeTier=1,forgeSet='',forgePart='';
   let culture='亞洲',heroChoice=ancientHeroes[0].id,heroSearch='',askingPrice=1500,guardSize=12,marketCheck=0;
   let battlefieldHero={...villageCenter},defense={},ancientDirty=false,offlineReplay=false,raidNotice=-1;
@@ -78,11 +83,11 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     return wasActive!==(left>0);
   }
   function reloadVillage(){
-    village=structuredClone(session.data.villageRTS);savePending=false;wageCharges=0;ancientDirty=false;
+    village=structuredClone(session.data.villageRTS);savePending=false;wageCharges=0;harvest=null;ancientDirty=false;
   }
   const canForge=()=>dialog.open&&community.view==='own'&&!community.war()&&!enemy;
   const community=mountVillageCommunity({session,loot,roleAt,stats,announce,sound,bridge:{
-    beforeNetwork:()=>!wageCharges||persist(),
+    beforeNetwork:()=>!wageCharges&&!harvest||persist(),
     state:()=>village,reload:reloadVillage,
     message:text=>{tradeMessage=text;},reset:()=>scene.reset(false),render,statsChanged,researchMilitary,
   }});
@@ -103,11 +108,14 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     if(!village)return true;
     try{
       if(wageCharges||village.residentTax||village.wageDebt&&loot.wallet>=village.wageDebt){
-        const result=session.commitVillageFinance(village,0,wageCharges,ancientDirty?defense.ancient:undefined);
+        const result=session.commitVillageFinance(village,0,wageCharges,ancientDirty?defense.ancient:undefined,harvest);
         if(result.status!=='success')return false;
         reloadVillage();loot.refresh();
-      }else session.commitVillage(village,ancientDirty?defense.ancient:undefined);
-      ancientDirty=false;
+      }else{
+        session.commitVillage(village,ancientDirty?defense.ancient:undefined,harvest);
+        if(harvest)loot.refresh();
+      }
+      harvest=null;ancientDirty=false;
       savePending=false;lastPersist=Date.now();return true;
     }
     catch{savePending=true;return false;}
@@ -125,10 +133,16 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     if(!village)return activity;
     if(community.ownWar())return true;
     if(Math.floor(now/1000)-village.time>90)offlineReplay=true;
-    if(!ancientDirty)defense.ancient=structuredClone(session.ancient);
+    if(!ancientDirty)defense.ancient=structuredClone(session.ancientOnExpedition?{hero:null}:session.ancient);
     const ancientBefore=JSON.stringify(defense.ancient);
     defense.offline=offlineReplay||document.hidden;
     defense.universalPassives=loot.universalPassiveEffects();
+    defense.onHarvest=(quantity,seconds)=>{
+      const day=eventDay(seconds*1000);
+      if(quantity<=0||day!==eventDay(now))return;
+      if(harvest?.at!==day)harvest={at:day,quantity:0};
+      harvest.quantity+=quantity;
+    };
     const changed=advanceVillage(village,now,60,debt=>{
       if(loot.wallet+(village.residentTax??0)-wageCharges<debt)return false;
       wageCharges+=debt;return true;
@@ -389,6 +403,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
       const level=villageBirthLevel(village,kind),stats=villageUnitStats({kind,level},village.age);
       row(def.name+' · Lv.'+level,'攻 '+stats.attack+' · 生命 '+stats.hp+' · 減傷 '+Math.round(stats.armor*100)+'% · '+
         names(def.cost)+' · '+def.coins+' 潮紋幣 · '+elapsed(def.seconds)+(def.age>village.age?' · '+villageAges[def.age].name:'')+
+        (def.culture?' · '+villageCultures[def.culture]+' · '+def.specialty:'')+
         (def.counter?' · 剋制'+(def.counter==='ranged'?'遠攻':'騎兵'):def.buildingPower?' · 攻城專用':''),
         command('訓練',()=>issue({type:'train',id:active.id,kind}),{id:'village-train-'+kind,
           disabled:!villageTrainingSpace(pop,kind)||active.queue.length>=8||def.age>village.age||loot.wallet<def.coins||!canAffordVillage(village,def.cost)}));
@@ -521,9 +536,9 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     for(const quantity of [1,10])row('鑄造潮紋幣','原礦黃金 '+quantity*10+' → 潮紋幣 '+quantity*100,
       command('開始鑄幣',()=>{
         try{
-          const result=session.commitVillageFinance(village,quantity,wageCharges);
+          const result=session.commitVillageFinance(village,quantity,wageCharges,undefined,harvest);
           if(result.status==='success'){
-            wageCharges=0;village=session.data.villageRTS;savePending=false;loot.refresh();
+            wageCharges=0;harvest=null;village=session.data.villageRTS;savePending=false;loot.refresh();
             tradeMessage='已鑄造 '+result.coins+' 枚潮紋幣。'+(result.paid?' 已補發 '+result.paid+' 枚薪水。':'');
           }else tradeMessage='原礦黃金或潮紋幣餘額不足。';
         }catch{tradeMessage='入帳未完成，材料已保留。';}
@@ -562,8 +577,13 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
       rarityInfo[recipe.rarity].name+' · Lv.'+recipe.requiredLevel+' 穿戴');
     if(set.route)for(const [amount,description] of Object.entries(mythicSetText[set.route]))row(amount+' 件共鳴',description);
     const list=element('ul');list.id='village-forge-materials';
-    for(const {id,count} of recipe.materials)list.append(element('li',lootItems[id].name+' '+number(loot.countItem(id))+'／'+count+
-      (forgeCores[id]?' · '+forgeCores[id].source:'')));
+    for(const {id,count} of recipe.materials){
+      const owned=loot.countItem(id);
+      const item=element('li',lootItems[id].name+' '+number(owned)+'／'+count+(forgeCores[id]?' · '+forgeCores[id].source:''));
+      const guide=owned<count&&materialGuide?.(id,dialog);
+      if(guide)item.append(guide);
+      list.append(item);
+    }
     builds.append(list);
     const valid=eligibleVillageForge(village,recipe);
     row('鍛造 · '+number(recipe.fee)+' 潮紋幣',valid?'背包須有足夠空間與負重。':
@@ -667,6 +687,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     if(def){
       row(def.name+' · Lv.'+ancientLevel(hero),def.position+' · '+def.skill+' · '+def.auraName+' 光環 · 生命 '+hero.hp+'/'+ancientMaxHp(hero)+
         ' · 忠誠 '+hero.loyalty+' · 軍功 '+hero.merit+' · '+(ancientMedals[hero.medal-1]??'無勳章'));
+      if(session.ancientOnExpedition){row('遠征中','遠征期間暫離野外跟隨與駐村職務。');return;}
       row(hero.duty==='guard'?'駐村指揮':'野外跟隨','野外僅協助打一般怪與精英怪。離線時可接管村莊防禦。',
         command(hero.duty==='guard'?'改為野外跟隨':'改為駐村指揮',()=>assign('duty',{duty:hero.duty==='guard'?'follow':'guard',guardSize:hero.guardSize})));
       const slider=element('input');slider.type='range';slider.min='0';slider.max='20';slider.value=String(hero.guardSize);
@@ -703,6 +724,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
       command('召喚此英雄',()=>assign('summon',{id:candidate.id}),{id:'village-ancient-summon',disabled:Boolean(left)}));
   }
   const panes={overview:overviewPane,build:buildingPane,train:trainingPane,army:ordersPane,war:campaignPane,
+    expedition:()=>mountExpeditionPane(builds,{session,loot,refresh(){loot.refresh();render();}}),
     rewards:rewardsPane,log:logPane,diplomacy:()=>community.roster(context()),market:()=>community.market(context()),
     academy:()=>community.academy(context()),finance:financePane,forge:forgePane,estate:estatePane,heroes:heroesPane};
   const feedback=notice.parentElement,clearButton=byId('clear');
@@ -723,6 +745,19 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     dialog.dataset.relicCivilization=worldBlockId(community.displayedZone??zoneAt?.());
     renderRebuildCooldown(Date.now());
     const model=community.presentation(village),own=Boolean(village&&community.view==='own'&&!community.war()),manageable=own&&!enemy;
+    const war=community.view==='war'?community.war():null;
+    const ownedWar=war&&community.ownWar();
+    const side=ownedWar?.sides[ownedWar.attacker===session.villageOwner?'attack':'defend'];
+    const localBattle=own&&(village.raid||village.campaign);
+    const chargeContext=side??(localBattle?village:null);
+    const now=Math.floor(Date.now()/1000);
+    const cooldown=chargeContext?Math.max(0,chargeReadyAt(chargeContext)-now):0;
+    const troops=side?.army??(localBattle?village.units.filter(u=>village.campaign?village.campaign.ids.includes(u.id):u.order!=='expedition'):[]);
+    chargeButton.hidden=!chargeContext;
+    chargeButton.disabled=Boolean(cooldown)||Boolean(war&&(war.at>now||!side?.hero.hp))||!troops.some(u=>u.hp>0&&chargeEligible(u));
+    chargeButton.textContent=cooldown?'衝鋒 · '+cooldown+' 秒':'全軍衝鋒';
+    followButton.hidden=!war&&!localBattle;
+    if(followButton.hidden)setMarshalFollow(false);
     const place=community.view,open=!drawer.hidden,group=groupFor(tab),pop=model?villagePopulation(model):null;
     const healthMode=place==='roster'||place==='visit'||place==='war';
     guide=manageable?villageGuide(village,loot.wallet):null;
@@ -872,6 +907,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     if(pointers.size>1){
       const peer=[...pointers.entries()].find(([id])=>id!==event.pointerId)?.[1];
       const before=midpoint(previous,peer.last),after=midpoint(at,peer.last);
+      setMarshalFollow(false);
       scene.pan(after.x-before.x,after.y-before.y);
       const distance=gap(previous,peer.last);
       if(distance>8)scene.setZoom(scene.zoom*gap(at,peer.last)/distance,after);
@@ -880,6 +916,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
       if(gap(at,active.start)>7)cameraGesture=true;
       if(cameraGesture&&active.pan){
         const from=wasDrag?previous:active.start;
+        setMarshalFollow(false);
         scene.pan(at.x-from.x,at.y-from.y);
       }
     }
@@ -910,7 +947,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
   });
   byId('near').addEventListener('click',()=>scene.setZoom(scene.zoom+.15));
   byId('far').addEventListener('click',()=>scene.setZoom(scene.zoom-.15));
-  byId('center').addEventListener('click',()=>scene.centerOn(mapCenter()));
+  byId('center').addEventListener('click',()=>{setMarshalFollow(false);scene.centerOn(mapCenter());});
   byId('battle').addEventListener('click',toggleBattle);
   closeDrawer.addEventListener('click',()=>{closePanel(true);render();});
   function cancelMapOrder(){placement=null;goal=false;tradeMessage='';}
@@ -933,6 +970,16 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     if(center)issue({type:'train',kind:'villager',id:center.id});
   });
   clearButton.addEventListener('click',()=>{cancelMapOrder();render();});
+  function setMarshalFollow(value){
+    followMarshal=value;
+    followButton.setAttribute('aria-pressed',String(value));
+    followButton.textContent=value?'解除名將視角':'鎖定名將視角';
+  }
+  followButton.addEventListener('click',()=>setMarshalFollow(!followMarshal));
+  chargeButton.addEventListener('click',()=>{
+    if(community.view==='war')community.commandCharge();
+    else issue({type:'charge'});
+  });
   byId('defeat-ok').addEventListener('click',()=>{collapseAlert.hidden=true;scene.camera={...villageCenter};});
   for(const button of tabs)button.addEventListener('click',()=>{
     if(button.dataset.villageTab==='log'&&community.view==='own')selected.building=village?.buildings.find(b=>b.kind==='center')?.id;
@@ -945,7 +992,7 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
     event.preventDefault();cancelMapOrder();closePanel(true);render();
   });
   dialog.addEventListener('close',()=>{
-    cancelAnimationFrame(frame);frame=0;pointers.clear();cameraGesture=false;
+    cancelAnimationFrame(frame);frame=0;pointers.clear();cameraGesture=false;setMarshalFollow(false);
     clearTimeout(noticeTimer);lastNotice='';closePanel();
     adventureEntry=false;community.clear();update(Date.now());persist();exit?.();
   });
@@ -962,10 +1009,25 @@ export function mountVillageRTS({session,loot,announce,enter,exit,sound,roleAt,z
       const model=community.presentation(village);
       if(model){
         const hero=session.ancient.hero,def=ancientHero(hero?.id);
-        const avatars=community.view==='own'&&!enemy?[{...battlefieldHero,role:roleAt().id},
-          ...(def&&hero.duty==='guard'?[{...(defense.anchor??villageCenter),role:def.role,name:def.name,hp:hero.hp,max:ancientMaxHp(hero),
-            cast:(defense.nextHeroAttack??0)-3}]:[])]:model.avatars;
-        scene.draw({...model,avatars},{enemy:enemy&&community.view==='own',selected,preview,defeatAt,time,reduced:reduced.matches});
+        const marching=enemy&&community.view==='own';
+        const local=community.view==='own';
+        const leading=marching?model.units.find(u=>model.campaign?.ids.includes(u.id)&&u.hp>0):null;
+        const playerView=marching&&leading?{...battlefieldHero,x:Math.max(1,leading.x-1.35),y:leading.y+1.7,
+          moving:true,heading:[leading.facingX??1,leading.facingY??0]}:battlefieldHero;
+        const avatars=local?[
+          {...playerView,role:roleAt().id,ours:true},
+          ...(def&&hero.duty==='guard'&&hero.hp>0&&(!marching||defense.siegeAnchor)?[
+            {...(marching?defense.siegeAnchor:defense.anchor??villageCenter),role:def.role,name:def.name,
+              ancient:true,ours:true,hp:hero.hp,max:ancientMaxHp(hero),
+              cast:marching?defense.siegeCast:(defense.nextHeroAttack??0)-3}]:[])]:model.avatars;
+        if(followMarshal){
+          const focus=avatars?.find(a=>a.ours&&a.ancient&&a.hp>0)??avatars?.find(a=>a.ours&&a.hp!==0);
+          if(focus)scene.centerOn({x:scene.camera.x+(focus.x-scene.camera.x)*.16,
+            y:scene.camera.y+(focus.y-scene.camera.y)*.16});
+        }
+        const economical=lowPower();
+        scene.draw({...model,avatars},{enemy:marching,selected,preview,defeatAt,time,
+          reduced:reduced.matches||economical,lowPower:economical});
       }
     }
     frame=requestAnimationFrame(loop);

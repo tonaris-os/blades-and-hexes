@@ -1,7 +1,10 @@
-import { additive,circle,crescentRibbon,diamond,energyTail,glow,ground,path,TAU } from './map-vfx-drawing.js';
+import { paintJesterCarnival,paintJesterEcho } from './map-jester-art.js';
+import { additive,circle,crescentRibbon,diamond,energyTail,glow,ground,lowPowerEffects,path,TAU } from './map-vfx-drawing.js';
+import { paintBloodSakura,paintShuraSigil } from './map-samurai-art.js';
+import { offscreenSurface } from './map-render-viewport.js';
 
 const frames={horse:0,bear:1,wings:2,bagua:3,sword:4,astrolabe:5};
-const spiritFrames={shura:0,'shura-strike':1,hannya:2,'hannya-flare':3};
+const spiritFrames={hannya:2,'hannya-flare':3};
 const avatarFrames={'warhorse':0,dullahan:1,'war-god':2,'truth-gate':3,'hex-idol':4,'wind-wings':5,'storm-bow':6,'storm-bow-drawn':7};
 let art,spirits,avatars;
 
@@ -38,6 +41,10 @@ function sprite(ctx,name,x,y,width,height,{flip=false,rotation=0,alpha=1}={}){
 
 export function paintRageGround(ctx,form,x,y,time,reduced=false){
   if(!form)return;
+  if(form.sprite==='shura'){
+    ctx.save();ctx.globalAlpha*=form.strength??1;paintShuraSigil(ctx,x,y,time,reduced);ctx.restore();
+    return;
+  }
   const pulse=reduced?.5:.5+Math.sin(time/330)*.15;
   const alpha=Math.max(0,Math.min(1,form.strength??1));
   additive(ctx,c=>{
@@ -128,6 +135,66 @@ function paintWarhorse(ctx,mount,foreground){
   ctx.restore();
 }
 
+
+const shuraFlames=[];
+function flameTexture(index){
+  if(shuraFlames[index])return shuraFlames[index];
+  const canvas=offscreenSurface(54,118), c=canvas.getContext('2d');
+  const scarlet=index===0, mirrored=index===1;
+  const fade=c.createLinearGradient(0,112,0,5);
+  fade.addColorStop(0,'#170b1f00');
+  fade.addColorStop(.19,scarlet?'#8f143bdb':'#411771d7');
+  fade.addColorStop(.5,scarlet?'#df315fbb':'#7839a8b0');
+  fade.addColorStop(.83,scarlet?'#ff7b6540':'#bb70e849');
+  fade.addColorStop(1,'#200c2800');
+  if(mirrored){c.translate(54,0);c.scale(-1,1);}
+  c.beginPath();c.moveTo(24,117);
+  c.bezierCurveTo(-4,105,7,68,15,50);c.bezierCurveTo(26,30,27,21,22,3);
+  c.bezierCurveTo(48,22,31,47,38,51);c.bezierCurveTo(44,47,48,42,49,28);
+  c.bezierCurveTo(65,79,42,110,24,117);c.fillStyle=fade;c.fill();
+  c.beginPath();c.moveTo(29,105);
+  c.bezierCurveTo(18,91,23,74,31,61);c.bezierCurveTo(36,74,36,80,37,86);
+  c.bezierCurveTo(41,79,44,73,45,63);c.bezierCurveTo(47,88,39,101,29,105);
+  const hot=c.createLinearGradient(12,99,39,57);
+  hot.addColorStop(0,'#912f7b00');hot.addColorStop(.65,scarlet?'#ffc0978c':'#e1a4ff83');hot.addColorStop(1,'#56173200');
+  c.fillStyle=hot;c.fill();
+  shuraFlames[index]=canvas;
+  return canvas;
+}
+function paintShuraAura(c,x,y,time,reduced){
+  const quiet=reduced||lowPowerEffects(c), count=quiet?3:7;
+  for(let i=0;i<count;i++){
+    const phase=(time/(1170+i*62)+i/count)%1;
+    const lateral=(i-(count-1)/2)*(quiet?19:8.8);
+    const rise=phase*28;
+    const sway=quiet?0:Math.sin(time/450+i*1.3)*5;
+    c.save();c.globalAlpha*=.57*Math.sin(Math.PI*phase);
+    c.translate(x+lateral+sway,y-5-rise);
+    c.rotate(lateral*.006);
+    const w=26+(i%3)*7, h=62+(i%4)*11;
+    c.drawImage(flameTexture(i%2),-w*.5,-h,w,h);
+    c.restore();
+  }
+  if(!quiet){
+    c.save();c.globalAlpha*=.46;
+    paintBloodSakura(c,x,y-48,(time/1100)%1,7);
+    c.restore();
+  }
+}
+
+function paintShuraWaves(ctx,x,y,angle,phase,reduced){
+  ctx.save();
+  ctx.globalAlpha*=1-phase*.71;
+  for(const [offset,radius,color,edge] of [[-.25,56,'#9d4edd','#edb8ff'],[.38,65,'#df3b59','#ff897d']]){
+    const heading=angle+offset;
+    crescentRibbon(ctx,x,y+offset*13,heading,radius,1.72,'#350d23',18,false,phase);
+    crescentRibbon(ctx,x,y+offset*13,heading,radius-2,1.66,color,12,false,phase);
+    crescentRibbon(ctx,x,y+offset*13,heading,radius,1.61,edge,4,false,phase);
+  }
+  if(!reduced)paintBloodSakura(ctx,x,y,phase,8);
+  ctx.restore();
+}
+
 export function paintRageAdornment(ctx,form,x,y,time,{facing=8,reduced=false,layer='back',action='idle',frame=0,
   scale=1,mount}={}){
   if(!form)return;
@@ -142,9 +209,8 @@ export function paintRageAdornment(ctx,form,x,y,time,{facing=8,reduced=false,lay
     ctx.translate(x,y);ctx.scale(scale,scale);x=0;y=0;
   }
   if(layer==='back'){
-    if(form.sprite==='shura'){
-      sprite(ctx,release?'shura-strike':'shura',x+(release?side*sweep*13:0),y-72+pulse*2,160,150,{flip,alpha:release?.75:.65+pulse*.04});
-    }
+    if(form.sprite==='carnival')paintJesterCarnival(ctx,x,y,time,reduced||lowPowerEffects(ctx));
+    if(form.sprite==='shura')paintShuraAura(ctx,x,y,time,reduced);
     if(form.sprite==='hannya')sprite(ctx,release?'hannya-flare':'hannya',x,y-84+pulse*3,88,92,{flip,alpha:.63+pulse*.09});
     if(form.sprite==='dullahan'){
       sprite(ctx,'dullahan',x+side*7,y-88+pulse*3,152,135,{flip,alpha:.67});
@@ -171,13 +237,9 @@ export function paintRageAdornment(ctx,form,x,y,time,{facing=8,reduced=false,lay
     additive(ctx,c=>glow(c,x,y-38,36,form.color,.12));
   }
   if(layer==='front'){
-    if(form.sprite==='shura'&&release&&!reduced){
-      const angle=flip?Math.PI-.42:.42;
-      additive(ctx,c=>{
-        c.globalAlpha*=1-sweep*.55;
-        crescentRibbon(c,x+side*49,y-61,angle,43,2.2,'#ff304f',12,true,sweep);
-        crescentRibbon(c,x+side*37,y-42,angle+.24,30,1.45,'#d93c33',7,true,sweep);
-      });
+    if(form.sprite==='shura'&&release){
+      const angle=facing*TAU/64;
+      paintShuraWaves(ctx,x+Math.cos(angle)*29,y-61+Math.sin(angle)*12,angle,sweep,reduced||lowPowerEffects(ctx));
     }
     if(form.sprite==='dullahan'){
       paintWarhorse(ctx,mount,true);
@@ -201,9 +263,9 @@ export function paintRageAdornment(ctx,form,x,y,time,{facing=8,reduced=false,lay
       crescentRibbon(c,x+side*51,y-38,angle,32,1.77,'#9dffac',5,true,sweep);
     });
     additive(ctx,c=>{
-      if(reduced)return;
-      for(let i=0;i<7;i++){
-        const phase=(time*.00045+i/7)%1;
+      const count=reduced?0:lowPowerEffects(c)?2:7;
+      for(let i=0;i<count;i++){
+        const phase=(time*.00045+i/count)%1;
         const px=x+Math.sin(i*2.4+time/900)*(12+i*1.7);
         const py=y-4-phase*76;
         const flame=form.style==='inferno'||form.style==='charge';
@@ -228,7 +290,13 @@ export function paintRageEvents(ctx,events,project,time,reduced=false){
       c.save();c.globalAlpha*=alpha;
       const color=event.color??'#ffd79a';
       const angle=Math.atan2(y-oy,x-ox);
-      if(['cleave','blades','backstab','execute','inferno','talisman','wind','charge'].includes(event.kind)){
+      if(event.kind==='jesterEcho'){
+        const target=event.mob?.hp?project(event.mob.x,event.mob.y):[x,y];
+        paintJesterEcho(c,ox,oy,...target,age,event.flight);
+      }else if(event.kind==='inferno'){
+        const travel=Math.min(1,age/210);
+        paintShuraWaves(c,ox+(x-ox)*travel,oy+(y-oy)*travel-29,angle,t,reduced||lowPowerEffects(c));
+      }else if(['cleave','blades','backstab','execute','talisman','wind','charge'].includes(event.kind)){
         const travel=Math.min(1,age/180),px=ox+(x-ox)*travel,py=oy+(y-oy)*travel-28;
         energyTail(c,px,py,angle,31,5,color,age/850);
         if(event.kind==='talisman'&&travel<1){

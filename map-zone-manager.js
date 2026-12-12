@@ -1,5 +1,5 @@
 import { coreZoneIds,mainTownId } from './map-core-zones.js';
-import { eliteSpeciesIds,ZoneSpawnRegistry,pantheonWorldBosses } from './map-zone-spawn-registry.js';
+import { eliteSpeciesIds,ZoneSpawnRegistry,pantheonWorldBosses,zoneBossSpecies } from './map-zone-spawn-registry.js';
 import { coreBossType } from './map-bosses.js';
 import { MonsterTier,monsterBodyGrade } from './map-monster-tiers.js';
 import { monsterAttributes } from './map-monsters.js';
@@ -26,7 +26,7 @@ export function zoneCombatPower(region){
   const field=round(850+level*68+normal+elite*.65);
   const bosses={};
   for(const tier of [MonsterTier.MAP_BOSS,MonsterTier.REGION_BOSS,MonsterTier.WORLD_BOSS]){
-    if(!ecology[tier])continue;
+    if(!zoneBossSpecies(region.id,tier))continue;
     const variants=tier===MonsterTier.WORLD_BOSS?pantheonWorldBosses.length:1;
     const ratings=Array.from({length:variants},(_,index)=>{
       const boss=coreBossType(region.id,tier,index+1);
@@ -120,11 +120,12 @@ export function planAutoNavigation(from,to,world,{known=[],rule=()=>'',fare=rout
 
 export function nearestQuestLanding(region,layout,objective,permits){
   const candidates=[sanctuarySite(region)?.respawnPoint,...(region.arrivals??[]),...(region.portals??[]),region.spawn];
+  const objectives=Array.isArray(objective)?objective:[objective];
   let nearest=null, distance=Infinity;
   for(const at of candidates){
     if(!at||!Number.isFinite(at.x)||!Number.isFinite(at.y)||at.x<0||at.y<0||at.x>=region.width||at.y>=region.height||
       layout.getCell(at.x,at.y).blocked||!permits(at))continue;
-    const gap=Math.hypot(at.x-objective.x,at.y-objective.y);
+    const gap=Math.min(...objectives.map(goal=>Math.hypot(at.x-goal.x,at.y-goal.y)));
     if(gap<distance){nearest=at;distance=gap;}
   }
   return nearest?{x:nearest.x,y:nearest.y}:null;

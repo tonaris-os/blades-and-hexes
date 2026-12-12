@@ -65,7 +65,7 @@ export function glow(c,x,y,r,color,alpha=.55){
 }
 
 let flashCanvas, flashContext;
-export function drawSprite(c,image,flash,sx,sy,sw,sh,dx,dy,dw,dh){
+export function drawSprite(c,image,flash,sx,sy,sw,sh,dx,dy,dw,dh,flashColor='#fff'){
   if(!flash){c.drawImage(image,sx,sy,sw,sh,dx,dy,dw,dh);return;}
   if(!flashCanvas){flashCanvas=document.createElement('canvas');flashContext=flashCanvas.getContext('2d');}
   if(flashCanvas.width<sw)flashCanvas.width=sw;
@@ -73,7 +73,7 @@ export function drawSprite(c,image,flash,sx,sy,sw,sh,dx,dy,dw,dh){
   flashContext.clearRect(0,0,sw,sh);
   flashContext.drawImage(image,sx,sy,sw,sh,0,0,sw,sh);
   flashContext.globalCompositeOperation='source-in';
-  flashContext.fillStyle='#fff';flashContext.fillRect(0,0,sw,sh);
+  flashContext.fillStyle=flashColor;flashContext.fillRect(0,0,sw,sh);
   flashContext.globalCompositeOperation='source-over';
   c.drawImage(flashCanvas,0,0,sw,sh,dx,dy,dw,dh);
 }

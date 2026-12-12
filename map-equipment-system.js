@@ -1,6 +1,8 @@
 import { skillsFor } from './map-hero-skills.js';
+import { currentSkillId } from './map-skill-ids.js';
 import { worldNumber } from './map-world-regions.js';
 import { getHeroRole } from './map-hero-roles.js';
+import { civilizationSets,civilizationSetId,cleanCivilizationSet,cleanMythicSkillMod,rollMythicSkillMod } from './map-equipment-sets.js';
 
 export const EquipmentSlots=Object.freeze({
   MAIN_HAND:'weapon',OFF_HAND:'offhand',HEAD:'head',BODY:'body',FEET:'feet',NECK:'neck',RING_1:'ring1',RING_2:'ring2',
@@ -10,7 +12,7 @@ export const equipmentSlots=Object.freeze({
 });
 export const armorClasses=Object.freeze({
   greatsword:'HEAVY',knight:'HEAVY',berserker:'HEAVY',
-  samurai:'LIGHT',ninja:'LIGHT',archer:'LIGHT',alchemist:'LIGHT',
+  samurai:'LIGHT',ninja:'LIGHT',archer:'LIGHT',alchemist:'LIGHT',jester:'LIGHT',
   taoist:'ROBE',hexer:'ROBE',mage:'ROBE',priest:'ROBE',
 });
 export const armorLabels={HEAVY:'重甲',LIGHT:'輕甲',ROBE:'法袍'};
@@ -22,6 +24,7 @@ export const vocationArmorStyles=Object.freeze({
   samurai:Object.freeze({head:'新月兜盔',body:'陣羽織大鎧',feet:'金縁脛甲'}),
   ninja:Object.freeze({head:'遮面忍巾',body:'暗影夜行忍裝',feet:'無聲足袋'}),
   archer:Object.freeze({head:'遊俠風帽',body:'硬化皮甲與連帽披風',feet:'荒野皮靴'}),
+  jester:Object.freeze({head:'金鈴戲帽',body:'絳紫菱紋燕尾輕甲',feet:'尖趾戲靴'}),
   alchemist:Object.freeze({head:'黃銅煉金護目鏡',body:'多袋工匠皮袍',feet:'耐蝕工靴'}),
   knight:Object.freeze({head:'十字桶盔',body:'銀白聖殿板甲與披風',feet:'聖殿板甲靴'}),
   greatsword:Object.freeze({head:'黑鐵角盔',body:'黑鐵重鋒戰鎧',feet:'重鋒鐵靴'}),
@@ -41,9 +44,10 @@ export const EquipmentRarity=Object.freeze({
   epic:{multiplier:1.8,affixes:3},legendary:{multiplier:2.3,affixes:4},mythic:{multiplier:3,affixes:4},
 });
 const kit={
-  greatsword:['斷潮巨劍',true,'physical'],samurai:['澄火太刀',true,'physical'],
+  greatsword:['斷潮巨劍',true,'physical'],samurai:['澄火太刀',false,'physical','薄暮脇差'],
   knight:['銘潮單手劍',false,'physical','潮紋大盾'],
-  berserker:['震灣主戰錘',false,'physical','震灣副戰錘'],
+  berserker:['粗鐵手斧',false,'physical','粗鐵副手斧'],
+  jester:['魔術撲克',false,'physical','念氣輪盤'],
   ninja:['隱潮主苦無',false,'physical','隱潮副苦無'],
   archer:['聽風長弓',true,'physical'],
   taoist:['玄紋桃木劍',false,'magic','伏潮八卦鏡'],
@@ -59,16 +63,16 @@ const armorBase={
   HEAVY:{armor:10,magicArmor:4,hp:21},LIGHT:{armor:7,magicArmor:5,hp:16},ROBE:{armor:4,magicArmor:9,hp:13},
 };
 const gear=(id,name,slot,icon,weight,base,requirements={})=>({
-  id,name,slot,icon,weight,base,kind:'equipment',...requirements,
-  description:'穿戴後生效，可交給城鎮鐵匠強化。',
+  id,name,slot,icon,weight,base,kind:'equipment',
+  description:'穿戴後生效，可交給城鎮鐵匠強化。',...requirements,
 });
 const weapons=Object.entries(kit).flatMap(([role,[name,twoHanded,damage,offhand]])=>{
   const base=Object.fromEntries(Object.entries(offense[damage]).map(([key,value])=>[key,twoHanded?value*1.45:value]));
-  const entries=[gear('gear_weapon_'+role,name,'weapon',11,twoHanded?7:5,base,{role,twoHanded})];
+  const entries=[gear('gear_weapon_'+role,name,'weapon',11,twoHanded?7:5,base,{role,twoHanded,...(role==='samurai'?{weaponKind:'katana',description:'武士主手長太刀。可與副手脇差一併穿戴。'}:role==='berserker'?{weaponKind:'emberAxe',description:'狂戰士主手符文戰斧，可與副手戰斧一併穿戴。'}:role==='jester'?{weaponKind:'cards',description:'道化師專用飛牌，可搭配念氣輪盤。'}:{})})];
   if(offhand){
     const offBase=role==='knight'?{armor:7,magicArmor:3,hp:16}:
       damage==='magic'?{attack:.5,magicAttack:4,magicArmor:2}:{attack:4,magicAttack:damage==='hybrid'?1.5:.5,armor:1};
-    entries.push(gear(role==='knight'?'gear_tide_buckler':'gear_offhand_'+role,offhand,'offhand',13,3,offBase,{role,towerShield:role==='knight'}));
+    entries.push(gear(role==='knight'?'gear_tide_buckler':'gear_offhand_'+role,offhand,'offhand',13,3,offBase,{role,towerShield:role==='knight',...(role==='samurai'?{weaponKind:'wakizashi',description:'武士專用副手短刀。提供物理攻擊，使用武器強化卷軸。'}:role==='berserker'?{weaponKind:'frostAxe',description:'狂戰士副手符文戰斧，使用武器強化卷軸。'}:role==='jester'?{weaponKind:'roulette',description:'道化師副手念氣輪盤，使用武器強化卷軸。'}:{})}));
   }
   return entries;
 });
@@ -99,25 +103,57 @@ const mythicWear={weapon:50,offhand:50,head:52,body:55,feet:50,neck:58,ring1:60}
 const sharedSets=tierSetNames.flatMap((types,index)=>Object.entries(types).flatMap(([armorClass,names])=>
   names.map((name,variant)=>({id:'t'+(index+1)+'_'+armorClass.toLowerCase()+'_'+(variant+1),name,tier:index+1,armorClass,
     specialty:specialties[index][armorClass][variant]}))));
+const samuraiSets=Object.freeze({
+  t4_samurai:{
+    name:'黑鐵鬼武者・二天具足',description:'黑漆輕鎧與黑鋼雙刀，承襲戰國鬼武者的近身劍術。',
+    parts:{weapon:'黑鋼太刀',offhand:'影流脇差',head:'黑鐵半面鬼面',body:'黑漆金邊輕鎧',feet:'踏風腳絆草鞋',neck:'修羅玉佩',ring1:'劍豪指環'},
+  },
+  t5_samurai:{
+    name:'妖刀村正・血櫻戰裝',description:'村正與貞宗交斬時，刃紋宛如飄落的血櫻。',
+    parts:{weapon:'妖刀・村正',offhand:'妖脇差・貞宗',head:'暗紅抹額鬼面兜',body:'血櫻戰國輕鎧',feet:'鬼步疾行草鞋',neck:'血櫻勾玉',ring1:'二天印戒'},
+  },
+  t6_samurai_pve:{
+    name:'二天一流・劍聖獵神套',description:'緋紅與暗紫神刃共鳴，強化首領戰中的雙刀連斬、削韌與流血。',
+    parts:{weapon:'天叢雲・緋紅神太刀',offhand:'布都御魂・暗紫神脇差',head:'劍聖羅剎鬼面',body:'獵神戰國大鎧',feet:'無想踏空履',neck:'八咫瓊勾玉',ring1:'修羅神戒'},
+  },
+  t6_samurai_pvp:{
+    name:'第六天魔王・修羅霸主套',description:'漆金具足與一長一短的破陣妖刀，為戰國決鬥與突陣而鑄。',
+    parts:{weapon:'鬼丸國綱・滅世妖刀',offhand:'三日月宗近・破陣脇差',head:'魔王雙角鬼面',body:'霸主黑金具足',feet:'影殺瞬步履',neck:'修羅血晶墜',ring1:'鬼神霸戒'},
+  },
+});
+const warAxesByTier=[
+  ['粗鐵手斧','粗鐵副手斧'],['潮汐雙刃斧','潮汐破浪戰斧'],['幽冥破甲斧','幽冥斷魂斧'],
+  ['黑曜戰神斧','黑曜霜紋戰斧'],['深淵屠龍戰斧','深淵鎖龍戰斧'],
+  ['弒神者・混沌神斧','弒神者・利維坦神斧'],
+];
+const warAxesFor=(tier,route)=>tier===6&&route==='pvp'?['弒神者・赤燼破陣斧','弒神者・寒牙裂盾斧']:warAxesByTier[tier-1];
+const jesterSets={t4_jester:'幻影劇團輕裝',t5_jester:'伸縮念絲戰裝',t6_jester_pve:'死神撲克・獵神套',t6_jester_pvp:'瘋狂小丑・萬神霸主套'};
+const jesterWeapons=[['魔術撲克','念氣輪盤'],['銀箔飛牌','戲法輪盤'],['幽冥詭刃','幽影魔盒'],
+  ['劇團暗金飛牌','幻影輪盤'],['念絲飛刃','萬象魔盒'],['死神獵神撲克','終幕神秘輪盤']];
 const classSets=[4,5,6].flatMap(tier=>roles.flatMap(role=>(tier===6?['pve','pvp']:[null]).map(route=>({
   id:'t'+tier+'_'+role+(route?'_'+route:''),tier,role,route,armorClass:armorClasses[role],
-  name:getHeroRole(role).name+'・'+({4:'黑曜秘銀',5:'深淵龍骨'}[tier]??(route==='pve'?'獵神史詩':'萬神霸主')),
+  name:tier===6&&role==='berserker'?(route==='pve'?'弒神者・混沌與利維坦雙神斧':'弒神者・赤燼寒牙戰裝'):getHeroRole(role).name+'・'+({4:'黑曜秘銀',5:'深淵龍骨'}[tier]??(route==='pve'?'獵神史詩':'萬神霸主')),
 }))));
 const setParts=new Map();
 export const equipmentSets=Object.freeze([...sharedSets,...classSets].map(set=>{
+  const samuraiStyle=samuraiSets[set.id];
+  const setName=samuraiStyle?.name??jesterSets[set.id]??set.name;
   const allowed=role=>set.role?role===set.role:armorClasses[role]===set.armorClass;
   const bases=[...weapons.filter(item=>allowed(item.role)),...armors.filter(item=>item.armorClass===set.armorClass),...accessories];
   const parts=bases.map(item=>{
     const id='gear_'+set.id+'_'+item.id.slice(5);
     const base={...item.base};
     for(const [key,value] of Object.entries(set.specialty??{}))base[key]=(base[key]??0)+value;
-    const piece={...item,id,base,role:item.role??set.role,name:set.name+'・'+(vocationPart(item,set.role)??item.name.split('・').at(-1)),
+    const axe=item.role==='berserker'&&item.weaponKind?warAxesFor(set.tier,set.route)[Number(item.slot==='offhand')]:undefined;
+    const jesterWeapon=item.role==='jester'&&item.weaponKind?(set.route==='pvp'?['萬神破幕飛牌','狂宴幻影魔盒']:jesterWeapons[set.tier-1])[Number(item.slot==='offhand')]:undefined;
+    const piece={...item,id,base,role:item.role??set.role,name:axe??jesterWeapon??samuraiStyle?.parts[item.slot]??(setName+'・'+(vocationPart(item,set.role)??item.name.split('・').at(-1))),
+      description:samuraiStyle?`${samuraiStyle.description}${item.weaponKind?' '+item.description:''}`:item.description,
       setId:set.id,setTier:set.tier,route:set.route,rarity:grades[set.tier-1],
       requiredLevel:set.tier===6?mythicWear[item.slot]:equipmentTiers[set.tier-1].requiredLevel};
     setParts.set(id,Object.freeze(piece));
     return id;
   });
-  return Object.freeze({...set,rarity:grades[set.tier-1],parts:Object.freeze(parts)});
+  return Object.freeze({...set,name:setName,description:samuraiStyle?.description,rarity:grades[set.tier-1],parts:Object.freeze(parts)});
 }));
 export const equipmentSet=id=>equipmentSets.find(set=>set.id===id);
 export const EquipmentRegistry=Object.freeze(Object.fromEntries([...weapons,...armors,...accessories,...setParts.values()].map(item=>[item.id,item])));
@@ -164,6 +200,8 @@ export function armorTemplate(armorClass,slot){return armors.find(item=>item.arm
 export function tierFor(level){return equipmentTiers.findLast(tier=>level>=tier.requiredLevel)??equipmentTiers[0];}
 export function tierOf(stack){return equipmentTiers[(gearTemplate(stack?.id)?.setTier??stack?.tier)-1]??tierFor(stack?.level??1);}
 export function equipmentPartName(item,tier,role){
+  if(item.role==='jester'&&item.weaponKind&&!item.setTier)return jesterWeapons[tier-1]?.[Number(item.slot==='offhand')]??item.name;
+  if(item.role==='berserker'&&item.weaponKind&&!item.setTier)return warAxesFor(tier)[Number(item.slot==='offhand')]??item.name;
   if(tier<3||item.role)return item.name;
   const part=vocationPart(item,role);
   return part?(item.setId?equipmentSet(item.setId).name+'・':'')+part:item.name;
@@ -174,6 +212,12 @@ export function equipStatus(item,stack,role,level){
   return level<(item.requiredLevel??tierOf(stack).requiredLevel)?'level':'success';
 }
 export const handLocked=gear=>Boolean(gearTemplate(gear?.weapon?.id)?.twoHanded);
+export const isWeaponEquipment=item=>item?.slot==='weapon'||Boolean(item?.slot==='offhand'&&(item.weaponKind==='wakizashi'||item.base.attack>=4));
+export function lightWeaponTemplates(role,tier){
+  return equipmentSets.filter(set=>set.tier===tier&&(set.role===role||!set.role&&set.armorClass==='LIGHT'))
+    .flatMap(set=>set.parts.map(gearTemplate).filter(item=>item.role===role&&item.weaponKind));
+}
+export const samuraiBladeTemplates=tier=>lightWeaponTemplates('samurai',tier);
 
 const affixRanges={
   str:[1,3,1],vit:[1,3,1],agi:[1,3,1],dex:[1,3,1],int:[1,3,1],spi:[1,3,1],
@@ -254,47 +298,62 @@ function skillBonus(template,role,random,existing){
   const chosen=template.role??(compatible.includes(role)?role:pick(compatible,random));
   const valid=(classId,id)=>compatible.includes(classId)&&skillsFor(classId).some(skill=>skill.id===id&&(skill.power||skill.heal||skill.renew));
   const value=template.setTier===5?{ranks:1}:{amount:.10};
-  if(valid(existing?.classId,existing?.skillId))return {classId:existing.classId,skillId:existing.skillId,...value};
+  const previousId=currentSkillId(existing?.skillId);
+  if(valid(existing?.classId,previousId))return {classId:existing.classId,skillId:previousId,...value};
   const skill=pick(skillsFor(chosen).filter(skill=>skill.power||skill.heal||skill.renew),random);
   return skill?{classId:chosen,skillId:skill.id,...value}:null;
 }
 
 export const weaponMaterials=Object.freeze({silver:{name:'銀質',bonus:.15},holy:{name:'神聖',bonus:.20},orichalcum:{name:'奧里哈魯根',bonus:.30}});
 export function weaponMonsterBonus(gear,role,region,monster,silverArrows=false){
-  const number=worldNumber(typeof region==='string'?region:region?.id);
-  if(!(number>=51&&number<=100||number>=151&&number<=200))return 0;
-  const ids=[monster?.id,monster?.speciesId,monster?.ecologyElite,monster?.type?.id].filter(Boolean);
-  const eligible=monster?.element==='亡靈'||ids.some(id=>/^(wreck-wraith|white-jiangshi|crypt-ghoul|sea-general|ghost-admiral|abyss-fiend|cerberus|leviathan)(-|$)/.test(id))||
-    /亡靈|幽靈|骸骨|殭屍|惡魔|深淵邪靈/.test(monster?.name??'');
-  if(!eligible)return 0;
+  if(monster?.race){
+    if(monster.race!=='undead'&&monster.race!=='demon')return 0;
+  }else{
+    const number=worldNumber(typeof region==='string'?region:region?.id);
+    if(!(number>=51&&number<=100||number>=151&&number<=200))return 0;
+    const ids=[monster?.id,monster?.speciesId,monster?.ecologyElite,monster?.type?.id].filter(Boolean);
+    const eligible=monster?.element==='亡靈'||ids.some(id=>/^(wreck-wraith|white-jiangshi|crypt-ghoul|sea-general|ghost-admiral|abyss-fiend|cerberus|leviathan)(-|$)/.test(id))||
+      /亡靈|幽靈|骸骨|殭屍|惡魔|深淵邪靈/.test(monster?.name??'');
+    if(!eligible)return 0;
+  }
   const bonus=gear?.weapon?.durability===0?0:weaponMaterials[gear?.weapon?.weaponMaterial]?.bonus??0;
   return Math.min(.30,bonus+(role==='archer'&&silverArrows?.15:0));
 }
-function assemble(template,level,rarity,tier,identity,random,{enchant=0,affixes,skillEnhancement,role,favoriteLocked=false,weaponMaterial,durability=100}={}){
+function assemble(template,level,rarity,tier,identity,random,{enchant=0,affixes,skillEnhancement,role,favoriteLocked=false,weaponMaterial,durability=100,setId,civilizationSet,mythicSkillMod}={}){
   if(template.setTier){tier=equipmentTiers[template.setTier-1];rarity=template.rarity;level=Math.max(level,tier.requiredLevel);}
+  const civil=tier.tier>=3?cleanCivilizationSet(civilizationSet??setId):null;
+  const mod=rarity==='mythic'?cleanMythicSkillMod(mythicSkillMod):null;
   return {id:template.id,templateId:template.id,uid:identity.uid,uuid:identity.uuid,rarity,level,tier:tier.tier,
-    ...(template.setId?{setId:template.setId}:{}),durability:Math.min(100,Math.max(0,Number.isFinite(durability)?Math.floor(durability):100)),
+    ...(template.setId||civil?{setId:template.setId??civil}:{}),...(civil?{civilizationSet:civil}:{}),...(mod?{mythicSkillMod:mod}:{}),durability:Math.min(100,Math.max(0,Number.isFinite(durability)?Math.floor(durability):100)),
     requiredLevel:template.requiredLevel??tier.requiredLevel,quantity:1,enchant,...(template.slot==='weapon'&&Object.hasOwn(weaponMaterials,weaponMaterial)?{weaponMaterial}:{}),affixes:rollAffixes(tier.tier,rarity,random,affixes),
     skillEnhancement:rarity==='legendary'?skillBonus(template,role,random,skillEnhancement):null,
     mythicEffect:rarity==='mythic'?template.slot:null,...(favoriteLocked===true?{favoriteLocked:true}:{})};
 }
 export const EquipmentGenerator=Object.freeze({
-  generate(id,level,rarity,{random=Math.random,role}={}){
+  generate(id,level,rarity,{random=Math.random,role,civilizationBlock,civilizationChance=0,forge=false}={}){
     const template=gearTemplate(id);
     if(!template||!Object.hasOwn(EquipmentRarity,rarity))return null;
     const uuid=freshUuid();
     const sourceLevel=Math.min(60,Math.max(1,Math.round(Number(level)||1)));
     const material=template.slot==='weapon'&&random()<.12?pick(Object.keys(weaponMaterials),random):undefined;
-    return assemble(template,sourceLevel,rarity,tierFor(sourceLevel),{uid:uuid,uuid},random,{role,weaponMaterial:material});
+    const stack=assemble(template,sourceLevel,rarity,tierFor(sourceLevel),{uid:uuid,uuid},random,{role,weaponMaterial:material});
+    const civil=civilizationSetId(civilizationBlock);
+    if(civil&&stack.tier>=3&&civilizationChance>0&&random()<civilizationChance){
+      stack.civilizationSet=civil;stack.setId??=civil;
+    }
+    if(forge&&stack.tier===6&&stack.rarity==='mythic')stack.mythicSkillMod=rollMythicSkillMod([template.role??role],random);
+    return stack;
   },
   reforge(stack,locked,random){
     const template=gearTemplate(stack.id);
     const affixes=locked?stack.affixes.filter(affix=>affix.id===locked):[];
     return assemble(template,stack.level,stack.rarity,tierOf(stack),stack,random,{...stack,affixes});
   },
-  awaken(stack,random){
+  awaken(stack,random,role){
     const template=gearTemplate(stack.id);
-    return assemble(template,stack.level,'mythic',tierOf(stack),stack,random,{affixes:stack.affixes,favoriteLocked:stack.favoriteLocked,weaponMaterial:stack.weaponMaterial});
+    const roles=role?[role]:template.role?[template.role]:Object.keys(armorClasses).filter(key=>!template.armorClass||armorClasses[key]===template.armorClass);
+    return assemble(template,stack.level,'mythic',tierOf(stack),stack,random,{affixes:stack.affixes,favoriteLocked:stack.favoriteLocked,
+      weaponMaterial:stack.weaponMaterial,civilizationSet:stack.civilizationSet??stack.setId,mythicSkillMod:rollMythicSkillMod(roles,random)});
   },
 });
 export function normalizeEquipmentStack(stack){
@@ -341,19 +400,39 @@ export function itemEquipmentStats(stack){
 export function equipmentBonus(gear={}){
   const result={attack:0,magicAttack:0,armor:0,magicArmor:0,hp:0,enchant:gear.weapon?.enchant??0,skills:{},skillRanks:{}};
   for(const stack of Object.values(gear)){
+    if(!stack)continue;
     for(const [key,value] of Object.entries(itemEquipmentStats(stack)))result[key]=(result[key]??0)+value;
     const bonus=stack.skillEnhancement;
     if(bonus?.ranks&&stack.durability!==0)result.skillRanks[bonus.skillId]=(result.skillRanks[bonus.skillId]??0)+bonus.ranks;
     if(bonus?.amount&&stack.durability!==0)result.skills[bonus.skillId]=(result.skills[bonus.skillId]??0)+bonus.amount;
+  }
+  result.mythicSkillMods={};
+  for(const stack of Object.values(gear))if(stack?.durability!==0&&stack?.mythicSkillMod)
+    result.mythicSkillMods[stack.mythicSkillMod.skillId]??=stack.mythicSkillMod;
+  result.civilizationSets=civilizationSetProgress(gear);
+  for(const set of result.civilizationSets)for(const [threshold,stats] of [[2,set.stats],[4,set.effect]]){
+    if(set.count>=threshold)for(const [key,value] of Object.entries(stats))result[key]=(result[key]??0)+value;
   }
   result.sets=equipmentSetProgress(gear);
   for(const set of result.sets)for(const [threshold,stats] of Object.entries(mythicSetEffects[set.route]??{})){
     if(set.count<Number(threshold))continue;
     for(const [key,value] of Object.entries(stats))result[key]=(result[key]??0)+value;
   }
+  const samuraiSet=result.sets.find(set=>set.id==='t6_samurai_pve');
+  if(samuraiSet?.pairedBlades){
+    for(const [threshold,{stats}] of Object.entries(samuraiHuntingBonuses)){
+      if(samuraiSet.count<Number(threshold))continue;
+      for(const [key,value] of Object.entries(stats))result[key]=(result[key]??0)+value;
+    }
+  }
   return result;
 }
 
+export const samuraiHuntingBonuses=Object.freeze({
+  2:{text:'對精英與首領的普攻連段與多段刀技傷害 +5%',stats:{samuraiComboDamage:.05}},
+  4:{text:'首領削韌效率 +10%',stats:{bossPoise:.10}},
+  6:{text:'對精英與首領造成的流血傷害 +8%',stats:{samuraiBleedDamage:.08}},
+});
 export const mythicSetEffects={
   pve:{2:{bossDamage:.20,bossPenetration:.10},4:{bossPoise:.35,cooldown:.10,bossLifeSteal:.025},6:{bossDamage:.15,areaDamage:.18,bossManaLeech:.012}},
   pvp:{2:{pvpMitigation:.25,pvpControl:.22},4:{pvpPierce:.20,pvpTrueDamage:.12,pvpDuration:.25},6:{pvpShield:.20,pvpRetaliation:.25}},
@@ -379,6 +458,16 @@ export function mythicPolymorph(gear={},role){
     !coreAt('ring1','ring1')&&!coreAt('ring2','ring1'))return null;
   return {...mythicPolymorphBonus,setId:set.setId,route:set.route};
 }
+export function civilizationSetProgress(gear={}){
+  const counts=new Map(),seen=new Set();
+  for(const [slot,stack] of Object.entries(gear)){
+    const id=cleanCivilizationSet(stack?.civilizationSet??stack?.setId),uid=stack?.uuid??stack?.uid??slot;
+    if(!id||stack.durability===0||seen.has(uid))continue;
+    seen.add(uid);counts.set(id,(counts.get(id)??0)+1);
+  }
+  return [...counts].map(([id,count])=>({id,count,...civilizationSets[id]}));
+}
+
 export function equipmentSetProgress(gear={}){
   const counts=new Map();
   for(const stack of Object.values(gear)){
@@ -389,7 +478,9 @@ export function equipmentSetProgress(gear={}){
   }
   return [...counts].map(([id,pieces])=>{
     const {name,tier,route}=equipmentSet(id);
-    return {id,name,tier,route,count:pieces.size};
+    const pairedBlades=pieces.has('weapon')&&pieces.has('offhand')&&gearTemplate(gear.weapon?.id)?.setId===id&&
+      gearTemplate(gear.offhand?.id)?.setId===id&&gear.weapon.durability!==0&&gear.offhand.durability!==0;
+    return {id,name,tier,route,count:pieces.size,pairedBlades};
   });
 }
 

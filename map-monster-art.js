@@ -1,3 +1,6 @@
+import { eliteAffixes } from './map-monster-ai.js';
+import { ecologySize,monsterElements } from './map-monster-ecology.js';
+import { spreadRadius } from './map-combat.js';
 import { MonsterTier,monsterTier,tierConfig } from './map-monster-tiers.js';
 import { paintTierMarker } from './map-tier-markers.js';
 import { heroHeadingOf,paintHero } from './map-hero-art.js';
@@ -8,7 +11,8 @@ import { conditions } from './map-skill-conditions.js';
 import { managedBasic } from './map-vfx-manager.js';
 import { additive,drawSprite,glow,groundScale,TAU,crescentRibbon,useAdditiveBlend } from './map-vfx-drawing.js';
 import { monsterDeathMs,monsterSpriteColumn, monsterSpriteMotion, spriteAnchor, spriteColumns, spriteDirections, spriteHeight, spriteWidth } from './map-monster-sheets.js';
-import { getPaintedMonsterFrame,hasPaintedMonster,loadPaintedMonsterArt,monsterContactShadow,paintedAnchor,paintedCellSize } from './map-monster-raster.js';
+import { paintSceneShadow } from './map-scene-sprites.js';
+import { getPaintedMonsterFrame,hasPaintedMonster,loadPaintedMonsterArt,paintedAnchor,paintedCellSize } from './map-monster-raster.js';
 
 const sheets = new Map(), pendingSheets = new Map(), sheetSources = new Map();
 
@@ -40,7 +44,7 @@ export async function loadMonsterArt(sources,paintedSource) {
 }
 
 export function monsterDrawSize(mob) {
-  return !mob.tier&&mob.rank==='normal'&&mob.type?.size<1?mob.type.size:tierConfig(mob).size;
+  return ecologySize(mob)??(!mob.tier&&mob.rank==='normal'&&mob.type?.size<1?mob.type.size:tierConfig(mob).size);
 }
 const artOf=mob=>mob.trainingDummy?(mob.rank==='boss'?'armored-dummy':'dummy'):mob.art??mob.type?.art;
 const legacyBodyScale=key=>key==='boss-world-leviathan'?1.42:1;
@@ -91,7 +95,7 @@ function paintContactShadow(c,x,y,size,selected,opacity){
   const radius=21*size;
   c.save();
   c.globalAlpha*=opacity;
-  c.drawImage(monsterContactShadow(),x-radius,y-radius*groundScale,radius*2,radius*2*groundScale);
+  paintSceneShadow(c,x,y+1,46*size,.86,17*size);
   if(selected){c.beginPath();c.ellipse(x,y,radius,radius*groundScale,0,0,TAU);c.lineWidth=1.25;c.strokeStyle='#d4ae75b0';c.stroke();}
   c.restore();
 }
@@ -147,7 +151,8 @@ function paintMonsterBody(ctx,mob,x,y,size,time,feedback,reduced){
   const fade=death>220?Math.max(0,(monsterDeathMs-death)/(monsterDeathMs-220)):1;
   if(!reduced)paintAsh(ctx,x,y,size,death,facing);
   ctx.save();ctx.translate(x+(feedback?.x??0),y+(feedback?.y??0));ctx.imageSmoothingEnabled=false;
-  ctx.globalAlpha*=fade;
+  ctx.globalAlpha*=fade*(mob.bossMechanic==='illusion'?.65:1);
+  if(mob.visual?.hue&&!reduced&&!flash&&raster)ctx.filter='hue-rotate('+mob.visual.hue+'deg)';
   if(fall>.04){
     const side=facing>=8&&facing<24?-1:1;
     ctx.rotate(side*(reduced?1.37:1.37*(1-(1-fall)**2)));
@@ -157,7 +162,7 @@ function paintMonsterBody(ctx,mob,x,y,size,time,feedback,reduced){
     const cap=action==='idle'?3:action==='attack'?5:6;
     paintHero(ctx,robe?{id:'jiangshi'}:getHeroRole('samurai'),0,0,{facing:heroHeadingOf(aim.x,aim.y),action,
       frame:Math.min(cap-1,Math.floor(pose.phase*cap)),scale:size*(robe?.72:.75),marker:false,shadow:false,hit:{flash},
-      appearance:robe?null:{body:{metal:'#877256',cloth:'#543922',trim:'#a27e4d'}}});
+      legacySamurai:robber,appearance:robe?null:{body:{metal:'#877256',cloth:'#543922',trim:'#a27e4d'}}});
   }else if(raster){
     if(!mob.trainingDummy&&(facing<8||facing>=24))ctx.scale(-1,1);
     const unit=.83*size, dy=pose.action==='idle'&&!death&&!reduced?Math.round(Math.sin(time*.004+(facing*.21)))*size:0;
@@ -175,15 +180,75 @@ function paintMonsterBody(ctx,mob,x,y,size,time,feedback,reduced){
   ctx.restore();
 }
 
-export function paintMonster(ctx, mob, x, y, time, selected, showOverlay = true, feedback, hudZoom=0, reduced=false) {
+export function paintMonsterReflection(ctx,mob,time){
+  if(mob.hp)paintMonsterBody(ctx,mob,0,0,monsterDrawSize(mob),time,null,true);
+}
+
+function paintEcologyGear(ctx,mob,x,y,size,time,reduced){
+  const look=mob.visual;
+  if(look){
+    const side=mob.facing<8||mob.facing>=24?1:-1;
+    const stone=look.mineral??monsterElements[mob.elementId]?.color??mob.color;
+    ctx.save();
+    ctx.translate(x,y-36*size);ctx.scale(size*side,size);
+    ctx.fillStyle=stone;ctx.strokeStyle='#141319';ctx.lineWidth=1.15;
+    ctx.globalAlpha=.88;
+    switch(look.accessory){
+      case 'crest':
+      case 'plume':{
+        ctx.beginPath();ctx.moveTo(-7,-15);ctx.quadraticCurveTo(-1,-25,8,-21);
+        ctx.lineTo(3,-12);ctx.closePath();ctx.fill();ctx.stroke();break;
+      }
+      case 'bands':
+      case 'ridges':
+        for(let i=0;i<3;i++){ctx.fillRect(-10+i*5,8-i*2,4,2);}
+        break;
+      case 'beads':
+      case 'studs':
+        for(let i=0;i<4;i++){ctx.beginPath();ctx.arc(i*4-5,3+Math.sin(i)*2,1.8,0,TAU);ctx.fill();ctx.stroke();}
+        break;
+      case 'spines':
+        for(let i=0;i<3;i++){
+          ctx.beginPath();ctx.moveTo(-13+i*3,5-i*5);ctx.lineTo(-18+i*3,1-i*5);ctx.lineTo(-12+i*3,-1-i*5);ctx.fill();ctx.stroke();
+        }
+        break;
+      default:
+        ctx.rotate(Math.PI*.25);
+        ctx.fillRect(-3,-3,6,6);ctx.strokeRect(-3,-3,6,6);
+    }
+    ctx.restore();
+  }
+  const aura=eliteAffixes[mob.affix];
+  if(!aura&&!(mob.guardUntil>time||mob.supportGlowUntil>time))return;
+  ctx.save();
+  ctx.translate(x,y);ctx.scale(1,.49);
+  ctx.lineWidth=2;ctx.strokeStyle=aura?.color??(mob.guardUntil>time?'#b6e7ff':'#a4f4c1');
+  ctx.globalAlpha=reduced?.48:.55+Math.sin(time*.006)*.18;
+  ctx.setLineDash([6,4]);ctx.lineDashOffset=reduced?0:-time*.03;
+  ctx.beginPath();ctx.arc(0,0,25*size,0,TAU);ctx.stroke();
+  ctx.restore();
+}
+
+function paintObsidianTotem(ctx,x,y,lowPower){
+  ctx.save();ctx.translate(x,y);
+  ctx.shadowColor='#ffc557';ctx.shadowBlur=lowPower?0:5;
+  ctx.fillStyle='#351c32';ctx.strokeStyle='#e6a952';ctx.lineWidth=1.6;
+  ctx.beginPath();ctx.moveTo(-12,-2);ctx.lineTo(-10,-33);ctx.lineTo(0,-49);
+  ctx.lineTo(10,-33);ctx.lineTo(12,-2);ctx.lineTo(0,3);ctx.closePath();ctx.fill();ctx.stroke();
+  ctx.fillStyle='#ffc862';ctx.beginPath();ctx.arc(0,-30,4.2,0,TAU);ctx.fill();
+  ctx.beginPath();ctx.moveTo(0,-25);ctx.lineTo(0,-10);ctx.stroke();
+  ctx.restore();
+}
+
+export function paintMonster(ctx, mob, x, y, time, selected, showOverlay = true, feedback, hudZoom=0, reduced=false, lowPower=false) {
   if(mob.trainingDummy){
     const scale=mob.rank==='boss'?1.18:1;
     paintContactShadow(ctx,x,y,scale,selected,1);
     paintMonsterBody(ctx,mob,x,y,scale,time,feedback,true);
-    ctx.save();ctx.fillStyle='#f7cf8d';ctx.textAlign='center';ctx.font='600 11px sans-serif';ctx.fillText(mob.name,x,y-82*scale);
-    ctx.restore();return;
+    if(showOverlay)paintMonsterOverlay(ctx,mob,x,y,time,selected,feedback,hudZoom);
+    return;
   }
-  const size=monsterDrawSize(mob), tier=monsterTier(mob), elite=tier===MonsterTier.ELITE;
+  const size=monsterDrawSize(mob);
   const death=mob.deathAt==null?0:time-mob.deathAt;
   if(death>=monsterDeathMs)return;
   ctx.save();
@@ -191,7 +256,7 @@ export function paintMonster(ctx, mob, x, y, time, selected, showOverlay = true,
   if(mob.hp>0){
     paintTierAura(ctx,mob,x,y,size,reduced?0:time);
     paintCastSigil(ctx,mob,x,y,size,reduced?mob.cast?.starts??time:time);
-    if(mob.enraged)paintEnrage(ctx,x,y,size,time);
+    if(mob.enraged||mob.frenzyAt)paintEnrage(ctx,x,y,size,time);
     if(mob.behavior&&mob.phase===2)additive(ctx,layer=>glow(layer,x,y-28*size,37*size,'#613caf',.22));
     if(mob.solarShield)additive(ctx,layer=>{
       glow(layer,x,y-45*size,27*size,'#ffb964',.30);
@@ -199,9 +264,27 @@ export function paintMonster(ctx, mob, x, y, time, selected, showOverlay = true,
       layer.strokeStyle='#ffda8b';layer.lineWidth=1.8;layer.stroke();
     });
   }
-  paintMonsterBody(ctx,mob,x,y,size,time,feedback,reduced);
+  if(mob.bossMechanic==='totem')paintObsidianTotem(ctx,x,y,lowPower);
+  else paintMonsterBody(ctx,mob,x,y,size,time,feedback,reduced||lowPower);
+  if(mob.hp)paintEcologyGear(ctx,mob,x,y,size,time,reduced||lowPower);
+  if(mob.hp&&mob.rank==='boss'&&mob.poiseBrokenUntil>time){
+    ctx.font='bold 10px system-ui';ctx.textAlign='center';ctx.strokeStyle='#21150d';ctx.lineWidth=3;ctx.fillStyle='#ffe394';
+    const label='破韌 +35% · '+Math.ceil((mob.poiseBrokenUntil-time)/1000)+'s';
+    ctx.strokeText(label,x,y+14);ctx.fillText(label,x,y+14);
+  }
 
-  if(showOverlay&&mob.hp>0){
+  ctx.restore();
+  if(showOverlay)paintMonsterOverlay(ctx,mob,x,y,time,selected,feedback,hudZoom);
+}
+
+export function paintMonsterOverlay(ctx,mob,x,y,time,selected,feedback,hudZoom=0){
+  if(!mob.hp)return;
+  const size=monsterDrawSize(mob),tier=monsterTier(mob),elite=tier===MonsterTier.ELITE;
+  ctx.save();
+  if(mob.trainingDummy){
+    const scale=mob.rank==='boss'?1.18:1;
+    ctx.fillStyle='#f7cf8d';ctx.textAlign='center';ctx.font='600 11px sans-serif';ctx.fillText(mob.name,x,y-82*scale);
+  }else{
     if(elite){x+=feedback?.x??0;y+=feedback?.y??0;}
     const bar=hudZoom?36/hudZoom:38*size+3, top=y-monsterHeadHeight(mob)-2;
     const border=hudZoom ? .65/hudZoom : 1, barHeight=hudZoom?4/hudZoom-border*2:3;
@@ -210,7 +293,7 @@ export function paintMonster(ctx, mob, x, y, time, selected, showOverlay = true,
     ctx.fillStyle=frame;ctx.fillRect(x-track/2-border,top-border,track+border*2,hudZoom?4/hudZoom:elite||tier===MonsterTier.MAP_BOSS?6:5);
     ctx.fillStyle='#331819';ctx.fillRect(x-track/2,top,track,barHeight);
     ctx.fillStyle='#dc564e';ctx.fillRect(x-track/2,top,track*mob.hp/mob.attrs.hp,barHeight);
-    if(tier===MonsterTier.NORMAL&&(!selected||hudZoom)){ctx.restore();return;}
+    if(tier===MonsterTier.NORMAL&&!mob.bossMechanic&&(!selected||hudZoom)){ctx.restore();return;}
     if(tier===MonsterTier.MAP_BOSS)paintTierMarker(ctx,tier,x-bar/2-8,top+1,time,11);
     ctx.textAlign = 'center';
     if(elite){
@@ -218,7 +301,10 @@ export function paintMonster(ctx, mob, x, y, time, selected, showOverlay = true,
       ctx.font='700 '+fontSize+'px "Microsoft JhengHei", sans-serif';
       ctx.lineJoin='round';ctx.lineWidth=fontSize*.28;
       ctx.fillStyle='#ffe4a3';ctx.strokeStyle='#39224f';
-      const title='★ '+mob.name;
+      const affix=eliteAffixes[mob.affix];
+      if(affix)ctx.fillStyle='#ffe08c';
+      const title='★ '+(affix?'【'+affix.label+'】':'')+mob.name;
+      if(mob.nemesis){ctx.save();ctx.fillStyle='#ff756c';ctx.fillText('◆ 宿敵',x,top-17,160);ctx.restore();}
       ctx.strokeText(title,x,top-5,160);
       ctx.fillText(title,x,top-5,160);
       ctx.restore();return;
@@ -228,6 +314,7 @@ export function paintMonster(ctx, mob, x, y, time, selected, showOverlay = true,
     ctx.strokeStyle = '#1e201a';
     ctx.lineWidth = 3;
     const rank=tier===MonsterTier.NORMAL?'':' · '+tierConfig(mob).label;
+    if(mob.nemesis){ctx.save();ctx.fillStyle='#ff756c';ctx.fillText('◆ 宿敵',x,top-17,200);ctx.restore();}
     const title='Lv.'+mob.level+' '+mob.name+rank+(mob.behavior&&mob.active?' · '+['','I','II','III'][mob.phase]:'');
     ctx.strokeText(title, x, top - 5, 220);
     ctx.fillText(title, x, top - 5, 220);
@@ -280,23 +367,26 @@ function trace(ctx, points, project) {
 }
 
 // The map project function scales ground Y by 12/24; reusing it keeps coverage and previews aligned.
-export function paintMonsterWarnings(ctx,casts,project,time,hazards=[]) {
-  for(const zone of hazards){
+export function paintMonsterWarnings(ctx,casts,project,time,hazards=[],lowPower=false) {
+  for(let zone of hazards){
+    if(zone.afterDeath)continue;
+    if(zone.move.spread)zone={...zone,target:zone.origin,move:{...zone.move,size:spreadRadius(zone,time),color:'#8edfff'}};
+    const tint=zone.move.color;
     ctx.save();
     trace(ctx,outline(zone),project);
     ctx.clip();
-    ctx.fillStyle='#232c1497';
+    ctx.fillStyle=tint?tint+'46':'#232c1497';
     ctx.fill();
-    for(let i=0;i<12;i++){
+    for(let i=0;i<(lowPower?4:12);i++){
       const angle=i*2.4, radius=zone.move.size*(.22+(i%4)*.2);
       const [px,py]=project(zone.target.x+Math.cos(angle)*radius,zone.target.y+Math.sin(angle)*radius);
       const pulse=(time/950+i*.29)%1;
-      glow(ctx,px,py-pulse*13,5+i%4,'#91c24d',.35*(1-pulse));
+      glow(ctx,px,py-pulse*13,5+i%4,tint??'#91c24d',.35*(1-pulse));
     }
     ctx.restore();
     ctx.save();
     trace(ctx,outline(zone),project);
-    ctx.strokeStyle='#a0c857a6';ctx.lineWidth=1.3;ctx.stroke();
+    ctx.strokeStyle=tint??'#a0c857a6';ctx.lineWidth=1.3;ctx.stroke();
     ctx.restore();
   }
   for(let cast of casts){
@@ -312,6 +402,14 @@ export function paintMonsterWarnings(ctx,casts,project,time,hazards=[]) {
     const center=cast.move.shape==='pool'?cast.target:cast.origin;
     const outer=outline(cast);
     ctx.save();
+    if(cast.move.inner){
+      const inner=around(center,cast.move.inner);
+      trace(ctx,[...outer,outer[0],...inner.reverse(),inner[0]],project);
+      ctx.fillStyle='#83121d9c';ctx.fill('evenodd');
+      trace(ctx,outer,project);ctx.strokeStyle='#ff6557';ctx.lineWidth=2;ctx.stroke();
+      trace(ctx,inner,project);ctx.strokeStyle=cast.move.color??'#d6c78b';ctx.stroke();
+      ctx.restore();continue;
+    }
     trace(ctx,outer,project);
     ctx.fillStyle=cast.kind==='renew'&&!visible?'#71cc9a42':visible?'#640c17a8':'#d251292e';
     ctx.fill();
@@ -533,6 +631,21 @@ export function paintMonsterBursts(ctx, combat, project, time, drawNumbers=true)
   for (const cast of combat.casts) {
     if(cast.cancelled||time>=cast.ends)continue;
     if(time<cast.hitAt){
+      if(cast.kind==='rangedShot'){
+        const progress=(time-cast.starts)/(cast.hitAt-cast.starts);
+        if(progress>.54){
+          const t=(progress-.54)/.46;
+          const [x,y]=project(cast.origin.x+cast.dx*cast.move.size*t,cast.origin.y+cast.dy*cast.move.size*t);
+          const tint=monsterElements[cast.mob.elementId]?.color??cast.mob.color??'#eac389';
+          ctx.save();
+          ctx.globalAlpha=1;
+          ctx.fillStyle=tint;
+          ctx.beginPath();ctx.ellipse(x,y-19,6.5,4.2,0,0,TAU);ctx.fill();
+          ctx.fillStyle='#fff4cd';
+          ctx.beginPath();ctx.ellipse(x,y-19,3.5,2,0,0,TAU);ctx.fill();
+          ctx.restore();
+        }
+      }
       if(cast.kind!=='melee'&&cast.mob.rank==='normal'){
         const [x, y] = project(cast.origin.x, cast.origin.y);
         const height = 65 * monsterDrawSize(cast.mob);
@@ -561,12 +674,12 @@ export function paintMonsterBursts(ctx, combat, project, time, drawNumbers=true)
       });
     }
     if (cast.mob.type && cast.kind !== 'melee') paintBossBurst(ctx, cast, project, t);
-    ctx.fillStyle = cast.kind==='renew'?'#a0ebba':cast.mob.color;
+    ctx.fillStyle = cast.kind==='renew'?'#a0ebba':cast.move.color??cast.mob.color;
     ctx.strokeStyle = ctx.fillStyle;
     ctx.globalAlpha = .87 * (1 - t);
     if (shape === 'ring' || shape === 'pool') {
       const center = shape === 'pool' ? cast.target : cast.origin;
-      trace(ctx, around(center, size * (.22 + t * .76)), project);
+      trace(ctx, around(center, cast.move.inner?cast.move.inner+(size-cast.move.inner)*t:size*(.22+t*.76)), project);
       ctx.lineWidth = 3.8 * (1 - t) + 1;
       ctx.stroke();
       for (const [i, point] of around(center, size * (.38 + t * .52), 13).entries()) {

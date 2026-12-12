@@ -1,3 +1,4 @@
+import { ecologyElement } from './map-monster-ecology.js';
 import { MonsterTier } from './map-monster-tiers.js';
 import { explorationLevels,firstCampaignBossMap,regularBossMap,worldBlocks,worldMapId,worldMapCount } from './map-world-regions.js';
 
@@ -58,12 +59,64 @@ const ecologyArchetypes={
   'feather-warden':'sovereign','andean-warden':'bulwark',jackal:'skirmisher',mummy:'occult',scarab:'bulwark',
   siren:'occult',tentacle:'occult','high-priest':'occult','deep-guardian':'sovereign',
 };
-function localSpecies(entry,map,elite=false){
-  const [key,family,name,element,culture]=entry;
-  const impactMaterial=['gargoyle','salamander','inca-colossus'].includes(key)?'mineral':undefined;
-  const art=key==='boar'?'beast':key==='jiangshi'?'jiangshi-original':key;
+const rangedSpecies={
+  lantern:'鬼火飛彈','shrine-warden':'鎮符飛焰',banshee:'怨靈音波',salamander:'火蜥吐焰',
+  'dart-frog':'毒液飛矢','skull-priest':'亡靈咒彈','feather-warden':'羽焰飛彈',
+  mummy:'裹屍咒彈',siren:'塞壬水彈',tentacle:'深淵暗彈','high-priest':'神殿冥火','deep-guardian':'潮汐飛彈',
+};
+const speciesTraits={
+  kappa:['spirit','physical','small'],boar:['beast','physical','medium'],
+  jiangshi:['undead','physical','medium'],lantern:['spirit','magical','tiny'],
+  frog:['beast','physical','tiny'],scout:['humanoid','physical','small'],
+  tengu:['spirit','hybrid','large'],'shrine-warden':['spirit','magical','medium'],
+  banshee:['undead','magical','small'],sailor:['undead','physical','small'],
+  kelpie:['spirit','physical','medium'],salamander:['dragon','magical','small'],
+  gargoyle:['construct','physical','large'],templar:['humanoid','physical','medium'],
+  dullahan:['undead','hybrid','large'],'frost-giant':['humanoid','physical','large'],
+  'dart-frog':['beast','physical','tiny'],jaguar:['beast','physical','medium'],
+  'skull-priest':['undead','magical','medium'],windigo:['demon','physical','medium'],
+  'inca-colossus':['construct','physical','large'],'feather-warden':['dragon','hybrid','large'],
+  'andean-warden':['humanoid','hybrid','large'],jackal:['beast','physical','medium'],
+  mummy:['undead','magical','medium'],scarab:['insect','physical','tiny'],
+  siren:['spirit','magical','small'],tentacle:['demon','magical','medium'],
+  'high-priest':['humanoid','magical','medium'],'deep-guardian':['dragon','hybrid','large'],
+};
+const biomeKin={
+  east:[['silk-wraith','wisp','絲籠燈妖','雷','lantern','spirit','magical','tiny'],
+    ['bronze-shikigami','sentinel','鑄符式神','岩','jiangshi','construct','physical','large']],
+  europe:[['bog-moth','crawler','苔墳灰蛾','毒','gargoyle','insect','physical','tiny'],
+    ['runic-jailer','sentinel','傾碑符文獄衛','冰','templar','construct','physical','large']],
+  america:[['sun-centipede','crawler','銅翅日蜈','毒','dart-frog','insect','physical','tiny'],
+    ['obsidian-serpent','drake','黑曜赤羽幼龍','火','jaguar','dragon','magical','small'],
+    ['jade-oracle','wisp','碧玉星眼神官','雷','skull-priest','humanoid','magical','medium']],
+  abyss:[['salt-serpent','drake','鹽蝕海脊龍','冰','siren','dragon','physical','large'],
+    ['silt-golem','sentinel','沉泥青金傀儡','岩','scarab','construct','physical','large'],
+    ['abyss-imp','wisp','漩淵燭蹄魔','雷','tentacle','demon','magical','small']],
+};
+const biomeAccents={
+  bamboo:'#aebc75',shrine:'#dc877a',mangrove:'#79b2a6',crypt:'#a7a9c9',megalith:'#88a99c',
+  arena:'#c6a77d',marble:'#d3d9dd',fjord:'#9fcae7',lava:'#ea834e',pyramid:'#edbc6b',
+  highland:'#c4a1d6',obsidian:'#ab82cd',abyss:'#73bcb9',sunken:'#b9af85',altar:'#c5a1e5',
+};
+const accessories=['crest','bands','spines','beads','sigil','ridges','plume','studs'];
+const visualFor=(habitat,map,index)=>({hue:((map*17+index*37)%91)-45,
+  mineral:biomeAccents[habitat],accessory:accessories[(map+index)%accessories.length]});
+
+function localSpecies(entry,map,location,habitat,index,elite=false){
+  const [key,family,root,element,culture,variant]=entry;
+  const [race,damageType,bodySize]=variant??speciesTraits[key];
+  const collectionKey=entry[6]??key;
+  const keepName=map===1&&!elite||map===3&&key==='tengu';
+  const name=keepName?root:location+'・'+root;
+  const art=variant?({wisp:'lantern',sentinel:'gargoyle',crawler:'scarab',drake:'salamander'})[family]:
+    key==='boar'?'beast':key==='jiangshi'?'jiangshi-original':key;
+  const archetype=ecologyArchetypes[key]??(damageType==='magical'?'occult':bodySize==='large'?'bulwark':'skirmisher');
+  const ranged=rangedSpecies[key]??(damageType==='magical'?element+'咒彈':null);
   return species(elite?'exp-elite-'+map+'-'+key:'exp-'+map+'-'+key,family,name,element,tone[element]??palettes.earth,culture,
-    {art,collectionKey:key,archetype:ecologyArchetypes[key],impactMaterial,aggro:elite||!['boar','frog','dart-frog','kappa'].includes(key)});
+    {art,collectionKey,race,elementId:ecologyElement(element),damageType,bodySize,archetype,visual:visualFor(habitat,map,index),
+      impactMaterial:race==='construct'?'mineral':undefined,
+      rangedAttack:ranged?{name:ranged,elemental:damageType!=='physical',range:elite?7.25:6.25}:undefined,
+      aggro:elite||!(map===1&&index!==2&&index!==6||['boar','frog','dart-frog','kappa'].includes(key))});
 }
 
 const mapLeaders={
@@ -92,25 +145,37 @@ const regionalLeaders={
   50:['tide-maw','九尾妖狐・玉藻前','warg',18,'火','east','tamamo','sovereign',1.12],
   100:['ghost-admiral','冥界死神男爵・薩麥迪','priest',34,'亡靈','atlantic','samedi','occult',1.15],
   150:['ash-drake','焚天羽蛇炎龍・魁札爾科亞特爾','drake',48,'火','mexica','quetzal','sovereign',1.18],
-  195:['cerberus','冥界三頭地獄犬・刻耳柏洛斯','warg',54,'亡靈','greek','cerberus','sovereign',1.16],
+  195:['cerberus','冥界三頭地獄犬・刻耳柏洛斯','warg',66,'亡靈','greek','cerberus','sovereign',1.16],
 };
 const mapLeaderArt=(block,index)=>block==='east'&&index===2?'boss-small-crab':'map-'+block+'-'+index;
 const moveNames={crab:['spike','礁甲刺擊'],warg:['pounce','猛獸橫襲'],general:['hammerfall','碎地重擊'],
   priest:['crownThorns','冥棘穿刺'],drake:['dragonClaw','巨翼橫斬']};
 const bossArchetypes={crab:'bulwark',general:'bulwark',warg:'skirmisher',priest:'occult',drake:'sovereign'};
+const knownBossRaces={
+  'exp-map-boss-10':'beast','exp-map-boss-30':'insect','exp-map-boss-40':'construct',
+  'exp-map-boss-55':'humanoid','exp-map-boss-65':'undead','exp-map-boss-85':'construct',
+  'exp-map-boss-115':'spirit','exp-map-boss-125':'construct','exp-map-boss-135':'spirit',
+  'exp-map-boss-165':'construct','exp-map-boss-170':'insect','exp-map-boss-185':'demon',
+  'tide-maw':'spirit','ghost-admiral':'undead',cerberus:'demon',
+};
+const bossRace=(id,family,element)=>knownBossRaces[id]??(element==='亡靈'?'undead':
+  ({drake:'dragon',crab:'insect',warg:'beast',general:'humanoid',priest:'spirit'})[family]);
+function bossTraits(race,element,bodyScale){
+  return {race,elementId:ecologyElement(element),damageType:'hybrid',bodySize:'colossal',bodyScale};
+}
 function expeditionLeader(id,name,family,level,element,culture,art,archetype=bossArchetypes[family],weight){
   return leader(id,name,family,level,element,culture,moveNames[family],
-    [element==='火'?'flameBreath':'dirge',element==='火'?'祭壇焰息':'古印封咒'],{art,archetype,
+    [element==='火'?'flameBreath':'dirge',element==='火'?'祭壇焰息':'古印封咒'],{art,archetype,...bossTraits(bossRace(id,family,element),element,weight?2.0:1.75),
       weight,behavior:id==='tide-maw'?'foxSovereign':undefined});
 }
 
 export const pantheonWorldBosses=Object.freeze([
-  {id:'leviathan',name:'深海骸骨冥王・奧西里斯',level:58,element:'亡靈',familyKey:'drake',culture:'egypt',behavior:'abyssDragon',
-    archetype:'sovereign',worldOrder:1,art:'boss-world-leviathan',sheet:'boss-world-leviathan',color:'#80e9ec',size:2.2,weight:1.13},
-  {id:'yamata',name:'百鬼妖皇・八岐大蛇',level:58,element:'雷',familyKey:'drake',culture:'east',behavior:'yamata',
-    archetype:'sovereign',worldOrder:2,art:'yamata',sheet:'boss-grand-drake-tempest',color:'#c2acff',size:2.2,weight:1.13},
-  {id:'huitzilopochtli',name:'太陽神殿毀滅者・維齊洛波奇特利',level:58,element:'火',familyKey:'priest',culture:'mexica',behavior:'solarDestroyer',
-    archetype:'sovereign',worldOrder:3,art:'huitzilopochtli',sheet:'boss-world-astral',color:'#ffc170',size:2.2,weight:1.13},
+  {id:'leviathan',name:'深海骸骨冥王・奧西里斯',level:70,element:'亡靈',familyKey:'drake',culture:'egypt',behavior:'abyssDragon',
+    ...bossTraits('undead','亡靈',2.34),archetype:'sovereign',worldOrder:1,art:'boss-world-leviathan',sheet:'boss-world-leviathan',color:'#80e9ec',size:2.2,weight:1.13},
+  {id:'yamata',name:'百鬼妖皇・八岐大蛇',level:70,element:'雷',familyKey:'drake',culture:'east',behavior:'yamata',
+    ...bossTraits('dragon','雷',2.28),archetype:'sovereign',worldOrder:2,art:'yamata',sheet:'boss-grand-drake-tempest',color:'#c2acff',size:2.2,weight:1.13},
+  {id:'huitzilopochtli',name:'太陽神殿毀滅者・維齊洛波奇特利',level:70,element:'火',familyKey:'priest',culture:'mexica',behavior:'solarDestroyer',
+    ...bossTraits('demon','火',2.34),archetype:'sovereign',worldOrder:3,art:'huitzilopochtli',sheet:'boss-world-astral',color:'#ffc170',size:2.2,weight:1.13},
 ]);
 export const pantheonBossFor=generation=>pantheonWorldBosses[(Math.max(1,generation??1)-1)%pantheonWorldBosses.length];
 
@@ -120,24 +185,37 @@ for(const block of worldBlocks){
   for(let offset=0;offset<50;offset++){
     const map=block.first+offset,id=worldMapId(map);
     const [minimum,maximum]=explorationLevels(map,block);
-    const normal=Array.from({length:3},(_,i)=>localSpecies(pool.normal[(offset+i)%pool.normal.length],map));
-    const elites=Array.from({length:offset%3===2?2:1},(_,i)=>({
-      ...localSpecies(pool.elite[(offset+i)%pool.elite.length],map,true),
+    const land=Math.floor(offset/10),location=block.lands[land]+block.sites[offset%10],habitat=block.biomes[land];
+    const native=Array.from({length:pool.normal.length},(_,i)=>pool.normal[(offset+i)%pool.normal.length]);
+    const kin=biomeKin[block.id].map(([key,family,name,element,trophy,race,damageType,bodySize])=>
+      [key,family,name,element,block.cultures[land%block.cultures.length],[race,damageType,bodySize],trophy]);
+    const normal=[...native,...kin].map((entry,i)=>localSpecies(entry,map,location,habitat,i));
+    const elites=Array.from({length:2},(_,i)=>({
+      ...localSpecies(pool.elite[(offset+i)%pool.elite.length],map,location,habitat,8+i,true),
       level:maximum,move:i?'hammerfall':'spike',attack:i?'守界震擊':'巡境破擊',
     }));
-    const zone={normal,elite:elites[0],elites};
-    if(regularBossMap(map)){
+    const campaignBoss=regularBossMap(map);
+    const zone={normal,elite:elites[0],elites,campaignBoss};
+    if(campaignBoss){
       const priorMap=map===firstCampaignBossMap?15:map;
       const index=(priorMap-block.first+1)/5-1;
       const [name,family,element,culture,bossLevel]=mapLeaders[block.id][index];
       zone[MAP_BOSS]=expeditionLeader('exp-map-boss-'+priorMap,name,family,map===firstCampaignBossMap?bossLevel:Math.max(minimum,Math.min(maximum,bossLevel??maximum)),element,culture,mapLeaderArt(block.id,index));
     }
+    if(!campaignBoss){
+      const index=Math.floor(offset/5),[title,family,element,culture]=mapLeaders[block.id][index];
+      const key='exp-map-boss-'+(block.first+(index+1)*5-1);
+      const boss=expeditionLeader('exp-habitat-boss-'+map,location+'・'+title+'之印',family,maximum,element,culture,mapLeaderArt(block.id,index));
+      zone.localBoss={...boss,race:bossRace(key,family,element),collectionKey:key,visual:visualFor(habitat,map,10),habitatBoss:true};
+    }
     if(regionalLeaders[map])zone[REGION_BOSS]=expeditionLeader(...regionalLeaders[map]);
-    for(const tier of [MAP_BOSS,REGION_BOSS])if(zone[tier])zone[tier].mapNumber=map;
+    for(const boss of [zone[MAP_BOSS],zone.localBoss,zone[REGION_BOSS]])if(boss)boss.mapNumber=map;
     if(map===worldMapCount)zone[WORLD_BOSS]=pantheonWorldBosses[0];
     registry[id]=zone;
   }
 }
 export const ZoneSpawnRegistry=Object.freeze(registry);
-export const bossMapIds=Object.keys(registry).filter(id=>coreBossTiers.some(tier=>registry[id][tier]));
+export const bossMapIds=Object.keys(registry).filter(id=>registry[id].campaignBoss);
+export const ecologyBossMapIds=Object.keys(registry);
+export const zoneBossSpecies=(id,tier)=>registry[id]?.[tier]??(tier===MAP_BOSS?registry[id]?.localBoss:undefined);
 export const eliteSpeciesIds=Object.values(ZoneSpawnRegistry).flatMap(zone=>zone.elites.map(elite=>elite.id));

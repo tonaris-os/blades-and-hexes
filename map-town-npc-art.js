@@ -25,13 +25,38 @@ const looks={
   smuggler:['ninja','#745d63','#403044','#ce9a71'],
   'sanctuary-priest':['priest','#a78555','#4d455c','#f0cc87'],
 };
-const npcSprites=new Map(),markerSprites=new Map();
+const npcSprites=new Map(),markerSprites=new Map(),pendingNpcSprites=new Map();
+let npcWarmupScheduled=false;
 function paintNpcPose(ctx,kind,heading,x,y,scale){
   const [id,metal,cloth,trim]=looks[kind]??looks.guide,role=getHeroRole(id);
-  paintHero(ctx,role,x,y,{facing:heading,scale:scale*.55,marker:false,reduced:true,appearance:{body:{metal,cloth,trim}}});
+  paintHero(ctx,role,x,y,{facing:heading,scale:scale*.55,marker:false,shadow:false,reduced:true,appearance:{body:{metal,cloth,trim}}});
 }
 
-export function paintTownNpc(ctx,npc,x,y,player,scale=1,now=0){
+function bakeNpcSprite(key,skin,heading){
+  const sprite=offscreenSurface(128,132);
+  const paint=sprite.getContext('2d');paint.scale(2,2);
+  paintNpcPose(paint,skin,heading,32,58,1);
+  npcSprites.set(key,sprite);
+  return sprite;
+}
+
+function warmNpcSprite(key,skin,heading,onReady){
+  pendingNpcSprites.set(key,{skin,heading,onReady});
+  if(npcWarmupScheduled)return;
+  npcWarmupScheduled=true;
+  const schedule=()=>globalThis.requestIdleCallback?requestIdleCallback(warm,{timeout:75}):setTimeout(warm,16);
+  function warm(){
+    const [id,next]=pendingNpcSprites.entries().next().value;
+    pendingNpcSprites.delete(id);
+    if(!npcSprites.has(id))bakeNpcSprite(id,next.skin,next.heading);
+    next.onReady();
+    if(pendingNpcSprites.size)schedule();
+    else npcWarmupScheduled=false;
+  }
+  schedule();
+}
+
+export function paintTownNpc(ctx,npc,x,y,player,scale=1,now=0,onReady){
   if(npc.id==='quest_board'){
     paintSceneShadow(ctx,x,y,33*scale);
     paintSceneSprite(ctx,'signpost',x,y+3*scale,61*scale,66*scale);
@@ -47,16 +72,17 @@ export function paintTownNpc(ctx,npc,x,y,player,scale=1,now=0){
   const aim=Math.hypot(player.x-npc.x,player.y-npc.y)<=4
     ?heroHeadingOf(player.x-npc.x,player.y-npc.y,npc.facing??16):npc.facing??16;
   const heading=Math.round(aim/8)*8%64;
+  paintSceneShadow(ctx,x,y+1,29*scale,.80,10*scale);
   if(scale!==1){paintNpcPose(ctx,skin,heading,x,y,scale);return;}
   const key=skin+'/'+heading;
-  let sprite=npcSprites.get(key);
-  if(!sprite){
-    sprite=offscreenSurface(128,132);
-    const paint=sprite.getContext('2d');paint.scale(2,2);
-    paintNpcPose(paint,skin,heading,32,58,1);
-    npcSprites.set(key,sprite);
+  const sprite=npcSprites.get(key);
+  const bob=now?Math.sin(now/420)*.44:0;
+  if(!sprite&&onReady){
+    warmNpcSprite(key,skin,heading,onReady);
+    paintHero(ctx,getHeroRole(looks[skin][0]),x,y-bob,{facing:heading,scale:.55,marker:false,shadow:false,reduced:true});
+    return;
   }
-  ctx.drawImage(sprite,x-32,y-58-(now?Math.sin(now/420)*.44:0),64,66);
+  ctx.drawImage(sprite??bakeNpcSprite(key,skin,heading),x-32,y-58-bob,64,66);
 }
 
 const markers={guard:'盾',merchant:'錢',smith:'⚒',healer:'✦',warehouse:'箱',teleporter:'門',guide:'路'};

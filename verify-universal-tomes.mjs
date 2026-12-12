@@ -167,7 +167,7 @@ assert.ok(mage1.windup<mage0.windup&&mage1.cooldown<mage0.cooldown);
 assert.ok(standard.engine.mp<90);assert.equal(hermetic.engine.mp,90);
 const baseSummons=skillTest('taoist',profile('taoist'));
 const enhanced=skillTest('taoist',profile('taoist','xiangxi'));
-for(const sample of [baseSummons,enhanced]){sample.engine.cast(1,hero,0);sample.run(950);}
+for(const sample of [baseSummons,enhanced])sample.run(10100);
 assert.equal(enhanced.engine.summons.length,2);
 assert.ok(enhanced.engine.summons[0].maxHp>baseSummons.engine.summons[0].maxHp);
 assert.ok(enhanced.engine.summons[0].profile.armor>0);
@@ -193,8 +193,11 @@ const fight=createCombat(arena,layout,0,null,null,getHeroRole('knight'),combatPr
 const origin={x:40,y:40};
 fight.update(0,origin);
 const target=fight.units[0];
-for(const mob of fight.units){mob.nextAction=Infinity;mob.attrs.alert=0;}
-Object.assign(target,{x:41,y:40,home:{x:41,y:40},step:null,attrs:{...target.attrs,attack:65,hp:2500,armor:0,alert:0},hp:2500});
+for(const mob of fight.units){
+  mob.nextAction=Infinity;mob.attrs.alert=0;
+  if(mob!==target){mob.hp=0;mob.respawn=Infinity;}
+}
+Object.assign(target,{x:41,y:40,home:{x:41,y:40},step:null,rank:'normal',tier:'NORMAL',poise:500,attrs:{...target.attrs,attack:65,hp:2500,armor:0,alert:0},hp:2500});
 target.ai.reset(0);
 target.nextAction=Infinity;target.nextSkill=Infinity;
 fight.player.hp=Math.floor(fight.player.maxHp*.65);

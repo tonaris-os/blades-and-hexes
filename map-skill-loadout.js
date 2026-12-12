@@ -1,4 +1,5 @@
 import { skillsFor,starterSkillsFor } from './map-hero-skills.js';
+import { currentSkillId } from './map-skill-ids.js';
 
 export const skillSlotCount=7;
 export const tacticalSkillIndex=skillSlotCount;
@@ -7,12 +8,13 @@ export const supportSlotCount=7;
 export const loadoutPresets={hunt:'掛機流',boss:'打王／PK 流'};
 const prefix='xuanchao-skill-loadout-v1-';
 const emptySupport=Object.freeze(Array(supportSlotCount).fill(null));
+const remapBar=bar=>Array.isArray(bar)?bar.map(currentSkillId):null;
 
 function normalize(catalog,saved,length=skillSlotCount,fill=true){
   const byId=new Map(catalog.map(skill=>[skill.id,skill]));
   const used=new Set();
   const bar=Array.from({length},(_,slot)=>{
-    const choice=byId.get(saved?.[slot]);
+    const choice=byId.get(currentSkillId(saved?.[slot]));
     if(!choice||used.has(choice.id))return null;
     used.add(choice.id);
     return choice;
@@ -35,9 +37,9 @@ export function createSkillLoadouts(storage,known=(role,id)=>starterSkillsFor(ro
       try{saved=JSON.parse(storage?.getItem(prefix+role.id)??'null');}catch{ /* Use the starter bar. */ }
       const active=Object.hasOwn(loadoutPresets,saved?.active)?saved.active:'hunt';
       const initial=Array.isArray(saved)?saved:null;
-      state.set(role.id,{active,bars:{hunt:saved?.bars?.hunt??initial,boss:saved?.bars?.boss??initial},
-        tactical:{hunt:saved?.tactical?.hunt??null,boss:saved?.tactical?.boss??null},
-        support:{hunt:saved?.support?.hunt,boss:saved?.support?.boss},rendered:{}});
+      state.set(role.id,{active,bars:{hunt:remapBar(saved?.bars?.hunt??initial),boss:remapBar(saved?.bars?.boss??initial)},
+        tactical:{hunt:currentSkillId(saved?.tactical?.hunt??null),boss:currentSkillId(saved?.tactical?.boss??null)},
+        support:{hunt:remapBar(saved?.support?.hunt),boss:remapBar(saved?.support?.boss)},rendered:{}});
     }
     return state.get(role.id);
   }
@@ -46,7 +48,7 @@ export function createSkillLoadouts(storage,known=(role,id)=>starterSkillsFor(ro
     try{storage?.setItem(prefix+role.id,JSON.stringify({active:entry.active,bars,tactical:entry.tactical,support:entry.support}));}catch{ /* Keep the current bar in memory. */ }
   }
   function tactical(role){
-    const entry=forRole(role),id=entry.tactical[entry.active];
+    const entry=forRole(role),id=currentSkillId(entry.tactical[entry.active]);
     return typeof id==='string'&&known(role,id)?skillsFor(role).find(skill=>skill.id===id)??null:null;
   }
   function support(role){

@@ -108,7 +108,7 @@ export function paintCoreProp(c,prop,x,y,seed,time,wind=true){
   if(shadowWidth)paintSceneShadow(c,x,y-3,shadowWidth);
   const foliage=name==='bamboo';
   const drift=foliage&&wind?Math.sin(time*.0016+seed*.013)*1.4:0;
-  paintSceneSprite(c,name,x+drift,y+3,width,height,{flip:foliage&&Boolean(seed&1)});
+  paintSceneSprite(c,name,x+drift,y+3,width,height,{flip:foliage&&Boolean(seed&1),sunlit:Boolean(shadowWidth&&name!=='forge')});
   return true;
 }
 
@@ -167,5 +167,20 @@ export function paintCoreSurface(c,x,y,terrain,time,seed){
       stroke(ctx,[[offset-12,y],[offset,y-1],[offset+13,y]],'#b9cfc128',.65);
     }
   });
+  c.restore();
+}
+
+export function paintSecretRiftGround(c,x,y,time,lowPower){
+  const angle=lowPower?0:time/8200;
+  c.save();c.translate(x,y);c.scale(1,.5);
+  for(const [radius,alpha] of [[47,.08],[95,.24],[118,.15]]){
+    c.beginPath();c.arc(0,0,radius,0,Math.PI*2);
+    c.strokeStyle='#fadb88';c.globalAlpha=alpha;c.lineWidth=2;c.stroke();
+  }
+  c.rotate(angle);c.globalAlpha=.34;c.lineWidth=2;c.strokeStyle='#ffc767';
+  for(let i=0;i<12;i++){
+    c.rotate(Math.PI/6);
+    c.beginPath();c.moveTo(95,-8);c.lineTo(108,0);c.lineTo(95,8);c.stroke();
+  }
   c.restore();
 }

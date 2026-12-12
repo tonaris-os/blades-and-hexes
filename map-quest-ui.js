@@ -1,5 +1,6 @@
 import { ZoneSpawnRegistry } from './map-zone-spawn-registry.js';
 import { questGroups } from './map-quest-system.js';
+import { campaignChapters,numberedCampaign } from './map-campaign.js';
 
 const get=id=>document.getElementById(id);
 const number=new Intl.NumberFormat('zh-TW');
@@ -115,10 +116,18 @@ export function mountQuestJournal({enabled,loot,catalog,beforeOpen,navigate,loca
   let spotlightObserver,spotlightPanel,toastTimer;
   let tab='main', collapsed=false, trackerKey='', puzzle=[], active=null, previousModel='';
   const buttons={};
+  let reviewChapter=null, legacyOpen=false, lastCampaignNext=null;
+  const mapNumber=value=>String(value).padStart(3,'0');
+  const totalMaps=numberedCampaign.length;
 
   function open(group=tab,key=null){
     if(!Object.hasOwn(questGroups,group))return;
-    tab=group;puzzle=[];message.textContent='';previousModel='';
+    tab=group;puzzle=[];message.textContent='';previousModel='';reviewChapter=null;
+    if(group==='main'&&key){
+      const quest=numberedCampaign.find(quest=>'main/'+quest.id===key);
+      if(quest)reviewChapter=quest.chapter;
+      else legacyOpen=true;
+    }
     beforeOpen();
     if(!dialog.open)dialog.showModal();
     refresh(true);
@@ -187,7 +196,7 @@ export function mountQuestJournal({enabled,loot,catalog,beforeOpen,navigate,loca
     let display=rows;
     if(tab==='side')display=[...rows].sort((a,b)=>Number(b.zone===context.zone)-Number(a.zone===context.zone)||
       Number(a.claimed)-Number(b.claimed)||Number(b.accepted)-Number(a.accepted));
-    pane.replaceChildren(...display.map(quest=>{
+    function cardFor(quest){
       const card=element('article');card.dataset.quest=quest.key;
       const heading=element('h3',quest.title), flag=element('small',quest.skipped?'舊角色已銜接':quest.claimed?'已領取':
         quest.ready?'可領取':quest.locked?'未解鎖'+(quest.min?' · Lv.'+quest.min:''):
@@ -249,21 +258,73 @@ export function mountQuestJournal({enabled,loot,catalog,beforeOpen,navigate,loca
           }
         }
       }
+      if(quest.guide&&quest.accepted)command(quest.guide.label,()=>navigate(quest.guide,{group:'main'}));
       card.append(heading,story,progress,goals,reward,controls);
       return card;
-    }));
+    }
+
+    if(tab!=='main'){pane.replaceChildren(...display.map(cardFor));return;}
+    const currentMap=Math.min(totalMaps,current.campaign.next);
+    const currentChapter=numberedCampaign[currentMap-1].chapter;
+    const selected=campaignChapters[Math.min(reviewChapter??currentChapter,currentChapter)-1];
+    const chapterTitle=chapter=>'第 '+chapter.number+' 章・'+chapter.title;
+    const overall=element('section');overall.className='campaign-summary';
+    const activeTitle=current.campaign.next>totalMaps?'全圖遠征完成':
+      chapterTitle(campaignChapters[currentChapter-1])+'（地圖 '+mapNumber(currentMap)+' / '+totalMaps+'）';
+    const heading=element('h3',activeTitle);
+    const progress=element('progress');progress.max=totalMaps;progress.value=current.campaign.next-1;
+    progress.setAttribute('aria-label','200 張探索地圖總進度');
+    const chooser=element('label','章節回顧');
+    const select=element('select');select.id='quest-campaign-chapter';
+    select.append(new Option('目前章節','current'));
+    for(const chapter of campaignChapters.filter(chapter=>chapter.last<current.campaign.next)){
+      select.append(new Option(chapterTitle(chapter),String(chapter.number)));
+    }
+    const canReview=selected.last<current.campaign.next;
+    select.value=reviewChapter!==null&&canReview?String(selected.number):'current';
+    select.addEventListener('change',()=>{reviewChapter=select.value==='current'?null:Number(select.value);refresh(true);});
+    chooser.append(select);
+    overall.append(heading,progress,chooser);
+
+    const chapterStatus=element('div');chapterStatus.className='campaign-chapter-status';
+    const done=Math.max(0,Math.min(10,current.campaign.next-selected.first));
+    const summary=element('span',selected.land+'・'+selected.arc+' · '+done+' / 10');
+    const chapters=element('progress');chapters.max=10;chapters.value=done;
+    chapters.setAttribute('aria-label',chapterTitle(selected)+'進度');
+    chapterStatus.append(summary,chapters);
+    const legacy=element('details');legacy.className='campaign-legacy';legacy.open=legacyOpen;
+    legacy.addEventListener('toggle',()=>{legacyOpen=legacy.open;});
+    legacy.append(element('summary','原遠征委任'),...display.filter(quest=>!quest.number).map(cardFor));
+    const missions=display.filter(quest=>quest.chapter===selected.number);
+    if(reviewChapter===null&&current.campaign.next<=totalMaps){
+      const active=missions.find(quest=>quest.accepted);
+      if(active){
+        missions.splice(missions.indexOf(active),1);
+        missions.unshift(active);
+      }
+    }
+    pane.replaceChildren(overall,chapterStatus,...missions.map(cardFor),legacy);
   }
   function refresh(force=false){
     const main=loot.quests('main');
     if(!main)return;
+    const next=main.current.campaign.next;
+    const completed=lastCampaignNext!==null&&next>lastCampaignNext?numberedCampaign[next-2]:null;
+    lastCampaignNext=next;
+    if(completed){
+      notice('遠征完成 · '+completed.title+' · 獎勵已發放');
+      afterClaim(completed.reward);
+    }
     const group=main.current.tracked?.split('/')[0];
-    const selected=group&&loot.quests(group)?.rows.find(row=>row.key===main.current.tracked&&row.accepted);
-    const quest=selected??main.rows.find(row=>row.accepted);
+    const tracked=group==='main'?main:group?loot.quests(group):null;
+    const selected=tracked?.rows.find(row=>row.key===main.current.tracked&&row.accepted);
+    const quest=selected??main.rows.find(row=>row.number&&row.accepted)??main.rows.find(row=>row.accepted);
     const step=quest?.steps.find(row=>row.done<row.count);
     active=quest?{quest,step}:null;
     tracker.hidden=false;
     tracker.dataset.collapsed=String(collapsed);
     const label=quest?'['+(quest.group==='main'?'主線':questGroups[quest.group])+'] '+
+      (quest.number?mapNumber(quest.number)+' ':'')+
       (step?describe(step)+' ('+step.done+'/'+step.count+')':'領取 '+quest.title):'任務日誌';
     if(trackerKey!==label){
       trackerKey=label;action.textContent=label;action.title=label;

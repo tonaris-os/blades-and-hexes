@@ -4,19 +4,20 @@ import { HeroGait } from './map-class-gait.js';
 import { paintHero, paintHeroPortrait } from './map-hero-art.js';
 import { baseWalkTiles,classMoveFactors } from './map-hero-movement.js';
 import { heroProfile, heroStatKeys, heroStatInfo } from './map-hero-progression.js';
-import { skillsFor } from './map-hero-skills.js';
+import { skillsFor,taoistSummon } from './map-hero-skills.js';
 import { mountSkillPreview } from './map-skill-preview.js';
 import { mountTitleEffects } from './map-title-effects.js';
 import { cleanName, slotIds } from './map-save.js';
 
 const details={
-  greatsword:['背負重鋒的渡海傭兵，專擅破開守軍陣形。','力量轉為近戰攻擊與破甲，也強化重劍的碎甲效果。',4],
+  greatsword:['背負重鋒的渡海傭兵，專擅破開守軍陣形。','力量轉為近戰攻擊與破甲，也強化重劍的碎甲效果。',7],
+  jester:['以飛牌、念絲和輪盤武裝控場的宮廷戲法師。','靈巧強化飛牌，敏捷提高攻速與閃避。',8],
   samurai:['漂泊列島的劍客，以一瞬拔刀決勝。','敏捷提升攻速與暴擊，靈巧延長彈反判定時間。',2],
   knight:['守護潮汐港鎮航路的重盾騎士。','體質提供 1.3 倍生命成長，每滿 30 點增加一層霸體護盾。精神強化守護光環。',2],
-  berserker:['來自礁岸部族的雙槌鬥士，擅以重擊打亂敵陣。','力量提升近戰攻擊，體質提供 1.3 倍生命成長，每滿 30 點增加一層霸體護盾。',6],
+  berserker:['礁岸狼裔的雙斧鬥士，以火鏈聚敵、近身劈斬，並在低血量時提高攻速與暴擊。','力量提升近戰攻擊，體質提供 1.3 倍生命成長，每滿 30 點增加一層霸體護盾。',7],
   ninja:['隱於港都暗巷的斥候，以雙刃與忍術突襲。','敏捷提升攻速與閃避，智力額外強化忍術。',4],
   archer:['熟悉海風的列島獵手，擅長遠距截擊。','靈巧轉為遠程攻擊與命中，同時增加暴擊傷害。',3],
-  taoist:['踏罡執符的驅魔行者，能召喚清裝殭屍協戰。','精神提高召喚物屬性繼承，每滿 30 點增加召喚上限；靈巧縮短畫符前搖。',2],
+  taoist:['踏罡執符的驅魔行者，能召喚清裝殭屍協戰。','天生被動每 '+taoistSummon.summonInterval/1000+' 秒自動召喚一隻殭屍，安全區內也能召喚，最多 '+taoistSummon.capacity+' 隻，各承襲 '+Math.round(taoistSummon.inheritance*100)+'% 六圍，並在身後排成兩列跳躍前進。',1],
   hexer:['以頭骨刻印、用銅缽聚怨的秘術師。','精神提高詛咒命中與抗反噬上限，智力增加蠱毒持續傷害。',1],
   alchemist:['在碼頭工坊製備藥劑與投擲瓶的工匠。','靈巧轉為投擲攻擊並縮短藥劑冷卻；智力增加酸液和燃燒的持續傷害。',4],
   mage:['研習風暴與寒潮的學院施法者。','智力轉為元素傷害與法力，靈巧每滿 30 點額外縮短 10% 前搖。',2],
@@ -24,7 +25,7 @@ const details={
 };
 const groups=[
   ['前鋒',['greatsword','samurai','knight','berserker','ninja']],
-  ['射手與施法者',['archer','taoist','hexer','alchemist','mage']],
+  ['射手與施法者',['archer','taoist','hexer','alchemist','mage','jester']],
   ['治療與支援',['priest']],
 ];
 const headings=['東','東南','南','西南','西','西北','北','東北'];
@@ -164,13 +165,13 @@ export function mountSaveLobby(manager,errorMessage=''){
       const distance=moving?elapsed/1000*baseWalkTiles*classMoveFactors[role.id]:0;
       const gait=stageGait.advance(role,now,{moving,heading,distance,reduced:reduced.matches});
       const action=moving&&!reduced.matches?'walk':'idle';
-      paintHero(ctx,role,canvas.width*.5,canvas.height*.71,{facing:heading,scale:1.87,action,gait,marker:false});
+      paintHero(ctx,role,canvas.width*.5,canvas.height*.71,{facing:heading,scale:1.87,action,gait,marker:false,time:now,reduced:reduced.matches});
     }
     if(screen==='roster'){
       for(const {art,hero,gait} of portraits){
         art.clearRect(0,0,art.canvas.width,art.canvas.height);
         paintHero(art,hero,72,106,{scale:1.13,facing:8,marker:false,
-          gait:gait.advance(hero,now,{heading:8,reduced:reduced.matches})});
+          gait:gait.advance(hero,now,{heading:8,reduced:reduced.matches}),time:now,reduced:reduced.matches});
       }
     }
     lastFrame=now;
@@ -272,7 +273,8 @@ export function mountSaveLobby(manager,errorMessage=''){
 
   function representative(hero){
     const list=skillsFor(hero);
-    return list[details[hero.id][2]-1]??list[0];
+    const signature={greatsword:'atk-7',samurai:'atk-5',berserker:'atk-7',jester:'atk-4'}[hero.id]??'cast-'+details[hero.id][2];
+    return list.find(skill=>skill.id===hero.id+'-'+signature)??list[0];
   }
 
   function openCreation(id){

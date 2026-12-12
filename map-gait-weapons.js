@@ -33,17 +33,73 @@ function straightBlade(c,length,width,wood=false,finish){
   orb(c,-10,0,2.15,'#ccb781','#554529');
 }
 
+function demonBlade(c,length,finish){
+  const lacquer=c.createLinearGradient(0,-6,0,4);
+  lacquer.addColorStop(0,finish?.trim??'#79475f');
+  lacquer.addColorStop(.32,finish?.metal??'#39253c');
+  lacquer.addColorStop(.74,'#180e20');lacquer.addColorStop(1,'#660e2e');
+  c.beginPath();c.moveTo(4,-2.2);
+  c.bezierCurveTo(length*.44,-1.7,length*.78,-4,length+1,-8);
+  c.lineTo(length-1,-3.6);c.bezierCurveTo(length*.69,2.6,length*.30,3.1,4,2.6);
+  c.closePath();c.fillStyle=lacquer;c.fill();c.lineWidth=.82;c.strokeStyle='#170b17';c.stroke();
+  c.beginPath();c.moveTo(4,2);c.bezierCurveTo(length*.41,2.3,length*.78,.4,length,-5.6);
+  c.strokeStyle=finish?.trim??'#ff6484';c.lineWidth=1.04;c.stroke();
+  c.beginPath();c.moveTo(6,.55);
+  for(let i=1;i<10;i++){
+    const q=i/10;
+    c.lineTo(length*q+5,1-6*q*q*q+Math.sin(i*Math.PI*.55)*.68);
+  }
+  c.strokeStyle=finish?.metal??'#bc344f';c.lineWidth=.53;c.stroke();
+  outline(c,[[-11,-1.8],[4,-1.6],[4,2],[-11,1.8]],'#251e22','#533750');
+  for(let x=-9;x<2;x+=3){
+    line(c,[[x,-1.3],[x+2.5,1.3]],'#e0be92',.47);
+    line(c,[[x,1.3],[x+2.5,-1.3]],'#8c4155',.47);
+  }
+  c.beginPath();c.ellipse(4,0,2,4.35,0,0,Math.PI*2);
+  c.fillStyle='#473038';c.fill();c.strokeStyle='#c39455';c.lineWidth=.75;c.stroke();
+  line(c,[[-10.8,-1.4],[-10.8,1.6]],'#d6a970',1);
+}
+
+export function paintDemonKatana(c,grip,tip,finish){
+  c.save();c.translate(grip.x,grip.y);
+  c.rotate(Math.atan2(tip.y-grip.y,tip.x-grip.x));
+  demonBlade(c,Math.hypot(tip.x-grip.x,tip.y-grip.y),finish);
+  c.restore();
+}
+
+export function paintWarAxe(c,length,cold,finish){
+  const tint=cold?'#77dafe':'#ff6740', edge=cold?'#d6f6ff':'#ffda9d';
+  const steel=c.createLinearGradient(length-16,-13,length+11,18);
+  steel.addColorStop(0,finish?.trim??'#c8bdad');
+  steel.addColorStop(.34,finish?.metal??(cold?'#526c7d':'#5e4f52'));
+  steel.addColorStop(.72,'#272a34');
+  steel.addColorStop(1,'#605e66');
+  outline(c,[[-15,-2],[length+3,-2.6],[length+4,0],[length+3,2.6],[-15,2]],'#775237',ink);
+  for(let i=-13;i<length-10;i+=4)line(c,[[i,-2],[i+2,2]],i<5?'#c29866':'#412e27',.8);
+  c.beginPath();
+  c.moveTo(length-13,-16);c.quadraticCurveTo(length+4,-22,length+13,-13);
+  c.quadraticCurveTo(length+9,-4,length+4,0);
+  c.quadraticCurveTo(length+9,4,length+13,14);
+  c.quadraticCurveTo(length+2,20,length-14,16);
+  c.quadraticCurveTo(length-10,9,length-5,4);
+  c.lineTo(length-9,0);c.lineTo(length-5,-4);
+  c.quadraticCurveTo(length-10,-10,length-13,-16);c.closePath();
+  c.fillStyle=steel;c.fill();c.strokeStyle=ink;c.lineWidth=1.3;c.stroke();
+  c.beginPath();
+  c.moveTo(length-12,-16);c.quadraticCurveTo(length+4,-21,length+12,-13);
+  c.moveTo(length-13,16);c.quadraticCurveTo(length+3,20,length+12,14);
+  c.strokeStyle=edge;c.lineWidth=1.4;c.stroke();
+  line(c,[[length-10,-13],[length-2,-12],[length+2,-9],[length-3,-3],[length+4,-1],[length-2,5],[length+6,12]],finish?.light??tint,1.1);
+  orb(c,length-4,0,2.1,edge,tint);
+}
+
 function weaponProfile(c,type,length,face,finish){
   if(type==='sword'||type==='greatsword'||type==='peach'){
     straightBlade(c,length,type==='greatsword'?11:type==='peach'?5:6,type==='peach',finish);
-  }else if(type==='katana'){
-    c.beginPath();c.moveTo(-7,-1.4);c.lineTo(length*.84,-1.9);
-    c.quadraticCurveTo(length*.96,-2.2,length+2,-6);
-    c.lineTo(length+1,-2.5);c.quadraticCurveTo(length*.93,1.7,length*.75,2.2);
-    c.lineTo(-7,2.5);c.closePath();c.fillStyle=finish?.metal??'#23252e';c.fill();c.strokeStyle=finish?.trim??'#a08867';c.lineWidth=.85;c.stroke();
-    for(let i=-8;i<1;i+=2)line(c,[[i,-2],[i+1.5,2]],'#c5ac83',.7);
-    outline(c,[[-.6,-4.2],[1.2,-4],[1.5,4],[-.3,4.3]],'#9e7c51');
-    line(c,[[3,-1],[length*.76,-1.2],[length,-3.7]],'#66565a',.55);
+  }else if(type==='katana'||type==='wakizashi'){
+    demonBlade(c,length,{trim:type==='katana'?'#ff3b5c':'#9d4edd',...finish});
+  }else if(type==='emberAxe'||type==='frostAxe'){
+    paintWarAxe(c,length,type==='frostAxe',finish);
   }else if(type==='hammer'){
     const metal=c.createLinearGradient(0,-7,0,7);
     metal.addColorStop(0,finish?.trim??'#e0bf93');metal.addColorStop(.35,finish?.metal??'#817a73');metal.addColorStop(1,'#3c3537');
@@ -150,3 +206,66 @@ export function paintGaitWeapon(c,item,finish){
   c.restore();
 }
 
+
+export function paintReforgedWeapon(c,id,x,y,angle,paint,{attack=false,phase=0,short=false}={}){
+  const {dark,trim,glow}=paint;
+  c.save();c.translate(x,y);c.rotate(angle);
+  if(id==='greatsword'){
+    const tip=92;
+    outline(c,[[-23,-2],[-2,-2],[0,-6],[77,-5],[tip,0],[77,5],[0,6],[-2,2],[-23,2]],'#5c3e3a');
+    outline(c,[[2,-4],[76,-3.5],[tip,0],[76,1],[2,1]],'#b29280',null);
+    line(c,[[3,-4],[76,-3.5],[tip,0]],'#fbd6a0',1.1);
+    line(c,[[6,2],[75,2],[85,0]],glow,1.25);
+    for(let i=12;i<72;i+=9)line(c,[[i,1],[i+2,-2],[i+4,1]],'#f6a15c',.85);
+    outline(c,[[-5,-11],[3,-10],[1,-3],[1,3],[3,10],[-5,11],[-4,3],[-4,-3]],'#c4864b');
+    orb(c,-23,0,3,'#fcdca0','#925037');
+  }else if(id==='berserker'){
+    paintWarAxe(c,short?30:34,short,paint.axeFinish);
+  }else if(id==='ninja'){
+    const tip=short?-26:-32;
+    outline(c,[[tip,0],[-14,-3.5],[-8,-1.5],[2,-1.3],[2,1.3],[-8,1.5],[-14,3.5]],'#667385');
+    line(c,[[tip,0],[-14,-.2],[-8,-1]],'#d6c7eb',.75);
+    c.lineWidth=1.25;c.strokeStyle=glow;
+    c.beginPath();c.arc(3,0,2.1,0,Math.PI*2);c.stroke();
+  }
+  c.restore();
+  if(id==='archer'){
+    c.save();c.translate(x,y);c.scale(Math.cos(angle)<0?-1:1,1);
+    c.beginPath();c.moveTo(-4,-24);c.bezierCurveTo(11,-25,7,-10,11,0);
+    c.bezierCurveTo(7,12,12,23,-5,25);
+    c.strokeStyle='#241b19';c.lineWidth=4.1;c.stroke();
+    c.strokeStyle='#b28b4e';c.lineWidth=2.5;c.stroke();
+    c.strokeStyle='#b7e6a0';c.lineWidth=.75;c.stroke();
+    line(c,[[-4,-24],[attack?-19:-4,0],[-5,25]],'#d2e0bf',.65);
+    if(attack){
+      line(c,[[-19,0],[30,0]],glow,1.3);
+      outline(c,[[27,-2],[35,0],[27,2],[29,0]],'#d7ffcd',null);
+    }
+    c.restore();
+  }
+  if(id==='mage'||id==='priest'){
+    const sacred=id==='priest';
+    c.save();c.translate(x,y);c.rotate(angle);
+    outline(c,[[-2,-34],[1,-35],[1,25],[-1,28]],sacred?'#a8793b':'#566a81',dark);
+    line(c,[[0,-34],[.25,22]],sacred?'#f6d693':'#bdcfdf',.75);
+    if(sacred){
+      const dangle=phase*4-2;
+      outline(c,[[0,-47],[9,-42],[9,-33],[0,-28],[-9,-33],[-9,-42]],'#ab6f32','#f6db9c',.85);
+      line(c,[[-4,-38],[4,-38],[0,-38],[0,-43],[0,-32]],'#fff0bd',1.7);
+      line(c,[[8,-35],[10+dangle,-20],[10+dangle,-16]],'#e3b76d',.7);
+      outline(c,[[6+dangle,-16],[14+dangle,-16],[13+dangle,-12],[10+dangle,-10],[7+dangle,-12]],'#bd8549','#fbeaab',.8);
+      orb(c,10+dangle,-15,2.15,'#ffffda',glow);
+    }else{
+      outline(c,[[0,-49],[7,-40],[4,-31],[-3,-29],[-7,-38]],'#4c91c9','#b5e8fb',.85);
+      outline(c,[[0,-49],[2,-38],[-3,-29],[-7,-38]],'#abebfc',null);
+      line(c,[[-5,-33],[-2,-29],[3,-29],[6,-34]],trim,1.6);
+    }
+    c.restore();
+  }
+  if(id==='alchemist'&&attack){
+    c.save();c.translate(x,y);c.rotate(angle);
+    outline(c,[[1,-4],[7,-4],[7,-2],[11,1],[10,6],[1,6],[-1,1],[1,-2]],'#4fc7a1','#afffe1',.85);
+    line(c,[[2,-1],[2,3],[6,4]],'#d8ffee',.85);
+    c.restore();
+  }
+}

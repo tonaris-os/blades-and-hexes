@@ -19,7 +19,7 @@ export class ProceduralActionAnimator {
   sampleBasic(now,strike,project,reduced=false){
     const profile=ClassVFXRegistry.basic(strike?.role);
     if(!profile)return null;
-    return this.sample(now,{...strike,clip:profile.role==='ninja'?'draw':profile.clip,
+    return this.sample(now,{...strike,clip:strike.clip??(profile.role==='ninja'?'draw':profile.clip),
       lock:strike.ends,impactAt:strike.hitAt},project,false,reduced);
   }
 

@@ -543,3 +543,39 @@ body .hero-xp-footer, body:has(.game[data-portrait]) .hero-xp-footer {
   .village-dock, .village-surface > .village-feedback { width: calc(100% - 12px); }
   #village-rts #village-worker-actions button { min-height: 31px; }
 }
+
+/* Lightweight glass. Paint order keeps the thin gold edge outside the translucent panel. */
+:root {
+  --glass-hud-tint: linear-gradient(155deg, #292320d9, #141316c2 54%, #17151bd2);
+  --glass-panel-tint: linear-gradient(148deg, #27221ced, #121318e6 54%, #19171cef);
+  --glass-edge: linear-gradient(148deg, #bd9866a6, #71583b82 38%, #2d241fc2 72%, #9d7c527e);
+  --glass-shadow: 0 3px 14px #06060a60, inset 0 1px #fff3c20e;
+}
+.game :is(.hero-hud,.location,#quest-tracker,#new-player-guide,#combat-target,#encounter-hud,#return-channel,
+  #carriage-hud,#hud-drawer,.hud-navigation .exits,#boss-announcement,#combat-events),
+.game[data-portrait] :is(.hero-hud,.location,#combat-target,#encounter-hud,#hud-drawer:not([hidden])),
+:is(#combat-power-toast,#territory-beacon) {
+  border-color: transparent;
+  background: var(--glass-hud-tint) padding-box, var(--glass-edge) border-box;
+  box-shadow: var(--glass-shadow);
+}
+:is(dialog:not(#village-rts),#combat-target-details,#atlas,#village-rts .village-hud,#village-rts .village-drawer,
+  #village-defeat > div) {
+  border-color: transparent;
+  border-width: 1px;
+  background: var(--glass-panel-tint) padding-box, var(--glass-edge) border-box;
+  box-shadow: 0 12px 44px #0504078c, inset 0 1px #ffeab816;
+}
+:is(#loot-dialog,#character-equipment,#hero-stats,#hero-skill-book,#collection-book,#quest-journal,
+  #region-map,#hud-settings,#tome-library,#npc-dialog)::backdrop {
+  background: radial-gradient(ellipse at 45% 42%, #100d1318, #08070c68);
+}
+html:not([data-render-lite]) .game :is(.hero-hud,.location,#combat-target),
+html:not([data-render-lite]) :is(dialog[open]:not(#village-rts),#combat-target-details:not([hidden]),#atlas[data-open="true"]) {
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+html[data-render-lite] {
+  --glass-hud-tint: linear-gradient(156deg,#29231cf1,#131318ed);
+  --glass-panel-tint: linear-gradient(149deg,#272118fa,#141419f6);
+}

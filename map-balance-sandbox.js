@@ -24,6 +24,7 @@ export const sandboxFits={
 export const testScenarios={dummy:'標準木樁（0 防禦）',armored:'重甲首領木樁（高雙防）',
   pack:'10 隻群聚小怪',dragon:'世界首領・奧西里斯'};
 const buildBooks={
+  jester:['wind_forest','iga','shinkage','abbey'],
   greatsword:['tyr','germanic','fenrir','mjolnir'],samurai:['shinkage','iga','wind_forest','giant'],
   knight:['oath','testudo','titan','abbey'],berserker:['tyr','giant','fenrir','valhalla'],
   ninja:['iga','wind_forest','shinkage','tengu'],archer:['robin','elf','shinkage','wind_forest'],
@@ -33,12 +34,14 @@ const buildBooks={
 };
 // Reproducible solo test builds retain one attack, a role-defining mechanic and available recovery.
 const skillChoices={
-  greatsword:[0,1,2,3,4,8,9],samurai:[0,1,2,3,4,6,8],knight:[0,1,2,4,5,7,9],
-  berserker:[0,1,2,3,6,8,9],ninja:[0,1,2,3,4,7,9],archer:[0,1,2,3,4,5,8],
-  taoist:[0,1,2,3,5,7,9],hexer:[0,1,2,3,6,7,9],alchemist:[0,1,2,3,4,7,9],
+  jester:['atk-1','atk-2','atk-3','atk-4','atk-5','atk-6','sup-2'],
+  greatsword:['atk-1','atk-2','atk-4','atk-5','atk-6','atk-7','sup-2'],samurai:['atk-1','atk-2','atk-4','atk-5','atk-6','sup-2','sup-5'],knight:[0,1,2,4,5,7,9],
+  berserker:['atk-1','atk-3','atk-4','atk-5','atk-6','atk-7','sup-2'],ninja:[0,1,2,3,4,7,9],archer:[0,1,2,3,4,5,8],
+  taoist:[0,2,3,4,5,7,9],hexer:[0,1,2,3,6,7,9],alchemist:[0,1,2,3,4,7,9],
   mage:[0,1,2,4,6,7,8],priest:[0,1,2,3,4,7,8],
 };
 const buildPriority={
+  jester:['dex','agi','int','vit'],
   greatsword:['str','vit','agi','dex'],samurai:['agi','dex','str','vit'],knight:['vit','str','spi','dex'],
   berserker:['str','vit','dex','agi'],archer:['dex','agi','vit','int'],ninja:['agi','dex','str','int','vit'],
   taoist:['spi','int','dex','vit'],hexer:['spi','int','vit','dex'],mage:['int','dex','vit','spi'],
@@ -51,7 +54,11 @@ export function balanceRandom(seed){
   let state=seed>>>0;
   return ()=>((state=(Math.imul(1664525,state)+1013904223)>>>0)/4294967296);
 }
-export function buildLoadout(role){return skillChoices[role.id].map(index=>skillsFor(role)[index]);}
+export function buildLoadout(role){
+  const catalog=skillsFor(role);
+  return skillChoices[role.id].map(index=>catalog.find(skill=>skill.id===role.id+'-'+
+    (typeof index==='number'?'cast-'+(index+1):index)));
+}
 function allocate(role,level){
   const priority=buildPriority[role.id];
   const base=startingAttributes(role),attrs={...base};
@@ -224,7 +231,7 @@ function duel(role,durationMs){
     if(dash&&(dash.forced||afflictions.can('move',time))){
       const to={x:Math.round(dash.x),y:Math.round(dash.y)};
       if(gap(to,at)>.2&&!layout.getCell(to.x,to.y).blocked){
-        const delay=['blink','draw','backstep'].includes(dash.mode)?1:Math.max(115,gap(to,at)*50);
+        const delay=dash.duration??(['blink','draw','backstep'].includes(dash.mode)?1:Math.max(115,gap(to,at)*50));
         step={from:at,to,began:time,ends:time+delay,forced:dash.forced};
       }
     }

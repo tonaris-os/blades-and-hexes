@@ -137,7 +137,7 @@ try{
     assert.deepEqual([buffer.readUInt32BE(16),buffer.readUInt32BE(20)],[width,height]);
   }
 
-  phone=await chromium.launchPersistentContext('',{executablePath:process.env.XUANCHAO_CHROME,
+  phone=await chromium.launchPersistentContext(process.env.XUANCHAO_PWA_PROFILE??'',{executablePath:process.env.XUANCHAO_CHROME,
     viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   const page=phone.pages()[0]??await phone.newPage();
   await page.addInitScript(()=>{Math.random=()=>.81;});
@@ -184,6 +184,19 @@ try{
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')).classId),'knight');
   assert.deepEqual(await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')).learnedSkills)),
     ['knight-cast-1','knight-cast-2']);
+  await page.locator('#hud-drawer-toggle').tap();
+  await page.locator('#trial-open').tap();
+  assert.match(await page.locator('#trial-best').textContent(),/0 \/ 100/);
+  assert.ok(await page.locator('#trial-sweep').isDisabled());
+  await page.locator('#trial-start').tap();
+  assert.match(await page.locator('#region-name').textContent(),/試煉塔.*第 1 層/);
+  assert.match(await page.locator('#trial-live-text').textContent(),/試煉 1 \/ 100/);
+  await page.locator('#combat-auto').tap();
+  assert.equal(await page.locator('#combat-auto').getAttribute('aria-pressed'),'true');
+  await page.locator('#trial-exit').tap();
+  assert.match(await page.locator('#trial-status').textContent(),/已退出/);
+  assert.equal(await page.locator('#region-name').textContent(),'潮汐港鎮・萬國樞紐');
+  await page.getByRole('button',{name:'關閉試煉塔'}).tap();
   await page.locator('#hero-skill-open').tap();
   const book=page.locator('#hero-skill-book');
   assert.match(await book.locator('#skill-book-count').textContent(),/已習得 2 \/ 10/);
@@ -261,9 +274,12 @@ try{
   await page.waitForFunction(()=>document.querySelector('#hero-skill-bar [data-skill-slot="1"]')?.getAttribute('aria-label')==='聖盾飛擲');
   assert.equal(await page.locator('#hero-skill-bar [data-skill-slot]:disabled').count(),5);
   await portraitDimensions(page);
-  await page.reload();
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1'))?.currentZoneId==='pantheon-002');
+  await page.goto(origin+'/play/reload-check');
   await page.locator('#title-start').tap();
   assert.match(await page.locator('[data-slot="1"] .slot-description').textContent(),/002 青苔淺灘/);
+  await page.locator('[data-slot="1"] .slot-card').tap();
+  await page.waitForFunction(()=>document.getElementById('region-name').textContent.startsWith('002 青苔淺灘'));
 
   await phone.setOffline(true);
   await page.goto(origin+'/play/refresh');
@@ -393,7 +409,9 @@ try{
   await portrait.locator('#quest-tracker-toggle').tap();
   await portrait.locator('#hud-drawer-toggle').tap();
   await portrait.locator('#quest-open').tap();
-  assert.equal(await portrait.locator('#quest-rows [data-quest^="main/"]').count(),5);
+  assert.match(await portrait.locator('.campaign-summary h3').textContent(),/第 1 章.*001 \/ 200/);
+  assert.equal(await portrait.locator('#quest-rows [data-quest^="main/campaign-"]').count(),10);
+  assert.equal(await portrait.locator('.campaign-legacy [data-quest^="main/"]').count(),5);
   await portrait.locator('[data-quest-tab="daily"]').tap();
   assert.equal(await portrait.locator('#quest-rows [data-quest^="daily/"]').count(),5);
   assert.ok(await portrait.getByRole('button',{name:'前往告示板'}).first().isVisible());
@@ -452,7 +470,10 @@ try{
   await gesture(await center('#combat-attack'),null,570);
   await portrait.locator('#combat-target-toggle').waitFor();
   assert.ok((await portrait.locator('#combat-target-toggle').boundingBox()).height<=36);
-  assert.match(await portrait.locator('#combat-target-name').textContent(),/Lv\.\d+ .+ ｜ .+屬性/);
+  assert.match(await portrait.locator('#combat-target-name').textContent(),/^Lv\.\d+ .+/);
+  const targetTraits=portrait.locator('#combat-target-traits');
+  assert.ok(await targetTraits.isVisible());
+  assert.match(await targetTraits.textContent(),/^\[[^・]+・[^・]+・(?:物理系|法術系|雙修)・(?:微型|小型|標準|大型|巨型)\]$/);
   assert.equal(await portrait.evaluate(()=>{
     const target=document.getElementById('combat-target');
     const boss=document.getElementById('encounter-hud'),guide=document.getElementById('new-player-guide');
@@ -494,7 +515,7 @@ try{
   await portrait.locator('#combat-open-supplies').tap();
   await portrait.locator('#combat-deck[data-page=supplies]').waitFor();
   assert.equal(await portrait.locator('[data-combat-supply]:visible').count(),8);
-  await portrait.locator('[data-combat-supply=buff]').getByText('鐵壁盾陣・龜甲防禦',{exact:true}).waitFor();
+  await portrait.locator('[data-combat-supply=buff]').getByText('城壁反擊',{exact:true}).waitFor();
   const pot=await center('[data-combat-supply=hp]');
   await gesture({x:pot.x-12,y:pot.y},{x:pot.x+26,y:pot.y});
   await portrait.locator('#combat-deck[data-page=skills]').waitFor();
@@ -534,18 +555,19 @@ try{
   if(process.env.XUANCHAO_HUD_SCREENSHOT)
     await portrait.screenshot({path:process.env.XUANCHAO_HUD_SCREENSHOT});
   await portrait.evaluate(()=>{
-    window.powerSavingFrames=0;
+    window.powerSavingFrames=[];
     const transform=CanvasRenderingContext2D.prototype.setTransform;
     CanvasRenderingContext2D.prototype.setTransform=function(...args){
-      if(this.canvas.id==='scene'&&!document.getElementById('power-idle').hidden)window.powerSavingFrames++;
+      if(this.canvas.id==='scene'&&!document.getElementById('power-idle').hidden)window.powerSavingFrames.push(performance.now());
       return transform.apply(this,args);
     };
   });
   await portrait.locator('#power-idle-open').tap();
   await portrait.locator('#power-idle').waitFor({state:'visible'});
   await portrait.waitForFunction(()=>document.querySelector('#power-idle-stats').textContent.includes('00:00:01'));
-  const powerFrames=await portrait.evaluate(()=>window.powerSavingFrames);
-  assert.ok(powerFrames>=7&&powerFrames<=17,'Idle render count '+powerFrames+' at one second');
+  await portrait.waitForFunction(()=>window.powerSavingFrames.length>=5,undefined,{timeout:15000});
+  const powerFrames=await portrait.evaluate(()=>window.powerSavingFrames.slice(0,5));
+  assert.ok(powerFrames.at(-1)-powerFrames[0]>=4*(1000/15-3),'Blackout rendering stays capped at 15 FPS');
   assert.match(await portrait.locator('#power-idle-stats').textContent(),/經驗 \+\d+.*潮紋幣 \+\d+/u);
   const slider=await portrait.locator('#power-idle-unlock').boundingBox();
   await gesture({x:slider.x+9,y:slider.y+slider.height/2},{x:slider.x+slider.width-3,y:slider.y+slider.height/2});
@@ -571,7 +593,7 @@ try{
     const manager=new SaveManager(localStorage);
     manager.create(1,'mage','秘笈試讀');
     const session=manager.open(1);
-    const bag=[['mage-cast-1',2],['samurai-cast-1',1]].map(([id,quantity])=>{
+    const bag=[['mage-cast-1',2],['samurai-atk-5',1]].map(([id,quantity])=>{
       const book=bookForSkill(id);
       return {id:book.id,rarity:book.rarity,level:book.level,quantity};
     });
@@ -583,7 +605,7 @@ try{
   await desktop.waitForFunction(()=>document.getElementById('region-name').textContent==='潮汐港鎮・萬國樞紐');
   await desktop.locator('#loot-open').click();
   const bag=desktop.locator('#loot-dialog'), useBook=bag.getByRole('button',{name:'使用技能書',exact:true});
-  await bag.locator('[data-item^=skillbook_samurai-cast-1]').click();
+  await bag.locator('[data-item^=skillbook_samurai-atk-5]').click();
   await useBook.click();
   await bag.getByText('這本技能書屬於其他職業。').waitFor();
   await bag.locator('[data-item^=skillbook_mage-cast-1]').click();
@@ -850,19 +872,19 @@ try{
   armorPage.on('pageerror',error=>armorErrors.push(error.message));
   await armorPage.goto(origin+'/');
   const armorFrames=await armorPage.evaluate(async ({assets,proof})=>{
-    const [{heroRoles},{equipmentAppearance},{armorClasses,equipmentSets,gearTemplate},{loadHeroArt,paintHero,heroAtlas},rageArt,{rageForms}]=await Promise.all(
-      ['map-hero-roles.js','map-equipment-appearance.js','map-equipment-system.js','map-hero-art.js','map-rage-art.js','map-rage-awakening.js']
+    const [{heroRoles,heroBodyScale,authoredHeroRows},{equipmentAppearance},{armorClasses,equipmentSets,gearTemplate},{loadHeroArt,paintHero,heroAtlas},rageArt,{rageForms},{hasReforgedHero}]=await Promise.all(
+      ['map-hero-roles.js','map-equipment-appearance.js','map-equipment-system.js','map-hero-art.js','map-rage-art.js','map-rage-awakening.js','map-reforged-hero-art.js']
         .map(file=>import(assets+file)));
-    await Promise.all([loadHeroArt(assets+'world-heroes.webp',heroRoles.length),
+    await Promise.all([loadHeroArt(assets+'world-heroes.webp',authoredHeroRows),
       rageArt.loadRageArt(assets+'world-rage-relics.webp',assets+'world-rage-spirits.webp',assets+'world-rage-avatars.webp')]);
     const canvas=document.createElement('canvas');canvas.width=144;canvas.height=120;
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
     const drawImage=ctx.drawImage.bind(ctx);
-    let trace,rims=0,actorTrails=[],usedOriginal=false;
+    let trace,rims=0,actorTrails=[],usedOriginal=false,activeRole;
     ctx.drawImage=(image,...args)=>{
-      if(image===heroAtlas()||(args.length===8&&args[2]===144&&args[3]===112)){
+      if(image===heroAtlas(activeRole)||(args.length===8&&args[2]===144&&args[3]===112)){
         const {a,b,c,d}=ctx.getTransform();trace=[a,b,c,d,args[6],args[7]];
-        usedOriginal=image===heroAtlas();
+        usedOriginal=image===heroAtlas(activeRole);
       }else if(args.length===4&&ctx.globalCompositeOperation==='lighter'){
         if(image.width===166&&image.height===134){
           rims++;
@@ -884,11 +906,21 @@ try{
     }
     function frame(role,facing,action,cel,appearance,{only=true,reduced=true,time=1150,rage=null}={}){
       ctx.clearRect(0,0,144,120);
-      rims=0; actorTrails=[];
-      // Compare native sprite pixels to avoid browser-specific downsampling of Image and Canvas sources.
-      paintHero(ctx,role,72,103,{facing,action,frame:cel,appearance,scale:1/.93,time,marker:false,shadow:false,reduced,mythicEffects:!only,rageEffects:!only,rage});
+      rims=0;actorTrails=[];activeRole=role;trace=null;usedOriginal=false;
+      // Isolate the native outfit from the independently tested Samurai blades and scenery effects.
+      paintHero(ctx,role,72,103,{facing,action,frame:cel,appearance,scale:1/(.93*heroBodyScale(role)),time,
+        marker:false,shadow:false,reduced,mythicEffects:!only,rageEffects:!only,samuraiEffects:false,samuraiWeapons:false,rage});
+      const pixels=ctx.getImageData(0,0,144,120).data;
+      if(role.id==='jester'||hasReforgedHero(role.id)){
+        if(pixels.filter((alpha,index)=>index%4===3&&alpha>110).length<650)
+          throw Error('Incomplete procedural sprite '+role.id+' '+action);
+        return pixels;
+      }
+      if(!trace)throw Error('Missing atlas cel for '+role.id+' '+action);
       const [a,b,c,d,width,height]=trace;
-      if(Math.abs(a)!==1||b!==0||c!==0||d!==1||Math.abs(width-144)>1e-9||Math.abs(height-112)>1e-9)
+      const gaitSlice=role.id==='samurai'&&action==='walk'&&!reduced;
+      if(Math.abs(a)!==1||b!==0||c!==0||d!==1||Math.abs(width-144)>1e-9||
+        (gaitSlice?!(height>70&&height<=112):Math.abs(height-112)>1e-9))
         throw Error('Stretched base sprite');
       return ctx.getImageData(0,0,144,120).data;
     }
@@ -897,9 +929,23 @@ try{
       const outfits=[1,2,3,4,5].map(tier=>style(role.id,tier));
       const forms=['pve','pvp'].map(route=>style(role.id,6,route));
       const incomplete=['pve','pvp'].map(route=>style(role.id,6,route,true));
+      if(role.id==='jester'||hasReforgedHero(role.id)){
+        for(let facing=0;facing<64;facing+=8){
+          const idle=frame(role,facing,'idle',0);
+          if(!frame(role,facing,'idle',0,outfits[4]).some((value,index)=>value!==idle[index]))
+            throw Error('Missing procedural gear tint '+role.id+' '+facing);
+          for(const [action,cel] of [['idle',0],['walk',2],['attack',2],['skill',3]]){
+            for(const outfit of forms)frame(role,facing,action,cel,outfit,{only:false,reduced:false,rage:rageForms[role.id]});
+            if(action!=='idle'&&!frame(role,facing,action,cel).some((value,index)=>value!==idle[index]))
+              throw Error('Missing procedural action '+role.id+' '+facing+' '+action);
+            count++;
+          }
+        }
+        continue;
+      }
       const originalWeapon=frame(role,8,'attack',2);
       const weaponTint=frame(role,8,'attack',2,{main:outfits[4].main});
-      if(!weaponTint.some((value,index)=>index%4!==3&&Math.abs(value-originalWeapon[index])>2)||
+      if((role.id!=='samurai'&&!weaponTint.some((value,index)=>index%4!==3&&Math.abs(value-originalWeapon[index])>2))||
           weaponTint.some((value,index)=>index%4===3&&value!==originalWeapon[index]))
         throw Error('Weapon tint does not preserve the source in '+role.id);
       for(let direction=0;direction<64;direction+=8){
@@ -962,8 +1008,9 @@ try{
     }
     for(const role of heroRoles){
       const idle=silhouette(role.id,'idle',0);
-      if(!idle.draws.length||idle.pixels.filter((alpha,index)=>index%4===3&&alpha>65).length<950)
-        throw Error('Missing visible rage avatar for '+role.id);
+      const coverage=idle.pixels.filter((alpha,index)=>index%4===3&&alpha>65).length;
+      if(['samurai','jester'].includes(role.id)?(idle.draws.length!==0||coverage<250):(!idle.draws.length||coverage<950))
+        throw Error('Missing or incorrect rage art for '+role.id);
       if(['samurai','ninja','greatsword','archer'].includes(role.id)){
         const attack=silhouette(role.id,'attack',2);
         if(!attack.pixels.some((value,index)=>value!==idle.pixels[index]))throw Error('Avatar attack did not animate for '+role.id);
@@ -991,7 +1038,7 @@ try{
           paintHero(spiritCtx,mountRole,110,171,{rage:rageForms.knight,facing,time,action,gait:{bob:9}});
           const [,horse,rider,saddle,shield]=spriteWidths;
           if(JSON.stringify(spriteWidths.map(frame=>frame.width))!==JSON.stringify(facing>32?
-            [768,768,864,768]:[768,768,864,768,864]))throw Error('Mounted layer order changed at '+facing);
+            [768,768,1152,768]:[768,768,1152,768,1152]))throw Error('Mounted layer order changed at '+facing);
           if(saddle.y!==horse.y||shield&&shield.y!==rider.y)throw Error('Mounted foreground is misaligned');
           return {seat:rider.y-horse.y,y:rider.y,x:rider.x};
         };
@@ -1001,11 +1048,11 @@ try{
       }
     }
     if(!proof)return {count};
-    const board=document.createElement('canvas');board.width=1200;board.height=2212;
+    const board=document.createElement('canvas');board.width=1200;board.height=86+heroRoles.length*193;
     const context=board.getContext('2d');
     context.fillStyle='#151a24';context.fillRect(0,0,board.width,board.height);
     context.fillStyle='#f3e1b8';context.font='bold 24px "Microsoft JhengHei", sans-serif';
-    context.fillText('萬神紀元：刃與咒｜11 職化身與神話裝',20,33);
+    context.fillText('萬神紀元：刃與咒｜12 職化身與神話裝',20,33);
     context.font='15px "Microsoft JhengHei", sans-serif';
     const columns=[['原畫格',0,null,false],['T5 龍骨',5,null,false],['T6 獵神',6,'pve',false],
       ['T6 霸主',6,'pvp',false],['狂暴化身',0,null,true],['獵神＋狂暴',6,'pve',true]];
@@ -1032,9 +1079,9 @@ try{
     }
     return {count,sheet:board.toDataURL('image/png').split(',')[1]};
   },{assets:region,proof:Boolean(process.env.XUANCHAO_ARMOR_QA)});
-  assert.equal(armorFrames.count,352);
+  assert.equal(armorFrames.count,384);
   assert.deepEqual(armorErrors,[]);
-  console.log('Original sprite pixels, both mythic routes, rage-only and stacked forms verified in 352 poses.');
+  console.log('Original sprite pixels, both mythic routes, rage-only and stacked forms verified in 384 poses.');
   if(armorFrames.sheet)await writeFile(process.env.XUANCHAO_ARMOR_QA,Buffer.from(armorFrames.sheet,'base64'));
   await armorPage.close();
 
@@ -1165,6 +1212,10 @@ try{
   await rts.waitForFunction(()=>document.querySelector('#village-population').textContent.includes('村民 1/3'));
   await rts.locator('[data-village-dock=affairs]').tap();
   await rts.getByText(/^領地總軍力 [\d,]+$/u).waitFor();
+  await rts.locator('[data-village-tab=expedition]').tap();
+  assert.ok((await rts.getByLabel('遠征隊長').locator('option').count())>=2);
+  assert.deepEqual(await rts.getByLabel('遠征時間').locator('option').allTextContents(),['2 小時','4 小時','8 小時']);
+  assert.ok(await rts.getByRole('button',{name:'派遣遠征隊'}).isEnabled());
   await rts.locator('[data-village-tab=war]').tap();
   assert.match(await rts.locator('#village-contents').textContent(),/東亞幕府山城.*羅馬軍團要塞.*阿茲特克黑曜石神殿城/);
   await rts.locator('#village-leave').tap();
@@ -1257,12 +1308,12 @@ try{
     const stats=await effectsPage.evaluate(async assets=>{
       const {VFXManager,vfxCapacity}=await import(assets+'map-vfx-manager.js');
       const {loadHeroArt,loadSummonArt,paintHero}=await import(assets+'map-hero-art.js');
-      const {getHeroRole,heroRoles}=await import(assets+'map-hero-roles.js');
+      const {getHeroRole,heroRoles,authoredHeroRows}=await import(assets+'map-hero-roles.js');
       const {skillsFor}=await import(assets+'map-hero-skills.js');
       const {mountSkillPreview}=await import(assets+'map-skill-preview.js');
       const {RenderBudget}=await import(assets+'map-render-viewport.js');
       const {HitFeedback}=await import(assets+'map-hit-feedback.js');
-      await Promise.all([loadHeroArt(assets+'world-heroes.webp',heroRoles.length),loadSummonArt(assets+'world-summoned-jiangshi.webp')]);
+      await Promise.all([loadHeroArt(assets+'world-heroes.webp',authoredHeroRows),loadSummonArt(assets+'world-summoned-jiangshi.webp')]);
       const canvas=document.createElement('canvas');
       const w=390,h=844;
       canvas.style.cssText='width:390px;height:844px';

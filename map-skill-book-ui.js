@@ -25,7 +25,7 @@ function iconFor(item){
   return canvas;
 }
 
-export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loot,upgrade,refresh,beforeOpen,impactMode}){
+export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loot,upgrade,refresh,beforeOpen,impactMode,lowPower}){
   const dialog=byId('hero-skill-book'),title=byId('skill-book-title');
   const slots=byId('skill-book-slots'),list=byId('skill-book-list'),tabs=byId('skill-book-tabs');
   const feedback=byId('skill-book-feedback'), presets=byId('skill-presets');
@@ -42,7 +42,7 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
   for(const [id,name] of Object.entries(loadoutPresets)){
     const control=make('button',name);control.type='button';control.dataset.preset=id;presets.append(control);
   }
-  const previewPanel=byId('skill-preview'), preview=mountSkillPreview(previewPanel,{impactMode});
+  const previewPanel=byId('skill-preview'), preview=mountSkillPreview(previewPanel,{impactMode,lowPower});
   dialog.addEventListener('close',preview.stop);
   let slot=0,passiveSlot=0,category='attack',slotPage='primary';
   const slotLabel=slot=>slot>=supportSkillStart?'第 2 頁第 '+(slot-supportSkillStart+1)+' 格':'快捷格 '+(slot+1);
@@ -67,7 +67,7 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
     const availableBooks=loot.bookCount(item.id);
     const book=bookForSkill(item.id), source=bookSources[book?.bookTier];
     const academy=academyOnly(role,item.id);
-    const progressText=maxed?'已滿級':academy?(academyAdvanced(item.id)?'進階':'基礎')+'被動 · 研究院 Lv.'+academyGate(item.id)+' 解鎖 · '+(academyAdvanced(item.id)?'精英、地圖與區域首領素材':'一般怪物素材')+'及潮紋幣':[
+    const progressText=item.innate?'初始習得 · 自動生效':maxed?'已滿級':academy?(academyAdvanced(item.id)?'進階':'基礎')+'被動 · 研究院 Lv.'+academyGate(item.id)+' 解鎖 · '+(item.companion?'古文明符文石與地圖首領研究印記':academyAdvanced(item.id)?'精英、地圖與區域首領素材':'一般怪物素材')+'及潮紋幣':[
       progress.practiceCost?'熟練度 '+num.format(progress.practice)+' / '+num.format(progress.practiceCost)+' · 技能命中 +1／+2':null,
       progress.books?'同名書 '+availableBooks+' / '+progress.books:null,
       !progress.rank&&source?source+'／拍賣行':null,
@@ -169,8 +169,10 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
     const rows=category==='passive'?[...passivesFor(role),...bookPassives]:skillsFor(role).filter(skill=>skill.category===category);
     if(category==='passive'){
       const heading=label=>{const li=make('li',label);li.className='skill-group';return li;};
-      list.replaceChildren(heading('基礎流派被動（1～4）'),...rows.filter(item=>academyOnly(role,item.id)&&!academyAdvanced(item.id)).map(item=>skillRow(item,role,bar)),
-        heading('進階奧義被動（5～8）'),...rows.filter(item=>academyOnly(role,item.id)&&academyAdvanced(item.id)).map(item=>skillRow(item,role,bar)),
+      const innate=rows.filter(item=>item.innate);
+      list.replaceChildren(...(innate.length?[heading('天生被動'),...innate.map(item=>skillRow(item,role,bar))]:[]),heading('基礎流派被動（1～4）'),...rows.filter(item=>!item.companion&&academyOnly(role,item.id)&&!academyAdvanced(item.id)).map(item=>skillRow(item,role,bar)),
+        heading('進階奧義被動（5～8）'),...rows.filter(item=>!item.companion&&academyOnly(role,item.id)&&academyAdvanced(item.id)).map(item=>skillRow(item,role,bar)),
+        ...(rows.some(item=>item.companion)?[heading('專屬召喚被動'),...rows.filter(item=>item.companion).map(item=>skillRow(item,role,bar))]:[]),
         heading('通用被動 · 最多裝備 '+loot.collection.passiveSlots+' 個'),...universalPassives.map(item=>universalRow(item,role)),
         ...bookPassives.map(item=>skillRow(item,role,bar)));
     }else list.replaceChildren(...rows.map(item=>skillRow(item,role,bar)));

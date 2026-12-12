@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { createLootStore,lootStackKey,normalizeLootSave } from './map-loot.js';
-import { EquipmentGenerator,equipmentBlueprint,equipmentSets,equipmentItems,forgeCores } from './map-equipment-system.js';
+import { EquipmentGenerator,equipmentBlueprint,equipmentSets,equipmentItems,forgeCores,samuraiBladeTemplates } from './map-equipment-system.js';
 import { createVillage,villageOrder } from './map-village-rts.js';
-import { rollForgingMaterials } from './map-loot-table-registry.js';
+import { forgeLootPool,rollEquipmentDrops,rollForgingMaterials } from './map-loot-table-registry.js';
 import { storageExpansion } from './map-storage-capacity.js';
 import { lootItems,lootDropCue,lootStackSlots } from './map-loot-catalog.js';
 import { getRegion,mainTown } from './map-world.js';
@@ -161,6 +161,44 @@ assert.equal(crafted.gear.setId,'t6_knight_pvp');
 assert.equal(crafted.gear.rarity,'mythic');
 assert.equal(manager.open(3).data.villageRTS.buildings.find(b=>b.kind==='blacksmith').level,5);
 assert.equal(manager.open(3).data.inventoryItems[0].setId,'t6_knight_pvp');
+const bladesSaves=new SaveManager(memory(),{now:clock});
+bladesSaves.create(1,'samurai','二刀鍛造');
+const bladesSession=bladesSaves.open(1);
+const novice=equipmentBlueprint('gear_t1_light_1_offhand_samurai',1);
+const rareBlade=equipmentBlueprint('gear_t6_samurai_pve_offhand_samurai',6);
+const forgeBag=[...novice.materials,...rareBlade.materials].map(({id,count})=>stack(id,count));
+bladesSession.storage.setItem(lootKey,JSON.stringify({wallet:100_000,bag:forgeBag}));
+let townSmith=false, villageSmith=false;
+const dualForge=createLootStore(bladesSession.storage,{accountVault:bladesSession,now:clock,random:()=>.18,
+  forgeContextAt:()=>villageSmith,smithContextAt:()=>townSmith});
+assert.equal(dualForge.forgeEquipment(novice.item.id,1,{townSmith:true}).status,'forge');
+townSmith=true;
+assert.equal(dualForge.forgeEquipment(rareBlade.item.id,6,{townSmith:true}).status,'forge');
+assert.equal(dualForge.forgeEquipment(novice.item.id,1,{townSmith:true}).gear.id,novice.item.id);
+assert.equal(dualForge.wallet,100_000-novice.fee);
+bladesSession.commitVillage(land);
+villageSmith=true;
+const primal=dualForge.forgeEquipment(rareBlade.item.id,6);
+assert.equal(primal.gear.id,rareBlade.item.id);
+assert.ok(primal.gear.mythicSkillMod);
+assert.equal(bladesSaves.open(1).data.inventoryItems.find(item=>item.uuid===primal.gear.uuid).templateId,rareBlade.item.id);
+
+for(const [tier,level,lootTier,map,quality] of [
+  [1,1,'normal',1,.01],[2,10,'elite',51,.4],[3,20,'elite',75,.9],
+  [4,30,'small',120,.85],[5,40,'grand',150,.93],[6,60,'world',200,.99],
+]){
+  const expected=samuraiBladeTemplates(tier).filter(item=>item.requiredLevel<=level);
+  const pool=forgeLootPool(worldMapId(map),lootTier,'samurai',level);
+  assert.deepEqual(pool.equipment,expected.map(item=>item.id));
+  for(const select of [.001,.999]){
+    const rolls=[0,.1,quality,select];
+    const result=rollEquipmentDrops(lootTier,level,'samurai',1,()=>rolls.shift()??.999,1,worldMapId(map));
+    assert.equal(result[0].id,expected.at(select<.5?0:-1).id);
+    assert.equal(result[0].rarity,expected[0].rarity);
+  }
+}
+assert.deepEqual(forgeLootPool(worldMapId(200),'normal','samurai',60).equipment,[]);
+assert.deepEqual(forgeLootPool(worldMapId(200),'world','knight',60).equipment,[]);
 const service=createLootStore(null,{initialWallet:500,initialBag:[{...equipment(),durability:0}]});
 const worn=service.bag[0];
 assert.equal(service.repairGear(worn.uid,{id:'merchant'}).status,'invalid');

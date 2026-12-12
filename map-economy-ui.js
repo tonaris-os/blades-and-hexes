@@ -1,5 +1,5 @@
 import { gearLabel,enchantQuote,equipmentSlots,inheritanceCost,repairCost } from './map-equipment-rules.js';
-import { tierOf } from './map-equipment-system.js';
+import { equipmentBlueprint,samuraiBladeTemplates,tierOf } from './map-equipment-system.js';
 import { supplyRecipes } from './map-loot.js';
 import { exchangeRecipes } from './map-economy.js';
 import { getTome,universalTomes } from './map-universal-tomes.js';
@@ -11,6 +11,7 @@ import { mountForgeEffects } from './map-economy-fx.js';
 const outcomes={
   missing:'裝備已不在背包。',class:'此職業無法穿戴這件裝備。',level:'角色等級未達穿戴需求。',bothHands:'主手已占用雙手，副手鎖定。',equipped:'這件裝備正在使用中。',
   funds:'潮紋幣不足。',scroll:'缺少強化卷軸。',protection:'缺少防爆保護符。',empty:'沒有符合條件的裝備。',
+  forge:'此階段的領地鐵匠舖尚未解鎖，或鐵匠目前無法受理。',weight:'負重不足，無法收下裝備。',
   slot:'選兩件同部位裝備。轉移後的新等級須高於目標目前等級。',shards:'需要 100 片神話覺醒碎片。',
   materials:'粉末或怪物材料不足。',storage:'儲存失敗，交易未完成。',stale:'裝備等級已變動，請重新確認。',
   capacity:'背包或貨幣數量已達上限。',max:'已達 +20。',awaken:'需要 +15 以上的傳說裝備。',invalid:'設定有誤，請重新選擇。',
@@ -36,11 +37,11 @@ function label(text,control){
 }
 const gearName=stack=>gearLabel(stack)+' · '+rarityInfo[stack.rarity].name+' · T'+tierOf(stack).tier+' · 需求 Lv.'+stack.requiredLevel;
 
-export function mountEconomyPane({loot,refreshScene,refreshShop,roleAt,profileAt,canUse}){
+export function mountEconomyPane({loot,refreshScene,refreshShop,roleAt,profileAt,canUse,materialGuide}){
   const pane=document.getElementById('npc-economy'), tabs=pane.querySelector('nav'), content=pane.querySelector('.economy-content');
   const feedback=pane.querySelector('[role=status]'), canvas=pane.querySelector('canvas'), effects=mountForgeEffects(canvas);
   let mode='',tab='',selected='',receiver='',scroll='standard',protect=false,dismantleGrade='rare',harbor=false,locked='',pageTarget='tyr';
-  let npc;
+  let npc, forgeTier=1, bladeId='';
   const gear=()=>loot.bag.filter(stack=>stack.uid);
   const goods=()=>gear().find(stack=>stack.uid===selected);
   function trade(action,success,animated=false){
@@ -174,6 +175,10 @@ export function mountEconomyPane({loot,refreshScene,refreshShop,roleAt,profileAt
       const stock=loot.craftStock(id), row=node('div');row.className='economy-gear';
       const desc=node('div');desc.append(node('strong',lootItems[id].name),
         node('small',stock.map(part=>part.name+' '+part.owned+'／'+part.needed).join(' · ')));
+      for(const part of stock)if(part.owned<part.needed){
+        const guide=materialGuide?.(part.test,dialog);
+        if(guide)desc.append(guide);
+      }
       const send=button('合成',()=>trade(()=>canUse(npc)?loot.craftSupply(id,profileAt()?.craftBonus,roleAt(),{workshop:true}):{status:'invalid'},
         result=>result.status==='success'?'已合成 '+lootItems[id].name+' ×'+result.quantity+'。':null));
       send.disabled=!stock.every(part=>part.owned>=part.needed)||id==='forget_potion'&&roleAt()!=='alchemist';
@@ -204,6 +209,37 @@ export function mountEconomyPane({loot,refreshScene,refreshShop,roleAt,profileAt
     content.append(label('指定心法',choice),node('p','任意其他心法殘頁 '+count+'／3'),convert);
   }
 
+  function renderSamuraiForge(){
+    const tiers=node('select');
+    for(let tier=1;tier<=6;tier++)tiers.append(new Option('T'+tier,tier));
+    tiers.value=forgeTier;
+    tiers.addEventListener('change',()=>{forgeTier=Number(tiers.value);bladeId='';feedback.textContent='';render();});
+    const blades=samuraiBladeTemplates(forgeTier), choice=node('select');
+    for(const item of blades)choice.append(new Option(item.name,item.id));
+    choice.value=blades.some(item=>item.id===bladeId)?bladeId:blades[0].id;
+    choice.addEventListener('change',()=>{bladeId=choice.value;feedback.textContent='';render();});
+    const recipe=equipmentBlueprint(choice.value,forgeTier);
+    const parts=recipe.materials.map(entry=>{
+      const owned=loot.bag.reduce((count,stack)=>count+(stack.id===entry.id?stack.quantity:0),0);
+      const row=node('li',(lootItems[entry.id]?.name??entry.id)+' '+owned+'／'+entry.count);
+      if(owned<entry.count){
+        const guide=materialGuide?.(entry.id,pane.closest('dialog'));
+        if(guide)row.append(guide);
+      }
+      return {row,missing:owned<entry.count};
+    });
+    const item=node('div');item.className='economy-gear';
+    item.append(lootIcon(recipe.item.id),node('strong',recipe.item.name));
+    const materials=node('ul');
+    materials.append(...parts.map(part=>part.row));
+    const submit=button('委託鍛造',()=>trade(()=>canUse(npc)?loot.forgeEquipment(recipe.item.id,forgeTier,{townSmith:true}):{status:'forge'},
+      result=>result.status==='success'?'已鍛造 '+recipe.item.name+'。':null,true));
+    submit.disabled=loot.wallet<recipe.fee||parts.some(part=>part.missing);
+    content.append(label('階級',tiers),label('二刀流武器',choice),item,node('p',recipe.set.name+' · '+coins(recipe.fee)+' 潮紋幣'),materials);
+    if(forgeTier>2)content.append(node('p','委託條件 · 領地鐵匠舖 Lv.'+recipe.forge.level+'，時代 '+(recipe.forge.age+1)));
+    content.append(submit);
+  }
+
   function render(){
     content.replaceChildren();
     if(mode==='merchant')renderBulk(true);
@@ -218,6 +254,7 @@ export function mountEconomyPane({loot,refreshScene,refreshShop,roleAt,profileAt
       if(tab==='enchant')renderEnchant();
       if(tab==='bulk')renderBulk(false);
       if(tab==='inherit')renderInheritance();
+      if(tab==='samurai-forge')renderSamuraiForge();
     }
     for(const control of tabs.querySelectorAll('button'))control.setAttribute('aria-pressed',String(control.dataset.mode===tab));
   }
@@ -233,6 +270,10 @@ export function mountEconomyPane({loot,refreshScene,refreshShop,roleAt,profileAt
       tab=mode==='healer'&&harbor?'reforge':'enchant';selected='';receiver='';scroll='standard';protect=false;locked='';dismantleGrade='rare';
       const options=mode==='smith'?[['enchant','裝備強化'],['bulk','批次分解'],['inherit','強化轉移'],['repair','裝備修理']]:
         mode==='healer'&&harbor?[['reforge','副詞綴重鑄'],['alchemy','藥水合成'],['pages','心法殘頁'],['exchange','卷軸兌換']]:[];
+      if(mode==='smith'&&roleAt()==='samurai'){
+        options.push(['samurai-forge','二刀流鍛造']);
+        forgeTier=1;bladeId='';
+      }
       tabs.hidden=!options.length;tabs.replaceChildren();
       for(const [value,name] of options){
         const control=button(name,()=>{tab=value;feedback.textContent='';render();});

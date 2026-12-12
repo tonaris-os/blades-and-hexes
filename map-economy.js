@@ -150,13 +150,13 @@ export function strengthen(draft,uid,scroll,protect,expected,random,research=0){
   return result;
 }
 
-export function awakenGear(draft,uid,expected,random=Math.random){
+export function awakenGear(draft,uid,expected,random=Math.random,role){
   const stack=locate(draft,uid);
   if(!stack)return status('missing');
   if(stack.enchant!==expected)return status('stale');
   if(stack.rarity!=='legendary'||stack.enchant<15)return status('awaken');
   if(!spendItems(draft.bag,id=>id==='mythic_shard',100))return status('shards');
-  Object.assign(stack,EquipmentGenerator.awaken(stack,random));
+  Object.assign(stack,EquipmentGenerator.awaken(stack,random,role));
   return status('awakened');
 }
 
@@ -185,11 +185,11 @@ export function bulkGear(draft,mode,rarities,maxRarity,includeEnhanced=false,bon
   let coins=0,dust=0,iron=0;
   for(const stack of items){
     const rarity=rarities.indexOf(stack.rarity), value=equipmentValue(stack,rarity);
-    stack.quantity=0;
     coins+=mode==='sell'?value:Math.ceil(value*.32);
     if(mode==='dismantle'){dust+=salvagePowder(stack,rarity,bonus);iron+=Math.round((1+rarity)*(1+bonus));}
   }
   if(!Number.isSafeInteger(draft.wallet+coins))return status('capacity');
+  for(const stack of items)stack.quantity=0;
   draft.wallet+=coins;
   if(dust)grantItem(draft.bag,'enchant_dust',dust);
   if(iron)grantItem(draft.bag,'salvaged_iron',iron);

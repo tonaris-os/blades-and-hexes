@@ -317,6 +317,7 @@ export function mountSkillBar(cast,toggleAuto,aim,deck={},configure=()=>{}) {
       if(!skill){
         if(button.dataset.skillId)icon.getContext('2d').clearRect(0,0,32,32);
         delete button.dataset.skillId;
+        button.removeAttribute('data-interrupt-ready');
         button.dataset.ready='false';button.dataset.lowMp='false';
         button.style.removeProperty('--cooldown');
         button.setAttribute('aria-label',support?'配置輔助技能 · '+supportLabel:manual?'配置手動戰術格':'第 '+(slot+1)+' 格空白');
@@ -332,6 +333,7 @@ export function mountSkillBar(cast,toggleAuto,aim,deck={},configure=()=>{}) {
         lock?.setAttribute('aria-label',skill.name+' 自動施放');
       }
       button.dataset.ready=String(!state.disabled);
+      button.toggleAttribute('data-interrupt-ready',Boolean(state.interrupt));
       button.dataset.lowMp=String(state.lowMp);
       if(lock){
         button.setAttribute('aria-pressed',String(state.auto));

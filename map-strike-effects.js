@@ -1,4 +1,5 @@
-import { groundScale } from './map-vfx-drawing.js';
+import { groundScale,lowPowerEffects } from './map-vfx-drawing.js';
+import { paintDemonSlash } from './map-samurai-art.js';
 import { isMeleeWeaponImpact } from './map-hit-feedback.js';
 
 const PI=Math.PI, TAU=PI*2;
@@ -13,23 +14,24 @@ const random=(seed,index)=>{
 
 const looks={
   blade:{ink:'#532d28',edge:'#f29f66',light:'#fff0cb',radius:43,width:11,stop:43,weight:1.12},
-  iai:{ink:'#362741',edge:'#f2a569',light:'#fff5de',radius:36,width:6,stop:29,weight:.79},
+  iai:{ink:'#35133c',edge:'#c43765',light:'#ffa0a5',radius:36,width:6,stop:29,weight:.79},
   shield:{ink:'#574023',edge:'#efbf69',light:'#fff4be',radius:34,width:13,stop:41,weight:1.04},
+  axe:{ink:'#571d20',edge:'#ef6640',light:'#fff0b6',radius:43,width:14,stop:47,weight:1.20},
   hammer:{ink:'#571f27',edge:'#ff7850',light:'#fff0b6',radius:39,width:16,stop:50,weight:1.24},
   twin:{ink:'#312842',edge:'#bb9bef',light:'#f5eaff',radius:27,width:6,stop:24,weight:.69},
   point:{ink:'#385342',edge:'#bbdf89',light:'#fbffd3',radius:24,width:4,stop:0,weight:.57},
   earth:{ink:'#624335',edge:'#e0a677',light:'#ffe1ac',radius:42,width:13,stop:48,weight:1.3},
   talisman:{ink:'#723126',edge:'#efb554',light:'#fff0ab',radius:31,width:7,stop:31,weight:.72},
 };
-const basic={greatsword:'blade',samurai:'iai',knight:'shield',berserker:'hammer',ninja:'twin',archer:'point'};
+const basic={greatsword:'blade',samurai:'iai',knight:'shield',berserker:'axe',ninja:'twin',archer:'point'};
 const meleeSpecial={
-  'greatsword-cast-4':'earth','greatsword-cast-5':'earth',
-  'berserker-cast-2':'earth','berserker-cast-6':'earth',
+  'greatsword-atk-5':'earth',
+  'berserker-atk-4':'earth','berserker-atk-7':'earth',
   'taoist-cast-6':'talisman','alchemist-cast-2':'earth','alchemist-cast-6':'earth',
 };
 const ordinaryMelee=new Set(['greatsword','samurai','knight','berserker','ninja','archer']);
 const magicThrow=new Set(['dragons','waves','boomerang','hammerReturn','chains','thunder','shuriken','arrowRain','pierce','rapidShot','frostBolt','forgeBurst']);
-const motionTypes=new Set(['blade','iai','shield','hammer','twin','talisman']);
+const motionTypes=new Set(['blade','iai','shield','hammer','axe','twin','talisman']);
 
 export function basicStrikeType(role) {return basic[role];}
 
@@ -45,7 +47,8 @@ export function strikeContact(type,hit) {
   if(!look)return null;
   const total=hit.total??1,index=hit.index??0;
   const last=index===total-1;
-  const finisher=total>1&&last;
+  const heavyBasic=['greatsword','berserker'].includes(hit.role)&&hit.basicCombo===2;
+  const finisher=total>1&&last||heavyBasic;
   const cadence=finisher?1.34:total>=8?.69:total>2?.82:1;
   const intensity=look.weight*cadence*(hit.critical?1.28:1);
   const stop=hit.role==='samurai'&&hit.basicCombo===2?25:hit.actor===false || (total>=5&&!last)
@@ -155,7 +158,11 @@ export function paintPhysicalSwing(c,action,project,now,hero){
   if(type==='iai')angle=a+lerp(-.65,.78,sweep);
   if(type==='hammer')angle=a+lerp(-1.45,.62,sweep)*(index%2?-1:1);
   const scale=combo>1?(index===combo-1?1.21:.92):strength;
-  ribbon(c,x,y,angle,look.radius*scale,span,look,sweep,type==='iai'?a*.57:0,fade*.93);
+  if(type==='iai'){
+    c.save();c.globalAlpha*=fade;
+    paintDemonSlash(c,x,y,angle,look.radius*scale,span,8,sweep,lowPowerEffects(c));
+    c.restore();
+  }else ribbon(c,x,y,angle,look.radius*scale,span,look,sweep,0,fade*.93);
   if(type==='hammer'||type==='twin'){
     ribbon(c,x-4,y+4,angle+(type==='hammer'?.53:.94),look.radius*.83,1.27,look,sweep*.86,.22,fade*.72);
   }

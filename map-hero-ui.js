@@ -1,11 +1,12 @@
 import { heroDirections, heroMotionFrame, paintHero } from './map-hero-art.js';
 import { passivesFor, skillsFor } from './map-hero-skills.js';
+import { samuraiBladeBeats } from './map-hero-roles.js';
 import { HeroGait, gaitDirection, gaitDirections } from './map-class-gait.js';
 import { heroStatInfo } from './map-hero-progression.js';
 import { showStartingStats } from './map-hero-stat-ui.js';
 import { baseWalkTiles,classMoveFactors } from './map-hero-movement.js';
 
-const distances = ['近距離', '中距離', '遠距離'];
+const distances = ['近距離', '中距離', '中遠距離', '遠距離'];
 
 export function mountHeroRoster({ roles, current, choose, beforeOpen, profileFor, nameFor, openFromHud=true }) {
   const dialog = document.getElementById('hero-roster');
@@ -84,8 +85,10 @@ export function mountHeroRoster({ roles, current, choose, beforeOpen, profileFor
     previousFrame=now;
     const distance=action==='walk'?elapsed/1000*baseWalkTiles*classMoveFactors[candidate.id]:0;
     const gait=previewGait.advance(candidate,now,{heading:facing,moving:action==='walk',distance,reduced:reducedMotion.matches});
-    paintHero(canvas,candidate,preview.width/2,preview.height-27,{facing,scale:1.94,action,frame:cel,
-      gait:action==='walk'||action==='idle'?gait:null});
+    const scale=candidate.id==='greatsword'?1.24:candidate.id==='berserker'?1.64:1.94;
+    paintHero(canvas,candidate,preview.width/2,preview.height-27,{facing,scale,action,frame:cel,
+      gait:action==='walk'||action==='idle'?gait:null,time:now,reduced:reducedMotion.matches,
+      bladeBeat:candidate.id==='samurai'?samuraiBladeBeats[Math.floor(Math.max(0,now-began)/duration)%samuraiBladeBeats.length]:undefined});
     if (dialog.open) frame = requestAnimationFrame(animate);
   }
 

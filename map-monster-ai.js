@@ -140,3 +140,25 @@ export class MonsterAIController {
   }
 }
 
+
+export const eliteAffixes=Object.freeze({
+  molten:{label:'熔火',color:'#ff8a45'},
+  swift:{label:'極速',color:'#9eeaff',haste:1.3},
+  bulwark:{label:'堅壁',color:'#e3c587',defense:1.35,poise:1.35},
+  vampiric:{label:'汲血',color:'#f583c3',leech:.12},
+});
+
+export function rollEliteAffix(seed,id,birth=0){
+  let hash=0x811c9dc5;
+  for(const char of seed+'/'+id+'/'+birth)hash=Math.imul(hash^char.charCodeAt(0),0x01000193);
+  hash=Math.imul(hash^(hash>>>16),0x85ebca6b);
+  hash=Math.imul(hash^(hash>>>13),0xc2b2ae35);
+  const roll=((hash^(hash>>>16))>>>0)/0x100000000;
+  return roll<.4?Object.keys(eliteAffixes)[Math.floor(roll/.1)]:null;
+}
+
+export function ecologyHaste(mob){
+  if(mob.affix==='swift')return eliteAffixes.swift.haste;
+  return mob.fieldEcology&&mob.tier==='NORMAL'&&mob.attrs.archetype==='skirmisher'&&
+    mob.hp<mob.attrs.hp*.30?1.25:1;
+}

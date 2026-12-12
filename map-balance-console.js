@@ -91,7 +91,7 @@ function reportPanel(dialog,data){
 
 function download(type,contents){
   const link=el('a'),url=URL.createObjectURL(new Blob([contents],{type:type==='csv'?'text/csv;charset=utf-8':'application/json'}));
-  link.href=url;link.download='萬神紀元-刃與咒-11職平衡報表.'+type;
+  link.href=url;link.download='萬神紀元-刃與咒-12職平衡報表.'+type;
   document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
@@ -186,7 +186,7 @@ export function mountBalanceConsole({sandbox,currentRole,spawn,changed,openLab,d
       while(!runner.complete&&runner.totalElapsed<budget&&work++<180&&performance.now()-wall<11)runner.step();
       if(runner.complete){
         last=runner.report();progress.value=heroRoles.length;stop();show.disabled=false;
-        testStatus.textContent='已完成 11 職測試。';
+        testStatus.textContent='已完成 12 職測試。';
         if(!dialog.open&&!document.querySelector('dialog[open]'))dialog.showModal();
         if(dialog.open||!document.querySelector('dialog[open]'))reportPanel(report,last);
         return;

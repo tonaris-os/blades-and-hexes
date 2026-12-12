@@ -1,6 +1,10 @@
-import { additive,circle,crescentRibbon,diamond,ease,energyTail,fillOval,glow,ground,path,TAU,unit } from './map-vfx-drawing.js';
+import { paintJesterWard } from './map-jester-fx.js';
+import { paintJesterCast } from './map-jester-fx.js';
+import { paintKnightCast } from './map-knight-fx.js';
+import { additive,circle,crescentRibbon,diamond,ease,energyTail,fillOval,glow,ground,lowPowerEffects,path,TAU,unit } from './map-vfx-drawing.js';
 import { energyStroke } from './map-skill-impact-art.js';
 import { energyTone } from './map-class-vfx-registry.js';
+import { paintDemonSlash,paintSamuraiBasicSlash,paintShuraSigil,samuraiScarlet,samuraiViolet } from './map-samurai-art.js';
 
 const core='#fff8e6', iceRim='#a8ebff', PI=Math.PI;
 const lerp=(a,b,t)=>a+(b-a)*t;
@@ -153,6 +157,7 @@ function eyeMask(c,x,y,r,tint,lit,lion){
 function projectile(c,profile,x,y,a,t,pulse,lit,quality=2){
   const {body,tint,flavor}=profile;
   const wheel=body==='kunai'&&flavor==='fire', tone=energyTone(profile)??tint;
+  const demon=profile.role==='samurai';
   if(lit&&!wheel&&body!=='fireArc'){
     const broad=body==='dragon'||body==='spear'||flavor==='fang';
     const length=broad?66:body==='arrow'||body==='rain'?49:34;
@@ -190,7 +195,9 @@ function projectile(c,profile,x,y,a,t,pulse,lit,quality=2){
   }else if(wheel){
     fireWheel(c,x,y,a,t,lit);
   }else if(body==='fireArc'){
-    crescent(c,x-8,y,a,flavor==='fireCrescent'?56:31,1.9,flavor==='waves'?'#eafaff':tone,lit,flavor==='fireCrescent'?19:11);
+    const radius=flavor==='fireCrescent'?56:31,width=flavor==='fireCrescent'?19:11;
+    if(demon){if(!lit)paintDemonSlash(c,x-8,y,a,radius,1.9,width,t,quality===0);}
+    else crescent(c,x-8,y,a,radius,1.9,tone,lit,width);
     if(lit)glow(c,x,y,29,tone,.48);
   }else if(body==='orb'){
     fillOval(c,x,y,lit?6.4:8.7,lit?5.4:7.4,lit?'#FFFFFF':tint,a);
@@ -206,8 +213,9 @@ function projectile(c,profile,x,y,a,t,pulse,lit,quality=2){
     }else eyeMask(c,x,y,.34,tint,lit,false);
     if(lit)path(c,[polar(x,y,26,a+PI),[x,y]],tint,2);
   }else{
-    ray(c,x,y,a,flavor==='fang'?62:flavor==='venom'?20:27,flavor==='fang'?7:4,tint,lit?null:tint+'b0');
-    if(lit)path(c,[polar(x,y,flavor==='fang'?72:40,a+PI),[x,y]],core,1.05);
+    ray(c,x,y,a,flavor==='fang'?62:flavor==='venom'?20:27,flavor==='fang'?7:4,tint,lit?null:demon?'#48123cc9':tint+'b0');
+    if(demon&&!lit)paintDemonSlash(c,x-12,y,a,25,1.25,6,t,quality===0);
+    if(lit)path(c,[polar(x,y,flavor==='fang'?72:40,a+PI),[x,y]],demon?samuraiScarlet:core,1.05);
   }
 }
 
@@ -239,7 +247,7 @@ export function skyStrikePoint(effect,index){
 export function visitFlyingBodies(e,profile,line,project,visit){
   if(!bodiesInFlight.has(profile.body))return false;
   const {flavor,body}=profile;
-  const count=flavor==='nine'?9:flavor==='fire'||flavor==='threeBirds'||flavor==='waves'||flavor==='swift'?3:flavor==='shock'?5:1;
+  const count=flavor==='fire'||flavor==='threeBirds'||flavor==='waves'||flavor==='swift'?3:flavor==='shock'?5:1;
   const step=count===5?34:count>1?(e.hitInterval??112):0;
   const flight=Math.max(36,line.impact-line.release||(body==='flask'?228:140));
   for(let i=0;i<count;i++){
@@ -346,17 +354,30 @@ function groundShape(c,kind,r,q,tint){
 }
 
 export function paintClassGround(c,e,profile,project,now){
+  if(['silverWall','lifeWall','shadowBind','shieldQuake','fang'].includes(profile.flavor))return;
   const elapsed=now-(e.release??e.releaseAt), windup=(e.release??e.releaseAt)-(e.starts??e.time);
   const end=e.trapDuration?Math.max(1,e.ends-(e.release??e.releaseAt)):profile.ground==='pool'?1700:900;
   if(elapsed<-windup||elapsed>=end)return;
   const field=e.kind==='pool'||e.kind==='target'&&['fracture','column','lightning'].includes(profile.body);
-  const at=field?(e.aimTarget??e.target):e.origin;
+  const at=e.meleeRadius?(e.contactOrigin??e.aimTarget??e.target):field?(e.aimTarget??e.target):e.origin;
   const [x,y]=project(at.x,at.y);
-  const edge=e.radius?project(at.x+e.radius*Math.SQRT1_2,at.y+e.radius*Math.SQRT1_2):null;
+  const reach=e.meleeRadius??e.radius;
+  const edge=reach?project(at.x+reach*Math.SQRT1_2,at.y+reach*Math.SQRT1_2):null;
   const base=edge?Math.max(21,Math.min(154,Math.abs(edge[0]-x))):(e.basic?22:38);
   const q=elapsed<0?unit(1+elapsed/Math.max(1,windup)):ease(elapsed/Math.min(560,end));
   const fade=elapsed<0?.22+.40*q:e.trapDuration?.36+.30*unit((end-elapsed)/650):.76*(1-elapsed/end);
   const radius=base*(elapsed<0?.53+.43*q:.76+q*.28);
+  if(e.meleeRadius){
+    const segments=lowPowerEffects(c)?16:32, points=[];
+    const expansion=elapsed<0?.85+.15*q:.88+.12*q;
+    for(let i=0;i<=segments;i++){
+      const theta=i*TAU/segments, length=e.meleeRadius*expansion;
+      points.push(project(at.x+Math.cos(theta)*length,at.y+Math.sin(theta)*length));
+    }
+    c.save();c.globalAlpha*=fade*.72;
+    path(c,points,profile.tint,elapsed<0?1.1:2.2);
+    c.restore();
+  }
   ground(c,x,y,ctx=>{
     ctx.globalAlpha*=fade;
     if(['pool','fault','smoke'].includes(profile.ground))glow(ctx,0,0,radius,profile.tint,profile.ground==='pool'?.32:.17);
@@ -366,13 +387,19 @@ export function paintClassGround(c,e,profile,project,now){
 }
 
 export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2,actorOffset=0){
+  if(profile.role==='jester'){if(!lit)paintJesterCast(c,e,line,project,now,quality);return;}
+  if(['silverWall','lifeWall','shadowBind','shieldQuake','fang'].includes(profile.flavor)){
+    if(!lit)paintKnightCast(c,e,profile,line,project,now,quality===0);
+    return;
+  }
   const {body,tint,flavor}=profile;
   const {elapsed,release,impact}=line;
-  const {x:ax,y:ay}=actor??e.origin;
+  const {x:ax,y:ay}=e.contactOrigin??actor??e.origin;
   const [baseX,baseY]=project(ax,ay);
   const target=e.aimTarget??e.target??e.origin;
   const [tx,ty]=project(target.x,target.y);
   const a=aimFor(e,project);
+  const greatswordBeat=profile.role==='greatsword'&&(e.bladeBeat??({crystalChop:'chop',crystalThrust:'thrust',crystalSpin:'sweep',crystalRise:'rise',crystalPressure:'chop'}[flavor]));
   const x=baseX+Math.cos(a)*actorOffset,y=baseY+Math.sin(a)*actorOffset;
   const age=unit(elapsed/780), q=ease(age);
   c.save();c.lineJoin='round';c.lineCap='round';
@@ -508,12 +535,49 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2,
       const phase=unit(bodyElapsed/250);
       c.save();c.globalAlpha*=1-phase;
       const angle=body==='fracture'?(flavor==='vertical'?PI*.53:a+PI*.37):a+(hammer?side*.60:(sam&&e.basic?side*.48:0));
-      crescent(c,x+side*(hammer?7:0),y-(body==='slam'?10:24),angle,r*(.86+phase*.32),span,tint,lit,
-        sam?8:profile.role==='greatsword'?13:hammer?11:9);
-      if(sam&&e.basic&&e.side===2&&lit)energyStroke(c,[[x,y-25],[x+Math.cos(a)*67,y-25+Math.sin(a)*67]],'#fff7ed',4);
-      if(flavor==='returnBlade'&&lit)crescent(c,x,y-24,a-.8,r,span,'#ffccd4',true,8);
+      const radius=r*(.86+phase*.32);
+      if(sam){
+        if(!lit&&e.basic)paintSamuraiBasicSlash(c,x,y-24,a,radius,e.bladeBeat??'right',phase,quality===0||lowPowerEffects(c));
+        else if(!lit&&!['fangMelee','fireMelee','shuraSpin','duetMelee','shuraSeal'].includes(flavor)){
+          paintDemonSlash(c,x,y-24,angle,radius,span,9,phase,quality===0);
+          if(flavor==='returnBlade')paintDemonSlash(c,x,y-24,a-.8,r,span,7,phase,true);
+        }
+      }else if(profile.role==='berserker'){
+        const beat=e.basic?e.bladeBeat:null;
+        const cross=beat==='axeCross'||flavor==='axeCross'||flavor==='axeJudgment'||flavor==='axeFrost';
+        const heading=a+(beat==='axeLeft'?-.52:.45);
+        const inner=flavor==='axeFrost'?'#478bb2':'#8d2e25';
+        const edge=flavor==='axeFrost'?'#c0eafe':'#ffd496';
+        if(lit){
+          glow(c,x+Math.cos(heading)*24,y-24,20,edge,.38);
+        }else{
+          const sweep=flavor==='axeChain'?2.93:2.16;
+          crescentRibbon(c,x,y-21,heading,42+phase*11,sweep,inner,13,false,phase);
+          crescentRibbon(c,x,y-21,heading,42+phase*11,sweep,edge,2.3,true,phase);
+          if(cross){
+            crescentRibbon(c,x,y-20,a-.54,40+phase*12,2.2,tint,10,false,phase);
+            crescentRibbon(c,x,y-20,a-.54,40+phase*12,2.2,'#ffedb1',1.7,true,phase);
+          }
+        }
+      }else if(greatswordBeat){
+        const reverse=greatswordBeat==='rise',down=greatswordBeat==='chop',thrust=greatswordBeat==='thrust';
+        const heading=a+(reverse?-.95:down?.39:0);
+        c.save();c.translate(x,y-(down?15:26));c.scale(1,down?1.30:reverse?1.05:.77);
+        if(thrust){
+          if(!lit)energyStroke(c,[[0,0],[Math.cos(a)*radius,Math.sin(a)*radius]],'#d4f9ed',6);
+          else glow(c,Math.cos(a)*radius*.72,Math.sin(a)*radius*.72,16,tint,.4);
+        }else{
+          const breadth=down?radius*.74:reverse?radius*.91:radius, sweep=down?1.84:reverse?2.16:2.68;
+          if(!lit){
+            crescentRibbon(c,0,0,heading,breadth,sweep,'#21435f',down?17:14,false,phase);
+            crescentRibbon(c,0,0,heading,breadth,sweep,'#7ce6f5',down?13:11,false,phase);
+            crescentRibbon(c,0,0,heading+.05,breadth,sweep*.96,'#fff1c6',down?3.3:2.35,true,phase);
+          }else glow(c,Math.cos(heading)*breadth*.56,Math.sin(heading)*breadth*.56,down?26:17,tint,.5);
+        }
+        c.restore();
+      }else crescent(c,x+side*(hammer?7:0),y-(body==='slam'?10:24),angle,radius,span,tint,lit,hammer?11:9);
       if(follow&&knight&&lit)energyStroke(c,[[x,y-25],[x+Math.cos(a)*55,y-25+Math.sin(a)*55]],'#fff3bb',5);
-      if(sam&&lit&&phase>.45)glow(c,x+Math.cos(a)*18,y-27,11+phase*5,'#FFFFFF',.70);
+      if(sam&&lit&&phase>.45)glow(c,x+Math.cos(a)*18,y-27,11+phase*5,samuraiViolet,.56);
       if((body==='dash'||flavor==='iai')&&lit)energyTail(c,x+Math.cos(a)*36,y-20,a,68,9,tint,phase);
       if(body==='whirl'&&lit){
         for(let i=0;i<3;i++)crescent(c,x,y-15-i*8,now/100+i*2.1,34+i*5,2.3,tint,true,5);
@@ -523,15 +587,102 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2,
     for(const pulse of impactPoints(e,now,320))for(const point of pulse.targets.slice(0,6)){
       const [px,py]=project(point.x,point.y),t=unit((now-pulse.at)/320);
       c.save();c.globalAlpha*=1-t;
-      if(flavor==='nine'){
-        const heading=a+pulse.index*PI*.75;
-        const slash=pulse.index%2?'#ff496b':'#fae5ef';
-        const [sx,sy]=polar(px,py-25,13,heading+PI);
-        crescent(c,sx,sy,heading,28+18*ease(t),PI*.77,slash,lit,9);
-        if(pulse.index===8&&lit){
-          for(let i=0;i<9;i++)crescent(c,px,py-25,a+i*TAU/9,18+25*ease(t),.74,i%2?'#ff3858':'#fbd6dd',true,6);
-          glow(c,px,py-25,23+18*ease(t),'#ff576b',.62*(1-t));
+      if(profile.role==='berserker'&&!e.basic){
+        const [ox,oy]=project(pulse.contactOrigin?.x??ax,pulse.contactOrigin?.y??ay);
+        if(lit)glow(c,px,py-15,14+t*16,tint,.46);
+        else if(flavor==='axeChain'&&point===pulse.targets[0]){
+          for(let i=0;i<2;i++){
+            const heading=t*1.25+i*PI+pulse.index*.9;
+            crescentRibbon(c,ox,oy-16,heading,35+ease(t)*14,2.75,'#e7663f',9,false,t);
+            for(let link=0;link<(quality===0?3:6);link++){
+              const [lx,ly]=polar(ox,oy-16,32+ease(t)*14,heading+link*.34);
+              outline(c,4,lx,ly,3,'#ffd182',heading+link*.34,1.1);
+            }
+          }
+        }else if(flavor==='axeFrost'||flavor==='axeJudgment'){
+          const color=flavor==='axeFrost'?'#9be4ff':'#ff8c45';
+          if(point===pulse.targets[0])ground(c,ox,oy,ctx=>circle(ctx,0,0,14+ease(t)*41,color,2.1));
+          const shards=quality===0?3:7;
+          for(let i=0;i<shards;i++){
+            const [sx,sy]=polar(px,py-4,10+ease(t)*22,i*TAU/shards);
+            if(flavor==='axeFrost')crystal(c,sx,sy,10*(1-t),color,false,i*.6);
+            else diamond(c,sx,sy-t*22,2.5,color);
+          }
+          if(flavor==='axeFrost')lightning(c,[px+9,py-70],[px,py-6],pulse.at,'#ffdb98',false);
+        }else if(flavor==='axeDrain'){
+          path(c,[[px,py-20],[(px+ox)*.5,Math.min(py,oy)-27],[ox,oy-26]],'#f96f78',2.6);
+          diamond(c,lerp(px,ox,t),lerp(py-20,oy-26,t),3,'#ffb1a0');
+        }else if(flavor==='axeCross'){
+          const angles=pulse.index===1?[-.84,.84]:[-.84];
+          c.save();c.translate(px,py-25);c.rotate(a*.28);
+          for(const angle of angles){
+            const reach=22+ease(t)*10;
+            const slash=[polar(0,0,reach,angle+PI),[0,0],polar(0,0,reach,angle)];
+            energyStroke(c,slash,'#8c2728',9.4*(1-t)+2);
+            path(c,slash,'#fff0c9',1.55);
+          }
+          c.restore();
+        }else if(flavor==='axeFlurry'){
+          const heading=Math.atan2(py-oy,px-ox)+(pulse.index%2?.60:-.54);
+          crescentRibbon(c,ox,oy-22,heading,32+13*t,2.14,pulse.index%2?'#ffca78':'#aa382d',10,true,t);
         }
+      }else if(flavor==='crystalGlyph'){
+        const mark=[
+          [[-18,-42],[3,-24],[21,-14]],
+          [[16,-44],[1,-26],[-20,-14]],
+          [[-23,-36],[-22,-10],[-5,-8],[23,-11],[23,-36]],
+        ][pulse.index];
+        if(mark&&!lit){
+          const points=mark.map(([dx,dy])=>[px+dx,py+dy]);
+          energyStroke(c,points,'#52cde9',6.5);
+          path(c,points,'#fff0c4',1.45);
+        }else if(lit)glow(c,px,py-24,19,tint,.38);
+      }else if(flavor==='crystalOrbit'){
+        if(pulse.index===8){
+          if(!lit){
+            energyStroke(c,[[px-5,py-112],[px+1,py-68],[px,py-7]],'#65dff7',15*(1-t)+3);
+            path(c,[[px-3,py-112],[px+1,py-57],[px,py-4]],'#fff2c9',2.4);
+            ground(c,px,py,ctx=>circle(ctx,0,0,17+ease(t)*36,tint,1.8));
+            for(let mote=0;mote<(lowPowerEffects(c)?2:6);mote++){
+              const [sx,sy]=polar(px,py-8,8+ease(t)*24,mote*TAU/6);
+              diamond(c,sx,sy-t*42,2.2,mote%2?tint:'#fff2c9');
+            }
+          }else glow(c,px,py-40,36+ease(t)*14,tint,.56);
+        }else{
+          const [ox,oy]=project(pulse.contactOrigin?.x??ax,pulse.contactOrigin?.y??ay);
+          const heading=Math.atan2(py-oy,px-ox)+(pulse.index%2?-.47:.47);
+          if(!lit){
+            crescentRibbon(c,ox,oy-24,heading,32+ease(t)*12,2.28,'#56cce9',12,false,t);
+            crescentRibbon(c,ox,oy-24,heading,32+ease(t)*12,2.28,'#ffedbf',2.5,true,t);
+          }else glow(c,px,py-22,14,tint,.38);
+        }
+      }else if(flavor==='crystalSpin'&&!lit){
+        const [ox,oy]=project(pulse.contactOrigin?.x??ax,pulse.contactOrigin?.y??ay);
+        if(point===pulse.targets[0])for(let sweep=0;sweep<2;sweep++){
+          const heading=pulse.index*1.24+sweep*PI+ease(t);
+          crescentRibbon(c,ox,oy-17,heading,37+ease(t)*11,2.6,sweep?tint:'#fff1c6',sweep?9:3,false,t);
+        }
+      }else if(flavor==='eight'){
+        const heading=a+pulse.index*PI*.75;
+        const [sx,sy]=polar(px,py-25,13,heading+PI);
+        if(!lit){
+          paintSamuraiBasicSlash(c,sx,sy,heading,28+13*ease(t),pulse.index%2?'left':'right',t,quality===0||lowPowerEffects(c));
+          if(pulse.index===7)for(let i=0;i<4;i++)paintSamuraiBasicSlash(c,px,py-25,a+i*TAU/4,18+13*ease(t),i%2?'left':'right',t,true);
+        }else if(pulse.index===7)glow(c,px,py-25,23+18*ease(t),samuraiScarlet,.62*(1-t));
+      }else if(['fangMelee','fireMelee','shuraSpin','duetMelee','shuraSeal'].includes(flavor)&&!lit){
+        const [ox,oy]=project(pulse.contactOrigin?.x??ax,pulse.contactOrigin?.y??ay);
+        const heading=Math.atan2(py-oy,px-ox);
+        if(flavor==='fangMelee'){
+          const reach=Math.min(53,Math.hypot(py-oy,px-ox)+6);
+          const tip=polar(ox,oy-25,reach,heading);
+          energyStroke(c,[[ox,oy-25],tip],'#5b2457',7);
+          path(c,[[ox,oy-25],tip],'#ff7586',2.1);
+        }else if(flavor==='shuraSpin'||flavor==='shuraSeal'){
+          if(flavor==='shuraSeal')paintShuraSigil(c,ox,oy,now,quality===0,.88+t*.24);
+          for(const arc of [0,1,2])paintSamuraiBasicSlash(c,ox,oy-23,heading+arc*TAU/3+pulse.index*.43,
+            29+ease(t)*11,arc%2?'left':'right',t,true);
+        }else paintSamuraiBasicSlash(c,ox,oy-24,heading,flavor==='fireMelee'?39+ease(t)*6:33+ease(t)*5,
+          flavor==='fireMelee'?'cross':pulse.index?'right':'left',t,quality===0||lowPowerEffects(c));
       }else if(body==='fracture'||flavor==='shieldQuake'){
         fracture(c,px,py-23,tint,28,pulse.index,lit);
         c.save();c.translate(px,py-23);c.rotate(PI*.50);fracture(c,0,0,tint,23,1,lit);c.restore();
@@ -611,7 +762,9 @@ export function paintClassSustain(c,entry,profile,x,y,facing,now){
   const kind=profile.persist;
   if(!kind)return;
   c.save();c.globalAlpha*=unit((entry.until-now)/210);
-  if(kind==='dome'){
+  if(kind==='cards'){
+    paintJesterWard(c,x,y,now);
+  }else if(kind==='dome'){
     dome(c,x,y-3,49,profile.tint,now/410,false);
     additive(c,ctx=>dome(ctx,x,y-3,49,profile.tint,now/410,true));
   }else if(kind==='sakura'){

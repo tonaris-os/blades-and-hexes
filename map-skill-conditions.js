@@ -35,14 +35,7 @@ const dot=(type,duration,factor)=>({type,duration,value:1,factor});
 
 // Slots are stable skill IDs. Existing status definitions remain the default.
 const additions = {
-  'greatsword-cast-2':[effect('disarm',1200)],
-  'greatsword-cast-5':[effect('fracture',5000,.22)],
-  'samurai-cast-2':[effect('stagger',650)],
-  'samurai-cast-3':[effect('fracture',4800,.24)],
-  'samurai-cast-4':[dot('bleed',4000,.08)],
-  'samurai-cast-5':[dot('bleed',3000,.12)],
   'knight-cast-1':[effect('disarm',1200)],
-  'knight-cast-5':[effect('stagger',1250)],
   'taoist-cast-1':[effect('weaken',4500,.17)],
   'taoist-cast-4':[effect('silence',1800)],
   'taoist-cast-5':[effect('root',1250),{type:'stagger',duration:0}],
@@ -62,9 +55,6 @@ const additions = {
   'archer-cast-1':[effect('fracture',4500,.18)],
   'archer-cast-2':[effect('root',1450),{type:'stagger',duration:0}],
   'archer-cast-4':[effect('blind',3600,.23)],
-  'berserker-cast-2':[effect('stagger',800)],
-  'berserker-cast-3':[effect('weaken',5000,.19)],
-  'berserker-cast-4':[dot('bleed',4000,.17)],
   'ninja-cast-1':[effect('blind',3500,.22)],
   'ninja-cast-2':[effect('blind',4200,.30)],
   'ninja-cast-4':[dot('bleed',4500,.16)],
@@ -72,7 +62,6 @@ const additions = {
 };
 
 const costs = {
-  'berserker-cast-3':effect('backlash',2600,.20),
 };
 
 const styleByDot={poison:'poison',bleed:'bleed',burn:'emberCoat'};
@@ -101,7 +90,6 @@ export function skillConditions(skill) {
 }
 
 const luckyConditions={
-  'greatsword-cast-1':dot('bleed',3000,.10),
   'archer-cast-1':dot('bleed',3000,.10),
   'alchemist-cast-2':dot('burn',3000,.10),
   'ninja-cast-1':dot('poison',3000,.10),
@@ -112,6 +100,11 @@ export function skillLuckyCondition(skill){
   return item&&{...item,chance:.04,style:styleByDot[item.type],color:colorsByDot[item.type]};
 }
 
+export function skillUsesRitual(role,skill){
+  return Boolean(role==='hexer'&&(skill.power||skill.buff?.type==='guard')||
+    role==='taoist'&&(skill.summon||skill.consume||skill.requiresSummon)||
+    role==='alchemist'&&(skill.throwable||skill.volatile));
+}
 export function skillCosts(skill){
   const authored=[...asEffects(skill.selfDebuff),...asEffects(skill.costEffects??skill.costEffect)];
   return (authored.length?authored:asEffects(costs[skill.id])).flatMap(item=>{
@@ -127,7 +120,8 @@ export function skillCombo(skill){
   const entry=skill.bonusAgainst;
   const condition=conditionType(entry?.condition);
   if(!Object.hasOwn(conditions,condition)||!Number.isFinite(entry.multiplier)||entry.multiplier<=1)return null;
-  return {condition,multiplier:entry.multiplier,label:entry.label||conditions[condition].name+'聯動'};
+  const alternates=(entry.alternates??[]).map(conditionType).filter(type=>Object.hasOwn(conditions,type));
+  return {condition,alternates,multiplier:entry.multiplier,label:entry.label||conditions[condition].name+'聯動'};
 }
 
 export function describeCondition(entry) {

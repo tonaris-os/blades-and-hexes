@@ -57,3 +57,28 @@ export const dragonMoves={
     ]},
 };
 
+
+const wind={shape:'cone',range:6.8,size:7.4,angle:.7,windup:1280,recovery:730,factor:1.08};
+const rift={shape:'ring',bar:'spell',elemental:true,range:7.7,size:7.7,inner:2.5,
+  windup:1800,recovery:865,factor:1.48,pull:.95};
+export const cultureBossMoves=Object.freeze({
+  courtWind:{...wind,name:'天狗・風刃連斬',factor:.51,pulses:3,pulseInterval:180,recovery:850},
+  shrineTide:{...wind,name:'水鏡・破浪陣',elemental:true,bar:'spell'},
+  glacialRing:{name:'寒霜領域・擴散冰環',shape:'ring',bar:'spell',elemental:true,range:6,size:6,
+    windup:1550,recovery:820,factor:1.10,spread:true,zone:{duration:2850,interval:850,factor:.26},
+    afflictions:[{type:'slow',value:.25,duration:2200}]},
+  bronzeSiege:{...wind,name:'重甲・盾鋒重砸',size:6.1,range:5.7,angle:.50,factor:1.24},
+  solarRite:{name:'日輪祭火',shape:'pool',bar:'spell',elemental:true,range:7,size:2.7,
+    windup:1450,recovery:760,factor:1.25,afflictions:[{type:'burn',factor:.11,value:1,duration:3000}]},
+  jaguarRay:{name:'黑曜日槍',shape:'line',bar:'physical',range:7,size:8,width:.78,windup:1150,recovery:650,factor:1.30},
+  sandVortex:{...rift,name:'流沙雙環・深淵牽引',color:'#e8b170'},
+  netherVortex:{...rift,name:'冥火雙環・深淵牽引',color:'#d397ff'},
+});
+
+export function cultureBossEncounter(block,mapNumber){
+  const pair={east:['courtWind','shrineTide'],europe:['glacialRing','bronzeSiege'],
+    america:['solarRite','jaguarRay'],abyss:['sandVortex','netherVortex']}[block];
+  if(!pair)return null;
+  const turn=Math.floor(mapNumber/5)%2;
+  return {block,moves:[pair[turn],pair[1-turn]]};
+}

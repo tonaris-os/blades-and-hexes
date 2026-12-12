@@ -1,4 +1,4 @@
-import { passiveEffectsFor,passivesFor,skillsFor,starterSkillsFor } from './map-hero-skills.js';
+import { passiveEffectsFor,passivesFor,skillsFor,starterSkillsFor,taoistSummon } from './map-hero-skills.js';
 import { manualBonuses } from './map-skill-manuals.js';
 
 import { allTomes,tomeBonuses,tomeMaxRank } from './map-universal-tomes.js';
@@ -85,7 +85,7 @@ export function migrateHeroXp(record) {
 // Role growth and affinities are independent of the shared starting attributes.
 const builds = {
   greatsword: { hp:7, mp:2, attack:'physical', primary:'str',secondary:['vit','agi'], identity:'範圍斬擊與破甲' },
-  samurai: { hp:6, mp:2, attack:'physical', primary:'agi',secondary:['dex','str'], identity:'居合處決與精準彈反' },
+  samurai: { hp:6, mp:2, attack:'physical', primary:'agi',secondary:['dex','str'], identity:'二刀流近身連斬、流血與雙刀彈反' },
   knight: { hp:9, mp:2, attack:'physical', primary:'vit',secondary:['str','spi'], identity:'重盾抗打與守護光環' },
   taoist: { hp:5, mp:4, attack:'magic', primary:'spi',secondary:['int','dex'], identity:'驅魔符陣與召喚使魔' },
   hexer: { hp:4, mp:4, attack:'magic', primary:'spi',secondary:['int'], identity:'咒印控靈與蠱毒' },
@@ -93,7 +93,8 @@ const builds = {
   mage: { hp:4, mp:5, attack:'magic', primary:'int',secondary:['dex'], identity:'大範圍元素爆發' },
   priest: { hp:5, mp:5, attack:'magic', primary:'spi',secondary:['vit'], identity:'治療、淨化與續戰' },
   archer: { hp:5, mp:3, attack:'bow', primary:'dex',secondary:['agi'], identity:'遠射暴擊與走位拉打' },
-  berserker: { hp:8, mp:2, attack:'physical', primary:'str',secondary:['vit'], identity:'低血爆發與重槌擊飛' },
+  jester: { hp:5, mp:4, attack:'bow', primary:'dex', secondary:['agi','int'], identity:'中遠距離飛牌、念絲控場與輪盤具現' },
+  berserker: { hp:8, mp:2, attack:'physical', primary:'str',secondary:['vit'], identity:'低血爆發與雙斧連斬' },
   ninja: { hp:5, mp:3, attack:'physical', primary:'agi',secondary:['dex','int'], identity:'高速閃避與火毒忍術' },
 };
 export const statLayoutVersion=4;
@@ -107,6 +108,7 @@ const startingStats=Object.freeze({
   greatsword:[18,16,11,12,8,10],
   samurai:[16,12,17,14,8,8],
   knight:[15,18,11,11,8,12],
+  jester:[10,11,17,16,13,8],
   berserker:[18,17,10,12,8,10],
   ninja:[13,11,18,16,9,8],
   archer:[11,12,15,18,9,10],
@@ -247,12 +249,11 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
   const vitalityReduction=1-(1-statusDurationReductionFromVitality(vit))*(1-(tomes.debuffReduction??0));
   const statusResistance=Math.min(.95,spi*.004+(research.ward??0)+milestones.statusResistance+(collectionStats.resistance??0));
   const physicalCritical=Math.min(.80,.02+agi*.0025+(passives.critical??0)+(tomes.allCritical??0)+(gear.critical??0)+milestones.physicalCritical);
-  const summonRole=role.id==='taoist'||role.id==='hexer';
-  const summonBonus=summonRole?Math.floor(baseAttributes.spi/30):0;
+  const summonBonus=role.id==='hexer'?Math.floor(baseAttributes.spi/30):0;
   const castMilestones=role.id==='mage'||role.id==='taoist'?Math.floor(baseAttributes.dex/30):0;
   const poiseShieldMax=hpClass>1?Math.floor(baseAttributes.vit/30):0;
   const agilityMoveBonus=Math.min(.15,Math.floor(agi/20)*.01);
-  const baseMovementFactor=(classMoveFactors[role.id]??1)*(1+agilityMoveBonus+(tomes.moveSpeed??0)+(gear.moveSpeed??0))*
+  const baseMovementFactor=(classMoveFactors[role.id]??1)*(1+agilityMoveBonus+(tomes.moveSpeed??0)+(gear.moveSpeed??0)+(passives.moveSpeed??0))*
     (1+(polymorph?.moveSpeed??0));
   const baseCastHaste=Math.min(.50,dex*.004+castMilestones*.10+(tomes.castHaste??0)+(gear.castHaste??0));
   return {
@@ -261,7 +262,7 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
     physicalPower:Math.round((physicalPower+(passives.power??0))*attackFactor),magicPower:Math.round(magicPower*attackFactor),
     summonBonus,castMilestones,poiseShieldMax,karmaLimit:Math.round((100+3*spi+(tomes.karmaLimit??0)+(gear.karmaLimit??0))*(1+(research.ward??0))),
     levelCap,next:heroXpForNext(state.level,levelCap), current:state.xp-thresholds[state.level-1],
-    maxHp:Math.round(((67+vit*25+grown*build.hp)*hpClass+grown*milestones.hpPerLevel+(passives.hp??0)+(tomes.maxHp??0)+gear.hp)*defenseFactor),
+    maxHp:Math.round(((67+vit*25+grown*build.hp)*hpClass+grown*milestones.hpPerLevel+(passives.hp??0)+(tomes.maxHp??0)+gear.hp)*defenseFactor*(1+(passives.hpRate??0))),
     maxMp:Math.round((30+int*15+grown*(build.mp+milestones.mpPerLevel)+(passives.mp??0)+(tomes.maxMp??0))*manaFactor),
     hpGain:build.hp*hpClass+milestones.hpPerLevel, mpGain:build.mp+milestones.mpPerLevel,
     power:Math.round((power+(passives.power??0))*attackFactor),
@@ -269,7 +270,7 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
     thrownPower:Math.round((growth+dex*2.5+(passives.spell??0)+gear.attack+milestones.rangedDamage)*attackFactor),
     dotPower:Math.round(magicPower*attackFactor),
     dotMultiplier:dotFromIntelligence(int)*(1+(tomes.dotDamage??0)+(gear.dotDamage??0))*(1+(research.afflict??0)),
-    armor:(vit*1.2+grown*.30+(passives.armor??0)+(tomes.armor??0)+gear.armor)*defenseFactor,
+    armor:(vit*1.2+grown*.30+(passives.armor??0)+(tomes.armor??0)+gear.armor)*defenseFactor*(1+(passives.armorRate??0)),
     magicArmor:(int+grown*.26+(passives.magicArmor??0)+(tomes.magicArmor??0)+gear.magicArmor)*defenseFactor,
     attackSpeed,
     agilityMoveBonus,baseMovementFactor,hasteStages:0,moveSpeed:movementFactor({baseMovementFactor}),
@@ -300,7 +301,7 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
     elementalResistance:Math.min(.35,Math.max(0,int-7)*.0065+(gear.elementalMitigation??0)),
     vitalityReduction,statusResistance,statusHitBonus,
     support:(1+spi*.008+(passives.support??0))*(1+(tomes.healing??0))*(1+(research.healing??0)),
-    summonInheritance:.40+spi*.004,
+    summonInheritance:role.id==='taoist'?taoistSummon.inheritance:.40+spi*.004,
   };
 }
 
@@ -330,7 +331,7 @@ export function heroCombatPower(role,profile,{loadout,rankAt=()=>0,library,resea
   }
   const starters=new Set(starterSkillsFor(role).map(skill=>skill.id));
   const skillRanks=skillsFor(role).reduce((sum,skill)=>sum+Math.max(Number(starters.has(skill.id)),cpRank(rankAt(skill.id),10)),0);
-  const passiveRanks=passivesFor(role).reduce((sum,skill)=>sum+cpRank(rankAt(skill.id),5),0);
+  const passiveRanks=passivesFor(role).reduce((sum,skill)=>sum+(skill.innate?1:cpRank(rankAt(skill.id),5)),0);
   const tomeRanks=allTomes.reduce((sum,tome)=>sum+cpRank(library?.unlockedTomes?.[tome.id],tomeMaxRank),0);
   const technologyRanks=Object.keys(ResearchTechRegistry).reduce((sum,id)=>sum+cpRank(researchLevels?.[id],researchMaxLevel),0);
   const physicalCritical=role.id==='alchemist'?profile.throwCritical:profile.critical;
@@ -340,7 +341,7 @@ export function heroCombatPower(role,profile,{loadout,rankAt=()=>0,library,resea
   const parts={
     attributes:Math.round(profile.level*50+attributes*12+400*(milestones.meleeAccuracy+milestones.physicalMitigation+
       milestones.evasion+milestones.manaReduction+milestones.statusResistance)),
-    combat:Math.round(profile.maxHp*.4+profile.maxMp*.2+(profile.physicalPower+profile.magicPower)*3.5+
+    combat:Math.round(profile.maxHp*.4+profile.maxMp*.2+(profile.physicalPower+profile.magicPower+(profile.passives.basicPower??0)+(profile.passives.skillPower??0))*3.5+
       (profile.armor+profile.magicArmor)*4+poiseLimit(role,profile)*2.5+
       critical+(profile.attackSpeed+(profile.passives.haste??0))*600+profile.armorBreak*8+
       Math.max(0,profile.criticalDamage-1.55)*300),
@@ -416,9 +417,9 @@ export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>
       profile.moveSpeed=movementFactor(profile);
       return profile;
     },
-    award(role,mob,blessed=false) {
+    award(role,mob,blessed=false,zoneBonus=0) {
       const before=load(role.id);
-      const xp=Math.min(xpCap()-before.xp,Math.round(heroExpReward(mob,before.level,levelCap())*(1+(researchFor().xp??0))*(blessed?1+vitalityBonus:1)));
+      const xp=Math.min(xpCap()-before.xp,Math.round(heroExpReward(mob,before.level,levelCap())*(1+(researchFor().xp??0))*(blessed?1+vitalityBonus:1)*(1+zoneBonus)));
       const after=xp?save(role.id,{...before,xp:before.xp+xp}):before;
       return {xp,levels:after.level-before.level};
     },

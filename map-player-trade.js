@@ -1,3 +1,4 @@
+import {currentSkillItem} from './map-skill-ids.js';
 import { isBossManuscript,lootItems,rarityInfo } from './map-loot-catalog.js';
 import { armorClasses,EquipmentGenerator,gearTemplate,legacyEquipment,normalizeEquipmentStack } from './map-equipment-system.js';
 import { equipmentValue } from './map-equipment-rules.js';
@@ -41,6 +42,7 @@ export function directTradeRestriction(item,equipped){
 }
 
 function tradeItem(raw){
+  raw=currentSkillItem(raw);
   if(!raw||!Object.hasOwn(lootItems,raw.id)||!rarities.includes(raw.rarity)||!positive(raw.quantity)||
     !Number.isInteger(raw.level)||raw.level<1||raw.level>60)return null;
   if(tradeRestriction(raw))return null;

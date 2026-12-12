@@ -511,12 +511,74 @@ const strokes = {
   rockmass: [['#1111199d', 7.5], ['#50494b94', 3], ['#80746b8e', .9]],
 };
 
+const groundGroups={
+  grass:'green',forest:'green','valley-meadow':'green',meadow:'green',swamp:'green',
+  road:'track',mud:'track',dirt:'track',sand:'track','valley-wetbank':'track',ash:'track',
+  plaza:'stone',stone:'stone',basalt:'stone',ruins:'stone',talus:'stone',frostStone:'stone',
+  water:'water','shallow-water':'water',
+};
+const transitionPaint={
+  bank:['#283d3d55','#9dab7979','#dec8a3a2','#51483a94'],
+  paving:['#594d315a','#828d6779','#c0b58aac','#46453798'],
+  trail:['#493a2a55','#7c8c607b','#b8aa759a','#594d3492'],
+};
+
+// Both neighbouring rasters use the same world-space edge and seed.
+export function paintTerrainTransitions(ctx,layout,bounds,project,seed=0){
+  const ox=layout.terrainOriginX??0,oy=layout.terrainOriginY??0;
+  const group=(x,y)=>groundGroups[layout.getCell(x,y).terrain];
+  ctx.save();ctx.lineCap='round';
+  for(let y=bounds.fromY-1;y<=bounds.toY;y++)for(let x=bounds.fromX-1;x<=bounds.toX;x++){
+    const kind=group(x,y);
+    if(!kind)continue;
+    for(let direction=0;direction<2;direction++){
+      const east=direction===0;
+      if(east&&y<bounds.fromY||!east&&x<bounds.fromX)continue;
+      const next=group(x+Number(east),y+Number(!east));
+      if(!next||kind===next)continue;
+      const a=project(x+(east?.5:-.5),y+(east?-.5:.5)),b=project(x+.5,y+.5);
+      const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy)||1;
+      const nx=-dy/length,ny=dx/length;
+      const rand=random(Math.imul(x+ox,73856093)^Math.imul(y+oy,19349663)^seed^Math.imul(direction+1,83492791));
+      const style=kind==='water'||next==='water'?'bank':kind==='stone'||next==='stone'?'paving':'trail';
+      const [shade,moss,chip,dark]=transitionPaint[style];
+      const bent=(rand()-.5)*9;
+      // Short strokes and variable-width islands leave gaps along the grid edge.
+      const point=(t,offset)=>[a[0]+dx*t+nx*offset,a[1]+dy*t+ny*offset];
+      ctx.beginPath();ctx.moveTo(...point(.11,bent*.15));ctx.quadraticCurveTo(...point(.48,bent),...point(.82,-bent*.55));
+      ctx.strokeStyle=shade;ctx.lineWidth=4+4*rand();ctx.stroke();
+      for(let i=0;i<4;i++){
+        const t=(i+.25+rand()*.65)/4,offset=(rand()-.5)*(style==='bank'?13:10);
+        const [px,py]=point(t,offset);
+        const width=1.1+rand()*2.2;
+        ctx.fillStyle=i===1?moss:i%2?dark:chip;
+        ctx.beginPath();ctx.ellipse(px,py,width,width*(.35+rand()*.22),-.25+rand()*.5,0,Math.PI*2);ctx.fill();
+        if((kind==='green'||next==='green')&&rand()<.47){
+          ctx.beginPath();ctx.moveTo(px-1,py+.5);ctx.quadraticCurveTo(px-2,py-2,px-3,py-3.7);
+          ctx.moveTo(px,py+.8);ctx.quadraticCurveTo(px+.4,py-2.6,px+2,py-4.5);
+          ctx.strokeStyle=moss;ctx.lineWidth=.75;ctx.stroke();
+        }
+      }
+    }
+  }
+  ctx.restore();
+}
+
 export function paintSurface(ctx, layout, bounds, origin, theme, seed) {
   const key = [bounds.fromX, bounds.fromY, bounds.toX, bounds.toY].join(',');
   let layer = weakSurfaces.get(layout);
   if (!layer || layer.key !== key) {
     const { groups, point } = compile(layout, bounds, seed);
-    layer = { key, groups, relief: relief(layout, bounds, point, theme), patterns: layer?.patterns ?? new Map() };
+    const reliefLayer=relief(layout,bounds,point,theme);
+    const extent=[point(bounds.fromX,bounds.fromY),point(bounds.toX+1,bounds.toY+1),
+      point(bounds.fromX,bounds.toY+1),point(bounds.toX+1,bounds.fromY)];
+    const left=Math.floor(Math.min(...extent.map(q=>q[0])))-18,top=Math.floor(Math.min(...extent.map(q=>q[1])))-48;
+    const width=Math.ceil(Math.max(...extent.map(q=>q[0])))-left+18,height=Math.ceil(Math.max(...extent.map(q=>q[1])))-top+48;
+    const detail=document.createElement('canvas');detail.width=width;detail.height=height;
+    const ink=detail.getContext('2d');
+    ink.translate(-left,-top);
+    paintTerrainTransitions(ink,layout,bounds,(x,y)=>point(x+.5,y+.5),seed);
+    layer = {key,groups,relief:reliefLayer,detail,left,top,patterns:layer?.patterns??new Map()};
     weakSurfaces.set(layout, layer);
   }
   ctx.save();
@@ -541,12 +603,13 @@ export function paintSurface(ctx, layout, bounds, origin, theme, seed) {
     const path = layer.groups.get(name);
     if (!path) continue;
     const edge = name === 'water' && layer.groups.has('shallow-water') ?
-      [['#33584c29', 5], ['#80a7963d', 1.5]] : entries;
+      [['#33584c24', 5], ['#80a79625', 1.1]] : entries;
     for (const [color, width] of edge) {
       ctx.strokeStyle = color;
       ctx.lineWidth = width;
       ctx.stroke(path);
     }
   }
+  ctx.drawImage(layer.detail,layer.left,layer.top);
   ctx.restore();
 }

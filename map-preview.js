@@ -1,13 +1,26 @@
+import { authoredHeroRows } from './map-hero-roles.js';
+import { meleeCastPose } from './map-hero-cast-motion.js';
+import { ScenePostProcessing,isWaterSurface,paintFootprintOcclusion,shorelineEdges,paintSunlitSprite,
+  setEnvironmentLight,paintDirectionalShadow } from './map-post-processing.js';
+import { trialArena,trialFloors,trialOutcome,trialTimeMs } from './map-trial-tower.js';
+import { mountHandoverEvents } from './map-handover-events-ui.js';
+import { mountTrialTower } from './map-trial-tower-ui.js';
+import { paintHuntMilestones,wildHuntZone } from './map-wilderness-hunt.js';
 import { ZoneManager,ReturnChannel,routeThroughPortals,transportNavigation,planAutoNavigation,zoneCombatPower,nearestQuestLanding } from './map-zone-manager.js';
 import { worldBlocks,worldBlockId,worldBossMapId,worldMapId,worldNumber } from './map-world-regions.js';
-import { ZoneSpawnRegistry,bossMapIds,pantheonWorldBosses } from './map-zone-spawn-registry.js';
+import { ZoneSpawnRegistry,bossMapIds,ecologyBossMapIds,pantheonWorldBosses,zoneBossSpecies } from './map-zone-spawn-registry.js';
 import { civilizations } from './map-civilizations.js';
 import { mountCivilizationAtlas } from './map-civilization-atlas.js';
-import { BiomeAtmosphere,daylightAt,multiplyNight,setDaylightMode } from './map-biome-light.js';
+import { BiomeAtmosphere,daylightAt,environmentFootprint,landscapeAtmosphere,multiplyNight,
+  paintDappledCanopies,paintEnvironmentalBounce,paintVolumeShafts,setDaylightMode } from './map-biome-light.js';
 import { visibleGridBounds,intersectsViewport,RenderBudget } from './map-render-viewport.js';
 import { advanceIdleRenderCredit,effectiveRenderFps,lowPowerDprLimit,mountRenderSettings,renderFrameDue } from './map-render-settings.js';
 import { isoTilemap,depthOrder,overheadOpacity } from './map-isometric-tilemap.js';
-import { paintCoreProp,corePropSize,paintFieldRune,paintReturnLight,paintCachedCoreProp } from './map-core-art.js';
+import { secretRiftArena,riftTimeMs } from './map-region-events.js';
+import { paintRegionProp,paintRegionalHazards,paintRegionalMist } from './map-region-art.js';
+import { paintCivilizationWonder } from './map-world-art.js';
+import { updateRegionalIndicator } from './map-region-radar.js';
+import { paintCoreProp,corePropSize,paintFieldRune,paintReturnLight,paintCachedCoreProp,paintSecretRiftGround } from './map-core-art.js';
 import { loadSceneSprites,paintSceneShadow,paintSceneSprite } from './map-scene-sprites.js';
 import { loadGearIconArt } from './map-gear-icons.js';
 import { loadVillageUnitArt,paintVillageSprite } from './map-village-art-assets.js';
@@ -47,23 +60,25 @@ import { mountResearchLab } from './map-research-ui.js';
 import { paintCarriage,paintCarriagePost } from './map-carriage-art.js';
 import { charterSurcharge,mountCarriageUI } from './map-carriage-ui.js';
 import { createCombat, positionAt } from './map-combat.js';
-import { defaultHeroRole, getHeroRole, heroRoles } from './map-hero-roles.js';
+import { defaultHeroRole, getHeroRole, heroBodyScale, heroLabelHeight, heroRoles, summonBodyScales } from './map-hero-roles.js';
 import { facingOf,facingVector } from './map-monster-facing.js';
 import { HeroGait } from './map-class-gait.js';
+import { samuraiFootPose } from './map-samurai-art.js';
+import { greatswordFootPose } from './map-greatsword-art.js';
 import { advanceWalkStep,baseWalkTiles,movementFactor,movementLoad } from './map-hero-movement.js';
 import { canonicalRespawnPoint,deathSource,resolveSanctuaryRespawn,resurrectionSicknessMs,resurrectionVitals,sanctuaryPrayerFee,sanctuarySite } from './map-sanctuary.js';
 import { BalanceSandboxManager,parseSandboxHash } from './map-balance-sandbox.js';
 import { mountBalanceConsole } from './map-balance-console.js';
-import { autoBossRetreatHpRatio,AutoPotionManager,combatAutoSlots,questApproaches,questArrivalRadius,createCombatClock,combatFrameAccess } from './map-auto-combat.js';
+import { autoBossRetreatHpRatio,AutoPotionManager,combatAutoSlots,questApproaches,rampageApproaches,questArrivalRadius,createCombatClock,combatFrameAccess } from './map-auto-combat.js';
 import { mountPowerIdle,powerIdleFrameMs } from './map-power-idle.js';
-import { autoHuntBoss,bossAssistTarget,bossBurstScore,bossConfirmRange,bossDangerWindows,bossDodgeRoute,bossInterruptSlots,
+import { autoHuntBoss,bossAssistTarget,bossMechanicTarget,bossBurstScore,bossConfirmRange,bossDangerWindows,bossDodgeRoute,bossInterruptSlots,
   bossNoticeRange,bossInterruptTiming,nextBossHitDamage,threatenedOnRoute } from './map-boss-assist.js';
 import { heroBodyRadius } from './map-combat-mechanics.js';
 import { monsterArenaRadius } from './map-monster-ai.js';
 import { createMonsterPopulation } from './map-monsters.js';
 import { clampAim,groundTargetable,paintGroundTarget,paintTargetLock } from './map-ground-target.js';
 import { mountHeroJoystick } from './map-hero-joystick.js';
-import { heroHeadingOf, heroMotionFrame, loadHeroArt, loadSummonArt, paintHero, paintHeroPortrait } from './map-hero-art.js';
+import { heroActionFrame, heroHeadingOf, heroHeadingVector, heroMotionFrame, loadHeroArt, loadSummonArt, loadTaoistJiangshiArt, paintHero, paintHeroPortrait } from './map-hero-art.js';
 import { installHudGlyphs, mountPlayerHud, mountRageHud, startTaipeiClock } from './map-hud.js';
 import { RageGauge } from './map-rage-awakening.js';
 import { paintMythicGround } from './map-mythic-art.js';
@@ -75,25 +90,33 @@ import { createSkillLoadouts,tacticalSkillIndex,supportSkillStart } from './map-
 import { mountSkillBook } from './map-skill-book-ui.js';
 import { mountSkillBar,paintIcon } from './map-skill-ui.js';
 import { mountPortraitHud,mountTargetBar,portraitBattleZoom,portraitBattleText } from './map-portrait-hud.js';
-import { paintSkillEffects } from './map-skill-fx.js';
-import { paintProtection, paintSupportGround, paintSupportEffects, paintSupportMarks, paintSupportPet } from './map-support-fx.js';
+import { paintKnightFieldEffects,paintSkillEffects } from './map-skill-fx.js';
+import { paintProtection, paintSupportGround, paintSupportEffects, paintSupportMarks, paintSupportPet, paintSpiritFamiliar, summonArtKind, summonLabelHeight } from './map-support-fx.js';
 import { counterFor } from './map-hero-afflictions.js';
 import { conditions,diminishingImmunityLabels } from './map-skill-conditions.js';
 import { fallbackImpact, managedBasic, VFXManager } from './map-vfx-manager.js';
-import { setLowPowerEffects } from './map-vfx-drawing.js';
+import { glow,setLowPowerEffects } from './map-vfx-drawing.js';
 import { ProceduralActionAnimator } from './map-procedural-action-animator.js';
 
 import { mountHeroRoster } from './map-hero-ui.js';
 import { createHeroProgression,heroExpReward } from './map-hero-progression.js';
 import { alignmentStatus,pantheonPrayer,penitence,vitalityCap } from './map-dev08.js';
+import { materialHuntSource,powerSuggestions } from './map-power-advisor.js';
 import { mountHeroStats } from './map-hero-stat-ui.js';
-import { passivesFor } from './map-hero-skills.js';
+import { kumanPassive,passivesFor } from './map-hero-skills.js';
+import { createTaoistBond } from './map-hero-skill-combat.js';
+import { advanceKumanSummon,createKumanBond,followKuman,pruneKuman } from './map-kuman-thong.js';
+import { loadKumanArt,paintKuman } from './map-kuman-thong-art.js';
+import { loadBacklashArt,paintBacklashAttack,paintBacklashForm } from './map-backlash-art.js';
+import { advanceTaoistHop,advanceTaoistSummon,placeTaoistFollower,taoistFormationPoint,taoistHopHeight } from './map-taoist-followers.js';
+import { paintTaoistJiangshi } from './map-taoist-jiangshi-art.js';
+import { createTaoistProcession,paintProcessionCall } from './map-taoist-procession.js';
 import { guideScoutSpecies,mountQuestJournal,mountSmartGuide } from './map-quest-ui.js';
 import { questArrivalAction,questEventMatches,questGroups } from './map-quest-system.js';
 import { villageRelation } from './map-village-network.js';
 import { createBossRegistry,placeWorldBoss } from './map-bosses.js';
 import { monsterSpriteKeys } from './map-monster-sheets.js';
-import { loadMonsterArt, monsterDrawSize,monsterHeadHeight,paintMonster, paintMonsterWarnings, paintMonsterCastBar, paintMonsterBursts } from './map-monster-art.js';
+import { loadMonsterArt, monsterDrawSize,monsterHeadHeight,paintMonster,paintMonsterOverlay,paintMonsterReflection, paintMonsterWarnings, paintMonsterCastBar, paintMonsterBursts } from './map-monster-art.js';
 
 import { lootItems,rareDropStyle } from './map-loot-catalog.js';
 import { duplicateBookPractice } from './map-skill-mastery.js';
@@ -115,7 +138,7 @@ import { mountTomeLibrary } from './map-tome-ui.js';
 import { mountEquipmentSheet } from './map-equipment-ui.js';
 import { equipmentAppearance } from './map-equipment-appearance.js';
 import { mountLootPane } from './map-loot-ui.js';
-import { shopName } from './map-shop.js';
+import { shopName,shopOffers } from './map-shop.js';
 import { mountWarehouse } from './map-warehouse-ui.js';
 import { mountShop } from './map-shop-ui.js';
 
@@ -164,7 +187,14 @@ let region, layout, districtView, harborView, gates = new Map(), landmarks = new
 let player = { x: 0, y: 0 }, points = [], step = null, heading = 1, destination = null, pathJob=null;
 let heroFacing=8, heroPrayerAt=-Infinity, gaitPose=null;
 const locomotion=new HeroGait();
-let townDust=null,tpDustUntil=0;
+let townDust=null,tpDustUntil=0,processionPaperUntil=0;
+const procession=createTaoistProcession({
+  ring:()=>gameAudio.playSpiritBell(),
+  paper(at,now){
+    const vfx=combat?battleEffects():(townDust??=new VFXManager());
+    processionPaperUntil=vfx.offerSpiritPaper(at,now,heroFacing*Math.PI/32,renderSettings.lowPowerRender);
+  },
+});
 let frameRequested = false,sceneAnimation=0, width = 0, height = 0, scale = 1, ratio = 1;
 let currentMini = '';
 let surveyingCapital = false;
@@ -177,7 +207,7 @@ const rageGauge=new RageGauge();
 const allies = {id:'jiangshi',color:'#e8bf6d'};
 const combatPanel = byId('combat-panel');
 const combatTarget = byId('combat-target');
-const updateTargetBar=mountTargetBar(combatTarget,{drops:target=>monsterLootPreview(target,region.id,heroRole.id),
+const updateTargetBar=mountTargetBar(combatTarget,{drops:target=>target.rampagePlayer?[]:monsterLootPreview(target,region.id,heroRole.id),
   navigate:target=>navigateQuest({event:'kill',label:target.name,route:{zone:region.id,tier:monsterTier(target)},
     match:{tier:monsterTier(target),species:target.ecologyElite??String(target.id).replace(/-ecology-\d+-\d+$/u,'')}},{group:'main'})});
 const combatLog = byId('combat-log');
@@ -288,6 +318,9 @@ const heroStats=mountHeroStats({current:()=>heroRole, progress:progression,resou
   coins:loot.wallet,potions:loot.bag.reduce((n,item)=>n+(item.id==='forget_potion'?item.quantity:0),0),
 }),
   movement:displayMovement,
+  advisor:profile=>powerSuggestions({role:heroRole,profile,loot,research:cachedResearch,
+    gearPower(uid){const gear=loot.previewEquip(heroRole.id,uid);return gear?progression.profile(heroRole,gear).combatPower.total:0;}}),
+  onAdvice:openPowerAdvice,
   onSpend() {combat?.refreshStats();syncPlayerHud(heroRole,progression.profile(heroRole),combat?.player.hp,combat?.skills.mp);flushCharacter();requestFrame();},
   beforeOpen:openAdventurePanel,
 });
@@ -319,11 +352,16 @@ const impactSettings=mountImpactSettings(byId('combat-impact-mode'),localSave,mo
   requestFrame();
 });
 const announceRareLoot=mountRareLootFeedback({log:byId('rare-loot-log'),flash:byId('rare-loot-flash')});
-let villageQuestBoard=false;
-const loot = createLootStore(localSave,{roleAt:()=>heroRole.id,onDropSound:economySound,questContextAt:()=>slotSession&&!sandbox?{
+let villageQuestBoard=false,towerRun=null,riftRun=null;
+const regionalPlayer={rifts:new Map(),blessing:null};
+const riftButton=byId('rift-run'),anomalyButton=byId('minimap-anomaly'),anomalyInfo=byId('minimap-anomaly-info');
+let paintedRegionEvents=[];
+riftButton.addEventListener('click',()=>finishRift('已離開黃金秘境。'));
+const loot = createLootStore(localSave,{roleAt:()=>heroRole.id,onDropSound:economySound,
+  combatPowerAt:()=>progression.profile(heroRole).combatPower.total,questContextAt:()=>slotSession&&!sandbox?{
   role:heroRole.id,level:progression.level(heroRole),zone:region?.id,
   board:villageQuestBoard||Boolean(layout?.npcs.some(npc=>npc.id==='quest_board'&&canTalkTo(npc,2))),
-  village:slotSession.data.villageRTS,ancient:slotSession.ancient,passiveIds:passivesFor(heroRole).map(skill=>skill.id),
+  village:slotSession.data.villageRTS,ancient:slotSession.ancient,passiveIds:passivesFor(heroRole).filter(skill=>!skill.innate).map(skill=>skill.id),
 }:null,onGuideEvent(event){
   smartGuide?.progress(event);
   if(autoQuest)queueMicrotask(syncAutoQuest);
@@ -341,8 +379,13 @@ onRareDrop({source,items}){
     return combat.player.hp>0&&!forceAutoBossTarget&&!combat.inCombat(now,displayedPlayer(now));
   },accountVault:slotSession,researchAt:()=>activeResearch,huntingAt:()=>Boolean(huntAnchor),
   forgeContextAt:()=>village.canForge(),
+  smithContextAt:()=>byId('npc-dialog').open&&Boolean(layout?.npcs.some(npc=>npc.id==='smith'&&canTalkTo(npc,2))),
   tomeContextAt:()=>({level:sandbox?Math.max(35,progression.profile(heroRole).level):progression.profile(heroRole).level,safe:tomeSafety()}),
   initialBag,...(trialSaveKey?{storageKey:trialSaveKey,initialWallet:scrollTrial||bookmarkTrial?60:teleportTrial?100:40}:{})});
+const handoverUI=mountHandoverEvents({loot,roleAt:()=>heroRole,beforeOpen:openAdventurePanel,available:Boolean(slotSession&&!sandbox),
+  changed:()=>{flushCharacter();requestFrame();}});
+const towerUI=mountTrialTower({loot,available:()=>Boolean(slotSession&&!sandbox&&!towerRun&&region===mainTown),
+  start:startTower,leave:()=>finishTower('left')});
 hardStats=()=>loot.hardRules;
 haste=()=>loot.hasteStages();
 manualsFor=id=>loot.learnedManuals(id);
@@ -356,11 +399,12 @@ skillRank=(role,id)=>loot.skillProgress(role,id)?.rank??0;
 universalPassivesFor=()=>loot.universalPassiveEffects(skillLoadouts.preset(heroRole));
 const skillBook=mountSkillBook({current:()=>heroRole,profileFor:role=>progression.profile(role),loadouts:skillLoadouts,learned:manualsFor,loot,
   upgrade:upgradeSkill,refresh:refreshHeroLoadout,impactMode:()=>impactSettings.value,
+  lowPower:()=>renderSettings.lowPowerRender||powerIdle.active,
   beforeOpen:openAdventurePanel});
 skillBook.dialog.addEventListener('close',requestFrame);
 const shopPane = mountShop({ loot, refreshScene: requestFrame,roleAt:()=>heroRole });
 const economyPane=mountEconomyPane({loot,refreshShop:()=>shopPane.refresh(),refreshScene:refreshHeroLoadout,
-  roleAt:()=>heroRole.id,profileAt:()=>progression.profile(heroRole),canUse:npc=>canTalkTo(npc,2)});
+  roleAt:()=>heroRole.id,profileAt:()=>progression.profile(heroRole),canUse:npc=>canTalkTo(npc,2),materialGuide:materialGuideButton});
 const warehousePane = mountWarehouse({ loot, refreshScene: requestFrame });
 const npcEvents=mountNpcEvents({loot,validAt:npc=>canTalkTo(npc,2),onChanged(complete){
   if(complete)gameAudio.play('quest',170);
@@ -371,10 +415,12 @@ const playerTrade=mountPlayerTrade({loot,roleAt:()=>heroRole.id,onChange:refresh
 }});
 const auctionButton=byId('auction-open');
 const researchButton=byId('research-open');
+const towerButton=byId('trial-open');
 const auctionAccessible=()=>loot.tradeAvailable&&(region?.kind==='settlement'||Boolean(activeResearch.remoteAuction));
 function refreshAccountShortcuts(){
   auctionButton.hidden=!auctionAccessible();
   researchButton.hidden=!slotSession;
+  if(towerButton)towerButton.hidden=!slotSession||Boolean(sandbox)||region!==mainTown||Boolean(towerRun);
 }
 auctionButton.addEventListener('click',()=>{
   if(auctionAccessible()&&!regionTransit&&!returnChannel.channel&&combat?.player.hp!==0)playerTrade.open();
@@ -408,6 +454,7 @@ function syncPlayerHud(role,profile,...vitals){
   const power=profile.combatPower?.total;
   if(power===shownPower)return;
   shownPower=power;
+  if(slotSession&&!sandbox&&!towerRun)loot.noteHandoverPower(power);
   if(region)updateMiniMapLevel(byId('minimap-level'),region,dangerFor(region,{level:profile.level,power:power??0}));
   updatePowerWarnings(atlasResults,power);
   if(atlas.dataset.open==='true')updateAtlasDanger();
@@ -466,7 +513,9 @@ byId('hud-settings-open').addEventListener('click',()=>{
 });
 installHudGlyphs();
 startTaipeiClock(byId('taipei-clock'));
-const strainByRole=new Map();
+const strainByRole=new Map(),taoistBond=createTaoistBond(),kumanBond=createKumanBond();
+const summonFacing=()=>heroHeadingVector(heroFacing);
+let townFollowerTime=0,rampageScene=null,wasAutoBeforeFrenzy=false,rampagePathAt=0,rampagePathKey=null,rampagePathTarget=null;
 let huntAnchor,huntFoe,huntNext=0,autoPath=false,huntObjective=null,patrolIndex=0;
 let forceAutoBossTarget=null,confirmedWorldBoss=null,patrolBoss=false,bossWasEngaged=false,bossDodgeUntil=0,bossDodgeRetry=0;
 const missedHuntTargets=new Map();
@@ -489,22 +538,32 @@ const powerIdle=mountPowerIdle({
   changed(active){
     combat?.feedback.setImpactMode(active?'off':impactSettings.value);
     if(active){pickupFlights=[];townDust=null;}
-    parkScene();requestFrame();
+    syncGlassMode();parkScene();requestFrame();
   },
 });
 const renderSettings=mountRenderSettings(byId('render-fps-cap'),byId('render-low-power'),localSave,{
   coarse:matchMedia('(pointer: coarse)').matches,
-  onChange(){lastRenderFrame=-Infinity;requestFrame();},
+  onChange(){syncGlassMode();lastRenderFrame=-Infinity;requestFrame();},
 });
+function syncGlassMode(){
+  document.documentElement.toggleAttribute('data-render-lite',renderSettings.lowPowerRender||powerIdle.active);
+}
+syncGlassMode();
 for(const kind of ['hp','mp']){
   const input=byId('auto-potion-'+kind), output=byId('auto-potion-'+kind+'-value');
   input.value=huntPreferences.potions[kind];output.textContent=input.value+'%';
   input.addEventListener('input',()=>{huntPreferences.setPotion(kind,Number(input.value));output.textContent=input.value+'%';});
 }
-for(const key of ['empty','weight']){
+for(const key of ['empty','weight','resupply']){
   const input=byId('auto-return-'+key);input.checked=huntPreferences.potions[key];
   input.addEventListener('change',()=>huntPreferences.setPotion(key,input.checked));
 }
+for(const [kind,key] of [['hp','restockHp'],['mp','restockMp']]){
+  const input=byId('auto-restock-'+kind);
+  input.value=huntPreferences.potions[key];
+  input.addEventListener('change',()=>{huntPreferences.setPotion(key,Number(input.value));input.value=huntPreferences.potions[key];});
+}
+let resupplyRun=null,lastResupplyAt=-Infinity;
 const restButton = byId('combat-rest');
 const prayerButton = byId('combat-prayer');
 const respawnButton = byId('combat-respawn');
@@ -520,7 +579,8 @@ const workerSpeech=byId('worker-speech');
 let speakingWorker=null,workerSpeechTimer;
 const held = new Set();
 const joystick=mountHeroJoystick(byId('hero-joystick'),{surface:scene,changed:requestFrame,start(){
-  if(!region||gameClock.paused||carriage.onBoard||combat?.player.hp===0||document.querySelector('dialog[open]')||atlas.dataset.open==='true')return false;
+  if(!region||gameClock.paused||carriage.onBoard||combat?.player.hp===0||combat?.skills.rampageAt(gameClock.now())||
+    document.querySelector('dialog[open]')||atlas.dataset.open==='true')return false;
   if(autoQuest||worldNavigation?.automatic)cancelAutoNavigation();
   if(huntAnchor)stopHunt();
   stopManualAttack();
@@ -549,7 +609,7 @@ addEventListener('storage',event=>{
   if(region)refreshHeroLoadout();
 });
 const lootPane = mountLootPane({
-  loot, combatAt: () => combat, profileAt:()=>progression.profile(heroRole),roleAt:()=>heroRole.id, openReset:()=>heroStats.open(true), useTravelScroll, useAdventureSupply, learnManual, learnTome, timeAt:gameClock.now,beforeOpen:()=>{openAdventurePanel();fieldGuide?.advance('bag');},refreshScene:requestFrame, onEquipment:refreshHeroLoadout,
+  loot, combatAt: () => combat, profileAt:()=>progression.profile(heroRole),roleAt:()=>heroRole.id, openReset:()=>heroStats.open(true),openHandover:()=>handoverUI.open('celebration'), useTravelScroll, useAdventureSupply, learnManual, learnTome, timeAt:gameClock.now,beforeOpen:()=>{openAdventurePanel();fieldGuide?.advance('bag');},refreshScene:requestFrame, onEquipment:refreshHeroLoadout,
   openCollection:id=>collectionBook.open(id),openRewardBox:requestFrame,useCombatPotion:useQuickPotion,onPickup:(items,flights)=>{
     if(items.some(item=>item.id===currencyId))gameAudio.play('coins',145);
     if(!powerIdle.active&&!reducedMotion.matches){
@@ -565,7 +625,10 @@ mountEquipmentSheet({loot,roleAt:()=>heroRole,profileAt:()=>progression.profile(
   onChanged:refreshHeroLoadout,openBag:()=>byId('loot-open').click(),
 });
 const propCache = new Map();
+const capitalPropWarmup = new Map();
+let capitalPropTask=false, capitalHasDrawn=false;
 const staticDecorations=new WeakMap(), atmosphere=new BiomeAtmosphere(),renderBudget=new RenderBudget();
+const scenePost=new ScenePostProcessing();
 
 function sortedKey(x, y) {
   return x + ',' + y;
@@ -582,8 +645,10 @@ const smallValleyProps = new Set(['valley-fern', 'valley-reeds', 'valley-sedge',
 const groundDecals = new Set(['valley-pebbles', 'meadow-grass', 'valley-grass', 'valley-seedgrass',
   'valley-flowers', 'valley-garden', 'world-steppe-grass']);
 
+const propSeed=(name,seed)=>seed&(name==='valley-ridge'||valleyTrees.has(name)?3:7);
+
 function propSprite(name, seed) {
-  seed &= name === 'valley-ridge' || valleyTrees.has(name) ? 3 : 7;
+  seed=propSeed(name,seed);
   const key = name + ':' + seed;
   const saved = propCache.get(key);
   if (saved) {
@@ -617,10 +682,39 @@ function propSprite(name, seed) {
   return item;
 }
 
-function drawSprite({ prop, sx, sy, seed, submerged }) {
+function warmCapitalProp(key,prop,seed){
+  capitalPropWarmup.set(key,{prop,seed});
+  if(capitalPropTask)return;
+  capitalPropTask=true;
+  const schedule=()=>globalThis.requestIdleCallback?requestIdleCallback(warm,{timeout:85}):setTimeout(warm,16);
+  function warm(deadline){
+    if(region!==mainTown||document.hidden){
+      capitalPropWarmup.clear();
+      capitalPropTask=false;return;
+    }
+    const stop=performance.now()+Math.min(2,Math.max(.5,deadline?.timeRemaining?.()??2));
+    do{
+      const [id,item]=capitalPropWarmup.entries().next().value;
+      capitalPropWarmup.delete(id);
+      propSprite(item.prop,item.seed);
+    }while(capitalPropWarmup.size&&performance.now()<stop);
+    requestFrame();
+    if(capitalPropWarmup.size)schedule();
+    else capitalPropTask=false;
+  }
+  schedule();
+}
+
+function drawSprite({ prop, sx, sy, seed, submerged, sunlit }) {
+  const key=prop+':'+propSeed(prop,seed);
+  if(region===mainTown&&!propCache.has(key)){
+    warmCapitalProp(key,prop,seed);
+    return;
+  }
   const { image, width, height, footY } = propSprite(prop, seed);
   if (submerged) ctx.globalAlpha = .33;
-  ctx.drawImage(image, sx - width / 2, sy - footY, width, height);
+  if(sunlit&&!submerged)paintSunlitSprite(ctx,image,0,0,image.width,image.height,sx-width/2,sy-footY,width,height);
+  else ctx.drawImage(image,sx-width/2,sy-footY,width,height);
   if (submerged) ctx.globalAlpha = 1;
 }
 
@@ -670,7 +764,8 @@ const carriage=new CarriageSystem({world:getRegion,layoutAt:createLayout});
 const villageShortcut=byId('village-open');
 let villageAdventure=null;
 const village=mountVillageRTS({session:slotSession,loot,announce:announceCarriage,sound:id=>gameAudio.play(id,120),
-  roleAt:()=>heroRole,zoneAt:()=>region?.id,stats:()=>progression.profile(heroRole),statsChanged:refreshHeroLoadout,
+  roleAt:()=>heroRole,zoneAt:()=>region?.id,stats:()=>progression.profile(heroRole),statsChanged:refreshHeroLoadout,materialGuide:materialGuideButton,
+  lowPower:()=>renderSettings.lowPowerRender||powerIdle.active,
   openQuests(){villageQuestBoard=true;questJournal.open('daily');},
   enter(){
     if(villageAdventure)player=villageAdventure.point;
@@ -718,7 +813,7 @@ if(slotSession&&!sandbox)visibleInterval(()=>{
   if(smartGuide?.finished&&slotSession.data.villageRTS&&slotSession.data.tutorialStep<5){
     try{slotSession.dismissTutorial();}catch{ /* Leave guide completion available for the next save. */ }
   }
-  if(guideDone||funded){
+  if((guideDone||funded)&&!combat?.skills.rampageAt(gameClock.now())){
     stopHunt();persistAdventure();requestFrame();
   }
 
@@ -731,6 +826,8 @@ if(villageShortcut){
 }
 function openVillageShortcut(){
   if(!slotSession||sandbox||!region||document.querySelector('dialog[open]'))return;
+  if(combat?.skills.rampageAt(gameClock.now())){setStatus('反噬暴走中，無法進入領地。');return;}
+  if(towerRun||riftRun){setStatus('請先離開目前的挑戰場景。');return;}
   if(carriage.active||regionTransit||returnChannel.channel){
     setStatus('旅途中或卷軸讀條時，暫時無法進入領地。');return;
   }
@@ -840,10 +937,10 @@ function boardTransport(route,booking){
 
 function departure(route,booking,cost){
   const {kind,from,to}=route;
-  if(region.id!==from||combat?.player.hp===0||regionTransit||returnChannel.channel)return 'busy';
+  if(region.id!==from||combat?.player.hp===0||regionTransit||returnChannel.channel||combat?.skills.rampageAt(gameClock.now()))return 'busy';
   const blocked=quoteRestriction(route);
   if(blocked)return blocked;
-  const now=gameClock.now(), pets=[...(combat?.skills.summons??[])];
+  const now=gameClock.now(), pets=[...sceneSummons()];
   const ride=kind==='carriage'?carriage.start(from,to,now,pets):carriage.startVehicle(from,to,kind,booking,now,Date.now(),pets);
   if(!ride)return 'road';
   const fare=loot.payTravelFare(cost);
@@ -882,7 +979,7 @@ function restoreCarriagePets(ride,now){
   if(!combat)return;
   const pets=combat.skills.summons;
   for(const [i,pet] of ride.pets.filter(pet=>pet.hp&&pet.expires>now).entries()){
-    if(pets.includes(pet))continue;
+    if(pet.bonded||pet.kuman||pets.includes(pet))continue;
     const at=carriageLanding(layout,player,region.portals,pets)??player;
     Object.assign(pet,at,{moving:false,ready:Math.max(pet.ready,now+100+i*120)});
     pets.push(pet);
@@ -1022,12 +1119,108 @@ function advanceCarriage(now){
   syncCarriageHud();
 }
 
+function startTower(floor){
+  if(combat?.skills.rampageAt(gameClock.now()))return false;
+  if(towerRun||region!==mainTown||sandbox||!slotSession||!townVitals?.hp||regionTransit||carriage.active||
+    returnChannel.channel||!Number.isInteger(floor)||floor<1||floor>Math.min(trialFloors,loot.trialTower.highestFloor+1))return false;
+  const arena=trialArena(floor);
+  if(autoQuest)cancelAutoQuest();
+  worldNavigation=null;
+  towerRun={floor,targets:arena.targets,deadline:performance.now()+trialTimeMs,
+    origin:{region,layout,point:{...player},hp:townVitals.hp,mp:townVitals.mp}};
+  setupRegion(arena.region,arena.region.spawn,arena.layout,false,true);
+  towerUI.update(floor,trialTimeMs/1000,arena.targets.length);
+  setStatus('試煉開始。可使用 AUTO 自動戰鬥。');
+  requestFrame();
+  return true;
+}
+
+function finishTower(outcome){
+  if(!towerRun)return;
+  const {floor,origin}=towerRun;
+  const result=outcome==='clear'?loot.clearTrialFloor(floor):null;
+  const message=outcome==='clear'?
+    (result.status==='success'?'第 '+floor+' 層首通 · 獎勵已發放。':
+      result.status==='already'?'第 '+floor+' 層已通關。':'通關獎勵未能存檔，請重新挑戰此層。'):
+    outcome==='timeout'?'60 秒時限已到。':outcome==='defeated'?'試煉挑戰失敗。':'已退出試煉。';
+  towerRun=null;worldNavigation=null;
+  powerIdle.close();
+  setupRegion(origin.region,origin.point,origin.layout,false,false,{hp:origin.hp,mp:origin.mp});
+  towerUI.update(0);
+  towerUI.open(message);
+  setStatus(message);
+  requestFrame();
+}
+
+function enterRift(gate){
+  const now=gameClock.now();
+  if(!gate||riftRun||towerRun||sandbox||regionTransit||carriage.active||returnChannel.channel||!combat?.player.hp||
+    layout.isSafeArea(player.x,player.y)||combat.skills.rampageAt(now)||combat.regionalEvents.rift(now)!==gate||
+    Math.hypot(gate.x-player.x,gate.y-player.y)>2.05)return false;
+  const {region:chamber,layout:board,targets}=secretRiftArena(region,combat.player.level,createLayout);
+  if(autoQuest)cancelAutoQuest();
+  worldNavigation=null;
+  combat.regionalEvents.consumeRift(now);
+  loot.clearRiftDrops(chamber.id);
+  riftRun={targets,until:performance.now()+riftTimeMs,origin:{region,layout,point:{...player},combat,
+    hp:combat.player.hp,mp:combat.skills.mp}};
+  setupRegion(chamber,chamber.spawn,board,false,false,riftRun.origin);
+  combat.protectArrival(now);
+  syncRiftButton(performance.now());setStatus('黃金秘境 · 45 秒內獵取秘寶');
+  showBossAnnouncement('黃金秘境 · 45 秒內獵取秘寶');
+  requestFrame();
+  return true;
+}
+
+function finishRift(message){
+  if(!riftRun)return;
+  const {origin}=riftRun;
+  if(combat?.player.hp)lootPane.tick(gameClock.now(),region.id,displayedPlayer(gameClock.now()),true);
+  loot.clearRiftDrops(region.id);
+  riftRun=null;
+  powerIdle.close();worldNavigation=null;
+  setupRegion(origin.region,origin.point,origin.layout,false,false,origin);
+  combat?.refreshStats();combat?.protectArrival(gameClock.now());
+  syncRiftButton(performance.now());setStatus(message);requestFrame();
+}
+
+function syncRiftButton(realNow){
+  riftButton.hidden=!riftRun;
+  if(!riftRun)return;
+  const text='秘境 '+Math.max(0,Math.ceil((riftRun.until-realNow)/1000))+' 秒 · 離開';
+  if(riftButton.textContent!==text)riftButton.textContent=text;
+}
+
+function useRegionSite(prop){
+  if(!combat||combat.player.hp<=0)return;
+  const point=displayedPlayer(gameClock.now());
+  const use=()=>{
+    if(prop.kind==='rift'){
+      if(!enterRift(prop))setStatus('裂隙已關閉或距離太遠。');
+    }else{
+      const result=combat?.interactRegional(prop,displayedPlayer(gameClock.now()),gameClock.now());
+      if(result?.status==='success'){
+        if(prop.kind==='pylon')setStatus('攻擊元素晶柱。');
+        else flushCharacter();
+      }else setStatus(({claimed:'今日已啟動這個機關。',busy:'冷卻中或施法中，請稍候。',cooldown:'晶柱正在重新凝聚。',range:'請靠近機關。',storage:'機關獎勵暫時無法儲存。'})[result?.status]??'目前無法啟動。');
+    }
+    requestFrame();
+  };
+  stopHunt();stopManualAttack();
+  if(Math.hypot(point.x-prop.x,point.y-prop.y)<=1.85&&traceWalkable(layout,point,prop))use();
+  else moveTo({...prop,label:prop.name,waypoint:true,boarding:use,
+    arriveEarly:at=>Math.hypot(at.x-prop.x,at.y-prop.y)<=1.75&&traceWalkable(layout,at,prop)});
+}
+
 function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearBoss=false,revive=false,resumeVitals=null){
+  combat?.skills.endRampage();
+  rampageScene=rampagePathKey=rampagePathTarget=null;
+  wasAutoBeforeFrenzy=false;syncHuntButton();
   const reported=resumeVitals??(combat?{hp:combat.player.hp,mp:combat.skills.mp}:townVitals);
   const vitals=revive?null:reported;
   clearReturnChannel();
   pathJob=confirmedWorldBoss=null;deckLift=0;
-  zoneManager.enter(next);
+  if(!next.trial&&!next.secretRift)zoneManager.enter(next);
   clearTimeout(streetTimer);
   streetTimer = undefined;
   visibleNpcs = [];
@@ -1040,11 +1233,11 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   layout = nextLayout;
   gameAudio.enter(region);lastWagonSound=null;
   refreshAccountShortcuts();
-  if(!region.transit)primeCoreGround(layout,region);
+  if(!region.transit&&!next.secretRift)primeCoreGround(layout,region);
   atmosphere.enter(region);
   fieldNpcs=[];fieldEventKey='';
   if(next.kind==='field')refreshFieldNpcs(loot.now());
-  districtView = sandbox?null:createDistrictView(region, layout);
+  districtView = sandbox||next.secretRift?null:createDistrictView(region, layout);
   harborView = createHarborView(region, layout);
   surveyingCapital = false;
   capitalOverview.hidden = !next.capital;
@@ -1053,8 +1246,9 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   capitalOverview.textContent = '城防全景';
   updateCameraScale();
   const entering=gameClock.now(), profile=progression.profile(heroRole);
-  combat=next.kind==='settlement'?null:createCombat(region,layout,entering,sandbox?null:bossRegistry,loot,heroRole,progression,skillLoadouts.combatBar,
-    {strainByRole,zoneManager,allowHostileTarget:huntAllowsBoss,rage:rageGauge,autoRage:()=>rageAllowed(displayedPlayer(gameClock.now()))&&huntPreferences.autoRage,impactMode:powerIdle.active?'off':impactSettings.value,participantId:loot.tradeOwner??'local-player',onBossRespawn:mob=>{
+  combat=resumeVitals?.region===next&&resumeVitals?.combat?resumeVitals.combat:
+    next.kind==='settlement'?null:createCombat(region,layout,entering,sandbox||next.trial||next.secretRift?null:bossRegistry,loot,heroRole,progression,skillLoadouts.combatBar,
+    {strainByRole,taoistBond:next.trial||next.secretRift?undefined:taoistBond,kumanBond:next.trial||next.secretRift?undefined:kumanBond,heroFacing:summonFacing,zoneManager,allowHostileTarget:huntAllowsBoss,rage:rageGauge,autoRage:()=>rageAllowed(displayedPlayer(gameClock.now()))&&huntPreferences.autoRage,impactMode:powerIdle.active?'off':impactSettings.value,participantId:loot.tradeOwner??'local-player',onBossRespawn:mob=>{
       if(mob.coreSlot)announceBoss(mob.coreSlot);
       else showBossAnnouncement(mob.name+' 已在 '+next.name+' 重生',mob.tier===MonsterTier.WORLD_BOSS);
     },
@@ -1064,22 +1258,27 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
         showBossAnnouncement(mob.name+' 已被擊敗'+(local?.delivered?' · 個人戰利品箱已入背包':''),true);
         flushCharacter();
       },
+      onTreasure(){gameAudio.play('legendary',150);showBossAnnouncement('潮紋秘寶獸現身 · 25 秒內追上牠');},
       onDeath:recordDeath,
-      ancientField:slotSession&&!sandbox?{read:()=>slotSession.ancient,write:(id,change)=>{
+      regional:sandbox||next.trial?null:regionalPlayer,
+      onRegionalSignal(kind,message){
+        setStatus(message);showBossAnnouncement(message);gameAudio.play(kind==='rift'?'legendary':'quest',170);
+      },
+      ancientField:slotSession&&!sandbox&&!next.trial&&!next.secretRift?{read:()=>slotSession.ancientOnExpedition?null:slotSession.ancient,write:(id,change)=>{
         try{return slotSession.ancientBattle(id,change);}catch{return false;}
       }}:null,
       alliesAt:()=>carriage.ally?[carriage.ally]:[],initialHp:vitals?Math.floor(vitals.hp):undefined,initialMp:vitals?.mp,onLevel(){gameAudio.play('level',300);flushCharacter();},
-      sandbox:sandbox?.options(entering)});
+      sandbox:sandbox?.options(entering)??(next.trial?{targets:towerRun.targets}:next.secretRift?{targets:riftRun.targets}:null)});
   byId('bounty-open').hidden=Boolean(sandbox);
   updateEncounterHud([],player,entering);
   updateTargetBar?.(null);
   townVitals=combat?null:{hp:Math.min(profile.maxHp,vitals?.hp??profile.maxHp),mp:Math.min(profile.maxMp,vitals?.mp??profile.maxMp),
     maxHp:profile.maxHp,maxMp:profile.maxMp,stamp:entering};
   nextGuardHit=entering+2500;
-  rivalButton.hidden=Boolean(sandbox||!combat||!next.core);
+  rivalButton.hidden=Boolean(sandbox||next.trial||next.secretRift||!combat||!next.core);
   pickupFlights=[];
   heroPrayerAt=-Infinity;
-  locomotion.reset();gaitPose=null;townDust=null;tpDustUntil=0;
+  locomotion.reset();gaitPose=null;townDust=null;tpDustUntil=processionPaperUntil=0;procession.reset();
   joystick.cancel();stopManualAttack();clearGroundAim();
   const trialTrail = startNearBoss === 'world' ? combat?.worldTarget :
     startNearBoss === 'grand' ? combat?.grandTarget : startNearBoss ? combat?.bossTarget : null;
@@ -1088,6 +1287,7 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   const initial=legal&&!layout.getCell(at.x,at.y).blocked?at:
     !legal&&layout.sanctuary?layout.sanctuary.entry:next.spawn;
   player = { x: initial.x, y: initial.y };
+  if(!combat)updateTownFollowers(player,entering,profile,true);
   bossOption = grandOption = worldOption = null;
   combatPanel.hidden = !combat;
   refreshNameplate();
@@ -1095,7 +1295,7 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
     combat?.skills.mp??Math.floor(townVitals?.mp??profile.maxMp));
   if(!combat)byId('combat-log').textContent=layout.isSafeArea(player.x,player.y)?'安全區・'+safeAreaLabel(player):'';
   combatPanelKey = '';
-  visibleMonsters = [];
+  visibleMonsters = [];paintedRegionEvents=[];
   points = [];
   step = null;
   destination = null;
@@ -1146,7 +1346,7 @@ function setupRegion(next,at=next.spawn,nextLayout=createLayout(next),startNearB
   updatePlayerInterface();
   renderAtlas();
   if(region.id==='core-bamboo')fieldGuide?.advance('zone');
-  if(!region.transit){loot.recordQuest({type:'visit',zone:region.id});questJournal.refresh();}
+  if(!region.transit&&!next.secretRift){loot.recordQuest({type:'visit',zone:region.id});questJournal.refresh();}
   persistAdventure();
   requestFrame();
   if(!regionTransit&&worldNavigation)queueMicrotask(followWorldNavigation);
@@ -1157,7 +1357,7 @@ function isFieldBoundary(portal) {
 }
 
 function followPortal(portal) {
-  if(carriage.active)return;
+  if(carriage.active||combat?.skills.rampageAt(gameClock.now()))return;
   const next = getRegion(portal.to);
   if (isFieldBoundary(portal)) {
     const counterpart = next.portals.find(candidate => candidate.to === region.id);
@@ -1177,6 +1377,7 @@ function followPortal(portal) {
 }
 
 function crossBoundary() {
+  if(combat?.skills.rampageAt(gameClock.now()))return false;
   if (!districtView) return false;
   const owner = districtView.owner(player.x, player.y);
   if (!owner || owner === region) return false;
@@ -1228,11 +1429,46 @@ function displayedPlayer(now) {
     y: player.y + (step.y - player.y) * fraction,
   };
 }
+function sceneSummons(){
+  return combat?.skills.summons??(heroRole.id==='taoist'?taoistBond.pets:heroRole.id==='hexer'?kumanBond.pets:[]);
+}
+
+function townFollowersActive(){
+  return !combat&&townVitals?.hp&&(heroRole.id==='taoist'||heroRole.id==='hexer'&&loot.skillProgress(heroRole.id,kumanPassive.id).rank>0);
+}
+
+function updateTownFollowers(hero,now,profile,place=false){
+  const dt=Math.min(80,Math.max(0,now-townFollowerTime));
+  townFollowerTime=now;
+  if(!townFollowersActive())return;
+  const facing=summonFacing(),alignment=hardStats().alignment;
+  const clear=(from,to)=>traceWalkable(layout,from,to,(x,y)=>
+    zoneManager.permitsSanctuaryEntry(layout,{x,y},alignment));
+  const owner={profile,maxHp:townVitals.maxHp,level:profile.level};
+  if(heroRole.id==='hexer'){
+    pruneKuman(kumanBond,now);
+    for(const pet of kumanBond.pets)followKuman(pet,hero,facing,dt,clear,place);
+    advanceKumanSummon(kumanBond,hero,now,{facing,clear,player:owner});
+    return;
+  }
+  const {pets}=taoistBond;
+  for(let i=pets.length-1;i>=0;i--){
+    if(!pets[i].hp||pets[i].expires<=now)pets.splice(i,1);
+  }
+  for(const [index,pet] of pets.entries()){
+    const goal=taoistFormationPoint(hero,facing,index,clear);
+    if(place)placeTaoistFollower(pet,goal,facing,now);
+    else advanceTaoistHop(pet,goal,facing,now,clear);
+  }
+  advanceTaoistSummon(taoistBond,hero,now,{facing,clear,basePower:heroRole.power,player:owner});
+}
+
 function displayMovement(profile,now=gameClock.now()){
   const load=loot.load.state;
   const slow=combat?.skills.afflictions.value('slow',now)??0;
   const stages=combat?.skills.speedStages(now)??0;
-  return {factor:movementFactor(profile,load,slow,stages,combat?.battleTempo(now).move),recovery:movementLoad[load].recovery};
+  return {factor:movementFactor(profile,load,slow,stages,combat?.battleTempo(now).move??
+    (regionalPlayer.blessing?.until>now?regionalPlayer.blessing.speed??0:0)),recovery:movementLoad[load].recovery};
 }
 
 function drawGateway(node,now) {
@@ -1255,19 +1491,34 @@ function drawExplorer(sx,sy,now,seed,gait){
   paintVillageSprite(ctx,name,sx,sy-bob,57,{flip:(gait?.heading??1)<0,shade:colors[(seed>>>0)%colors.length]});
 }
 
+function pedestrianAt([a,b],index,now){
+  const dx=b.x-a.x,dy=b.y-a.y,distance=Math.abs(dx)+Math.abs(dy);
+  const progress=(now/880+index*1.35+1)%(2*distance);
+  const forward=progress<distance,phase=(forward?progress:2*distance-progress)/distance;
+  return {x:a.x+dx*phase,y:a.y+dy*phase,phase,heading:Math.sign(dx+dy)*(forward?1:-1)};
+}
+
+function nearProcessionListeners(at,now){
+  const close=npc=>!npc.hostile&&Math.hypot(npc.x-at.x,npc.y-at.y)<=5.5;
+  const time=reducedMotion.matches?0:now;
+  return layout.npcs.some(close)||fieldNpcs.some(close)||
+    (layout.walks??[]).some((walk,index)=>close(pedestrianAt(walk,index,time)));
+}
+
+function battleEffects(){
+  let vfx=battleVFX.get(combat);
+  if(!vfx){vfx=new VFXManager();battleVFX.set(combat,vfx);}
+  return vfx;
+}
+
 function placePedestrians(foreground, camera, now, width, height,view) {
   const time = reducedMotion.matches || surveyingCapital ? 0 : now;
-  for (const [index, [a, b]] of (layout.walks ?? []).entries()) {
-    const dx = b.x - a.x, dy = b.y - a.y;
-    const distance = Math.abs(dx) + Math.abs(dy);
-    const progress = (time / 880 + index * 1.35 + 1) % (2 * distance);
-    const phase = progress < distance ? progress / distance : (2 * distance - progress) / distance;
-    const at={x:a.x+dx*phase,y:a.y+dy*phase};
+  for (const [index, route] of (layout.walks ?? []).entries()) {
+    const at=pedestrianAt(route,index,time);
     const [sx,sy]=project(at.x,at.y,camera);
     if (sx < -12 || sx > width + 12 || sy < 0 || sy > height + 34) continue;
     if(view&&time)atmosphere.track('walker-'+index,at,layout,now,view);
-    const gait = { heading: Math.sign(dx + dy) * (progress < distance ? 1 : -1),
-      stride: time ? Math.sin(progress * Math.PI * 3) * 1.8 : 0 };
+    const gait = { heading:at.heading,stride:time?Math.sin(at.phase*Math.PI*3)*1.8:0 };
     foreground.push({ prop: 'capital-citizen', seed: index + 3, sx, sy, gait });
   }
 }
@@ -1322,7 +1573,7 @@ function groundCover(owner, cell, seed, x, y) {
 }
 
 
-function* renderTiles(sceneLayout,bounds){
+function* renderTiles(sceneLayout,bounds,includeWater){
   const {fromX,fromY,toX,toY}=bounds;
   if(!region.core){
     for(let y=fromY;y<=toY;y++)for(let x=fromX;x<=toX;x++){
@@ -1337,19 +1588,23 @@ function* renderTiles(sceneLayout,bounds){
   for(let cy=Math.max(0,Math.floor(fromY/side));cy<=Math.min(Math.ceil(region.height/side)-1,Math.floor(toY/side));cy++){
     for(let cx=Math.max(0,Math.floor(fromX/side));cx<=Math.min(Math.ceil(region.width/side)-1,Math.floor(toX/side));cx++){
       const key=cy*Math.ceil(region.width/side)+cx;
-      let tiles=index.get(key);
-      if(!tiles){
-        tiles=[];
+      let chunk=index.get(key);
+      if(!chunk){
+        chunk={props:[],water:[]};
         for(let y=cy*side;y<Math.min(region.height,(cy+1)*side);y++)for(let x=cx*side;x<Math.min(region.width,(cx+1)*side);x++){
           const cell=sceneLayout.getCell(x,y),seed=hash(x,y,region.seed);
           const gate=gates.get(sortedKey(x,y)),mark=landmarks.get(sortedKey(x,y));
           const cover=!gate&&!mark&&groundCover(region,cell,seed,x,y);
           const surface=(seed&3)===0&&['water','shallow-water','lava'].includes(cell.terrain);
-          if(cell.npc||cell.bridge||cell.prop||cover||gate||mark||surface)tiles.push({x,y,owner:region,cell,seed,cover,gate,mark,surface});
+          if(cell.npc||cell.bridge||cell.prop||cover||gate||mark||surface)
+            chunk.props.push({x,y,owner:region,cell,seed,cover,gate,mark,surface});
+          else if(isWaterSurface(cell))chunk.water.push({x,y,owner:region,cell,seed,waterOnly:true});
         }
-        index.set(key,tiles);
+        index.set(key,chunk);
       }
-      for(const tile of tiles)if(tile.x>=fromX&&tile.x<=toX&&tile.y>=fromY&&tile.y<=toY)yield tile;
+      for(const tile of chunk.props)if(tile.x>=fromX&&tile.x<=toX&&tile.y>=fromY&&tile.y<=toY)yield tile;
+      if(includeWater)for(const tile of chunk.water)
+        if(tile.x>=fromX&&tile.x<=toX&&tile.y>=fromY&&tile.y<=toY)yield tile;
     }
   }
 }
@@ -1363,13 +1618,18 @@ function drawScene(now) {
   const w = width / scale, h = height / scale;
   const battleText=portraitHud.matches?portraitBattleText:1;
   const fixedMonsterBar=portraitHud.matches?scale:0;
-  const quiet=powerIdle.active,lowPower=renderSettings.lowPowerRender;
+  const coldCapital=region===mainTown&&!capitalHasDrawn;
+  const quiet=powerIdle.active,lowPower=quiet||renderSettings.lowPowerRender||coldCapital;
   setLowPowerEffects(ctx,lowPower);
   const core=Boolean(region.core), visualTime=quiet||reducedMotion.matches?0:now;
   const sailing=region.transit&&!region.transit.layover;
   const vesselMotion=sailing?vehicleMotion(carriage.current,visualTime):null;
   deckLift=vesselMotion?.bob??0;
-  const daylight=daylightAt(Date.now());
+  const daylight=daylightAt(Date.now()),block=worldBlockId(region.id);
+  scenePost.begin({w,h,quality:renderBudget.quality,lowPower,quiet,visualTime});
+  const film=scenePost.active&&!region.transit;
+  setEnvironmentLight(ctx,film?.16+daylight*.49:0,renderBudget.quality);
+  const hitPulse=scenePost.damagePulse(combat,now);
   const lighting=daylight<.45?'night':'day';
   if(core&&scene.dataset.light!==lighting)scene.dataset.light=lighting;
   ctx.fillStyle=core?'#254757':region.kind==='dungeon'?'#252427':sceneColors[region.theme]??'#25322b';
@@ -1419,10 +1679,16 @@ function drawScene(now) {
   const bridges = [];
   let valleyBridge = null;
   const objectBounds=core?visibleGridBounds(camera.projection,w,h,{maxElevation:7,overhang:130,side:68,top:12}):bounds;
-  for(const candidate of renderTiles(sceneLayout,objectBounds)){
+  const waterPass=film;
+  for(const candidate of renderTiles(sceneLayout,objectBounds,waterPass)){
       const {x,y,owner,cell}=candidate;
       const { bridge } = cell;
       const [sx, sy] = project(x, y, camera, cell.height ?? 0);
+      if(waterPass&&isWaterSurface(cell)){
+        candidate.shore??=shorelineEdges(sceneLayout,x,y);
+        scenePost.water(sx,sy,candidate.seed??hash(x,y,owner.seed),cell.shallow||cell.terrain==='shallow-water',candidate.shore);
+      }
+      if(candidate.waterOnly)continue;
       if(core?!intersectsViewport(sx,sy,w,h,{side:cell.prop||cell.npc?69:26,above:cell.prop?126:cell.npc?82:36,below:17}):
         sx< -horizontalMargin||sx>w+horizontalMargin||sy< -17||sy>h+bottomMargin)continue;
       if(cell.npc){
@@ -1473,10 +1739,40 @@ function drawScene(now) {
       if (cover) {
         const stack = groundDecals.has(cover) ? decals : foreground;
         stack.push({ sx: sx + ((seed >>> 12) & 15) - 7, sy: sy + ((seed >>> 19) & 7) - 3,
-          prop:cover,seed,submerged:cell.submerged,wind:core&&region.core.dress==='bamboo'});
+          prop:cover,seed,submerged:cell.submerged,wind:!lowPower&&/(?:grass|sedge|fern|flower)/.test(cover)});
       }
   }
 
+  const bounceSources=[],receivers=[];
+  const atmosphereKind=film?landscapeAtmosphere(region):null;
+  scenePost.paintWater(ctx,daylight,block);
+  if(film){
+    const canopies=[],shadowLimit=[26,42,61][renderBudget.quality];
+    let shadows=0;
+    for(const node of foreground){
+      const {prop,gate,sx,sy,seed}=node;
+      if(!intersectsViewport(sx,sy,w,h,{side:95,above:130,below:26}))continue;
+      if(gate?.mode==='portal')bounceSources.push({sx,sy,kind:'portal'});
+      if(!prop)continue;
+      const kind=/lantern|lamp/.test(prop)?'lantern':/torch|brazier/.test(prop)?'torch':
+        /crystal/.test(prop)?'crystal':/forge/.test(prop)?'forge':null;
+      if(kind)bounceSources.push({sx,sy,kind});
+      const form=environmentFootprint(prop,corePropSize(prop)??legacyCanopy(prop));
+      if(!form)continue;
+      node.sunlit=true;
+      const subject={sx,sy,seed,...form};
+      if(form.wall||form.rock)receivers.push(subject);
+      if(form.canopy&&atmosphereKind==='forest')canopies.push(subject);
+      if(shadows++<shadowLimit)paintDirectionalShadow(ctx,sx,sy,form.width,form.height,daylight);
+    }
+    if(heroOutfit.mythicLight&&!riding&&!surveyingCapital&&(combat?.player.hp??townVitals?.hp)!==0){
+      const [sx,sy]=projectBattle(explorer.x,explorer.y);
+      bounceSources.unshift({sx,sy,kind:'mythic',color:heroOutfit.mythicLight.accent,intensity:.26});
+    }
+    for(const decal of decals)if(decal.rune)bounceSources.push({sx:decal.sx,sy:decal.sy,kind:'rune'});
+    paintEnvironmentalBounce(ctx,bounceSources,daylight,renderBudget.quality);
+    paintDappledCanopies(ctx,canopies,visualTime,daylight,block,[10,20,32][renderBudget.quality]);
+  }
   decals.sort((a, b) => a.sy - b.sy);
   for(const decal of decals){
     if(decal.rune){
@@ -1540,10 +1836,9 @@ function drawScene(now) {
     const [x,y]=battleProject(pile.x,pile.y);
     if(!core||intersectsViewport(x,y,w,h,{side:50,above:150,below:18}))foreground.push({sx:x,sy:y,loot:pile});
   }
-  let vfx=combat&&!quiet?battleVFX.get(combat):null;
+  const vfx=combat&&!quiet?battleEffects():null;
   const subjects=[];
   const secondaryImpacts=!quiet?combat?.impacts.filter(fallbackImpact):null;
-  if(combat&&!quiet&&!vfx){vfx=new VFXManager();battleVFX.set(combat,vfx);}
   const supportState=!quiet?combat?.skills.supportState(now)??[]:[];
   const petBoon=supportState.find(entry=>entry.type==='summonPower');
   if(!quiet&&gaitPose?.dust&&!surveyingCapital){
@@ -1551,11 +1846,11 @@ function drawScene(now) {
     dust.burst(explorer,now,'#ffdc83',3,{size:1.3,gain:.13,height:-28,shape:'mote'});
     tpDustUntil=now+560;
   }
-  if(heroOutfit.mythicLight&&!quiet&&!surveyingCapital&&!carriage.riding&&(combat?.player.hp??townVitals?.hp)!==0)
+  if(heroOutfit.mythicLight&&!lowPower&&!surveyingCapital&&!carriage.riding&&(combat?.player.hp??townVitals?.hp)!==0)
     paintMythicGround(ctx,...battleProject(explorer.x,explorer.y),heroOutfit.mythicLight,now,1,reducedMotion.matches);
   if (combat) {
     if(vfx){
-      vfx.sync(combat.skills.visuals,combat.impacts,combat.skills.supportEffects,now,combat.heroStrike);
+      vfx.sync(combat.skills.visuals,combat.impacts,combat.skills.supportEffects,now,combat.heroStrike,lowPower);
       battleViewport.quality=vfx.renderQuality(battleViewport.quality,combat.skills.visuals.length);
       if(!lowPower){
         vfx.collectLights(combat.skills.visuals,combat.heroStrike,battleProject,now,battleViewport);
@@ -1567,7 +1862,7 @@ function drawScene(now) {
         vfx.emitAfterimages(activeCast&&now<activeCast.lock?activeCast:strike,now,{role:heroRole,facing:heroFacing});
       }
       const entries=combat.skills.afflictions.active(now);
-      if(entries.length)subjects.push({...explorer,unit:combat.player,height:56,entries});
+      if(entries.length)subjects.push({...explorer,unit:combat.player,height:56*heroBodyScale(heroRole),entries});
       combat.feedback.paintImpactGround(ctx,battleProject,now,battleViewport);
       paintSupportGround(ctx,combat.skills.supportEffects,supportState,battleProject,explorer,now);
       paintPhysicalGround(ctx,secondaryImpacts,battleProject,now,(x,y)=>{
@@ -1575,25 +1870,24 @@ function drawScene(now) {
         return tile.shallow?'shallow-water':tile.terrain;
       });
     }
-    if(rage&&!quiet&&!lowPower){
+    if(rage&&!quiet&&(!lowPower||rage.sprite==='shura')){
       ctx.save();ctx.globalAlpha*=rageStrength;
-      paintRageGround(ctx,rage,...battleProject(explorer.x,explorer.y),now,reducedMotion.matches);
+      paintRageGround(ctx,rage,...battleProject(explorer.x,explorer.y),now,reducedMotion.matches||lowPower);
       ctx.restore();
     }
-    paintMonsterWarnings(ctx,combat.casts,battleProject,now,combat.hazards);
+    if(region.secretRift)paintSecretRiftGround(ctx,...battleProject(region.spawn.x,region.spawn.y),visualTime,lowPower);
+    paintMonsterWarnings(ctx,combat.casts,battleProject,now,combat.hazards,lowPower);
+    paintRegionalHazards(ctx,combat.regionalEvents.hazards,battleProject,now,lowPower||reducedMotion.matches);
+    if(combat.regionalEvents.current()?.id==='mist')paintRegionalMist(ctx,explorer,region,battleProject,visualTime,lowPower);
     if(combat.selected&&!combat.selected.ai?.returning)paintTargetLock(ctx,battleProject,positionAt(combat.selected,now));
     if(groundAim&&!groundAim.over){
       const skill=combat.skills.specAt(groundAim.slot), target=groundPoint(groundAim.x,groundAim.y,now,skill,camera);
       if(target)paintGroundTarget(ctx,battleProject,explorer,target,skill);
     }
-    for (const ally of riding?[]:combat.skills.summons) {
-      const [sx,sy]=battleProject(ally.x,ally.y);
-      if(!core||intersectsViewport(sx,sy,w,h,{side:40,above:80,below:16}))foreground.push({sx,sy,ally});
-    }
     const companion=riding?null:combat.ancientActor;
     if(companion){
       const [sx,sy]=battleProject(companion.x,companion.y);
-      if(intersectsViewport(sx,sy,w,h,{side:44,above:94,below:10}))foreground.push({sx,sy,companion});
+      if(intersectsViewport(sx,sy,w,h,{side:125,above:143,below:12}))foreground.push({sx,sy,companion});
     }
     for (const mob of [...combat.units,...combat.fallenMonsters(now)]) {
       if(!mob.hp&&mob.deathAt==null)continue;
@@ -1611,6 +1905,10 @@ function drawScene(now) {
     vfx?.paintBasicGround(ctx,combat.heroStrike,battleProject,now);
     if(!lowPower&&!reducedMotion.matches)vfx?.paintAfterimages(ctx,battleProject,now,paintHero,battleViewport.quality);
   }
+  for(const ally of riding?[]:sceneSummons()){
+    const [sx,sy]=battleProject(ally.x,ally.y);
+    if(!core||intersectsViewport(sx,sy,w,h,{side:40,above:96,below:16}))foreground.push({sx,sy,ally});
+  }
   if(!core&&!lowPower)addLighting(foreground,w,h);
   if(core)beginEnchantPass(ctx);
   ctx.fillStyle = '#edd9aeb5';
@@ -1619,18 +1917,48 @@ function drawScene(now) {
     ctx.fillRect(Math.round(x) - 2, Math.round(y) - 1, 4, 2);
   }
   const [sx, sy] = project(explorer.x, explorer.y, camera);
-  heroNameplate.hidden=surveyingCapital||riding;
-  if(!surveyingCapital)heroNameplate.style.translate=Math.round(sx*scale)+'px '+Math.round((sy-79)*scale)+'px';
+  const form=combat?.skills.rampageAt(now);
+  const nameBase=sy-heroLabelHeight(heroRole);
+  heroNameplate.hidden=surveyingCapital||riding||Boolean(form);
+  if(!surveyingCapital)heroNameplate.style.translate=Math.round(sx*scale)+'px '+Math.round(nameBase*scale)+'px';
   placePedestrians(foreground,camera,now,w,h,core?envView:null);
   if(!riding)foreground.push({ sx, sy, explorer: true });
   for (const bridge of bridges) {
     if (bridge.rails.front) foreground.push({ ...bridge, rail: true, depth: bridge.sy + 6 });
   }
+  const heroOptions=!riding?heroPresentation():null;
+  const formPaint={facing:heroFacing,moving:Boolean(step?.locomotion),attack:combat?.rampageEffects.at(-1),lowPower,reduced:reducedMotion.matches};
+  scenePost.paintReflections(ctx,()=>{
+    if(heroOptions&&!surveyingCapital&&!heroOptions.fallen)
+      scenePost.reflect(ctx,sx,sy,c=>form?paintBacklashForm(c,form,0,0,now,{...formPaint,reflection:true}):
+        paintHero(c,heroRole,0,0,{...heroOptions,marker:false,shadow:false,mythicEffects:false,samuraiEffects:false,detailEffects:false,rage:null}));
+    for(const node of foreground)if(node.monster?.hp)
+      scenePost.reflect(ctx,node.sx,node.sy,c=>paintMonsterReflection(c,node.monster,now));
+    vfx?.visitLights(({x,y,radius,color,intensity})=>scenePost.reflect(ctx,x,y+6,c=>{
+      glow(c,0,-8,Math.min(29,radius*.47),color,intensity);
+    },{alpha:.30,reach:35,light:true}));
+  });
+  paintedRegionEvents=[];
+  const rift=combat?.regionalEvents.rift(now);
+  const regionalSites=[...(layout.regionalSites??[]).filter(prop=>prop.wonder),
+    ...(combat?.regionalEvents.visibleSites(now)??[]),...(rift?[rift]:[])];
+  for(const point of regionalSites){
+    const [x,y]=battleProject(point.x,point.y);
+    if(intersectsViewport(x,y,w,h,{side:point.wonder?100:32,above:point.wonder?180:70,below:12})){
+      const node={sx:x,sy:y,regionalProp:point};
+      foreground.push(node);if(!point.wonder)paintedRegionEvents.push(node);
+    }
+  }
   foreground.sort(depthOrder);
   for(const node of foreground){
+    if(node.regionalProp){
+      if(node.regionalProp.wonder)paintCivilizationWonder(ctx,node.sx,node.sy,node.regionalProp.kind,visualTime,lowPower);
+      else paintRegionProp(ctx,node.sx,node.sy,node.regionalProp,visualTime,lowPower);
+      continue;
+    }
     if(node.wagon){paintCarriage(ctx,node.sx,node.sy,{...node.wagon,now:reducedMotion.matches?0:now});continue;}
     if(node.carriagePost){paintCarriagePost(ctx,node.sx,node.sy);visibleCarriagePost=node;continue;}
-    if(node.craft){paintTransportCraft(ctx,node.sx,node.sy,node.craft,{time:visualTime});continue;}
+    if(node.craft){paintTransportCraft(ctx,node.sx,node.sy,node.craft,{time:visualTime,onReady:requestFrame});continue;}
     if(node.travelPost){paintTransportInfrastructure(ctx,node.sx,node.sy,node.travelPost);visibleTransportPosts.push(node);continue;}
     if(node.loot){paintGroundLoot(ctx,[node.loot],[w,h],battleProject,loot.now(),battleText);continue;}
     if (node.section !== undefined) {
@@ -1642,25 +1970,20 @@ function drawScene(now) {
       continue;
     }
     if (node.explorer) {
-      const cast=combat?.skills.motion, strike=combat?.heroStrike;
-      const action=step?.forced?'idle':cast&&now<cast.lock?'skill':strike&&now<strike.ends?'attack':step?.locomotion&&gaitPose?.moving?'walk':'idle';
-      const activeStrike=action==='skill'?cast:action==='attack'?strike:null;
-      const poseTime=activeStrike?combat.feedback.actorTime(now,activeStrike.time,reducedMotion.matches):now;
-      const frame=activeStrike?heroMotionFrame(action,poseTime-activeStrike.time,(activeStrike.lock??activeStrike.ends)-activeStrike.time):
-        action==='walk'?gaitPose.walkFrame:heroMotionFrame(action,now,1760);
-      const releasedAt=activeStrike?.releaseAt??-Infinity;
-      const recoveryEnd=activeStrike?.lock??activeStrike?.ends;
-      const rageFrame=activeStrike?(poseTime<releasedAt?0:1+Math.min(4,Math.floor(4*(poseTime-releasedAt)/Math.max(1,recoveryEnd-releasedAt)))):frame;
-      const hold=action==='idle'&&heroRole.id==='knight'&&supportState.some(entry=>entry.style==='dome');
-      let pose=action==='attack'?actionAnimator.sampleBasic(poseTime,strike,battleProject,reducedMotion.matches):
-        actionAnimator.sample(poseTime,action==='skill'?cast:null,battleProject,hold,reducedMotion.matches);
-      if(step?.forced&&!reducedMotion.matches){
-        const progress=Math.max(0,Math.min(1,(now-step.began)/step.duration));
-        pose={...pose,offsetY:-Math.sin(progress*Math.PI)*4};
+      if(form&&paintBacklashForm(ctx,form,node.sx,node.sy,now,formPaint)){
+        ctx.save();ctx.font='bold 11px sans-serif';ctx.textAlign='center';
+        ctx.lineWidth=3;ctx.strokeStyle='#170c16';ctx.fillStyle=form.color;
+        const text='反噬暴走中（剩餘 '+Math.ceil((form.ends-now)/1000)+' 秒）';
+        const top=node.sy-(form.role==='taoist'?138:118);
+        ctx.strokeText(text,node.sx,top);
+        ctx.fillText(text,node.sx,top);
+        ctx.restore();
+        continue;
       }
-      const opacity=supportState.some(entry=>entry.id==='ninja-cast-7')?.66:1;
-      const hit=combat?.feedback.pose(combat.player,now,reducedMotion.matches);
-      const gait=(action==='walk'||action==='idle')&&!step?.forced?gaitPose:null;
+      const {action,rageFrame}=heroOptions;
+      const shura=heroRole.id==='samurai';
+      const spiritX=node.sx+(shura?(heroOptions.pose?.offsetX??0):0);
+      const spiritY=node.sy+(shura?(heroOptions.pose?.offsetY??0)-(heroOptions.gait?.bob??0):0);
       const relicColor=(combat?.player.profile??progression.profile(heroRole)).tomes?.relicColor;
       if(!lowPower&&relicColor&&combat?.player.hp!==0){
         ctx.save();
@@ -1672,17 +1995,16 @@ function drawScene(now) {
       }
       if(rage&&!quiet&&heroRole.id!=='knight'){
         ctx.save();ctx.globalAlpha*=rageStrength;
-        paintRageAdornment(ctx,rage,node.sx,node.sy,now,{facing:heroFacing,reduced:reducedMotion.matches,layer:'back',action,frame:rageFrame});
+        paintRageAdornment(ctx,rage,spiritX,spiritY,now,{facing:heroFacing,reduced:reducedMotion.matches,layer:'back',action,frame:rageFrame});
         ctx.restore();
       }
-      paintHero(ctx,heroRole,node.sx,node.sy,{facing:heroFacing,action,frame,pose,hit,gait,opacity,appearance:heroOutfit,mythicGround:false,mythicEffects:!quiet&&!lowPower,
-        rage:quiet?null:rage,rageStrength,rageFrame,time:now,reduced:reducedMotion.matches,fallen:(combat?.player.hp??townVitals?.hp)===0});
+      paintHero(ctx,heroRole,node.sx,node.sy,heroOptions);
       if(rage&&!quiet&&heroRole.id!=='knight'){
         ctx.save();ctx.globalAlpha*=rageStrength;
-        paintRageAdornment(ctx,rage,node.sx,node.sy,now,{facing:heroFacing,reduced:reducedMotion.matches,layer:'front',action,frame:rageFrame});
+        paintRageAdornment(ctx,rage,spiritX,spiritY,now,{facing:heroFacing,reduced:reducedMotion.matches,layer:'front',action,frame:rageFrame});
         ctx.restore();
       }
-      if(combat?.player.hp)vfx?.paintSustained(ctx,supportState,node.sx,node.sy,heroFacing,now);
+      if(combat?.player.hp)vfx?.paintSustained(ctx,supportState,node.sx,node.sy,heroFacing,now,{reduced:reducedMotion.matches});
       const afflictions=combat?.skills.afflictions;
       if(afflictions&&(afflictions.protectedBy(now).length||afflictions.controlImmunities(now).length))paintProtection(ctx,node.sx,node.sy,now);
       continue;
@@ -1690,42 +2012,61 @@ function drawScene(now) {
     if(node.companion){
       const ally=node.companion,age=now-(ally.castAt??-Infinity);
       const action=age<470?ally.special?'skill':'attack':ally.moving?'walk':'idle';
-      paintHero(ctx,getHeroRole(ally.role),node.sx,node.sy,{action,frame:heroMotionFrame(action,age<470?age:now,action==='walk'?520:470),
-        facing:ally.heading?heroHeadingOf(...ally.heading):8,scale:.91,time:now,marker:false,hit:combat.feedback.pose(ally,now)});
-      ctx.save();ctx.font='11px sans-serif';ctx.textAlign='center';ctx.fillStyle='#ffeca7';
-      ctx.fillText(ally.name,node.sx,node.sy-70);ctx.restore();
+      const role=getHeroRole(ally.role),size=summonBodyScales.ancient;
+      paintHero(ctx,role,node.sx,node.sy,{action,frame:heroMotionFrame(action,age<470?age:now,action==='walk'?520:470),
+        facing:ally.heading?heroHeadingOf(...ally.heading):8,scale:size,time:now,reduced:reducedMotion.matches,
+        ancient:true,marker:false,hit:combat.feedback.pose(ally,now)});
+      const top=node.sy-heroLabelHeight(role,size);
+      ctx.save();ctx.font='11px sans-serif';ctx.textAlign='center';ctx.lineWidth=2.5;
+      ctx.strokeStyle='#251c1a';ctx.fillStyle='#ffeca7';
+      ctx.strokeText(ally.name,node.sx,top-5);ctx.fillText(ally.name,node.sx,top-5);
+      if(ally.hp<ally.maxHp){
+        const halfWidth=17*size*heroBodyScale(role);
+        ctx.fillStyle='#211820';ctx.fillRect(node.sx-halfWidth,top,halfWidth*2,4);
+        ctx.fillStyle='#d6ae67';ctx.fillRect(node.sx-halfWidth+1,top+1,(halfWidth*2-2)*ally.hp/ally.maxHp,2);
+      }
+      ctx.restore();
       continue;
     }
     if (node.ally) {
-      const ally=node.ally, striking=now-ally.attackAt<370;
+      const ally=node.ally, striking=!ally.hop&&now-ally.attackAt<370;
+      const lift=!reducedMotion.matches&&ally.bonded?taoistHopHeight(ally,now)*summonBodyScales.jiangshi:0;
       const action=striking?'attack':ally.moving?'walk':'idle';
-      if(ally.familiar){
-        paintMonster(ctx,{...ally,family:'wisp',rank:'normal',type:{size:.52},hue:232,facing:facingOf(ally.aim.x,ally.aim.y),
-          cast:striking?{kind:'melee',starts:ally.attackAt,hitAt:ally.attackAt+160,ends:ally.attackAt+370}:null},
-          node.sx,node.sy,now,false,false);
-      }else paintHero(ctx,allies,node.sx,node.sy,{action,scale:.91,marker:false,emerge:Math.min(1,(now-ally.born)/610),facing:heroHeadingOf(ally.aim.x,ally.aim.y),
-        frame:heroMotionFrame(action,striking?now-ally.attackAt:now-ally.born,striking?370:560)});
-      paintSupportPet(ctx,node.sx,node.sy,petBoon,now);
+      const kind=summonArtKind(ally);
+      const height=summonLabelHeight(kind,lift);
+      if(ally.kuman){
+        paintKuman(ctx,ally,node.sx,node.sy,now,{lowPower,reduced:reducedMotion.matches});
+      }else if(ally.bonded){
+        paintTaoistJiangshi(ctx,ally,node.sx,node.sy,now,
+          {boon:petBoon,project:battleProject,lowPower,reduced:reducedMotion.matches});
+      }else if(kind==='imp'||kind==='familiar'){
+        paintSpiritFamiliar(ctx,ally,node.sx,node.sy,now,kind,{lowPower,reduced:reducedMotion.matches});
+      }else paintHero(ctx,allies,node.sx,node.sy,{action,scale:summonBodyScales.jiangshi,marker:false,emerge:Math.min(1,(now-ally.born)/610),facing:heroHeadingOf(ally.aim.x,ally.aim.y),
+        frame:heroMotionFrame(action,striking?now-ally.attackAt:now-(ally.hop?.start??ally.born),striking?370:560)});
+      if(!ally.bonded)paintSupportPet(ctx,node.sx,node.sy,petBoon,now,height+8);
       const frenzy=now<(ally.frenzyUntil??0);
       if(frenzy||ally.hp<ally.maxHp){
         ctx.fillStyle='#171019';
-        ctx.fillRect(node.sx-15,node.sy-49,30,4);
+        const top=node.sy-height, width=32*summonBodyScales[kind];
+        ctx.fillRect(node.sx-width/2,top,width,4);
         ctx.fillStyle=frenzy?'#db469d':'#9fc979';
-        ctx.fillRect(node.sx-14,node.sy-48,28*ally.hp/ally.maxHp,2);
+        ctx.fillRect(node.sx-width/2+1,top+1,(width-2)*ally.hp/ally.maxHp,2);
       }
       continue;
     }
     if (node.monster) {
       const step=node.monster.step;
       const lift=step?.lift&&!reducedMotion.matches?step.lift*Math.sin(Math.PI*Math.min(1,(now-step.starts)/(step.ends-step.starts))):0;
-      paintMonster(ctx,node.monster,node.sx,node.sy-lift,now,node.monster===combat.selected,Boolean(node.monster.hp),
-        combat.feedback.pose(node.monster,now,reducedMotion.matches),fixedMonsterBar,reducedMotion.matches);
-      if(node.monster.hp)visibleMonsters.push(node);
+      const feedback=combat.feedback.pose(node.monster,now,reducedMotion.matches);
+      paintMonster(ctx,node.monster,node.sx,node.sy-lift,now,node.monster===combat.selected,false,feedback,fixedMonsterBar,reducedMotion.matches,lowPower);
+      if(node.monster.hp)visibleMonsters.push({...node,overlayY:node.sy-lift,feedback});
       continue;
     }
     if (node.npc) {
-      if (node.npc.job) paintTownWorker(ctx, node.npc, node.sx, node.sy, reducedMotion.matches || surveyingCapital ? 0 : now);
-      else paintTownNpc(ctx,node.npc,node.sx,node.sy,explorer,1,reducedMotion.matches||surveyingCapital?0:now);
+      if (node.npc.job) paintTownWorker(ctx,node.npc,node.sx,node.sy,
+        coldCapital||reducedMotion.matches||surveyingCapital?0:now,{stage:!coldCapital});
+      else paintTownNpc(ctx,node.npc,node.sx,node.sy,explorer,1,reducedMotion.matches||surveyingCapital?0:now,
+        region===mainTown?requestFrame:undefined);
       visibleNpcs.push(node);
       if(!surveyingCapital&&!node.npc.job)npcLabels.push({...node,status:npcMarker(node.npc)});
       continue;
@@ -1736,6 +2077,10 @@ function drawScene(now) {
     }
     if(node.prop){
       const structure=corePropSize(node.prop)??legacyCanopy(node.prop);
+      if(!node.prop.startsWith('core-')&&(structure||/rock|crag|basalt|boulder|crystal|wall-/.test(node.prop)))
+        paintSceneShadow(ctx,node.sx,node.sy+3,structure?structure.width*.78:42,.70,structure?structure.width*.29:17);
+      if(/town-center|capital-keep|house|wall-|pyramid|altar|shrine|sanctuary|research-lab|torii/.test(node.prop))
+        paintFootprintOcclusion(ctx,node.sx,node.sy,structure?.width??45);
       if(structure){
         overhead.push({...node,...structure});
         ctx.save();ctx.beginPath();ctx.rect(-1000,node.sy-structure.cut,w+2000,h+520);ctx.clip();
@@ -1763,6 +2108,11 @@ function drawScene(now) {
   }
   function paintBattleEffects(){
     paintSkillEffects(ctx,combat.skills.visuals,battleProject,now,explorer,true);
+    if(heroRole.id==='knight'){
+      const motion=combat.skills.motion;
+      const fangActive=motion?.spec.id==='knight-cast-8'&&now<motion.lock;
+      paintKnightFieldEffects(ctx,supportState,combat.skills.supportEffects,subjects,battleProject,explorer,heroFacing,now,lowPower,fangActive);
+    }
     if(!managedBasic(combat.heroStrike?.role)&&(!combat.heroStrike||!paintPhysicalSwing(ctx,combat.heroStrike,battleProject,now,explorer)))
       paintPixelBasic(ctx,combat.heroStrike,battleProject,now);
     paintPixelHits(ctx,secondaryImpacts,battleProject,now);
@@ -1795,12 +2145,6 @@ function drawScene(now) {
     if(vfx)paintBattleEffects();
   }
   if(!lowPower)vfx?.paintLights(ctx,true);
-  if(npcLabels.length){
-    const nameWidth=Math.min(170,heroNameplate.textContent.length*12+12)/(2*scale);
-    const nameTop=sy-79-20/scale;
-    const avoid=heroNameplate.hidden?[]:[{left:sx-nameWidth,right:sx+nameWidth,top:nameTop,bottom:sy-79}];
-    paintNpcMarkers(ctx,npcLabels,{player:explorer,width:w,height:h,compact:region===mainTown,avoid});
-  }
   if(speakingWorker)updateWorkerSpeech();
   if(!surveyingCapital&&!carriage.onBoard&&!deathDialog?.open&&layout.sanctuaryAt?.(explorer.x,explorer.y)){
     ctx.save();ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.fillStyle='#ffe4a3';
@@ -1810,22 +2154,114 @@ function drawScene(now) {
   if(regionTransit?.ritual&&!regionTransit.switched)paintReturnLight(ctx,sx,sy,Math.min(1,(now-regionTransit.start)/650),now);
   if(vfx){
     paintRageEvents(ctx,combat.talentEvents,battleProject,now,reducedMotion.matches);
+    for(const effect of combat.rampageEffects)paintBacklashAttack(ctx,effect,battleProject,now,lowPower);
     combat.feedback.paintImpactAir(ctx,battleProject,now,battleViewport);
     vfx.paintAir(ctx,combat.skills.visuals,subjects,battleProject,explorer,now,battleViewport);
     vfx.paintBasic(ctx,combat.heroStrike,battleProject,now,battleViewport.quality,explorer);
     if(!lowPower)paintEnchantedBasic(ctx,combat.heroStrike,battleProject,now);
     combat.feedback.paintLightningFlash(ctx,w,h,now,lowPower||reducedMotion.matches);
+  }else if(!quiet&&townDust&&now<Math.max(tpDustUntil,processionPaperUntil))
+    townDust.paintAir(ctx,[],[],battleProject,explorer,now,battleViewport);
+  finishSceneLighting();
+  const callBounds=!quiet&&!form&&!heroNameplate.hidden?
+    paintProcessionCall(ctx,procession.call,sx,nameBase-25/scale,w,now):undefined;
+  if(npcLabels.length){
+    const nameWidth=Math.min(170,heroNameplate.textContent.length*12+12)/(2*scale);
+    const nameTop=nameBase-20/scale;
+    const avoid=heroNameplate.hidden?[]:[{left:sx-nameWidth,right:sx+nameWidth,top:nameTop,bottom:nameBase}];
+    if(callBounds)avoid.push(callBounds);
+    paintNpcMarkers(ctx,npcLabels,{player:explorer,width:w,height:h,compact:region===mainTown,avoid});
+  }
+  if(vfx){
     for(const subject of subjects)paintSupportMarks(ctx,...battleProject(subject.x,subject.y),subject.height,subject.entries,now,true);
     vfx.paintText(ctx,battleProject,now,battleText);
-  }else if(!quiet&&townDust&&now<tpDustUntil)townDust.paintAir(ctx,[],[],battleProject,explorer,now);
-  if(combat)for(const node of visibleMonsters)paintMonsterCastBar(ctx,node.monster,node.sx,node.sy,now);
+  }
+  if(combat)for(const node of visibleMonsters){
+    paintMonsterOverlay(ctx,node.monster,node.sx,node.overlayY,now,node.monster===combat.selected,node.feedback,fixedMonsterBar);
+    paintMonsterCastBar(ctx,node.monster,node.sx,node.sy,now);
+  }
   pickupFlights=pickupFlights.filter(flight=>now-flight.at<pickupFlightMs);
   if(pickupFlights.length)paintPickupFlights(ctx,pickupFlights,battleProject,explorer,now);
+  if(coldCapital)capitalHasDrawn=true;
+
+  function heroPresentation(){
+    const cast=combat?.skills.motion, strike=combat?.heroStrike;
+    const action=step?.forced?'idle':cast&&now<cast.lock?'skill':strike&&now<strike.ends?'attack':step?.locomotion&&gaitPose?.moving?'walk':'idle';
+    const activeStrike=action==='skill'?cast:action==='attack'?strike:null;
+    const poseTime=activeStrike?combat.feedback.actorTime(now,activeStrike.time,reducedMotion.matches):now;
+    const frame=activeStrike?heroMotionFrame(action,poseTime-activeStrike.time,(activeStrike.lock??activeStrike.ends)-activeStrike.time):
+      action==='walk'?gaitPose.walkFrame:heroMotionFrame(action,now,1760);
+    const releasedAt=activeStrike?.releaseAt??-Infinity;
+    const recoveryEnd=activeStrike?.lock??activeStrike?.ends;
+    const rageFrame=activeStrike?(poseTime<releasedAt?0:1+Math.min(4,Math.floor(4*(poseTime-releasedAt)/Math.max(1,recoveryEnd-releasedAt)))):frame;
+    const hold=action==='idle'&&heroRole.id==='knight'&&supportState.some(entry=>entry.style==='dome');
+    let pose=action==='attack'?actionAnimator.sampleBasic(poseTime,strike,battleProject,reducedMotion.matches):
+      actionAnimator.sample(poseTime,action==='skill'?cast:null,battleProject,hold,reducedMotion.matches);
+    if(step?.forced&&!reducedMotion.matches){
+      const progress=Math.max(0,Math.min(1,(now-step.began)/step.duration));
+      pose={...pose,offsetY:-Math.sin(progress*Math.PI)*4};
+    }
+    const crystalPose=meleeCastPose(action==='skill'?cast:null,poseTime);
+    if(crystalPose?.lift&&!reducedMotion.matches)pose={...pose,offsetY:(pose.offsetY??0)-crystalPose.lift};
+    const opacity=supportState.some(entry=>entry.id==='ninja-cast-7')?.66:1;
+    const hit=combat?.feedback.pose(combat.player,now,reducedMotion.matches);
+    const gait=(action==='walk'||action==='idle')&&!step?.forced?gaitPose:null;
+    return {facing:heroFacing,action,frame,pose,hit,gait,opacity,appearance:heroOutfit,mythicGround:false,
+      bladeBeat:crystalPose?.beat??activeStrike?.bladeBeat,castClip:activeStrike?.clip,roulette:poseTime>=releasedAt?cast?.spec?.roulette:undefined,
+      releasePose:crystalPose?.frame??(activeStrike?heroActionFrame(poseTime,activeStrike.time,releasedAt,recoveryEnd):undefined),
+      readyStance:heroRole.id==='greatsword'&&Boolean(combat?.inCombat(now,explorer)),
+      chargeStride:step?.skillRush?Math.min(1,(now-step.began)/step.duration):undefined,
+      spiritBellAt:procession.walking?procession.bellAt:undefined,
+      mythicEffects:!lowPower,rage:quiet?null:rage,rageStrength,rageFrame,time:now,reduced:reducedMotion.matches,
+      fallen:(combat?.player.hp??townVitals?.hp)===0};
+  }
+
+  function finishSceneLighting(){
+    if(!scenePost.active)return;
+    if(film){
+      paintEnvironmentalBounce(ctx,bounceSources,daylight,renderBudget.quality,receivers);
+      paintVolumeShafts(ctx,visualTime,envView,daylight,block,renderBudget.quality,atmosphereKind);
+    }
+    if(!surveyingCapital&&!riding&&!heroOptions?.fallen){
+      const mythic=heroOutfit.mythicLight;
+      if(mythic){
+        scenePost.emit(sx,sy-36,54,mythic.bloom,.51);
+        scenePost.emit(sx,sy-6,49,mythic.accent,.39,.42);
+      }
+      if(rage)scenePost.emit(sx,sy-50,79,rage.color,rageStrength*.63,.88);
+    }
+    vfx?.visitLights(({x,y,radius,color,intensity})=>scenePost.emit(x,y,radius*.87,color,intensity*.76,.72));
+    for(const decal of decals)if(decal.rune)
+      scenePost.emit(decal.sx,decal.sy-4,52,decal.rune==='abyss'?'#bd82f8':'#7de5ce',.38,.50);
+    for(const node of foreground){
+      const {prop,gate,sx:x,sy:y}=node;
+      if(gate?.mode==='portal')scenePost.emit(x,y-21,54,'#85e7dc',.61,.77);
+      if(!prop)continue;
+      if(/torch|lantern|brazier|forge/.test(prop)){
+        const flicker=.8+.2*Math.sin(visualTime/240+x*.11);
+        scenePost.emit(x,y-22,40,'#ffb85d',flicker*(.53-daylight*.19),.79);
+      }else if(/crystal/.test(prop))scenePost.emit(x,y-21,37,'#8be2ff',.39,.88);
+    }
+    scenePost.paintBloom(ctx);
+    let bossPulse=0;
+    if(!reducedMotion.matches)for(const cast of combat?.casts??[]){
+      if(cast.cancelled||cast.mob.rank!=='boss'||cast.kind==='melee'||now<cast.starts||now>cast.ends)continue;
+      const [x,y]=battleProject(cast.target.x,cast.target.y);
+      if(!intersectsViewport(x,y,w,h,{side:120,above:100,below:100}))continue;
+      const strength=now<cast.hitAt ? .35+.65*Math.min(1,(now-cast.starts)/Math.max(1,cast.hitAt-cast.starts)) :
+        Math.max(0,1-(now-cast.hitAt)/400);
+      bossPulse=Math.max(bossPulse,strength);
+    }
+    scenePost.paintGrade(ctx,{daylight,block,pixelScale:ratio*scale,rageColor:rage?.color,
+      rageStrength,hit:reducedMotion.matches?0:hitPulse,boss:bossPulse});
+  }
 }
 
 function radarData(now,overview=false){
   return {region,layout:overview?layout:(districtView??harborView??layout),localLayout:layout,
     hero:displayedPlayer(now),now,overview,soulAnchor:respawnPoint,units:combat?.units??[],fieldNpcs,
+    regionalSites:[...(layout.regionalSites??[]).filter(prop=>prop.wonder),...(combat?.regionalEvents.visibleSites(now)??[])],
+    regionalRift:combat?.regionalEvents.rift(now),
     allies:[...(combat?.skills.summons??[]),...(combat?.teammates??[])],bossRoster:combat?.bossRoster??[],positionAt};
 }
 
@@ -1834,6 +2270,8 @@ function drawMinimap(now){
   if(key===currentMini)return;
   currentMini=key;
   paintRadar(mini,radarData(now));
+  updateRegionalIndicator(anomalyButton,anomalyInfo,combat?.regionalEvents.current(),
+    regionalPlayer.blessing?.until>now?regionalPlayer.blessing:null,now);
 }
 
 function coreZoneLabel(zone){
@@ -1861,7 +2299,7 @@ function mapPowerLabel(rating,power,title){
 }
 
 function legacyCanopy(prop){
-  if(/tree|oak|pine|palm|cypress|birch|house/.test(prop))return {width:/house/.test(prop)?104:72,height:145,cut:53};
+  if(/tree|oak|pine|palm|cypress|birch|maple|house/.test(prop))return {width:/house/.test(prop)?104:72,height:145,cut:53};
   if(prop==='town-center'||prop==='capital-keep')return {width:132,height:180,cut:70};
   return null;
 }
@@ -1903,7 +2341,7 @@ function recoverInTown(now,profile){
 }
 
 function transitTo(next,at,nextLayout,message,revive=false,ritual=false){
-  if(!next||regionTransit||carriage.active)return false;
+  if(!next||riftRun||regionTransit||carriage.active)return false;
   pathJob=null;
   stopHunt();stopManualAttack();clearGroundAim();clearReturnChannel();joystick.cancel();
   held.clear();points=[];step=destination=null;
@@ -1939,7 +2377,7 @@ function clearReturnChannel(message){
   returnChannel.cancel();
   returnReadout.hidden=true;
   returnProgress.value=0;
-  if(message)setStatus(message);
+  if(message){resupplyRun=null;setStatus(message);}
 }
 
 function advanceReturnChannel(now){
@@ -1947,16 +2385,19 @@ function advanceReturnChannel(now){
   const result=returnChannel.poll({time:now,region:region.id,damage:combat?.player.damageSerial,living:Boolean(combat?.player.hp??townVitals?.hp)});
   if(!result){returnProgress.value=returnChannel.progress(now);return;}
   clearReturnChannel();
-  if(result.result==='interrupted'){setStatus('受到攻擊，卷軸讀條中斷。');return;}
+  if(result.result==='interrupted'){resupplyRun=null;setStatus('受到攻擊，卷軸讀條中斷。');return;}
   const returning=result.itemId==='return_scroll';
   const church=result.sanctuary&&returning?resolveSanctuaryRespawn(respawnPoint,hardStats().alignment,getRegion,outlawRespawnPoint):null;
   const next=returning?(church?getRegion(church.zoneId):mainTown):region;
   const nextLayout=returning?createLayout(next):layout;
   const landing=returning?(church??mainTown.spawn):randomScrollLanding(region,layout,player,combat.units,Math.random,permitsSanctuary);
-  if(!landing||nextLayout.getCell(landing.x,landing.y).blocked){setStatus('找不到可傳送的落點。');return;}
+  if(!landing||nextLayout.getCell(landing.x,landing.y).blocked){resupplyRun=null;setStatus('找不到可傳送的落點。');return;}
   const status=loot.consumeTravelScroll(result.key,result.itemId);
-  if(status!=='success'){setStatus(status==='storage'?'存檔失敗，卷軸未使用。':'背包中已無這張卷軸。');return;}
-  if(returning)transitTo(next,landing,nextLayout,'回城卷軸 · 已抵達 '+(church?.churchName??next.name));
+  if(status!=='success'){resupplyRun=null;setStatus(status==='storage'?'存檔失敗，卷軸未使用。':'背包中已無這張卷軸。');return;}
+  if(returning){
+    if(resupplyRun)resupplyRun.phase='town';
+    if(!transitTo(next,landing,nextLayout,'回城卷軸 · 已抵達 '+(church?.churchName??next.name)))resupplyRun=null;
+  }
   else finishScrollMove(next,landing,nextLayout,'隨機瞬移卷軸 · 已移至新位置');
 }
 
@@ -1984,6 +2425,17 @@ function drawRegionBossRadar(){
   }
   if(readout)updatePowerWarnings(readout,shownPower);
   updateMapDangerBadge(byId('region-map-danger'),dangerFor(data.region));
+  const huntNode=byId('region-hunt-milestones'),hunt=loot.huntProgress(data.region.id);
+  if(huntNode)huntNode.hidden=!wildHuntZone(data.region);
+  const huntKey=[data.region.id,hunt.kills,hunt.claimed,hunt.blockBonus].join(':');
+  if(huntNode&&!huntNode.hidden&&huntNode.dataset.progress!==huntKey){
+    huntNode.dataset.progress=huntKey;
+    paintHuntMilestones(huntNode,{...hunt,claim(){
+      const result=loot.claimHuntMilestone(data.region.id);
+      byId('region-map-status').textContent=result.status==='success'?'狩獵獎勵已發放。':'目前無法領取狩獵獎勵。';
+      drawRegionBossRadar();
+    }});
+  }
   paintMapFavorite(byId('region-map-favorite'),data.region);
   const rows=byId('radar-boss-roster');
   rows.replaceChildren(...data.bossRoster.map(row=>{
@@ -2018,7 +2470,8 @@ function bossApproach(tier){
 }
 
 function chooseCoreRoute(next,tier,point=null,walk=false,automatic=Boolean(tier),grind=false){
-  if(!next||carriage.active||regionTransit)return;
+  if(combat?.skills.rampageAt(gameClock.now()))return;
+  if(!next||towerRun||riftRun||carriage.active||regionTransit)return;
   if(autoQuest)cancelAutoQuest();
   toggleAtlas(false);stopHunt();stopManualAttack();held.clear();joystick.cancel();
   if(region===next&&!tier&&!point&&!grind){worldNavigation=null;openRegionRadar();return;}
@@ -2032,7 +2485,8 @@ function questLanding(target,nextLayout,point,goal){
   let objective=point??route.point??npc?.approach??npc;
   if(!objective&&['pickup','kill','material'].includes(goal.event)){
     const population=createMonsterPopulation(target,nextLayout).entry;
-    objective=population.find(mob=>questMobMatches(goal,{...mob,hp:mob.attrs.hp},target.id));
+    const matching=population.filter(mob=>questMobMatches(goal,{...mob,hp:mob.attrs.hp},target.id));
+    objective=matching.length?matching:null;
     if(!objective&&route.tier){
       const peers=[...population];
       for(const slot of bossRegistry.coreSlots(target.id)){
@@ -2049,7 +2503,8 @@ function questLanding(target,nextLayout,point,goal){
 }
 
 function followWorldNavigation(){
-  if(!worldNavigation||worldNavigation.paused||!region||regionTransit||carriage.active||combat?.player.hp===0)return;
+  if(!worldNavigation||worldNavigation.paused||!region||regionTransit||carriage.active||combat?.player.hp===0||
+    combat?.skills.rampageAt(gameClock.now()))return;
   const {id,tier,point,npcId,walk,quest,voyage,automatic,grind}=worldNavigation;
   if(automatic){
     const target=getRegion(id),trip=quest?.goal.route.trip;
@@ -2066,7 +2521,11 @@ function followWorldNavigation(){
       if(!landing){finishAutoNavigation('任務地圖沒有可安全抵達的落點。');return;}
       worldNavigation.leg=null;
       navigationStatus('傳送前往 '+target.name);
-      transitTo(target,landing,nextLayout,'任務傳送 · 已抵達 '+target.name);
+      const route=worldNavigation;
+      if(transitTo(target,landing,nextLayout,'任務傳送 · 已抵達 '+target.name)&&!regionTransit){
+        queueMicrotask(()=>{if(worldNavigation===route)followWorldNavigation();});
+        requestFrame();
+      }
       return;
     }
     const goTo=trip?getRegion(trip.from):voyage?mainTown:target;
@@ -2147,7 +2606,7 @@ function finishAutoNavigation(message){
   if(!autoQuest)paintMiniMapNavigation('');
 }
 function cancelAutoNavigation(){
-  if(!worldNavigation&&!autoQuest)return;
+  if(!worldNavigation&&!autoQuest||combat?.skills.rampageAt(gameClock.now()))return;
   if(autoQuest)cancelAutoQuest();
   finishAutoNavigation('已取消自動導航。');
   pathJob=destination=null;points=[];stopHunt();
@@ -2300,7 +2759,18 @@ function waitForQuestTarget(message){
 function syncAutoQuest(){
   const quest=autoQuest;
   if(!quest||!region)return;
+  if(combat?.skills.rampageAt(gameClock.now()))return;
   const current=questJournal.entry(quest.activeAutoQuestId);
+  if(!current&&quest.activeAutoQuestId.startsWith('main/campaign-')){
+    const completed=Number(quest.activeAutoQuestId.slice(-3));
+    const next=loot.quests('main')?.rows.find(row=>row.number===completed+1&&row.accepted);
+    if(next){
+      if(!carriage.active&&!regionTransit&&!step&&!document.querySelector('dialog[open]'))
+        navigateQuest(next.steps.find(goal=>goal.done<goal.count),next);
+      return;
+    }
+    cancelAutoQuest();return;
+  }
   if(!current||current.period!==quest.period){
     cancelAutoQuest();setStatus('任務已更新，請從日誌重新選擇。');return;
   }
@@ -2344,7 +2814,44 @@ function finishQuestRide(ride,arrival){
   navigationStatus(ride.escorted?'護送完成': '本趟未遇伏擊，可從任務追蹤重新啟程');
 }
 
+function openPowerAdvice(item){
+  if(item.kind==='ap'){
+    byId('hero-stat-attributes').querySelector('button:enabled')?.focus();
+    return;
+  }
+  heroStats.dialog.close();
+  if(item.kind==='skill')skillBook.open(item.id);
+  if(item.kind==='gear')lootPane.inspect(item.id);
+  if(item.kind==='collection')collectionBook.open(item.id);
+  if(item.kind==='research')researchLab.open(item.id);
+}
+
+function materialGuideButton(material,dialog){
+  const travelerState=traveler();
+  const allowed=regions.filter(map=>map.id===region?.id||!questBoardingRule(region?.id,map.id,travelerState));
+  const targets=allowed.length?allowed:regions;
+  const options={level:progression.level(heroRole),zone:region?.id};
+  const source=materialHuntSource(material,targets,options)??materialHuntSource(material,regions,options);
+  if(!source)return null;
+  const {map,tier,species,label}=source;
+  const button=document.createElement('button');
+  button.type='button';button.className='material-guide';
+  button.textContent=map.name+' · '+label+' · 前往刷取';
+  button.addEventListener('click',()=>{
+    const restriction=questBoardingRule(region?.id,map.id,traveler());
+    if(restriction&&map.id!==region?.id){button.textContent=restriction==='red'?'紅名無法跨文明直達。':'需要 Lv.25 或遠征通行證。';return;}
+    const begin=()=>navigateQuest({label,event:'kill',match:{zone:map.id,tier,...(species?{species}:{})},route:{zone:map.id,tier},count:1},{});
+    if(dialog?.id==='village-rts'&&dialog.open){
+      dialog.addEventListener('close',begin,{once:true});
+      dialog.close();
+    }else{dialog?.close();begin();}
+  });
+  return button;
+}
+
 function navigateQuest(goal,entry){
+  if(combat?.skills.rampageAt(gameClock.now()))return;
+  if(towerRun||riftRun){setStatus('請先離開目前的挑戰場景。');return;}
   if(!region||carriage.active||regionTransit||returnChannel.channel||(combat?.player.hp??townVitals?.hp)===0)return;
   if(autoQuest)cancelAutoQuest();
   if(entry.accepted&&entry.key){
@@ -2361,7 +2868,7 @@ function navigateQuest(goal,entry){
 }
 
 function launchQuestStep(goal,entry){
-  if(!region||carriage.active||regionTransit||returnChannel.channel||(combat?.player.hp??townVitals?.hp)===0)return;
+  if(towerRun||riftRun||!region||carriage.active||regionTransit||returnChannel.channel||(combat?.player.hp??townVitals?.hp)===0)return;
   const route={...goal.route};
   if(autoQuest){autoQuest.goal=goal;autoQuest.phase='walk';autoQuest.boss=null;}
   if(route.scout){
@@ -2512,7 +3019,11 @@ function beginQuestHunt(goal,entry,event=goal.event,approachFirst=false,navigati
   if(!layout.isSafeArea(at.x,at.y)&&(!approachFirst||Math.hypot(at.x-target.x,at.y-target.y)<=questArrivalRadius)){start();return;}
   const approach=questApproaches(layout,target,at,(x,y)=>!layout.isSafeArea(x,y)&&!gates.has(sortedKey(x,y))&&
     Math.hypot(x-target.x,y-target.y)>=1)
-    .map(point=>({...point,label:target.name,waypoint:true,boarding:start,navigation:Boolean(navigation)}));
+    .map(point=>({...point,label:target.name,waypoint:true,boarding:start,navigation:Boolean(navigation),
+      arriveEarly:(hero,time)=>{
+        const at=positionAt(target,time);
+        return target.hp&&Math.hypot(hero.x-at.x,hero.y-at.y)<=questArrivalRadius;
+      }}));
   if(!moveToAny(approach)){
     if(navigation===worldNavigation&&navigation)finishAutoNavigation('附近沒有可抵達的交戰位置。');
     else setStatus('附近沒有可抵達的交戰位置。');
@@ -2528,6 +3039,7 @@ function walkToBookmark(entry){
 
 
 function openAdventurePanel(){
+  if(combat?.skills.rampageAt(gameClock.now()))return;
   held.clear();joystick.cancel();clearGroundAim();stopManualAttack();
   if(!huntAnchor&&!worldNavigation&&!returnChannel.channel){points=[];destination=pathJob=null;}
   requestFrame();
@@ -2577,6 +3089,7 @@ function refreshFieldQuest(){
   }
 }
 function parkScene(){
+  procession.reset();
   held.clear();joystick.cancel();
   if(groundAim)clearGroundAim();
   clearTimeout(streetTimer);streetTimer=undefined;
@@ -2586,6 +3099,55 @@ function parkScene(){
 document.addEventListener('visibilitychange',()=>{if(document.hidden)parkScene();else requestFrame();});
 addEventListener('pagehide',parkScene);
 addEventListener('pageshow',requestFrame);
+function syncRampageHunt(form,now){
+  if((form??null)===rampageScene)return;
+  rampageScene=form??null;
+  rampagePathKey=rampagePathTarget=null;
+  rampagePathAt=0;
+  pathJob=destination=null;points=[];
+  autoPath=false;
+  if(form){
+    wasAutoBeforeFrenzy=Boolean(huntAnchor);
+    stopManualAttack();clearGroundAim();joystick.cancel();held.clear();
+    if(returnChannel.channel)clearReturnChannel('反噬暴走中，卷軸讀條已中斷。');
+    setStatus(form.name+' · 反噬暴走中');
+  }else{
+    updateStrainHud(heroRole.id,combat.skills.strain,now,null);
+    if(wasAutoBeforeFrenzy&&huntAnchor&&combat.player.hp){
+      huntNext=bossDodgeUntil=bossDodgeRetry=0;
+      setStatus(forceAutoBossTarget?'自動討伐 · '+forceAutoBossTarget.name:'自動攻擊 · 全圖巡邏');
+    }else if(combat.player.hp){
+      if(worldNavigation)followWorldNavigation();
+      else setStatus(defaultHint);
+    }
+    wasAutoBeforeFrenzy=false;
+  }
+  syncHuntButton();
+}
+
+function steerRampage(form,at,now){
+  updateStrainHud(heroRole.id,combat.skills.strain,now,form);
+  const aim=combat.rampageAim(at,now);
+  if(!aim?.move){
+    if(aim)heroFacing=heroHeadingOf(aim.point.x-at.x,aim.point.y-at.y,heroFacing);
+    if(pathJob?.kind==='rampage')pathJob=null;
+    points=[];destination=null;
+    rampagePathTarget=null;
+    return;
+  }
+  const key=sortedKey(Math.round(aim.point.x),Math.round(aim.point.y));
+  if(aim.unit!==rampagePathTarget){
+    if(pathJob?.kind==='rampage')pathJob=null;
+    points=[];destination=null;
+    rampagePathAt=0;
+  }
+  if(now<rampagePathAt||rampagePathKey===key&&(pathJob||points.length))return;
+  rampagePathKey=key;
+  rampagePathTarget=aim.unit;
+  rampagePathAt=now+350;
+  approachAttackTarget(aim.unit,now,true,{...aim,origin:at});
+}
+
 function tick(realNow) {
   frameRequested=false;sceneAnimation=powerIdleTimer=0;
   if(!region||!width||document.hidden||gameClock.paused)return;
@@ -2593,6 +3155,7 @@ function tick(realNow) {
   if(powerIdle.active)lastPowerFrame=realNow;
   const frameStart=performance.now();
   advanceTransit(now);
+  advanceHuntResupply(now);
   advanceCarriage(now);
   if(now>=lastHardcoreHud){
     lastHardcoreHud=now+200;
@@ -2600,7 +3163,7 @@ function tick(realNow) {
     hardcoreHud.hidden=Boolean(sandbox);
     hardcoreHud.textContent=mood.label+' '+hard.alignment+' · 活力 '+hard.vitality+'/'+vitalityCap;
     hardcoreHud.style.color=heroNameplate.style.color=mood.color;
-    updateStrainHud(heroRole.id,combat?.skills.strain??0,now);
+    updateStrainHud(heroRole.id,combat?.skills.strain??0,now,combat?.skills.rampageAt(now));
     const seconds=Math.max(0,Math.ceil((soulWeaknessUntil-Date.now())/1000)), weakness=seconds>0;
     const label=byId('soul-weakness');
     if(label){
@@ -2641,20 +3204,38 @@ function tick(realNow) {
     const gate = crossed ? null : gates.get(sortedKey(player.x, player.y));
     if (gate && (!isFieldBoundary(gate) || (!points.length && !held.size && !joystick.direction))) followPortal(gate);
     updatePlayerInterface();
-    if (destination && player.x === destination.x && player.y === destination.y) {
+    if (destination && (player.x === destination.x && player.y === destination.y||
+        destination.arriveEarly?.(player,now))) {
       setStatus('已抵達 ' + destination.label);
       const target=destination;
       destination=null;
+      if(target.arriveEarly)points=[];
       finishWalk(target);
     }
   }
-  const {simulate,manual}=combatFrameAccess({transit:carriage.onBoard||regionTransit,overlay:adventureOverlayOpen()});
-  const walkAllowed=simulate&&(manual||Boolean(huntAnchor||worldNavigation));
+  const {simulate,manual:frameManual}=combatFrameAccess({transit:carriage.onBoard||regionTransit,overlay:adventureOverlayOpen()});
+  let form=combat?.skills.rampageAt(now);
+  let manual=frameManual&&!form;
   if(!manual&&joystick.active)joystick.cancel();
   if(!manual&&groundAim)clearGroundAim();
   if(combat&&(simulate||returnChannel.channel)){
-    if(combat.player.hp&&huntAnchor&&!returnChannel.channel)checkHuntSafety(now,true);
-    combat.update(now,displayedPlayer(now));
+    if(towerRun&&realNow>=towerRun.deadline){finishTower('timeout');return;}
+    if(riftRun&&realNow>=riftRun.until){finishRift('秘境時限已到，已返回入口。');return;}
+    if(!form&&!rampageScene&&combat.player.hp&&huntAnchor&&!returnChannel.channel)checkHuntSafety(now,true);
+    const at=displayedPlayer(now);
+    combat.update(now,at);
+    if(riftRun){
+      if(!combat.player.hp){finishRift('秘境挑戰結束，已返回入口。');return;}
+      syncRiftButton(realNow);
+    }
+    form=combat.skills.rampageAt(now);
+    manual=frameManual&&!form;
+    syncRampageHunt(form,now);
+    if(towerRun){
+      const outcome=trialOutcome(combat.player,combat.units,realNow,towerRun.deadline);
+      if(outcome){finishTower(outcome);return;}
+      towerUI.update(towerRun.floor,Math.ceil((towerRun.deadline-realNow)/1000),combat.units.filter(unit=>unit.hp).length);
+    }
     finishCarriageEscort(now);
     if(!carriage.onBoard)advanceReturnChannel(now);
     if(!combat){requestFrame();return;}
@@ -2665,11 +3246,21 @@ function tick(realNow) {
     if(dash&&combat.player.hp&&(dash.forced||combat.skills.afflictions.can('move',now))) {
       const x=Math.round(dash.x),y=Math.round(dash.y), start=displayedPlayer(now);
       if(!returnChannel.channel&&traceWalkable(layout,start,{x,y},(tx,ty)=>!layout.isSafeArea(tx,ty)&&!gates.has(sortedKey(tx,ty)))) {
-        player={x:Math.round(start.x),y:Math.round(start.y)};
-        const distance=Math.hypot(x-player.x,y-player.y);
-        if(distance>.1){
-          const blink=['blink','draw','backstep'].includes(dash.mode);
-          step={x,y,began:now,duration:blink?1:Math.max(115,distance*50),forced:dash.forced};
+        if(dash.meleeContact){
+          if(dash.mode==='run'){
+            player={x:start.x,y:start.y};
+            step={x,y,began:now,duration:dash.duration,skillRush:true};
+          }else{player={x,y};step=null;}
+          const foe=combat.selected;
+          if(foe?.hp){const target=positionAt(foe,now);heroFacing=heroHeadingOf(target.x-x,target.y-y,heroFacing);}
+          updatePlayerInterface();
+        }else{
+          player={x:Math.round(start.x),y:Math.round(start.y)};
+          const distance=Math.hypot(x-player.x,y-player.y);
+          if(distance>.1){
+            const blink=['blink','draw','backstep'].includes(dash.mode);
+            step={x,y,began:now,duration:blink?1:Math.max(115,distance*50),forced:dash.forced};
+          }
         }
       }else if(combat.skills.motion?.visualDestination)combat.skills.motion.visualBlocked=true;
     }
@@ -2679,6 +3270,8 @@ function tick(realNow) {
       destination = null;
       held.clear();joystick.cancel();stopManualAttack();clearGroundAim();
       if(huntAnchor)stopHunt();
+    }else if(form){
+      updateHunt(now,displayedPlayer(now),form);
     }else if(!carriage.onBoard&&!returnChannel.channel&&!regionTransit&&!checkHuntSafety(now)&&combat){
       const aimed=displayedPlayer(now);
       if(!groundAim){
@@ -2694,6 +3287,7 @@ function tick(realNow) {
       updateEncounterHud(combat.units,displayedPlayer(now),now);
     }
   }
+  const walkAllowed=simulate&&Boolean(form||manual||huntAnchor||worldNavigation);
   const dodgeWalking=forceAutoBossTarget&&bossDodgeUntil>now&&autoPath;
   const actionUntil = Math.max(dodgeWalking?-Infinity:combat?.heroStrike?.ends??-Infinity,
     combat?.skills.motion?.lock??-Infinity,combat?.player.staggerUntil??0);
@@ -2725,10 +3319,27 @@ function tick(realNow) {
       gameAudio.step(walkedDistance,cell.shallow?'shallow-water':cell.terrain);
     }
   }
+  if(!combat&&simulate&&!carriage.riding&&townFollowersActive())updateTownFollowers(displayedPlayer(now),now,walkingProfile());
   gaitPose=locomotion.advance(heroRole,now,{distance:walkedDistance,moving:Boolean(step?.locomotion&&canMove),
     heading:heroFacing,reduced:reducedMotion.matches});
+  if(gaitPose?.landingFoot&&!powerIdle.active&&!surveyingCapital&&!carriage.riding){
+    const poseFeet=heroRole.id==='greatsword'?greatswordFootPose:samuraiFootPose;
+    const foot=poseFeet(gaitPose.index,gaitPose.phase,gaitPose.amp).find(entry=>entry.side===gaitPose.landingFoot);
+    const at=displayedPlayer(now), dx=foot.contactX/(2*isoTilemap.halfWidth),dy=foot.contactY/(2*isoTilemap.halfHeight);
+    const dust=combat?battleEffects():townDust??=new VFXManager();
+    dust.burst({x:at.x+dx-dy,y:at.y+dx+dy},now,'#cdb49a',renderSettings.lowPowerRender?1:3,
+      {size:1.25,gain:.28,height:0,shape:'mote'});
+    tpDustUntil=now+560;
+  }
+  const entourage=heroRole.id==='taoist'&&simulate&&step?.locomotion&&gaitPose.moving&&
+    !form&&!powerIdle.active&&!surveyingCapital&&!carriage.riding&&canMove&&
+    now>=actionUntil&&!combat?.skills.casting?sceneSummons():null;
+  const marching=entourage?.some(pet=>pet.bonded&&pet.hp>0&&pet.expires>now);
+  const processionAt=marching?displayedPlayer(now):null;
+  const hopBeat=entourage?.some(pet=>pet.bonded&&now-(pet.landedAt??-Infinity)<75);
+  procession.update(now,marching,()=>nearProcessionListeners(processionAt,now),processionAt,Boolean(hopBeat));
   if(!carriage.onBoard)lootPane.tick(now,region.id,displayedPlayer(now),(combat?.player.hp??townVitals?.hp)>0&&!deathDialog?.open);
-  const automatic=Boolean(huntAnchor||worldNavigation&&!worldNavigation.paused);
+  const automatic=Boolean(form||huntAnchor||worldNavigation&&!worldNavigation.paused);
   const renderFps=effectiveRenderFps(renderSettings.fpsCap,automatic,realNow-lastPlayerInput,powerIdle.active);
   const smartIdle=renderFps===15&&!powerIdle.active;
   if(!smartIdle)idleFrameCredit=0;
@@ -2766,8 +3377,8 @@ function tick(realNow) {
   const contact=now-(combat?.heroContact?.time??-Infinity)<180;
   const inMotion=(combat?.heroStrike?.ends??-Infinity)>now||(combat?.skills.motion?.lock??-Infinity)>now;
   const animateBiome=region.core&&simulate&&!document.hidden&&!reducedMotion.matches;
-  if(!rendered||animateBiome||pathJob&&walkAllowed||carriage.active||regionTransit||returnChannel.channel||step||walkAllowed&&canMove&&points.length || (simulate&&!document.hidden&&!reducedMotion.matches&&(contact||inMotion||gaitPose?.settling||now<tpDustUntil))) requestFrame();
-  else if ((combat||soulWeaknessUntil>0||townVitals&&(townVitals.hp<townVitals.maxHp||townVitals.mp<townVitals.maxMp)|| ((!surveyingCapital && (region.capital || workingStreet || gaitPose) || portraitWorker) && !reducedMotion.matches)) &&
+  if(!rendered||form||animateBiome||pathJob&&walkAllowed||carriage.active||regionTransit||returnChannel.channel||step||walkAllowed&&canMove&&points.length || (simulate&&!document.hidden&&!reducedMotion.matches&&(contact||inMotion||gaitPose?.settling||now<tpDustUntil))) requestFrame();
+  else if ((combat||townFollowersActive()||procession.call||now<processionPaperUntil||soulWeaknessUntil>0||townVitals&&(townVitals.hp<townVitals.maxHp||townVitals.mp<townVitals.maxMp)|| ((!surveyingCapital && (region.capital || workingStreet || gaitPose) || portraitWorker) && !reducedMotion.matches)) &&
     !document.hidden && streetTimer === undefined) {
     streetTimer = setTimeout(() => {
       streetTimer = undefined;
@@ -2780,13 +3391,14 @@ function tick(realNow) {
 function moveTo(target,attackTarget=null,automatic=false){
   return moveToAny([target],attackTarget,automatic);
 }
-function moveToAny(targets,attackTarget=null,automatic=false){
+function moveToAny(targets,attackTarget=null,automatic=false,rampage=false){
+  if(!rampage&&combat?.skills.rampageAt(gameClock.now()))return false;
   if(!targets.length||carriage.onBoard||regionTransit||returnChannel.channel||deathDialog?.open||(combat?.player.hp??townVitals?.hp)===0)return false;
   targets=targets.filter(permitsSanctuary);
   if(!targets.length){setStatus('紅名角色無法進入正規聖殿。');return false;}
   const origin=step??player;
   pathJob={targets:[...targets],attackTarget,automatic,origin,region,navigation:targets.some(target=>target.navigation)?worldNavigation:null,
-    kind:automatic?(huntAnchor?'hunt':'attack'):null};
+    kind:rampage?'rampage':automatic?(huntAnchor?'hunt':'attack'):null};
   const accepted=advancePath(72,performance.now()+1.1);
   if(pathJob){
     points=[];destination=null;
@@ -2872,7 +3484,7 @@ function safeAreaLabel({x,y}){
 }
 
 function refreshCombatPanel(now) {
-  const hero = combat.player;
+  const hero=combat.player, raging=Boolean(combat.skills.rampageAt(now));
   const overloaded=loot.load.state==='overloaded';
   const target = combat.selected;
   const at=displayedPlayer(now);
@@ -2890,13 +3502,13 @@ function refreshCombatPanel(now) {
   const attackLocked=now<(hero.attackLockedUntil??0);
   const boons=combat.skills.boons(now).map(entry=>entry.name);
   const afflictions=combat.skills.afflictions;
-  const playerStates=afflictions.active(now).map(([type,entry])=>conditions[type].name+' '+Math.ceil((entry.until-now)/1000)+' 秒');
+  const playerStates=afflictions.active(now).map(([type,entry])=>(entry.label??conditions[type].name)+' '+Math.ceil((entry.until-now)/1000)+' 秒');
   const ward=afflictions.protectedBy(now).sort((a,b)=>b[1]-a[1])[0];
-  if(ward)boons.push(({control:'免控',wounds:'傷害狀態免疫',ward:'符咒免疫',mobility:'移動免控'}[ward[0]])+' '+Math.ceil((ward[1]-now)/1000)+' 秒');
+  if(ward)boons.push(({control:'免控',wounds:'傷害狀態免疫',ward:'符咒免疫',mobility:'移動免控',steadfast:'霸體防護',ironBody:'不滅狂軀'}[ward[0]])+' '+Math.ceil((ward[1]-now)/1000)+' 秒');
   const protections=afflictions.controlImmunities(now).map(([type,until])=>
     diminishingImmunityLabels[type]+' '+Math.ceil((until-now)/1000)+' 秒');
   if(hero.arrivalProtectedUntil>now)protections.push('落地保護 '+Math.ceil((hero.arrivalProtectedUntil-now)/1000)+' 秒');
-  if(combat.skills.strain>=75)boons.push('反噬值偏高');
+  if(!raging&&combat.skills.strain>=75)boons.push('反噬值偏高');
   const readiness=loadout.map((skill,slot)=>{
     if(!skill)return null;
     const spec=combat.skills.specAt(slot)??skill, remaining=Math.max(0,combat.skills.readyAt(slot)-now);
@@ -2907,16 +3519,23 @@ function refreshCombatPanel(now) {
     const emergency=counter?.emergency&&afflictions.wouldCleanse('control',now);
     const lowMp=!combat.skills.canPayMana(spec.mp);
     const manual=slot>=tacticalSkillIndex;
-    const interrupt=manual&&bossAssistTarget(target)&&bossInterruptTiming(combat.skills,slot,spec,at,target,now);
-    return {seconds,fraction,rank,lowMp,mp:spec.mp,auto:!manual&&huntPreferences.enabled(skill.id),disabled:overloaded||!hero.hp||!emergency&&!interrupt&&(restrained||locked||attackLocked)||seconds>0||needsPet||lowMp||
+    const interrupt=bossAssistTarget(target)&&bossInterruptTiming(combat.skills,slot,spec,at,target,now);
+    return {seconds,fraction,rank,lowMp,interrupt:Boolean(!raging&&interrupt&&!overloaded&&hero.hp&&!inSafety),mp:spec.mp,auto:!manual&&huntPreferences.enabled(skill.id),disabled:raging||overloaded||!hero.hp||!emergency&&!interrupt&&(restrained||locked||attackLocked)||seconds>0||needsPet||lowMp||
       (inSafety&&(skill.kind!=='self'||skill.summon||skill.retreat))};
   });
   const labels=target?combat.skills.labels(target,now):[];
+  const broken=target?.rank==='boss'?Math.max(0,Math.ceil(((target.poiseBrokenUntil??0)-now)/1000)):0;
   syncSkillBar(loadout,readiness);
   syncQuickPotions(now);
   syncPortraitSupplies(loadout.slice(0,tacticalSkillIndex),readiness,now);
-  const key = [heroRole.id, hero.hp, hero.resting, hero.potions, hero.profile.xp, hero.profile.remaining, overloaded, Boolean(manualFoe), hero.level, target?.id, target?.hp, target?.phase, combat.status, inSafety,locked,staggerLocked,
-    combat.skills.mp,combat.skills.summons.length,...playerStates,...boons,...protections,...labels,...loadout.map(item=>item?.id),
+  const summonSeconds=heroRole.id==='taoist'?combat.skills.taoistSummonSeconds(now):
+    combat.skills.knowsKuman?combat.skills.kumanSummonSeconds(now):null;
+  const guardianMarks=combat.skills.guardianMarks;
+  const shield=combat.skills.shieldAt(now), deadline=combat.skills.boons(now).find(entry=>entry.type==='knightDeadline');
+  const knightStatus=[deadline?'死線的暴龍 '+Math.ceil((deadline.until-now)/1000)+' 秒':'',
+    shield?'生命護盾 '+shield.value:'',guardianMarks?'守護印記 '+guardianMarks+'/5':''].filter(Boolean).join(' · ');
+  const key = [knightStatus,heroRole.id, hero.hp, hero.resting, hero.potions, hero.profile.xp, hero.profile.remaining, overloaded, raging, Boolean(manualFoe), hero.level, target?.id, target?.hp, target?.phase, broken, combat.status, inSafety,locked,staggerLocked,
+    combat.skills.mp,combat.skills.summons.length,summonSeconds,combat.skills.knowsKuman,combat.skills.kumanCount,...playerStates,...boons,...protections,...labels,...loadout.map(item=>item?.id),
     ...readiness.flatMap(item=>item?[item.seconds,item.disabled,item.rank,item.auto]:[]),
     ...slots.flatMap(slot => [slot.trail?.label, slot.seconds, slot.engaged]),
     now < hero.attackReady, now < hero.rollReady, now < hero.prayerReady,now<hero.supplyReady].join('|');
@@ -2937,21 +3556,27 @@ function refreshCombatPanel(now) {
     status.textContent = seconds ? rank + '重生倒數 ' + formatBossWait(seconds) :
       engaged ? rank + '反擊中' : trail ? rank + '在場・受到攻擊才會反擊' : '搜尋首領蹤跡中';
   }
+  const summonCountdown=summonSeconds===null?'':' · 下次召喚 '+summonSeconds+' 秒';
+  const companionStatus=heroRole.id==='taoist'?
+    '殭屍 '+combat.skills.summons.length+' / '+combat.skills.summonCapacity+summonCountdown:
+    combat.skills.knowsKuman?'古曼童 '+combat.skills.kumanCount+' / '+kumanPassive.capacity+summonCountdown:
+    heroRole.id==='hexer'&&!boons.length?'小鬼 '+combat.skills.summons.length+' / '+combat.skills.summonCapacity:'';
   syncPlayerHud(heroRole,hero.profile,hero.hp,combat.skills.mp,
-    [...protections,playerStates[0],hero.resting?'坐下休息':'',boons.at(-1)??(['taoist','hexer'].includes(heroRole.id)?(heroRole.id==='taoist'?'殭屍 ':'小鬼 ')+combat.skills.summons.length+' / '+combat.skills.summonCapacity:'')].filter(Boolean).join(' · '));
-  updateTargetBar?.(target,target?['經驗 '+heroExpReward(target,hero.level,hero.profile.levelCap),...labels].join(' · '):'',hero.level);
+    [...protections,playerStates[0],knightStatus,companionStatus,hero.resting?'坐下休息':'',boons.at(-1)].filter(Boolean).join(' · '));
+  updateTargetBar?.(target,target?.rampagePlayer?'反噬暴走鎖定':
+    target?['經驗 '+heroExpReward(target,hero.level,hero.profile.levelCap),...labels].join(' · '):'',hero.level,broken);
   combatLog.textContent = !hero.hp || hero.resting ? combat.status : inSafety ? '安全區・'+safeAreaLabel(at) : combat.status;
   attackButton.title=heroRole.attack+'（普攻）';
-  attackButton.disabled=overloaded||!hero.hp||inSafety;
+  attackButton.disabled=raging||overloaded||!hero.hp||inSafety;
   attackButton.setAttribute('aria-pressed',String(Boolean(manualFoe)));
   prayerButton.hidden = true;
   prayerButton.disabled = !hero.hp || now < hero.prayerReady || hero.hp === hero.maxHp;
-  rollButton.disabled = !hero.hp || staggerLocked || now < hero.rollReady;
-  restButton.disabled = !hero.hp;
+  rollButton.disabled = raging || !hero.hp || staggerLocked || now < hero.rollReady;
+  restButton.disabled = raging || !hero.hp;
   restButton.setAttribute('aria-pressed',String(hero.resting));
   restButton.title=hero.resting?'起身':'坐下休息';
   restButton.setAttribute('aria-label',restButton.title);
-  huntButton.disabled=!hero.hp;
+  syncHuntButton(raging);
   respawnButton.hidden = Boolean(!sandbox&&deathDialog)||hero.hp>0;
 }
 
@@ -3052,8 +3677,9 @@ function toggleManualAttack(){
 }
 
 function cycleTarget(){
-  if(!combat?.player.hp)return;
-  const now=gameClock.now(), candidates=visibleTargets(displayedPlayer(now),now);
+  const now=gameClock.now();
+  if(!combat?.player.hp||combat.skills.rampageAt(now))return;
+  const candidates=visibleTargets(displayedPlayer(now),now);
   if(!candidates.length)return;
   const order=[...candidates].sort((a,b)=>a.id.localeCompare(b.id));
   const previous=order.indexOf(combat.selected);
@@ -3173,9 +3799,10 @@ function portraitBuffSlot(loadout){
 function syncPortraitSupplies(loadout,readiness,now){
   if(!portraitHud.showingSupplies)return;
   const buffSlot=portraitBuffSlot(loadout),skill=loadout[buffSlot];
+  const raging=Boolean(combat.skills.rampageAt(now));
   const item=id=>{
     const count=loot.countItem(id);
-    return {count,disabled:!count||!combat.player.hp||Boolean(regionTransit||returnChannel.channel)};
+    return {count,disabled:!count||!combat.player.hp||Boolean(regionTransit||returnChannel.channel)||raging&&Boolean(lootItems[id]?.travel)};
   };
   const blink=item('blink_scroll');
   portraitHud.supplies({
@@ -3184,8 +3811,8 @@ function syncPortraitSupplies(loadout,readiness,now){
     return_scroll:item('return_scroll'),blink_scroll:{...blink,disabled:blink.disabled||region.kind!=='field'},
     swift_draught:item('swift_draught'),
     buff:{skill,label:skill?.name??'增益',disabled:readiness[buffSlot]?.disabled??true},
-    roll:{disabled:!combat.player.hp||now<combat.player.staggerUntil||now<combat.player.rollReady},
-    target:{disabled:!combat.player.hp},
+    roll:{disabled:raging||!combat.player.hp||now<combat.player.staggerUntil||now<combat.player.rollReady},
+    target:{disabled:raging||!combat.player.hp},
   });
 }
 
@@ -3207,6 +3834,7 @@ function usePortraitSupply(id){
 }
 
 function checkHuntSafety(now,forecast=false){
+  if(riftRun)return false;
   if(!huntAnchor||!combat?.player.hp||carriage.onBoard||regionTransit)return false;
   const {player:hero}=combat;
   const boss=Boolean(forceAutoBossTarget);
@@ -3216,16 +3844,56 @@ function checkHuntSafety(now,forecast=false){
     const speed=combat.skills.afflictions.can('move',now)?baseWalkTiles*displayMovement(hero.profile,now).factor/1000:0;
     nextHit=nextBossHitDamage(bossDangerWindows(combat.casts,combat.hazards,now,{includeBasic:true}),at,route,now,speed,combat.forecastPlayerHit);
   }
-  return autoPotions.safety(true,{boss,hp:hero.hp,maxHp:hero.maxHp,nextHit});
+  return !towerRun&&!riftRun&&autoPotions.safety(true,{boss,hp:hero.hp,maxHp:hero.maxHp,nextHit});
 }
 
 function retreatFromHunt(reason){
+  const settings=huntPreferences.potions;
+  const now=gameClock.now();
+  const canRestock=reason==='背包負重達 82%'||reason==='HP 藥水耗盡'&&settings.restockHp>0||reason==='MP 藥水耗盡'&&settings.restockMp>0;
+  const restart=settings.resupply&&canRestock&&!forceAutoBossTarget&&now-lastResupplyAt>=60000&&!layout.isSafeArea(player.x,player.y);
+  const origin=restart?{phase:'channel',zone:region.id,point:{...player},hp:settings.restockHp,mp:settings.restockMp,
+    objective:huntObjective,quest:autoQuest}:null;
   if(autoQuest)cancelAutoQuest();
   stopHunt();stopManualAttack();clearGroundAim();points=[];
   const scroll=loot.bag.find(stack=>lootItems[stack.id].travel==='return');
   if(!scroll){setStatus(reason+'，缺少回城卷軸，已停止掛機。');return;}
   const error=useTravelScroll(lootStackKey(scroll),lootItems[scroll.id],{sanctuary:reason==='首領戰危急'});
-  setStatus(reason+' · '+(error||'已停止掛機，開始回城讀條。'));
+  resupplyRun=error?null:origin;
+  setStatus(reason+' · '+(error||(origin?'回城補給中，再按 AUTO 可取消返回。':'已停止掛機，開始回城讀條。')));
+}
+
+function advanceHuntResupply(now){
+  const run=resupplyRun;
+  if(!run||run.phase==='channel'||regionTransit)return;
+  if(run.phase==='field'){
+    resupplyRun=null;
+    if(region.id===run.zone&&combat?.player.hp){
+      lastResupplyAt=now;
+      if(run.quest&&questJournal.entry(run.quest.activeAutoQuestId)?.step)autoQuest=run.quest;
+      startPatrol(player,run.quest&&!autoQuest?null:run.objective);
+      if(autoQuest)navigationStatus('補給完成，繼續討伐');
+      setStatus('補給完成 · 已回原掛機地點');
+    }
+    return;
+  }
+  const finish=message=>{resupplyRun=null;setStatus(message);};
+  if(region.id!==mainTown.id||!layout.isSafeArea(player.x,player.y)||carriage.active||byId('village-rts').open)
+    return finish('自動補給已停止，請在主城安全區補給。');
+  const target=getRegion(run.zone), nextLayout=target&&createLayout(target);
+  const at=run.point;
+  if(!nextLayout||nextLayout.getCell(at.x,at.y).blocked||nextLayout.isSafeArea(at.x,at.y)||
+    (target.portals??[]).some(gate=>gate.x===at.x&&gate.y===at.y)||!zoneManager.permitsSanctuaryEntry(nextLayout,at,hardStats().alignment))
+    return finish('原掛機地點無法返回，已停留在主城。');
+  const offers=shopOffers({id:'merchant'},mainTown,heroRole);
+  const result=loot.resupplyHunt(run,offers);
+  if(result.status!=='success'){
+    const reason={coins:'潮紋幣不足',capacity:'背包空間不足',walletFull:'潮紋幣已達上限，無法結算分解',weight:'補給後仍會超重',merchant:'商人缺貨',storage:'存檔失敗'}[result.status];
+    return finish('自動補給停止 · '+(reason??'無法補給'));
+  }
+  run.phase='field';
+  if(!transitTo(target,at,nextLayout,'補給完成 · 返回 '+target.name))return finish('補給完成，未能返回掛機地點。');
+  requestFrame();
 }
 
 
@@ -3239,7 +3907,7 @@ function castSkill(slot,auto,now=gameClock.now(),aimPoint){
   const at=displayedPlayer(now),spec=combat.skills.specAt(slot);
   if(!auto&&!aimPoint&&spec?.kind!=='self'&&!combat.selected)combat.select(visibleTargets(at,now)[0]??null);
   const enemy=combat.selected;
-  const interrupt=slot>=tacticalSkillIndex&&!aimPoint&&spec&&bossAssistTarget(enemy)&&bossInterruptTiming(combat.skills,slot,spec,at,enemy,now);
+  const interrupt=!auto&&!aimPoint&&spec&&bossAssistTarget(enemy)&&bossInterruptTiming(combat.skills,slot,spec,at,enemy,now);
   const options=interrupt?{permit:unit=>unit===enemy,fighting:true,interrupt:enemy.cast}:auto;
   const result=combat.castSkill(slot,at,now,options,aimPoint);
   if(!result.error){
@@ -3255,7 +3923,14 @@ function castSkill(slot,auto,now=gameClock.now(),aimPoint){
   return !result.error;
 }
 
-function approachAttackTarget(target,now,automatic){
+function approachAttackTarget(target,now,automatic,rampage){
+  if(rampage){
+    const {point,origin,reach}=rampage;
+    const goals=rampageApproaches(layout,point,origin,reach,
+      (x,y)=>x>=0&&y>=0&&x<region.width&&y<region.height&&!layout.isSafeArea(x,y)&&!gates.has(sortedKey(x,y)),
+      (from,to)=>traceWalkable(layout,from,to));
+    return moveToAny(goals,null,true,true);
+  }
   const at=positionAt(target,now);
   const adjacent=[[1,0],[-1,0],[0,1],[0,-1]]
     .map(([dx,dy])=>({x:Math.round(at.x)+dx,y:Math.round(at.y)+dy}))
@@ -3283,10 +3958,11 @@ function attackNearby(automaticTarget,now=gameClock.now()) {
   return Boolean(walking||strike&&strike!==strikeBefore);
 }
 
-function syncHuntButton(){
-  huntButton.setAttribute('aria-pressed',String(Boolean(huntAnchor)));
+function syncHuntButton(raging=Boolean(combat?.skills.rampageAt(gameClock.now()))){
+  huntButton.disabled=raging||combat?.player.hp===0;
+  huntButton.setAttribute('aria-pressed',String(raging||Boolean(huntAnchor)));
   huntButton.dataset.bossAssist=String(Boolean(forceAutoBossTarget));
-  huntButton.title=forceAutoBossTarget?'AUTO 討伐 · '+forceAutoBossTarget.name:'AUTO 掛機 · 全圖巡邏';
+  huntButton.title=raging?'AUTO · 反噬暴走':forceAutoBossTarget?'AUTO 討伐 · '+forceAutoBossTarget.name:'AUTO 掛機 · 全圖巡邏';
 }
 
 function clearHuntApproach(){
@@ -3349,6 +4025,8 @@ function requestBossAssist(boss,now=gameClock.now()){
 }
 
 function toggleHunt(){
+  if(combat?.skills.rampageAt(gameClock.now()))return;
+  if(resupplyRun){resupplyRun=null;setStatus('已取消補給後自動返回。');return;}
   if(gameClock.paused||!combat?.player.hp||returnChannel.channel||regionTransit)return;
   if(huntAnchor){
     const boss=forceAutoBossTarget;
@@ -3399,7 +4077,7 @@ function updateBossAssist(now,at){
   }
   bossWasEngaged||=Boolean(boss.active);
   combat.select(boss);
-  const permit=mob=>mob===boss,loadout=skillLoadouts.get(heroRole),enabled=id=>huntPreferences.enabled(id);
+  const permitBoss=mob=>mob===boss,loadout=skillLoadouts.get(heroRole),enabled=id=>huntPreferences.enabled(id);
   const windows=bossDangerWindows(combat.casts,combat.hazards,now);
   const speed=baseWalkTiles*displayMovement(hero.profile,now).factor/1000;
   const radius=heroBodyRadius(heroRole)+.08;
@@ -3411,7 +4089,7 @@ function updateBossAssist(now,at){
     if(!urgentOther){
       if(skills.interrupting(enemyCast))return;
       for(const slot of bossInterruptSlots(skills,loadout,enabled,at,boss,now)){
-        if(castSkill(slot,{permit,fighting:true,interrupt:enemyCast},now))return;
+        if(castSkill(slot,{permit:permitBoss,fighting:true,interrupt:enemyCast},now))return;
       }
     }
   }
@@ -3434,22 +4112,24 @@ function updateBossAssist(now,at){
   if(!windows.length)bossDodgeUntil=0;
   if(step||now<huntNext)return;
   const afflictions=skills.afflictions;
-  const inRange=combat.canAttackFrom(at,{...boss,...positionAt(boss,now)});
+  const target=bossMechanicTarget(boss,combat.units),permit=mob=>mob===target;
+  combat.select(target);
+  const inRange=combat.canAttackFrom(at,{...target,...positionAt(target,now)});
   if(inRange&&autoPath&&(points.length||pathJob)&&bossDodgeUntil<=now){points=[];destination=pathJob=null;autoPath=false;}
   if(points.length||pathJob)return;
   huntNext=now+130;
   const fighting=Math.hypot(boss.x-at.x,boss.y-at.y)<=monsterArenaRadius;
-  const slots=combatAutoSlots(combat,loadout,heroRole,now,boss,fighting,enabled,{
-    bossFight:true,burstScore:slot=>bossBurstScore(skills,slot,at,boss,now),
+  const slots=combatAutoSlots(combat,loadout,heroRole,now,target,fighting,enabled,{
+    bossFight:target===boss,permit,burstScore:slot=>bossBurstScore(skills,slot,at,target,now),
   });
   for(const slot of slots){
     const skill=loadout[slot];
-    if(windows.length&&(skill?.advance||skill?.retreat))continue;
+    if(windows.length&&(skill?.advance||skill?.retreat||skill?.meleeContact&&!inRange))continue;
     if(castSkill(slot,{permit,fighting},now))return;
   }
   if(now<hero.attackReady||!afflictions.can('melee',now)||skills.casting||now<(skills.motion?.lock??0))return;
   if(!inRange&&(bossDodgeUntil>now||!afflictions.can('move',now)))return;
-  if(!attackNearby(boss,now))huntNext=now+400;
+  if(!attackNearby(target,now))huntNext=now+400;
 }
 
 function visitHuntSpawns(at,now){
@@ -3463,13 +4143,18 @@ function visitHuntSpawns(at,now){
   }
 }
 
-function updateHunt(now,at){
+function updateHunt(now,at,form){
+  if(form){steerRampage(form,at,now);return;}
   if(document.hidden||!huntAnchor||held.size||joystick.active)return;
   refreshBossDetours(now);
   if(forceAutoBossTarget){updateBossAssist(now,at);return;}
   if(loot.load.state==='overloaded')return;
   const safe=layout.isSafeArea(at.x,at.y);
-  if(!huntObjective&&!safe&&huntPreferences.autoAttackBosses){
+  const beast=combat.units.find(mob=>mob.treasureBeast&&mob.hp&&(missedHuntTargets.get(mob.id)??0)<=now);
+  if(beast&&huntFoe!==beast){
+    huntFoe=beast;huntNext=0;clearHuntApproach();
+  }
+  if(!beast&&!huntObjective&&!safe&&(towerRun||huntPreferences.autoAttackBosses)){
     const boss=combat.nearestBoss(at,now,bossNoticeRange,mob=>autoHuntBoss(mob,true)&&
       (missedHuntTargets.get(mob.id)??0)<=now&&bossDetourAllows(at,mob.x,mob.y));
     if(boss&&beginBossAssist(boss,now,at,{fromPatrol:true}))return;
@@ -3479,7 +4164,7 @@ function updateHunt(now,at){
   if(now<(combat.skills.motion?.lock??0)||now<(combat.player.attackLockedUntil??0))return;
   huntNext=now+210;
 
-  const permit=mob=>!immovableMonster(mob)&&(!huntObjective||questMobMatches(huntObjective.goal,mob));
+  const permit=mob=>!immovableMonster(mob)&&(mob.treasureBeast||!huntObjective||questMobMatches(huntObjective.goal,mob));
   const suitable=mob=>mob?.hp&&!mob.ai?.returning&&permit(mob)&&bossDetourAllows(at,mob.x,mob.y)&&
     (missedHuntTargets.get(mob.id)??0)<=now;
   const previous=huntFoe;
@@ -3488,8 +4173,9 @@ function updateHunt(now,at){
   const target=huntFoe;
   if(target)combat.select(target);
   if(!safe){
-    const fighting=Boolean(target&&Math.hypot(target.x-at.x,target.y-at.y)<=12);
-    const slots=combatAutoSlots(combat,skillLoadouts.get(heroRole),heroRole,now,target,fighting,id=>huntPreferences.enabled(id));
+    const range=heroRole.id==='samurai'?3.4:12;
+    const fighting=Boolean(target&&Math.hypot(target.x-at.x,target.y-at.y)<=range);
+    const slots=combatAutoSlots(combat,skillLoadouts.get(heroRole),heroRole,now,target,fighting,id=>huntPreferences.enabled(id),{permit});
     for(const slot of slots)if(castSkill(slot,{permit,fighting},now))return;
   }
   if(points.length)return;
@@ -3563,6 +4249,7 @@ deathDialog?.addEventListener('cancel',event=>event.preventDefault());
 byId('sanctuary-revive')?.addEventListener('click',reviveAtChurch);
 
 function showTownNpc(npc) {
+  if(combat?.skills.rampageAt(gameClock.now()))return false;
   if(!canTalkTo(npc,2)){setStatus('請靠近仍在此處的 NPC。');return false;}
   if(npc.id==='territory-guard'){
     if(slotSession&&village.openBorder(region.id))return true;
@@ -3734,6 +4421,9 @@ function finishScrollMove(next, at, nextLayout, message) {
 }
 
 function useTravelScroll(key,item,{sanctuary=false}={}){
+  if(combat?.skills.rampageAt(gameClock.now()))return '反噬暴走中，無法使用傳送卷軸。';
+  if(towerRun)return '請使用試煉退出鍵返回潮汐港鎮。';
+  if(riftRun)return '請用小地圖下方的離開按鈕返回秘境入口。';
   if(gameClock.paused)return '請先恢復遊戲。';
   if(carriage.active||region.transit&&!region.transit.layover)return '請先離開載具。';
   if(regionTransit||returnChannel.channel)return '傳送進行中。';
@@ -3850,7 +4540,7 @@ function updateNpcNavLists(){
         button.type='button';button.dataset.navigateNpc=key;
         button.textContent=person.headLabel??(person.name+' · '+person.title);
         button.addEventListener('click',()=>{
-          if(regionTransit||combat?.player.hp===0)return;
+          if(regionTransit||combat?.player.hp===0||combat?.skills.rampageAt(gameClock.now()))return;
           if(regionRadar.open)regionRadar.close();
           toggleAtlas(false);stopHunt();stopManualAttack();held.clear();joystick.cancel();
           worldNavigation={id:mainTown.id,npcId:key};followWorldNavigation();
@@ -3986,8 +4676,7 @@ function renderAtlas(){
   const bossOnly=atlasTab==='bosses';
   const pool=atlasTab==='recommended'?grindingSpots():atlasTab==='favorites'?[...zoneManager.favorites].map(getRegion):regions;
   const results=pool.filter(current=>{
-    const ecology=ZoneSpawnRegistry[current.id];
-    const bosses=atlasBossTiers.flatMap(tier=>ecology?.[tier]?[ecology[tier].name]:[]);
+    const bosses=atlasBossTiers.map(tier=>zoneBossSpecies(current.id,tier)?.name).filter(Boolean);
     if(current.id===worldBossMapId)bosses.push(...pantheonWorldBosses.map(boss=>boss.name));
     return (!bossOnly||bosses.length>0)&&
       (!query||(level?level>=current.core.levels[0]&&level<=current.core.levels[1]:
@@ -4014,11 +4703,10 @@ function renderAtlas(){
     const travelTypes=localServices(current.id).filter(kind=>kind!=='smuggler');
     if(stationId(current.id))travelTypes.push('carriage');
     if(travelTypes.length)name.append(atlasSmallText(travelTypes.map(kind=>transportModes[kind].station).join(' · ')));
-    const leaders=ZoneSpawnRegistry[current.id];
-    const tiers=atlasBossTiers.filter(tier=>leaders?.[tier]);
-    const matched=tiers.find(tier=>query&&leaders[tier].name.toLocaleLowerCase().includes(query));
+    const tiers=atlasBossTiers.filter(tier=>zoneBossSpecies(current.id,tier));
+    const matched=tiers.find(tier=>query&&zoneBossSpecies(current.id,tier).name.toLocaleLowerCase().includes(query));
     const worldMatch=current.id===worldBossMapId&&query&&pantheonWorldBosses.some(boss=>boss.name.toLocaleLowerCase().includes(query));
-    const tier=worldMatch?MonsterTier.WORLD_BOSS:matched??tiers[0],leader=leaders?.[tier];
+    const tier=worldMatch?MonsterTier.WORLD_BOSS:matched??tiers[0],leader=zoneBossSpecies(current.id,tier);
     if(tier&&(bossOnly||matched||worldMatch))button.dataset.bossTier=tier;
     if(leader&&!bossOnly)name.append(atlasSmallText(current.id===worldBossMapId?'三大世界首領輪替':leader.name+' · Lv.'+leader.level));
     if(leader&&bossOnly){
@@ -4112,7 +4800,7 @@ function showWorldContributions(){
 
 function renderGrandRoster() {
   const now = bossRegistry.time();
-  const coreSlots=bossRegistry.allCoreSlots(bossMapIds);
+  const coreSlots=bossRegistry.allCoreSlots(ecologyBossMapIds);
   const countdown = slot => Math.max(0, Math.ceil((slot.readyAt - now) / 1000));
   const key=coreSlots.map(slot=>slot.id+'/'+slot.name+'/'+countdown(slot)).join('|')+'/'+lastWorldResult.length;
   if (key === rosterKey) return;
@@ -4145,7 +4833,7 @@ grandDialog.addEventListener('close',()=>{rosterTimer?.();rosterTimer=undefined;
 grandList.addEventListener('click', event => {
   if(event.target.closest('[data-contributions]')){showWorldContributions();return;}
   const coreId=event.target.closest('[data-core-boss]')?.dataset.coreBoss;
-  const slot=coreId&&bossRegistry.allCoreSlots(bossMapIds).find(record=>record.id===coreId);
+  const slot=coreId&&bossRegistry.allCoreSlots(ecologyBossMapIds).find(record=>record.id===coreId);
   if(!slot)return;
   grandDialog.close();held.clear();chooseCoreRoute(getRegion(slot.mapId),slot.tier);
 });
@@ -4275,7 +4963,7 @@ capitalOverview.addEventListener('click', () => {
 });
 
 scene.addEventListener('pointerdown', event => {
-  if(gameClock.paused)return;
+  if(gameClock.paused||combat?.skills.rampageAt(gameClock.now()))return;
   if(event.button!==0||carriage.onBoard||combat?.player.hp===0||regionTransit||returnChannel.channel)return;
   if(groundAim){joystick.begin(event);return;}
   if(autoQuest)cancelAutoQuest();
@@ -4290,6 +4978,8 @@ scene.addEventListener('pointerdown', event => {
   if(pier){stopHunt();stopManualAttack();meetTownNpc(pier.travelPost.npc);return;}
   const person=visibleNpcs.findLast(node=>Math.abs(node.sx-sx)<=21&&sy>=node.sy-84&&sy<=node.sy+4);
   if(person){stopHunt();stopManualAttack();meetTownNpc(person.npc);return;}
+  const prop=paintedRegionEvents.findLast(node=>Math.abs(node.sx-sx)<=23&&sy>=node.sy-(node.regionalProp.kind==='rift'?60:44)&&sy<=node.sy+9);
+  if(prop){useRegionSite(prop.regionalProp);return;}
   const clicked = visibleMonsters.findLast(node => {
     const size = monsterDrawSize(node.monster);
     return Math.abs(node.sx - sx) <= 40 * size && sy >= node.sy - monsterHeadHeight(node.monster) && sy <= node.sy + 7;
@@ -4330,7 +5020,7 @@ scene.addEventListener('pointerdown', event => {
 });
 
 addEventListener('keydown', event => {
-  if(!region||powerIdle.active||gameClock.paused)return;
+  if(!region||powerIdle.active||gameClock.paused||combat?.skills.rampageAt(gameClock.now()))return;
   if (document.querySelector('dialog[open]')) return;
   if(event.key==='Escape'&&atlas.dataset.open==='true'){toggleAtlas(false);requestFrame();return;}
   if(event.key==='Escape'){
@@ -4391,9 +5081,13 @@ reducedMotion.addEventListener('change', requestFrame);
 visibleInterval(()=>{if(region){refreshFieldNpcs(loot.now());requestFrame();}},2000);
 
 const heroArtReady=Promise.all([
-  loadHeroArt(document.body.dataset.heroArt ?? './world-heroes.webp', heroRoles.length),
+  loadHeroArt(document.body.dataset.heroArt ?? './world-heroes.webp',authoredHeroRows,document.body.dataset.samuraiArt,document.body.dataset.knightArt),
   loadPixelBattle(document.body.dataset.pixelBattleArt ?? './world-pixel-battle.webp'),
   loadSummonArt(document.body.dataset.summonArt ?? './world-summoned-jiangshi.webp'),
+  loadTaoistJiangshiArt(document.body.dataset.taoistJiangshiArt ?? './world-taoist-jiangshi.webp'),
+  loadKumanArt(document.body.dataset.kumanArt ?? './world-summoned-kuman-thong.webp'),
+  loadBacklashArt('taoist',document.body.dataset.backlashTaoistArt??'./world-backlash-jiangshi-king.webp'),
+  loadBacklashArt('hexer',document.body.dataset.backlashHexerArt??'./world-backlash-krasue.webp'),
 ]);
 if(saveManager&&!slotSession)await heroArtReady;
 else await Promise.all([heroArtReady,
@@ -4479,10 +5173,10 @@ function settlePendingDeath(){
     const result=progression.settleDeath(heroRole,alignment,(loss,progress)=>loot.deathDrop(zone.id,point,canLand,(next,details)=>{
       const entry=report(loss,details);
       slotSession.commitDeath(next,progress,entry);nextReport=entry;
-    }));
+    },source.nemesis));
     if(result.status!=='success')return false;
   }else{
-    const result=loot.deathDrop(zone.id,point,canLand);
+    const result=loot.deathDrop(zone.id,point,canLand,null,source.nemesis);
     if(result.status!=='success')return false;
     nextReport=report(progression.penalizeDeath(heroRole,alignment),result);
   }
@@ -4491,6 +5185,13 @@ function settlePendingDeath(){
 }
 
 function recordDeath(at,source=deathSource()){
+  if(riftRun)return;
+  if(combat)combat.skills.resetTaoistBond();
+  else if(heroRole.id==='taoist')Object.assign(taoistBond,createTaoistBond());
+  if(heroRole.id==='hexer'){
+    if(combat)combat.skills.resetKumanBond();
+    else Object.assign(kumanBond,createKumanBond());
+  }
   powerIdle.close();
   if(sandbox||pendingDeath||deathReport)return;
   if(autoQuest)cancelAutoQuest();
@@ -4533,7 +5234,7 @@ function useAdventureSupply(key,item){
 
 function persistAdventure(){
   if(!slotSession||!region||pendingDeath)return;
-  if(!region.transit||region.transit.layover)
+  if(!towerRun&&!riftRun&&(!region.transit||region.transit.layover))
     loot.stampAdventure(region.id,layout.isSafeArea(player.x,player.y),Boolean(huntAnchor&&combat?.player.hp));
   flushCharacter();
 }
@@ -4591,11 +5292,11 @@ if(sandbox){
     experience:heroExpReward({level:targetLevel,mapNumber:startRegion.number,rank:'normal'},saved.level,loot.collection.levelCap),coin:3+Math.floor(targetLevel/4),material:.08});
   slotSession.bind(()=>{
     if(!region)return {};
-    const port=carriage.current?.lastPort;
-    const savedZone=port?.region??(region.transit&&!region.transit.layover?mainTown.id:region.id);
-    const pos=port?.at??(savedZone!==region.id?mainTown.spawn:player);
-    return {currentZoneId:savedZone,gridX:pos.x,gridY:pos.y,currentHP:combat?.player.hp??townVitals?.hp,
-      currentMP:combat?.skills.mp??townVitals?.mp,respawnPoint,outlawRespawnPoint,deathReport,soulWeaknessUntil};
+    const port=carriage.current?.lastPort,origin=towerRun?.origin??riftRun?.origin;
+    const savedZone=origin?.region.id??port?.region??(region.transit&&!region.transit.layover?mainTown.id:region.id);
+    const pos=origin?.point??port?.at??(savedZone!==region.id?mainTown.spawn:player);
+    return {currentZoneId:savedZone,gridX:pos.x,gridY:pos.y,currentHP:origin?.hp??combat?.skills.normalHealth()??townVitals?.hp,
+      currentMP:origin?.mp??combat?.skills.mp??townVitals?.mp,respawnPoint,outlawRespawnPoint,deathReport,soulWeaknessUntil};
   });
   setupRegion(startRegion,at,startLayout,false,false,{hp:saved.currentHP,mp:saved.currentMP});
   if(dead)showDeathDialog();

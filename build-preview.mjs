@@ -55,7 +55,7 @@ function preview(label, attributes=''){
 }
 
 const lobby=()=>[lobbyOutput,preview('角色大廳')];
-const hero=()=>[heroOutput,preview('十一職技能冊試玩','data-hero-trial="true" data-start-region="zone-01-field-5"')];
+const hero=()=>[heroOutput,preview('十二職技能冊試玩','data-hero-trial="true" data-start-region="zone-01-field-5"')];
 const world=()=>[worldOutput,preview('五境探索','data-hero-trial="true" data-start-region="core-harbor"')];
 const field='data-start-region="zone-01-field-5"';
 let outputs;

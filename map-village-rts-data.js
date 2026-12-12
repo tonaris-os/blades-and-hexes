@@ -55,6 +55,7 @@ function train(name,building,age,family,hp,attack,range,speed,seconds,cost,rest=
     cost:soldier?{food:cost.food??18+age*6,wood:cost.wood??8+age*4,stone:Math.max(5,cost.gold??age*4)}:cost,
     coins:soldier?Math.max(6+age*6,cost.gold??0):0,...rest};
 }
+export const villageCultures={east:'東亞與南洋',europe:'歐洲與地中海',america:'中南美洲',abyss:'古埃及與深淵'};
 export const villageUnits={
   villager:train('村民','center',0,'civil',42,2,1,2.8,16,{food:40}),
   militia:train('民兵','barracks',0,'infantry',54,8,1.25,2.8,15,{food:28,gold:8},{upgrade:'sword'}),
@@ -69,6 +70,16 @@ export const villageUnits={
   ram:train('衝撞車','workshop',2,'siege',152,36,2,2.8,28,{wood:95,gold:40},{buildingPower:4}),
   onager:train('投石車','workshop',2,'siege',94,22,12,2.8,32,{wood:105,gold:55},{buildingPower:2.7,splash:3}),
   trebuchet:train('巨型投石機','workshop',3,'siege',112,31,18,2.4,39,{wood:135,gold:80},{buildingPower:4.6}),
+  akazonae:train('赤備騎兵','stable',3,'cavalry',154,30,1.9,4.4,34,{food:85,wood:25,gold:58},
+    {culture:'east',specialty:'烈焰長槍 · 首撞範圍擊退與破甲',chargeImpact:1.38}),
+  teppo:train('幕府鐵炮足輕','range',3,'ranged',65,25,11,2.6,26,{food:32,wood:55,gold:48},
+    {culture:'east',specialty:'鐵炮齊射 · 忽略 45% 護甲',pierce:.45}),
+  legionary:train('羅馬龜甲重步兵','barracks',3,'infantry',156,21,1.55,2.55,25,{food:70,wood:28,gold:47},
+    {culture:'europe',specialty:'龜甲方陣 · 正面遠程與攻城承傷減少 40%',testudo:.4}),
+  jaguar_warrior:train('黑曜石捷豹死士','barracks',3,'infantry',112,24,1.55,3.85,25,{food:72,wood:20,gold:44},
+    {culture:'america',specialty:'高速暴擊 · 對城門與箭塔傷害 ×1.6',critical:.24,fortifications:1.6}),
+  war_chariot:train('阿努比斯戰車兵','stable',3,'cavalry',159,30,2.2,4.05,35,{food:80,wood:60,gold:58},
+    {culture:'abyss',specialty:'雙馬戰車 · 首撞貫穿步兵陣線',chargeImpact:1.28}),
   raider:train('海盜掠奪者','enemy',0,'infantry',48,7,1.5,3.05,0,{}),
   demon:train('荒野妖魔','enemy',0,'infantry',67,11,1.6,3.1,0,{}),
 };

@@ -11,7 +11,7 @@ try{
   await page.goto(origin);
   await page.locator('#title-start').click();
   await page.locator('[data-slot="1"] .slot-card').click();
-  assert.equal(await page.locator('#creation-classes [data-class-id]').count(),11);
+  assert.equal(await page.locator('#creation-classes [data-class-id]').count(),12);
   const facing=page.locator('#creation-facing'),headings=new Set();
   for(let i=0;i<8;i++){
     headings.add(await facing.textContent());
@@ -31,6 +31,7 @@ try{
   }
   const taoist=heroRoles.find(role=>role.id==='taoist');
   await page.locator('#creation-classes [data-class-id=taoist]').click();
+  assert.match(await page.locator('#creation-passive').textContent(),/最多 6 隻.*75% 六圍.*兩列跳躍/);
   await page.locator('#creation-name').fill('招式試煉');
   await page.locator('#create-character-form button[type=submit]').click();
   await page.locator('#smart-guide-action').waitFor();
@@ -38,12 +39,20 @@ try{
   const book=page.locator('#hero-skill-book');
   await book.waitFor();
   assert.equal(await book.locator('[data-configure-slot]').count(),7);
-  assert.match(await book.locator('#skill-book-count').textContent(),/已習得 2 \/ 10/);
+  assert.match(await book.locator('#skill-book-count').textContent(),/已習得 2 \/ 9/);
   for(const skill of starterSkillsFor(taoist)){
     const tab=book.locator('[data-skill-category="'+skill.category+'"]');
     await tab.click();
     assert.equal(await book.locator('[data-skill-id="'+skill.id+'"]').getAttribute('data-learned'),'true');
   }
+  await book.locator('[data-skill-category=support]').click();
+  assert.equal(await book.locator('[data-skill-id="taoist-cast-2"]').count(),0);
+  await book.locator('[data-skill-category=passive]').click();
+  const innate=book.locator('[data-skill-id="taoist-cast-2"]');
+  assert.equal(await innate.getAttribute('data-learned'),'true');
+  assert.match(await innate.textContent(),/初始習得/);
+  assert.match(await innate.textContent(),/最多 6 隻.*75% 六圍.*兩列跳躍/);
+  assert.equal(await innate.locator('[data-assign-skill]').count(),0);
   const active=skillsFor(taoist).find(skill=>skill.category==='attack');
   await book.locator('[data-skill-category=attack]').click();
   await book.locator('[data-preview-skill="'+active.id+'"]').click();
@@ -68,14 +77,16 @@ try{
     }
     return results;
   },assets);
-  assert.equal(outcome.length,110);
+  assert.equal(outcome.length,135);
   assert.deepEqual(outcome.filter(({result})=>!result||/無法|不足|沒有|尚未/u.test(result)),[]);
-  for(const id of ['mage-cast-3','archer-cast-3','greatsword-cast-3'])
+  for(const id of ['mage-cast-3','archer-cast-3'])
     assert.match(outcome.find(entry=>entry.id===id).result,/命中木樁 4／4/,id);
-  assert.match(outcome.find(({id})=>id==='samurai-cast-1').result,/直接命中 9 次.*命中木樁 1／4/);
-  assert.match(outcome.find(({id})=>id==='samurai-cast-10').result,/淨化/);
+  assert.match(outcome.find(({id})=>id==='greatsword-atk-3').result,/直接命中 8 次.*命中木樁 2／4/);
+  assert.match(outcome.find(({id})=>id==='greatsword-atk-7').result,/直接命中 9 次.*自身過載/);
+  assert.match(outcome.find(({id})=>id==='samurai-atk-5').result,/直接命中 8 次.*命中木樁 1／4/);
+  assert.match(outcome.find(({id})=>id==='samurai-sup-5').result,/淨化/);
   assert.match(outcome.find(({id})=>id==='knight-cast-4').result,/嘲諷/);
   assert.match(outcome.find(({id})=>id==='knight-cast-9').result,/虛弱/);
   assert.deepEqual(errors,[]);
-  console.log('Production creation, eight headings, 11 signature previews, two starters, seven slots and 110 cast previews verified.');
+  console.log('Production creation, eight headings, 12 signature previews, two starters, seven slots and 135 cast previews verified.');
 }finally{await browser.close();}

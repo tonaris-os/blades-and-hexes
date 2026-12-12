@@ -1,5 +1,6 @@
 // Original transparent painted 2D buildings and landmarks.
 import { paintTimberBoard } from './map-valley-bridge.js';
+import { paintSunlitSprite } from './map-post-processing.js';
 const WIDTH=128,HEIGHT=192,SCALE=3,BASE_X=64,BASE_Y=156;
 const CACHE=new Map();
 const KINDS=new Set(['building','well','fountain','statue','column','ruin','pillar','torch','lantern','wall-x','wall-y','grave','valley-hall','valley-barn']);
@@ -376,7 +377,10 @@ export function paintStructure(ctx,prop,footX,footY,seed=0){
   if(!KINDS.has(prop))return false;
   const variant=(seed>>>0)%6,key=prop+':'+variant;
   if(!CACHE.has(key))CACHE.set(key,makeArt(prop,variant));
-  ctx.drawImage(CACHE.get(key),footX-BASE_X,footY-BASE_Y,WIDTH,HEIGHT);
+  const sprite=CACHE.get(key);
+  if(/building|hall|barn|wall-|column|pillar|ruin|statue/.test(prop))
+    paintSunlitSprite(ctx,sprite,0,0,sprite.width,sprite.height,footX-BASE_X,footY-BASE_Y,WIDTH,HEIGHT);
+  else ctx.drawImage(sprite,footX-BASE_X,footY-BASE_Y,WIDTH,HEIGHT);
   return true;
 }
 

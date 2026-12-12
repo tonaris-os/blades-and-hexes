@@ -23,7 +23,7 @@ for(let level=1;level<=35;level++){
   const original=classicHeroXpAt(level+1)-classicHeroXpAt(level);
   assert.equal(heroXpAt(level+1)-heroXpAt(level),Math.ceil(original*1.5));
 }
-const rolePrimaries={knight:'vit',greatsword:'str',berserker:'str',samurai:'agi',ninja:'agi',archer:'dex',mage:'int',alchemist:'dex',taoist:'spi',hexer:'spi',priest:'spi'};
+const rolePrimaries={jester:'dex',knight:'vit',greatsword:'str',berserker:'str',samurai:'agi',ninja:'agi',archer:'dex',mage:'int',alchemist:'dex',taoist:'spi',hexer:'spi',priest:'spi'};
 for(const role of heroRoles){
   const profile=growth.profile(role);
   assert.equal(Object.values(profile.base).reduce((a,b)=>a+b),75);
@@ -91,7 +91,8 @@ assert.ok(intelligent.dotMultiplier>baseMage.dotMultiplier);
 assert.ok(spiritual.maxMp>baseMage.maxMp);
 assert.ok(spiritual.support>baseMage.support&&spiritual.manaRegen>baseMage.manaRegen);
 assert.ok(spiritual.statusResistance>baseMage.statusResistance&&spiritual.statusHitBonus>baseMage.statusHitBonus);
-assert.ok(inspect(taoist,5).summonInheritance>inspect(taoist,-1).summonInheritance);
+assert.equal(inspect(taoist,5).summonInheritance,.75);
+assert.equal(inspect(taoist,-1).summonInheritance,.75);
 {
   const stack=(id,quantity,rarity='common',level=1)=>({id,quantity,rarity,level});
   const key='craft-verification';
@@ -147,8 +148,8 @@ assert.equal(bookOnly.attributes.spi,43);
 assert.equal(bookOnly.summonBonus,0);
 const boosted=heroProfile(taoist,{xp:heroXpAt(20),statVersion:statLayoutVersion,spent:[0,0,0,25,0,25]});
 assert.ok(Math.abs(boosted.castHaste-.244)<1e-9);
-assert.equal(boosted.summonBonus,1);
-assert.ok(Math.abs(boosted.summonInheritance-.572)<1e-9);
+assert.equal(boosted.summonBonus,0);
+assert.equal(boosted.summonInheritance,.75);
 assert.equal(boosted.karmaLimit,229);
 const normalHit=physicalHitChance(baseKnight,{profile:{evasion:.55},level:30});
 assert.ok(physicalHitChance(dexterous,{profile:{evasion:.55},level:30})>normalHit);
@@ -210,7 +211,7 @@ assert.ok(Math.abs(statusHitChance(.88,37,24)-(.88+.185-.096))<1e-12);
   assert.equal(store.wallet,3);
   assert.equal(store.collect(region,{x:2,y:2}).items.length,0);
 }
-console.log('All 59 XP thresholds, 11 profiles, XP rewards, save migration, allocation and cap passed');
+console.log('All 59 XP thresholds, 12 profiles, XP rewards, save migration, allocation and cap passed');
 if(process.argv.includes('--unit'))process.exit();
 
 const mobile=process.argv.includes('--mobile');
@@ -256,5 +257,5 @@ try {
   await page.waitForFunction(()=>document.querySelector('#hero-nameplate')?.textContent==='獨立騎士');
   assert.equal(await page.locator('#hero-xp-level').textContent(),'Lv.1');
   assert.deepEqual(errors,[]);
-  console.log('Production creation stats across 11 classes, AP allocation, save reload and independent slots verified.');
+  console.log('Production creation stats across 12 classes, AP allocation, save reload and independent slots verified.');
 }finally{await browser.close();}

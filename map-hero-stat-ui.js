@@ -32,7 +32,7 @@ export function showStartingStats(list, profile) {
 }
 
 export function mountHeroStats({ current, progress, onSpend, beforeOpen, resources=()=>({coins:0,potions:0}),
-  movement=profile=>({factor:profile.moveSpeed,recovery:1}) }) {
+  advisor=()=>[],onAdvice=()=>{},movement=profile=>({factor:profile.moveSpeed,recovery:1}) }) {
   const byId=id=>document.getElementById(id);
   const dialog=byId('hero-stats'), button=byId('hero-stats-open'), badge=byId('hero-stat-badge');
   const heading=byId('hero-stats-title'), points=byId('hero-stat-points'), xp=byId('hero-stat-xp');
@@ -42,7 +42,7 @@ export function mountHeroStats({ current, progress, onSpend, beforeOpen, resourc
   const resetDetails=byId('hero-reset-details'), resetFeedback=byId('hero-reset-feedback');
   const hudLevel=byId('hero-xp-level'), hudXp=byId('combat-xp'), hudPercent=byId('hero-xp-percent'), hudBar=byId('combat-xp-bar');
   const powerTotal=byId('hero-power-total'), powerBreakdown=byId('hero-power-breakdown');
-  const powerRows=new Map();
+  const advice=byId('hero-power-advice'), powerRows=new Map();
   for(const [id,name] of Object.entries({attributes:'等級、六維與門檻',combat:'攻防、生存與戰鬥屬性',
     equipment:'穿戴裝備、強化與變身',skills:'主動技能與村莊被動',knowledge:'典籍收錄與帳號研究'})){
     if(!powerBreakdown)break;
@@ -95,6 +95,16 @@ export function mountHeroStats({ current, progress, onSpend, beforeOpen, resourc
   function render() {
     const role=current(), profile=progress.profile(role);
     renderCurve(profile.levelCap??maxHeroLevel);
+    if(advice){
+      const suggestions=advisor(profile);
+      advice.parentElement.hidden=!suggestions.length;
+      advice.replaceChildren(...suggestions.map(item=>{
+        const button=document.createElement('button');
+        button.type='button';button.textContent=item.label;
+        button.addEventListener('click',()=>onAdvice(item));
+        return button;
+      }));
+    }
     const {factor,recovery}=movement(profile);
     heading.textContent=role.name+'　Lv.'+profile.level;
     points.textContent='可分配 '+profile.remaining+' AP ／ '+profile.earned+' AP'+(profile.legacyBonusAP?' · 含舊版補償 '+profile.legacyBonusAP+' AP':'');
@@ -157,7 +167,7 @@ export function mountHeroStats({ current, progress, onSpend, beforeOpen, resourc
       return dl;
     }));
     const roleRewards=[];
-    if(['taoist','hexer'].includes(role.id))roleRewards.push('基礎 SPI 每 30 點增加 1 個使魔名額（已解鎖 +'+profile.summonBonus+'）');
+    if(role.id==='hexer')roleRewards.push('基礎 SPI 每 30 點增加 1 個使魔名額（已解鎖 +'+profile.summonBonus+'）');
     if(['mage','taoist'].includes(role.id))roleRewards.push('基礎 DEX 每 30 點再縮短 10% 前搖（已解鎖 '+percent.format(profile.castMilestones*.10)+'）');
     if(['knight','berserker'].includes(role.id))roleRewards.push('基礎 VIT 每 30 點增加 1 層霸體護盾（已解鎖 '+profile.poiseShieldMax+' 層）');
     milestones.textContent=['素質門檻以出身加配點計算。',...roleRewards].join(' ');

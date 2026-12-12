@@ -2,7 +2,7 @@ import { transportModes,transportRoutePosition } from './map-transport-routes.js
 import { paintSceneShadow,paintSceneSprite,paintSceneTile,sceneCell,sceneFrame } from './map-scene-sprites.js';
 import { additive,glow } from './map-vfx-drawing.js';
 import { isoTilemap } from './map-isometric-tilemap.js';
-import { transportSprites } from './map-transport-sprites.js';
+import { transportSprites,warmTransportSprites } from './map-transport-sprites.js';
 
 const cycle=(value,size)=>(value%size+size)%size;
 
@@ -66,11 +66,17 @@ function paintEngineLights(ctx,time){
   }
 }
 
-export function paintTransportCraft(ctx,x,y,kind,{time=0,view='dock',motion}={}){
+export function paintTransportCraft(ctx,x,y,kind,{time=0,view='dock',motion,onReady}={}){
   const air=kind==='airship',docked=view==='dock';
-  const art=transportSprites(kind);
-  if(!art)return;
   const bob=docked&&time?Math.sin(time/(air?680:580))*1.15:0;
+  const art=transportSprites(kind,{cachedOnly:docked&&Boolean(onReady)});
+  if(!art){
+    if(docked){
+      warmTransportSprites(kind,onReady);
+      paintSceneSprite(ctx,kind,x,y+bob,air?144:166,118,{smooth:true});
+    }
+    return;
+  }
   if(docked)paintSceneShadow(ctx,x,y+8,air?131:145,.53);
   ctx.save();
   ctx.translate(x,y+bob);
@@ -154,6 +160,7 @@ export function paintTransportScenery(ctx,width,height,region,layout,ride,projec
   const [cx,cy]=project(spawn.x,spawn.y);
   if(!layover){
     if(air)paintSceneShadow(ctx,cx+18,cy+119,280,.44);
+    else paintSceneShadow(ctx,cx+6,cy+77-(motion?.bob??0),320,.40,112);
     paintTransportCraft(ctx,cx,cy,region.transit.kind,{time,view:'deck',motion});
     return;
   }

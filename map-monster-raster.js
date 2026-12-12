@@ -61,21 +61,6 @@ function makeCanvas(width,height){
   return canvas;
 }
 
-let shadow;
-export function monsterContactShadow(){
-  if(shadow)return shadow;
-  shadow=makeCanvas(64,32);
-  const ctx=shadow.getContext('2d');
-  ctx.scale(1,.5);
-  const gradient=ctx.createRadialGradient(32,32,4,32,32,32);
-  gradient.addColorStop(0,'#080911c9');
-  gradient.addColorStop(.66,'#0b1015a0');
-  gradient.addColorStop(1,'#10132100');
-  ctx.fillStyle=gradient;
-  ctx.fillRect(0,0,64,64);
-  return shadow;
-}
-
 export function getPaintedMonsterFrame(key,pose){
   if(!atlas)return null;
   const frame=paintedMonsterPose(key,pose);

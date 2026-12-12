@@ -1,5 +1,6 @@
+import { charging } from './map-village-tactics.js';
 import { activeVillageSiege,cleanVillageNetwork,commodityName,defensiveVillageSiege,joinedVillageSiege,relations,
-  siegeRegistrationOpen,villageCommodities,villageMarketOffers,villageRelation } from './map-village-network.js';
+  siegeFormation,siegeRegistrationOpen,villageCommodities,villageMarketOffers,villageRelation } from './map-village-network.js';
 import { academyCost,academyMaterials,militaryTechnology } from './map-village-economy.js';
 import { hasVillageBuilding,villageMilitaryPower,villageMorale,villageResearchQuote,villageSiegeProtection,villageUnitStats } from './map-village-rts.js';
 import { accountKey } from './map-save.js';
@@ -17,6 +18,7 @@ const truceText=v=>'休戰保護至 '+new Intl.DateTimeFormat('zh-TW',{timeZone:
 const labels={gate:'請在對手所屬地圖的入口守衛處宣戰；雙方須為敵對且目前可開戰。',army:'請先在領地訓練至少一名軍隊單位。',
   materials:'素材不足。',coins:'潮紋幣不足。',capacity:'背包或庫存空間不足。',locked:'領地目前正在備戰或攻城。',
   market:'請使用已完工市場，並確認庫存及數量。',invalid:'目前無法執行。',
+  chargeCooldown:'全軍衝鋒冷卻中。',
   'night-truce':'夜間休戰中。入口守衛於台北時間 12:00～24:00 受理宣戰。',
   truce:'入口守衛已拒絕宣戰：對方的神聖休戰保護仍有效。',novice:'入口守衛已拒絕宣戰：對方仍受黑暗時代新手庇護。'};
 
@@ -280,10 +282,11 @@ export function mountVillageCommunity({session,loot,roleAt,stats,announce,sound,
     row('職業被動','研究院 Lv.1–3 開放基礎，Lv.4–8 開放進階。');
     const academyLevel=village.buildings.find(b=>b.kind==='academy'&&b.hp>0&&b.work<=0)?.level??1;
     const role=roleAt();
-    for(const skill of passivesFor(role)){
+    for(const skill of passivesFor(role).filter(item=>!item.innate)){
       const gate=academyGate(skill.id),advanced=academyAdvanced(skill.id);
+      if(skill.companion)row('專屬召喚被動',skill.description);
       if(skill.id.endsWith('-1')||skill.id.endsWith('-5'))row(advanced?'進階奧義被動（5～8）':'基礎流派被動（1～4）',advanced?'精英、地圖首領、區域首領掉落素材':'一般怪物掉落研究素材');
-      const rank=loot.skillProgress(role.id,skill.id).rank,cost=academyCost(rank+1,advanced),gold=(rank+1)*(advanced?500:100);
+      const rank=loot.skillProgress(role.id,skill.id).rank,cost=academyCost(rank+1,advanced,skill.id),gold=(rank+1)*(advanced?500:100);
       const material=cost?'研究院 Lv.'+gate+' · 潮紋幣 '+number(loot.wallet)+'／'+number(gold)+' · '+Object.entries(cost).map(([id,n])=>commodityName(id)+' '+loot.countItem(id)+'／'+n).join(' · '):'已達 Lv.5';
       row(skill.name+' · '+(rank?'Lv.'+rank:'未學會'),material,command(rank?'升級':'研究',()=>{
         const result=loot.researchVillagePassive(role.id,skill.id);
@@ -304,19 +307,34 @@ export function mountVillageCommunity({session,loot,roleAt,stats,announce,sound,
       if(!target)return null;
       const march=Math.min(1,Math.max(0,(seconds(Date.now())-battle.at)/35));
       const attacking=battle.sides.attack,defending=battle.sides.defend;
-      const defenderHp=new Map(defending.army.map(unit=>[unit.id,unit.hp]));
-      const units=target.units.filter(unit=>!defenderHp.has(unit.id)||defenderHp.get(unit.id)>0)
-        .map(unit=>defenderHp.has(unit.id)?{...unit,hp:defenderHp.get(unit.id)}:unit);
+      const defenderArmy=new Map(defending.army.map(unit=>[unit.id,unit]));
+      const units=target.units.filter(unit=>!defenderArmy.has(unit.id)||defenderArmy.get(unit.id).hp>0).map(unit=>{
+        const soldier=defenderArmy.get(unit.id);
+        return soldier?{...unit,hp:soldier.hp,x:unit.x-(soldier.chargeAdvance??0),
+          charging:charging(defending,battle.tick)}:unit;
+      });
       const inbound=attacking.army.filter(u=>u.hp>0).map((u,i)=>({...u,id:10_000_000+u.id,
-        x:33+march*23-(i%5)*1.25,y:49+Math.floor(i/5)*2.1,order:'hold',age:attacking.age??0}));
+        ...siegeFormation('attack',battle.tick,battle.at,i,u,u.chargeAdvance??0),
+        charging:charging(attacking,battle.tick),order:'hold',age:attacking.age??0}));
       const buildings=target.buildings.filter(b=>!(b.kind==='gate'&&!defending.gate||b.kind==='tower'&&!defending.tower))
         .map(b=>b.kind==='center'?{...b,hp:defending.center}:b);
       const allied=Object.values(battle.allies??{}).filter(row=>row.present&&battle.tick-(row.seen??battle.tick)<=20);
+      const ours=battle.attacker===home();
+      const defendersOurs=battle.defender===home();
+      const avatar=(army,enemy,ours,x,y)=>({...manaHero(army.hero,enemy,army.hero.x??x,army.hero.y??y),ours});
+      const marshal=(army,enemy,ours,leader)=>{
+        if(!(army.marshal?.hp>0))return [];
+        const troop=army.army.find(u=>u.hp>0);
+        const x=enemy?(inbound.find(u=>u.hp>0)?.x??leader.x)+1.5:
+          (units.find(u=>u.id===troop?.id)?.x??leader.x)-1.5;
+        return [{...manaHero(army.marshal,enemy,x,leader.y+1.8),ours,ancient:true,moving:Boolean(troop),max:army.marshal.hp}];
+      };
+      const attackHero=avatar(attacking,true,ours,42+march*16,62);
+      const defendHero=avatar(defending,false,defendersOurs,66,62);
       return {...target,resources:{...target.resources,food:defending.resources?.food??target.resources.food},
-        time:battle.tick,units,buildings,raid:{kind:'siege',units:inbound},avatars:[
-        manaHero(attacking.hero,true,attacking.hero.x??42+march*16,attacking.hero.y??62),
-        manaHero(defending.hero,false,defending.hero.x??66,defending.hero.y??62),
-        ...allied.map(({hero})=>manaHero(hero,false,hero.x,hero.y)),
+        time:battle.tick,units,buildings,raid:{kind:'siege',units:inbound},impacts:battle.impacts??[],avatars:[
+        attackHero,defendHero,...marshal(attacking,true,ours,attackHero),...marshal(defending,false,defendersOurs,defendHero),
+        ...allied.map(({hero})=>({...manaHero(hero,false,hero.x,hero.y),ours:battle.allies[home()]?.hero===hero})),
       ]};
     }
     if(view==='visit'&&guest){
@@ -330,6 +348,7 @@ export function mountVillageCommunity({session,loot,roleAt,stats,announce,sound,
     return village;
   }
   return {openAt,clear,pulse,refresh,roster,academy,siegePane,market,presentation,war,ownWar,
+    commandCharge(){run({kind:'charge'});bridge.render();},
     get view(){return view;},get guest(){return guest;},get gateZone(){return gateZone;},
     get displayedZone(){
       const owner=view==='war'?war()?.defender:view==='visit'?guest?.id:view==='own'?home():null;

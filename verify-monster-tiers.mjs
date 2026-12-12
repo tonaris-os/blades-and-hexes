@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {MonsterTier,MonsterTierConfig,monsterTier,avoidsTier,immovableMonster,monsterBodyGrade} from './map-monster-tiers.js';
-import {ZoneSpawnRegistry,coreBossTiers,pantheonWorldBosses} from './map-zone-spawn-registry.js';
+import {ZoneSpawnRegistry,coreBossTiers,pantheonWorldBosses,zoneBossSpecies} from './map-zone-spawn-registry.js';
 import {worldBossMapId,worldMapId} from './map-world-regions.js';
 import {getRegion,regions} from './map-world.js';
 import {createLayout} from './map-layout.js';
@@ -13,7 +13,9 @@ import {hasPaintedMonster,paintedMonsterPose} from './map-monster-raster.js';
 import {monsterDeathMs,monsterSpriteKeys} from './map-monster-sheets.js';
 import {createLootStore,lootRank,monsterLootPreview} from './map-loot.js';
 import {physicalHitChance} from './map-basic-strike.js';
-import {statusHitChance} from './map-combat-mechanics.js';
+import {monsterRaces,monsterElements,monsterDamageTypes,monsterBodies,conditionRaceMultiplier} from './map-monster-ecology.js';
+import {weaponMonsterBonus} from './map-equipment-system.js';
+import {statusHitChance,monsterBodyRadius} from './map-combat-mechanics.js';
 import {LootTableRegistry} from './map-loot-table-registry.js';
 import {createHeroProgression,heroXpAt} from './map-hero-progression.js';
 import {getHeroRole} from './map-hero-roles.js';
@@ -28,6 +30,25 @@ assert.deepEqual(Object.values(MonsterTierConfig).map(tier=>[tier.size,tier.resp
 ]);
 const hasRaster=key=>hasPaintedMonster(key)||monsterSpriteKeys.includes(key)||key==='jiangshi-original';
 const mapBossArt=new Set(),regionalArt=new Set();
+
+const fieldCatalog=Object.values(ZoneSpawnRegistry).flatMap(zone=>[...zone.normal,...zone.elites,
+  zone[MAP_BOSS]??zone.localBoss,zone[REGION_BOSS]].filter(Boolean)).concat(pantheonWorldBosses);
+assert.equal(fieldCatalog.length,2207);
+assert.equal(new Set(fieldCatalog.map(mob=>mob.id)).size,fieldCatalog.length);
+assert.equal(new Set(fieldCatalog.map(mob=>mob.name)).size,fieldCatalog.length);
+for(const [key,labels] of Object.entries({race:monsterRaces,elementId:monsterElements,damageType:monsterDamageTypes,bodySize:monsterBodies}))
+  assert.deepEqual(new Set(fieldCatalog.map(mob=>mob[key])),new Set(Object.keys(labels)),key);
+const radii=Object.keys(monsterBodies).map(bodySize=>monsterBodyRadius({bodySize}));
+assert.ok(radii.every((radius,i)=>!i||radius>radii[i-1]));
+assert.ok(Object.values(ZoneSpawnRegistry).every(zone=>zone.normal.length===8&&zone.elites.length===2));
+assert.equal(conditionRaceMultiplier({race:'construct'},'poison'),0);
+assert.equal(conditionRaceMultiplier({race:'construct'},'bleed'),0);
+assert.equal(conditionRaceMultiplier({race:'beast'},'fracture'),1.25);
+const silver={weapon:{weaponMaterial:'silver'}}, holy={weapon:{weaponMaterial:'holy'}};
+assert.equal(weaponMonsterBonus(silver,'knight',worldMapId(1),{race:'undead'}),.15);
+assert.equal(weaponMonsterBonus(holy,'knight',worldMapId(101),{race:'demon'}),.20);
+assert.equal(weaponMonsterBonus(holy,'knight',worldMapId(101),{race:'construct',element:'亡靈'}),0);
+
 for(const key of ['kappa','banshee','jaguar','jackal','yamata','huitzilopochtli']){
   const pose=(action,phase)=>paintedMonsterPose(key,{action,phase}).index;
   assert.equal(new Set([pose('idle',0),pose('walk',.2),pose('melee',.4),pose('melee',.64)]).size,4);
@@ -81,16 +102,16 @@ for(const [id,ecology] of Object.entries(ZoneSpawnRegistry)){
   assert.ok(entries.every(mob=>mob.attrs.tierMultiplier===(mob.tier===ELITE?2:1)&&
     monsterStatKeys.every(stat=>Number.isInteger(mob.attrs[stat])&&mob.attrs[stat]>0)),id+' real mob stats');
   assert.ok(entries.every(unit=>!layout.getCell(unit.x,unit.y).blocked&&!layout.isSafeArea(unit.x,unit.y)));
-  assert.deepEqual(slots.map(slot=>slot.tier),coreBossTiers.filter(tier=>ecology[tier]));
+  assert.deepEqual(slots.map(slot=>slot.tier),coreBossTiers.filter(tier=>zoneBossSpecies(id,tier)));
   for(const slot of slots){
     const mob=placeWorldBoss(zone,layout,slot,entries);
     assert.ok(mob,'Spawn fits '+slot.name);
-    assert.equal(mob.name,ecology[slot.tier].name);
+    assert.equal(mob.name,zoneBossSpecies(id,slot.tier).name);
     assert.equal(monsterTier(mob),slot.tier);
     assert.ok(hasRaster(mob.art??mob.type.art),mob.name+' boss art');
     if(slot.tier===REGION_BOSS)regionalArt.add(mob.art??mob.type.art);
     if(slot.tier===MAP_BOSS){
-      mapBossArt.add(mob.art??mob.type.art);
+      if(ecology.campaignBoss)mapBossArt.add(mob.art??mob.type.art);
       assert.deepEqual(mob.type.moves.map(item=>item.bar),['physical','spell']);
     }
     const delay=MonsterTierConfig[slot.tier].respawnMs;

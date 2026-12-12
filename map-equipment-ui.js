@@ -1,8 +1,9 @@
+import { civilizationSets,describeMythicSkillMod } from './map-equipment-sets.js';
 import { rarityInfo } from './map-loot-catalog.js';
 import { lootIcon } from './map-loot-art.js';
 import { gearLabel } from './map-equipment-rules.js';
 import { equipmentSlots,gearTemplate,armorLabels,tierOf,itemEquipmentStats,affixLabels,printAffix,mythicEffect,handLocked,inherentBootSpeed,
-  equipmentSet, equipmentSetProgress,mythicSetText } from './map-equipment-system.js';
+  equipmentSet, equipmentSetProgress,civilizationSetProgress,mythicSetText,samuraiHuntingBonuses } from './map-equipment-system.js';
 import { skillsFor } from './map-hero-skills.js';
 import { paintHero } from './map-hero-art.js';
 import { HeroGait } from './map-class-gait.js';
@@ -45,12 +46,24 @@ function itemHeading(stack,side,role){
   return section;
 }
 
-export function equipmentNotes(stack){
+export function equipmentNotes(stack,gear={}){
   const entries=[];
   entries.push(node('p','耐久 '+(stack.durability??100)+'／100'+(stack.durability===0?' · 已破損，裝備效果暫停':''),
     stack.durability===0?'gear-mythic':undefined));
   const set=equipmentSet(stack.setId);
   if(set)entries.push(node('p',set.name+' · '+set.id,'gear-perk'));
+  if(set?.description)entries.push(node('p',gearTemplate(stack.id).description));
+  const civilId=stack.civilizationSet??stack.setId,civil=civilizationSets[civilId];
+  if(civil){
+    const count=civilizationSetProgress(gear).find(entry=>entry.id===civilId)?.count??0;
+    const resonance=node('div',undefined,'gear-resonance');
+    resonance.append(node('strong',civil.name+' · 已穿戴 '+count+' 件'),
+      node('p','2 件 · '+civil.two+(count>=2?'（已生效）':'')),
+      node('p','4 件 · '+civil.four+(count>=4?'（已生效）':'')));
+    entries.push(resonance);
+  }
+  const mutation=describeMythicSkillMod(stack.mythicSkillMod);
+  if(mutation)entries.push(node('p','神話技能變異 · '+mutation,'gear-mythic gear-resonance'));
   const bootSpeed=inherentBootSpeed(stack);
   if(bootSpeed)entries.push(node('p','固有詞綴 · 移動速度 +'+percent.format(bootSpeed),'gear-perk'));
   if(stack.affixes.length)entries.push(node('p',stack.affixes.map(printAffix).join(' · ')));
@@ -93,7 +106,8 @@ export function equipmentComparison(stack,worn,selectedSlot,sourceLabel='背包�
 
 export function equipmentRequirements(stack){
   const item=gearTemplate(stack.id);
-  return [item.towerShield?'塔盾':item.armorClass?armorLabels[item.armorClass]:null,item.twoHanded?'雙手武器':null,
+  const hand={katana:'主手長太刀',wakizashi:'副手脇差',emberAxe:'主手火紋戰斧',frostAxe:'副手冰紋戰斧'}[item.weaponKind];
+  return [hand??(item.towerShield?'塔盾':item.armorClass?armorLabels[item.armorClass]:null),item.twoHanded?'雙手武器':null,
     '需求 Lv.'+(stack.requiredLevel??tierOf(stack).requiredLevel)].filter(Boolean).join(' · ');
 }
 
@@ -155,13 +169,20 @@ export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,
       (state==='overloaded'?' · 超重，移速 −30%':state==='heavy'?' · 負重偏高，移速 −8%':'');
   }
 
+  const handLabels={
+    samurai:{weapon:'主手・太刀',offhand:'副手・脇差'},
+    berserker:{weapon:'主手・火紋斧',offhand:'副手・冰紋斧'},
+  };
+  const slotLabel=slot=>handLabels[role?.id]?.[slot]??equipmentSlots[slot];
+
   function render(){
     role=roleAt();
     renderPresets();
     const gear=loot.gear(role.id), locked=handLocked(gear);
     appearance=equipmentAppearance(gear,role.id);
     byId('gear-role').textContent='Lv.'+profileAt().level+' '+role.name;
-    slots.replaceChildren(...Object.entries(equipmentSlots).map(([slot,label])=>{
+    slots.replaceChildren(...Object.keys(equipmentSlots).map(slot=>{
+      const label=slotLabel(slot);
       const stack=gear[slot], blocked=slot==='offhand'&&locked;
       const button=action('',()=>{
         selected=slot;feedback.textContent='';render();slots.querySelector('[data-gear-slot="'+slot+'"]')?.focus({preventScroll:true});
@@ -181,7 +202,7 @@ export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,
     }));
     const stack=gear[selected];
     if(stack){
-      const strip=itemHeading(stack,equipmentSlots[selected],role.id);
+      const strip=itemHeading(stack,slotLabel(selected),role.id);
       const remove=action('卸下',()=>{
         const result=loot.equip(role.id,stack.uid,false);
         feedback.textContent=result.status==='success'?'已卸下，裝備仍在背包。':economyMessage(result);
@@ -189,10 +210,10 @@ export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,
         render();
       });
       remove.id='gear-unequip';
-      strip.append(...equipmentNotes(stack),remove);
+      strip.append(...equipmentNotes(stack,gear),remove);
       details.replaceChildren(strip);
     }else details.replaceChildren(node('p',selected==='offhand'&&locked?'雙手武器使用中，此欄位已鎖定。':
-      equipmentSlots[selected]+'尚未穿戴裝備。'));
+      slotLabel(selected)+'尚未穿戴裝備。'));
     const polymorph=appearance.polymorph;
     if(polymorph)details.append(node('p','✦ 神話變身中 · '+appearance.mythicLight.name+' · 攻速 +15% · 施法前搖 −15% · 移速 +10%','gear-mythic'));
     for(const set of equipmentSetProgress(gear).filter(row=>row.route)){
@@ -200,7 +221,13 @@ export function mountEquipmentSheet({loot,roleAt,profileAt,beforeOpen,onChanged,
       group.append(node('strong',set.name+' · '+set.count+' 件'));
       for(const [threshold,description] of Object.entries(mythicSetText[set.route]))
         group.append(node('p',(set.count>=Number(threshold)?'已啟用 ':'未啟用 ')+threshold+' 件 · '+description));
+      if(set.id==='t6_samurai_pve'){
+        group.append(node('p','二天共鳴需同套長太刀與脇差。'));
+        for(const [threshold,{text}] of Object.entries(samuraiHuntingBonuses))
+          group.append(node('p',(set.pairedBlades&&set.count>=Number(threshold)?'已啟用 ':'未啟用 ')+threshold+' 件 · '+text));
+      }
       if(polymorph?.setId!==set.id)group.append(node('p','變身需同套主手、頭盔、胸甲、戰靴、項鍊與任一戒指。'));
+      if(set.id===polymorph?.setId&&appearance.dualBlades)group.append(node('p','緋紅／暗紫雙刃流光已啟用。'));
       details.append(group);
     }
     renderStats(profileAt());

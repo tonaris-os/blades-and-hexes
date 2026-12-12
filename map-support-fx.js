@@ -1,5 +1,8 @@
+import { paintJesterDecoy } from './map-jester-fx.js';
 import { conditions } from './map-skill-conditions.js';
-import { groundScale } from './map-vfx-drawing.js';
+import { fillOval,glow,groundScale } from './map-vfx-drawing.js';
+import { summonBodyScales } from './map-hero-roles.js';
+import { paintSceneShadow } from './map-scene-sprites.js';
 
 const TAU = Math.PI * 2;
 const unit = value => Math.max(0, Math.min(1, value));
@@ -246,12 +249,12 @@ export function paintProtection(c,x,y,now){
   c.save();c.globalAlpha=.78;glyph(c,'shield',x+24,y-35,6,mint);c.restore();
 }
 
-export function paintSupportPet(c,x,y,boon,now) {
+export function paintSupportPet(c,x,y,boon,now,height=41) {
   if(!boon)return;
   const color=colorOf(boon);
   halo(c,x,y,15,5,color,.70+.14*Math.sin(now/145));
   c.save();c.globalAlpha=.86;
-  glyph(c,'talisman',x,y-41,5,color);c.restore();
+  glyph(c,'talisman',x,y-height,5,color);c.restore();
 }
 
 function guardAura(c,x,y,e,clock,color,fade){
@@ -355,6 +358,7 @@ export function paintSupportEffects(c,effects,state,project,hero,now,positionAt)
     const [x,y]=project(at.x,at.y), color=colorOf(e);
     c.save();c.lineJoin='round';c.lineCap='round';
     switch(e.type){
+      case 'jesterDecoy':paintJesterDecoy(c,x,y,t);break;
       case 'heal': case 'mana': case 'renew':
         restoration(c,hx,hy,e,t,color);break;
       case 'buff': {
@@ -445,3 +449,67 @@ export function paintSupportEffects(c,effects,state,project,hero,now,positionAt)
   }
 }
 
+
+export const summonArtKind=pet=>pet.kuman?'kuman':pet.visualKind??(pet.familiar?'familiar':'jiangshi');
+
+export function summonLabelHeight(kind,lift=0){
+  const head={jiangshi:100,kuman:80,imp:70,familiar:63}[kind]??70;
+  return head*summonBodyScales[kind]+lift;
+}
+
+export function paintSpiritFamiliar(c,pet,x,y,now,kind,{lowPower=false,reduced=false}={}){
+  const imp=kind==='imp', size=summonBodyScales[kind];
+  if(!size)return;
+  const age=now-pet.attackAt, charge=age>=0&&age<370?Math.sin(age*Math.PI/370):0;
+  const phase=reduced?0:now/330;
+  paintSceneShadow(c,x,y+1,24*size,.64,8*size);
+  c.save();c.translate(x,y);c.scale(size,size);
+  const opacity=Math.min(1,.45+Math.max(0,now-pet.born)*.002);
+  c.globalAlpha*=opacity;
+  c.translate(0,-20-Math.sin(phase)*3-charge*3);
+  if(!lowPower&&!reduced)glow(c,0,0,31,imp?'#9a5de0':'#65d9ec',.45);
+  function facet(points,color,edge){
+    polygon(c,points,true);c.fillStyle=color;c.fill();
+    if(edge){c.strokeStyle=edge;c.lineWidth=1;c.stroke();}
+  }
+  if(imp){
+    const flap=Math.sin(phase*2.1)*4+charge*7, side=pet.aim?Math.sign(pet.aim.x+pet.aim.y)||1:1;
+    for(const wing of [-1,1]){
+      c.save();c.scale(wing,1);
+      facet([[2,0],[9,-8],[22,-16-flap],[22,-5],[17,-6],[15,2],[10,0],[5,6]],'#432555','#b778d8');
+      facet([[7,-4],[21,-14-flap],[16,-4],[11,0]],'#734582');
+      c.restore();
+    }
+    c.save();c.scale(side,1);
+    facet([[-7,-2],[-3,-7],[5,-7],[8,-2],[5,6],[0,11],[-5,6]],'#654276','#30243e');
+    facet([[-9,-11],[-11,-21],[-4,-16],[4,-17],[12,-21],[10,-11],[8,-5],[4,-3],[3,1],[-4,0],[-5,-4],[-9,-5]],'#e4d7c7','#392c49');
+    facet([[-9,-10],[-5,-9],[-1,-11],[0,-8],[-2,-7],[-7,-7]],'#544360');
+    facet([[1,-10],[7,-10],[9,-12],[8,-7],[3,-7]],'#513754');
+    fillOval(c,-4,-9,1,1.15,'#edacff');fillOval(c,5,-9,1,1.15,'#edacff');
+    c.strokeStyle='#7f6980';c.lineWidth=.85;c.beginPath();c.moveTo(-3,-2);c.lineTo(-3,-4);c.lineTo(3,-4);c.lineTo(3,-2);c.stroke();
+    c.restore();
+    for(let i=0;i<(lowPower||reduced?1:3);i++){
+      const flicker=Math.sin(phase*2+i*2.1);
+      const fx=(i-1)*10, fy=6+flicker*4;
+      facet([[fx-2,fy+3],[fx-1,fy-2],[fx+flicker*2,fy-5],[fx+2,fy-1],[fx+1,fy+3]],'#bc7afa');
+    }
+  }else{
+    for(const [i,tilt] of [-.47,.58].entries()){
+      c.save();c.rotate(tilt+Math.sin(phase*.53+i*Math.PI)*.4);
+      c.strokeStyle=i?'#a9b9f0':'#9eeadd';c.lineWidth=1;
+      c.beginPath();c.ellipse(0,0,24-i*3,8+i*3,0,0,TAU);c.stroke();
+      for(let j=0;j<(lowPower||reduced?3:6);j++){
+        const angle=j*TAU/6+(i?-1:1)*phase*.43;
+        const dx=Math.cos(angle)*(24-i*3),dy=Math.sin(angle)*(8+i*3);
+        facet([[dx-1.6,dy],[dx,dy-1.8],[dx+1.6,dy],[dx,dy+1.8]],i?'#bfcffe':'#a5ffed');
+      }
+      c.restore();
+    }
+    facet([[0,-21],[10,-9],[9,7],[0,18],[-9,7],[-10,-9]],'#4977a6','#a0f3f1');
+    facet([[0,-21],[5,-8],[0,18],[-3,1]],'#bbf8f5');
+    facet([[0,-21],[10,-9],[9,7],[0,18],[5,-8]],'#64bdde');
+    facet([[-8,2],[0,-5],[9,2],[0,11]],'#9ee5ed');
+    fillOval(c,0,1,2+charge*1.5,3.1,'#e9fffc');
+  }
+  c.restore();
+}

@@ -54,7 +54,9 @@ for(let map=1;map<=200;map++){
 }
 assert.equal(academyDrop('core-harbor','world',()=>0,1),null);
 assert.equal(Object.values(booksByTier).flat().filter(book=>book.mark==='被').length,0);
-assert.equal(heroRoles.flatMap(passivesFor).length,88);
+const researched=heroRoles.flatMap(passivesFor).filter(skill=>!skill.innate);
+assert.equal(researched.length,93);
+assert.ok(researched.some(skill=>skill.id==='hexer-passive-9'));
 for(const [tier,id] of [['elite','academy_elite'],['small','academy_boss'],['grand','academy_region']])
   assert.equal(academyDrop(worldMapId(1),tier,()=>0,1).id,id);
 assert.ok(academyCost(5,true).academy_region);
@@ -256,4 +258,4 @@ assert.equal(villageOrder(structuredClone(draft),recruit,coins-1),'coins');
 assert.equal(academy.recruitVillage(recruit),'success');
 assert.equal(academy.data.gold,beforeWallet-coins);
 for(const [id,n] of Object.entries(cost))assert.equal(academy.data.villageRTS.resources[id],beforeArmy[id]-n);
-console.log('DEV 0.9 territory entrance, Taipei reset, payroll, mint, 88 academy passives, squads, dual-slot escrow, timed diplomacy siege, atomic winner and loser journals, and signed legacy import verified.');
+console.log('DEV 0.9 territory entrance, Taipei reset, payroll, mint, 93 academy passives, squads, dual-slot escrow, timed diplomacy siege, atomic winner and loser journals, and signed legacy import verified.');

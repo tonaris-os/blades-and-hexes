@@ -53,6 +53,7 @@ function buildMob(region, point, family, id, group = null, rank = 'normal', adju
   const originalName=family==='drake'&&rank!=='boss'?zone[4].replace(/龍$/,'幼龍'):zone[kinds.indexOf(family)];
   return { ...point, id, family, rank, tier:rank==='elite'?MonsterTier.ELITE:MonsterTier.NORMAL, group, level, element: zone[6],
     color:zone[5],impactMaterial,name:originalName,
+    rangedAttack:family==='wisp'&&rank!=='boss'?{name:zone[0]+'飛彈',elemental:true,range:rank==='elite'?7.25:6.25}:undefined,
     hue:biomeHue[region.theme]??0,attrs:monsterAttributes(family,level,rank) };
 }
 
@@ -80,7 +81,7 @@ function corePopulation(region,layout){
   const {width,spawn,seed,core}=region;
   const ecology=ZoneSpawnRegistry[region.id];
   if(!ecology)return {entry:[],targets:[],chunk:()=>[]};
-  const [minimum,maximum]=core.levels, mobs=[],targets=[],occupied=new Set();
+  const [minimum,maximum]=core.levels, mobs=[],targets=[],occupied=new Set(),seen=new Set();
   const canSpawn=(x,y)=>{
     const cell=layout.getCell(x,y);
     const point={x,y};
@@ -93,32 +94,47 @@ function corePopulation(region,layout){
     y:spawn.y+[-15,-6,7,19][Math.floor(index/7)],
   }));
   groups.unshift(...ecology.elites.map((_,index)=>({x:spawn.x-9-index*5,y:spawn.y+(index?-13:12)})));
+  function place(point,species,index,member,elite){
+    const {x,y}=point;
+    occupied.add(coord(x,y));
+    seen.add(species.id);
+    const spread=maximum-minimum;
+    const level=elite?species.level:Math.min(maximum,minimum+Math.floor(x/(width-1)*spread*.91)+Number(member===2));
+    const rank=elite?'elite':'normal',attrs=monsterAttributes(species.family,level,rank,{
+      ...species,mapNumber:region.number,armorScale:core.dress==='lava'&&species.archetype==='bulwark'?1.35:1,
+    });
+    if(core.dress==='bamboo'&&species.damageType==='physical')attrs.alert=Math.min(attrs.alert,3.4);
+    const group='ecology-'+index,id=elite?species.id:species.id+'-'+group+'-'+member;
+    mobs.push({...species,x,y,id,speciesId:species.id,level,mapNumber:region.number,rank,
+      tier:elite?MonsterTier.ELITE:MonsterTier.NORMAL,attrs,group,
+      frostWeakness:core.dress==='lava'?1.27:undefined,hue:species.visual?.hue,
+      fieldEcology:true,ecologyElite:elite?id:null,
+      type:elite?{moves:[{base:species.move,name:species.attack,bar:species.damageType==='magical'?'spell':'physical'},
+        ...(species.damageType==='hybrid'?[{base:'pool',name:species.element+'系咒陣',bar:'spell'}]:[])]}:null});
+    if(member===0&&(elite||index%5===0))targets.push({x,y,label:elite?species.name+' · 精英':species.name+'棲地'});
+  }
   for(const [index,anchor] of groups.entries()){
     const elite=index<ecology.elites.length;
     const count=elite?1:index%4===1?4:3;
-    const group='ecology-'+index;
     for(let member=0;member<count;member++){
       for(let attempt=0;attempt<48;attempt++){
         const x=anchor.x+Math.floor(zoneRandom(index*19+member,attempt,seed)*11)-5;
         const y=anchor.y+Math.floor(zoneRandom(attempt,index*19+member,seed+99)*9)-4;
         if(!canSpawn(x,y))continue;
-        occupied.add(coord(x,y));
-        const species=elite?ecology.elites[index]:ecology.normal[(index+member)%ecology.normal.length];
-        const {family,name,element,color,aggro,impactMaterial,culture,origin,art,collectionKey}=species;
-        const spread=maximum-minimum;
-        const level=elite?species.level:Math.min(maximum,minimum+Math.floor(x/(width-1)*spread*.91)+Number(member===2));
-        const rank=elite?'elite':'normal',attrs=monsterAttributes(family,level,rank,
-          {archetype:species.archetype,mapNumber:region.number,armorScale:core.dress==='lava'&&species.archetype==='bulwark'?1.35:1});
-        if(core.dress==='bamboo')attrs.alert=Math.min(attrs.alert,3.4);
-        const id=elite?species.id:species.id+'-'+group+'-'+member;
-        mobs.push({x,y,id,name,level,mapNumber:region.number,rank,tier:elite?MonsterTier.ELITE:MonsterTier.NORMAL,family,element,aggro,attrs,impactMaterial,culture,origin,art,collectionKey,
-          group,color,frostWeakness:core.dress==='lava'?1.27:undefined,hue:core.dress==='lava'?-23:core.dress==='crypt'?42:core.dress==='bamboo'?24:53,
-          ecologyElite:elite?id:null,
-          type:elite?{moves:[{base:species.move,name:species.attack,bar:'physical'}]}:null});
-        if(member===0&&(elite||index%5===0))targets.push({x,y,label:elite?name+' · 精英':name+'棲地'});
+        const species=elite?ecology.elites[index]:ecology.normal[(index-ecology.elites.length+member)%ecology.normal.length];
+        place({x,y},species,index,member,elite);
         break;
       }
     }
+  }
+  const missing=[...ecology.elites,...ecology.normal].filter(species=>!seen.has(species.id));
+  for(const [index,species] of missing.entries()){
+    const point=mobs.length&&fallbackHabitat();
+    if(point)place(point,species,groups.length+index,0,ecology.elites.includes(species));
+  }
+  function fallbackHabitat(){
+    for(let y=2;y<region.height-2;y+=2)for(let x=2;x<width-2;x+=2)if(canSpawn(x,y))return {x,y};
+    return null;
   }
   return {entry:mobs,targets,chunk:()=>[]};
 }

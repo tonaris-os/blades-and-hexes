@@ -1,5 +1,6 @@
 import { offscreenSurface } from './map-render-viewport.js';
 import { mythicLightStyle } from './map-equipment-appearance.js';
+import { samuraiPaletteAnchors } from './map-samurai-art.js';
 
 // Per-cel sampling anchors in the original atlas, relative to its foot pivot.
 const anchors={
@@ -31,6 +32,10 @@ const weaponRegions={
   berserker:[[90,68,93,74,6],[88,68,94,73,6],[83,86,91,92,8],[88,65,88,75,6],[87,64,88,75,6],[93,81,98,91,8]],
   ninja:[[86,61,96,72,3],[84,61,93,72,3],[89,67,104,78,3],[84,63,92,77,3],[83,64,91,76,3],[92,78,100,82,3]],
 };
+const towerKnightAnchors=[[0,-75,0,-38],[1,-76,0,-38],[0,-77,0,-38],[0,-77,0,-38],
+  [4,-77,4,-38],[1,-77,3,-38],[-2,-77,-1,-38],[5,-77,5,-38]];
+const towerKnightWeapons=[[73,64,94,96,4],[58,64,64,98,4],[53,62,46,94,4],[55,62,43,93,4],
+  [54,68,35,91,4],[88,69,87,93,4],[107,66,127,91,4],[91,62,105,91,4]];
 const palettes=[
   null,{color:[131,137,125],strength:.14},{color:[172,127,83],strength:.24},
   {color:[122,162,201],strength:.31},{color:[143,122,181],strength:.39},
@@ -48,7 +53,9 @@ const coloredLimit=96;
 const boxWeight=(x,y,cx,cy,rx,ry)=>Math.max(0,Math.min(1,2-2*Math.hypot((x-cx)/rx,(y-cy)/ry)));
 const mix=(a,b,t)=>a+(b-a)*t;
 const rimPadding=11, rimWidth=width+2*rimPadding, rimHeight=height+2*rimPadding;
-export function heroWeaponLight(role,column){return weaponRegions[role.id]?.[column];}
+export function heroWeaponLight(role,column,row=role.row){
+  return (role.id==='knight'&&row===0?towerKnightWeapons:weaponRegions[role.id])?.[column];
+}
 
 function echoFor(cel){
   if(!cel.echo){
@@ -58,12 +65,12 @@ function echoFor(cel){
   return cel.echo;
 }
 
-function originalCel(atlas,role,column,cache){
-  const key=role.id+'/'+column;
+function originalCel(atlas,row,column,cache){
+  const key=row+'/'+column;
   if(cache.original.has(key))return cache.original.get(key);
   const context=cache.reader;
   context.clearRect(0,0,width,height);
-  context.drawImage(atlas,column*width,role.row*height,width,height,0,0,width,height);
+  context.drawImage(atlas,column*width,row*height,width,height,0,0,width,height);
   const source=context.getImageData(0,0,width,height);
   const entry={source};
   cache.original.set(key,entry);
@@ -120,7 +127,9 @@ function glowFor(cel,tone){
   return {inner:layer(tone.edge,2.9,.76,.88),outer:layer(tone.halo,10.4,.49,2)};
 }
 
-export function getHeroPaletteCel(atlas,role,column,appearance,route,rage=null){
+export function getHeroPaletteCel(atlas,role,column,appearance,route,rage=null,row=role.row){
+  const demon=role.id==='samurai'&&row!==role.row;
+  const tower=role.id==='knight'&&row===0;
   if(!anchors[role.id]||typeof document==='undefined')return null;
   const {head,body,feet,main}=appearance??{};
   const tiers=[head,body,feet,main].map(part=>palettes[part?.tier]?part.tier:0);
@@ -130,13 +139,13 @@ export function getHeroPaletteCel(atlas,role,column,appearance,route,rage=null){
     cache={original:new Map(),colored:new Map(),reader:offscreenSurface(width,height).getContext('2d',{willReadFrequently:true})};
     atlasCache.set(atlas,cache);
   }
-  const cacheKey=[role.id,column,route??(rage?'rage':tiers.join('.')),rage?.style??''].join('/');
+  const cacheKey=[role.id,row,column,route??(rage?'rage':tiers.join('.')),rage?.style??''].join('/');
   if(cache.colored.has(cacheKey)){
     const entry=cache.colored.get(cacheKey);
     cache.colored.delete(cacheKey);cache.colored.set(cacheKey,entry);
     return entry;
   }
-  const cel=originalCel(atlas,role,column,cache);
+  const cel=originalCel(atlas,row,column,cache);
   const mythic=route?(appearance?.mythicLight??mythicLightStyle(role,route)):null;
   const glowTone=rage?.palette?{halo:rage.palette[1],edge:rage.palette[2]}:mythic;
   if(glowTone){
@@ -149,16 +158,16 @@ export function getHeroPaletteCel(atlas,role,column,appearance,route,rage=null){
   const pixels=context.createImageData(width,height);
   pixels.data.set(cel.source.data);
   const [headTone,bodyTone,feetTone,weaponTone]=tiers.map((tier,i)=>paletteFor(tier,role.id,i));
-  const [hx,hy,hipX,hipY]=anchors[role.id][column];
+  const [hx,hy,hipX,hipY]=(demon?samuraiPaletteAnchors:tower?towerKnightAnchors:anchors[role.id])[column];
   const shoulder=(hx+hipX)*.5;
-  const blade=weaponRegions[role.id][column],stride=column%3===2?8:5;
+  const blade=demon?null:heroWeaponLight(role,column,row),stride=(demon||tower)?10:column%3===2?8:5;
   for(let i=0;i<pixels.data.length;i+=4){
     if(!pixels.data[i+3])continue;
     const pixel=i/4,x=pixel%width-width/2,y=Math.floor(pixel/width)-pivot;
     const r=pixels.data[i],g=pixels.data[i+1],b=pixels.data[i+2];
-    // The face and hands stay unchanged, including warm, antialiased skin pixels.
-    if(role.id!=='knight'&&y>=hy-3&&y<=hy+8&&Math.abs(x-hx)<5)continue;
-    const steel=weaponTone?weaponWeight(x+width/2,y+pivot,blade):0;
+    // Preserve the Hannya mask, hair and topknot when changing armor tier.
+    if(demon&&y<-63||tower&&y<-64||role.id!=='knight'&&y>=hy-3&&y<=hy+8&&Math.abs(x-hx)<5)continue;
+    const steel=weaponTone&&blade?weaponWeight(x+width/2,y+pivot,blade):0;
     const skin=r>=132&&r>g*1.22&&g>b*1.2&&Math.abs(x-shoulder)>(role.id==='berserker'?6:13)&&
       y>hy+8&&y<hipY+6;
     if(skin&&steel<.55)continue;
@@ -199,4 +208,25 @@ export function paintHeroRim(ctx,rim,size,now,reduced){
   ctx.globalAlpha=alpha*(reduced?.82:.79+Math.sin(now/310+.65)*.20);
   ctx.drawImage(rim.inner,x,y,w,h);
   ctx.restore();
+}
+
+const forgedFinishes={
+  greatsword:['#18202a','#4a5965','#9db0bc','#202a36','#273441','#526673','#a5f0dd'],
+  berserker:['#19191f','#3f4048','#a6a7ad','#593734','#98836f','#e1bb82','#ff8853'],
+  mage:['#10182f','#2a416c','#6a8fb8','#162751','#294c89','#8299d1','#8edfff'],
+  priest:['#776b62','#b8b0a3','#fff0d7','#81776d','#c2b7a4','#f4ebd9','#f6cb75'],
+  archer:['#272820','#634b36','#a48253','#132c27','#30604b','#82a474','#9beca8'],
+  ninja:['#161521','#373144','#71627e','#222031','#37314b','#765787','#b59af3'],
+  alchemist:['#342623','#745337','#c09560','#382d26','#6b4836','#b28361','#f1c668'],
+};
+
+export function reforgedHeroPalette(id,appearance,rage){
+  const colors=forgedFinishes[id];
+  if(!colors)return null;
+  const [dark,metal,edge,shade,cloth,thread,emission]=colors;
+  const tier=Math.min(6,Math.max(0,appearance?.body?.tier??0,appearance?.head?.tier??0,appearance?.feet?.tier??0));
+  const route=appearance?.polymorph?.route;
+  const trim=appearance?.body?.trim??(route==='pvp'?'#d089f4':tier>=5?'#f8d293':tier>=3?'#cadde4':edge);
+  return {dark,metal:appearance?.body?.metal??metal,edge,shade,cloth:appearance?.body?.cloth??cloth,thread,trim,
+    glow:rage?.color??appearance?.main?.glow?.color??emission};
 }

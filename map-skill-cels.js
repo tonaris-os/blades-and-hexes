@@ -178,7 +178,7 @@ function mask(ctx,x,y,p,t,kind) {
 }
 
 function inferLook(e) {
-  if(e.id==='samurai-cast-8')return elements.water;
+  if(e.id==='samurai-sup-1')return elements.water;
   if(e.id==='ninja-cast-9')return elements.wind;
   if(e.id==='mage-cast-8')return elements.ice;
   if(e.role==='knight')return roles.knight;
@@ -258,8 +258,8 @@ export function paintClassSkill(ctx,e,project,now,currentHero,groundManaged=fals
       chips(ctx,x,y-6,p,q,6);
       ctx.restore();
     }
-  }else if(e.id==='samurai-cast-8'||e.id==='ninja-cast-9'){
-    const p0=e.id==='samurai-cast-8'?elements.water:elements.wind;
+  }else if(e.id==='samurai-sup-1'||e.id==='ninja-cast-9'){
+    const p0=e.id==='samurai-sup-1'?elements.water:elements.wind;
     for(let i=0;i<4;i++){
       const q=clamp(t*1.65-i*.08),r=12+q*33;
       oval(ctx,hx,hy-5-i*4,r,r*.34,p0[1],2-q,.12+i*.6,2.85+i*.6);

@@ -16,7 +16,7 @@ import { isMeleeWeaponImpact } from './map-hit-feedback.js';
 const origin={x:25,y:40};
 const region=getRegion('core-crypt'),layout=createLayout(region);
 function arrange(role='archer'){
-  const combat=createCombat(region,layout,0,null,null,getHeroRole(role),undefined,null,{random:()=>.5});
+  const combat=createCombat(region,layout,0,null,null,getHeroRole(role),undefined,null,{random:()=>.01});
   combat.update(0,origin);
   const target=combat.units.find(mob=>combat.canAttackFrom(origin,mob)&&Math.hypot(origin.x-mob.x,origin.y-mob.y)>2);
   assert.ok(target);
@@ -65,7 +65,7 @@ function arrange(role='archer'){
   assert.equal(combat.impacts.find(event=>event.confirmed)?.style,'bone');
 }
 {
-  const role=getHeroRole('greatsword'), combat=createCombat(region,layout,0,null,null,role,undefined,null,{random:()=>.5});
+  const role=getHeroRole('greatsword'), combat=createCombat(region,layout,0,null,null,role,undefined,null,{random:()=>.01});
   combat.update(0,origin);
   const target=combat.units.find(mob=>combat.canAttackFrom({x:mob.x-1,y:mob.y},mob));
   assert.ok(target);
@@ -109,7 +109,8 @@ for(const role of ['knight','ninja']){
   assert.ok(result.spec);
   const time=10+result.spec.windup+30;
   const hp=combat.player.hp;
-  target.attrs={...target.attrs,attack:90,leash:100};
+  target.level=combat.player.level;
+  target.attrs={...target.attrs,attack:35,leash:100};
   target.cast={mob:target,kind:'melee',origin:{x:origin.x-.33,y:origin.y},dx:1,dy:0,move:monsterMoves.melee,hitAt:time,ends:time+200};
   combat.update(time,origin);
   const type=role==='knight'?'guardHit':'dodgeHit';
@@ -117,12 +118,12 @@ for(const role of ['knight','ninja']){
   assert.ok(event,role+' incoming attack must emit '+type);
   if(role==='knight'){
     const armor=Math.max(0,combat.player.profile.armor-target.attrs.armorBreak);
-    const raw=90*monsterMoves.melee.factor*(1-armor/(armor+80+target.level*12))*(getHeroRole(role).resistance??1);
+    const raw=35*monsterMoves.melee.factor*(1-armor/(armor+80+target.level*12))*(getHeroRole(role).resistance??1);
     assert.equal(event.amount,Math.max(2,Math.round(raw))-(hp-combat.player.hp));
   }else assert.equal(hp,combat.player.hp);
 }
-function arrangeCondition(role,random=()=>.5,{loadout,progression}={}){
-  const combat=createCombat(region,layout,0,null,null,getHeroRole(role),progression,loadout?()=>loadout:null,{random});
+function arrangeCondition(role,random=()=>.5,{loadout,progression,loot}={}){
+  const combat=createCombat(region,layout,0,null,loot,getHeroRole(role),progression,loadout?()=>loadout:null,{random});
   combat.update(0,origin);
   const target=combat.units.find(mob=>mob.hp&&mob.active&&mob.rank!=='boss'&&Math.hypot(mob.x-origin.x,mob.y-origin.y)<12);
   assert.ok(target);
@@ -130,8 +131,9 @@ function arrangeCondition(role,random=()=>.5,{loadout,progression}={}){
     mob.nextAction=Infinity;
     if(mob!==target){mob.hp=0;mob.respawn=Infinity;}
   }
-  Object.assign(target,{x:origin.x-.32,y:origin.y,hp:900,rank:'normal',active:true,cast:null,step:null,steadyUntil:0});
-  target.attrs={...target.attrs,hp:1000,armor:18,leash:100,attack:90};
+  Object.assign(target,{x:origin.x-.32,y:origin.y,hp:900,rank:'normal',tier:MonsterTier.NORMAL,level:combat.player.level,active:true,cast:null,step:null,steadyUntil:0});
+  target.attrs={...target.attrs,hp:1000,armor:18,leash:100,attack:90,statusSpirit:0};
+  if(role==='hexer')combat.player.profile.attributes={...combat.player.profile.attributes,spi:30};
   combat.select(target);
   return {combat,target};
 }
@@ -183,16 +185,16 @@ function arrangeCondition(role,random=()=>.5,{loadout,progression}={}){
   const {combat,target}=arrangeCondition('alchemist');
   target.rank='boss';
   target.tier=MonsterTier.MAP_BOSS;
+  target.poise=target.poiseMax=200;
   const spell=combat.castSkill(1,origin,10);
   const time=10+spell.spec.windup+80;
   combat.update(time,origin);
   assert.equal(combat.skills.status(target,'petrify',time),0);
-  assert.ok(combat.skills.supportEffects.some(effect=>effect.type==='resist'&&effect.mob===target));
+  assert.ok(target.poise<target.poiseMax);
 }
 {
   const {combat,target}=arrangeCondition('samurai');
-  // 燕返 is the cross-cut that applies bleed. 八相重劈 now applies fracture.
-  const spell=combat.castSkill(4,origin,10);
+  const spell=combat.castSkill(0,origin,10);
   const first=10+spell.spec.windup;
   for(let i=0;i<2;i++)combat.update(first+i*112,origin);
   const hp=target.hp;
@@ -204,21 +206,19 @@ function arrangeCondition(role,random=()=>.5,{loadout,progression}={}){
 }
 {
   const {combat,target}=arrangeCondition('berserker');
-  const spell=combat.castSkill(2,origin,10);
-  const first=10+spell.spec.windup;
-  const cadence=combat.skills.visuals.at(-1).hitInterval;
-  for(let i=0;i<spell.spec.hits-1;i++)combat.update(first+i*cadence,origin);
-  assert.equal(combat.skills.selfCondition(first+(spell.spec.hits-2)*cadence),null);
-  const last=first+(spell.spec.hits-1)*cadence;
+  const spell=combat.castSkill(6,origin,10);
+  const last=10+spell.spec.windup;
+  combat.update(last-1,origin);
+  assert.equal(combat.skills.selfCondition(last-1),null);
   combat.update(last,origin);
-  assert.equal(combat.skills.selfCondition(last)?.value,.20);
+  assert.equal(combat.skills.selfCondition(last)?.value,.15);
   const hp=combat.player.hp;
   target.cast={mob:target,kind:'melee',origin:{x:origin.x-.32,y:origin.y},dx:1,dy:0,move:monsterMoves.melee,hitAt:last+1,ends:last+200};
   combat.update(last+1,origin);
   const armor=Math.max(0,combat.player.profile.armor-target.attrs.armorBreak);
-  const expected=Math.round(90*monsterMoves.melee.factor*.81*(1-armor/(armor+80+target.level*12))*1.20*(getHeroRole('berserker').resistance??1));
+  const expected=Math.round(90*monsterMoves.melee.factor*(1-armor/(armor+80+target.level*12))*1.15*(getHeroRole('berserker').resistance??1));
   assert.equal(hp-combat.player.hp,expected);
-  assert.equal(combat.skills.selfCondition(last+2600),null);
+  assert.equal(combat.skills.selfCondition(last+2500),null);
 }
 {
   let roll=.5;
@@ -234,6 +234,18 @@ function arrangeCondition(role,random=()=>.5,{loadout,progression}={}){
   combat.update(time+20,origin);
   assert.equal(combat.player.hp,health);
   assert.match(combat.status,/落空/);
+}
+{
+  const loot={skillProgress(_role,skill){return {rank:skill==='knight-passive-7'?5:1};}};
+  const {combat,target}=arrangeCondition('knight',()=>.55,{loot});
+  combat.player.hp=Math.ceil(combat.player.maxHp*.30)+1;
+  landMonsterMove(combat,target,'melee',250);
+  assert.ok(combat.player.hp>0&&combat.player.hp<combat.player.maxHp*.30);
+  const active=combat.skills.boons(250).find(boon=>boon.type==='knightDeadline');
+  assert.equal(active?.until,6250);
+  assert.ok(combat.skills.buff('power',250)>=.45);
+  assert.equal(combat.skills.buff('power',6250),0);
+  assert.ok(combat.skills.guardianMarks>0);
 }
 function landMonsterMove(combat,target,kind,time){
   target.cast={mob:target,kind,origin:{x:origin.x-.32,y:origin.y},target:{...origin},dx:1,dy:0,
@@ -318,9 +330,14 @@ function landMonsterMove(combat,target,kind,time){
   const {combat,target}=arrangeCondition('greatsword',()=>.01);
   const spell=combat.castSkill(0,origin,10);
   const hitAt=10+spell.spec.windup;
+  const interval=combat.skills.motion.hitInterval;
   combat.update(hitAt,origin);
   assert.ok(combat.impacts.some(hit=>hit.confirmed&&hit.critical));
-  assert.equal(combat.skills.status(target,'bleed',hitAt),1);
+  assert.equal(combat.skills.status(target,'stagger',hitAt),0);
+  combat.update(hitAt+interval,origin);
+  assert.equal(combat.skills.status(target,'stagger',hitAt+interval),0);
+  combat.update(hitAt+2*interval,origin);
+  assert.equal(combat.skills.status(target,'stagger',hitAt+2*interval),1);
 }
 {
   const {combat,target}=arrangeCondition('greatsword',()=>.98);
@@ -353,7 +370,7 @@ function landMonsterMove(combat,target,kind,time){
   const release=10+spell.spec.windup;
   assert.equal(combat.skills.motion.lock,release+actionTiming(spell.spec,'guard').recovery);
   combat.update(release,origin);
-  assert.ok(Math.abs(combat.skills.buff('guard',release)-.55*(1+combat.player.profile.auraPower))<1e-9);
+  assert.equal(combat.skills.buff('guard',release),.60);
   assert.ok(combat.player.poiseLoad>0);
   combat.update(release+1800,origin);
   assert.ok(combat.player.poiseLoad<100);
@@ -384,12 +401,20 @@ function landMonsterMove(combat,target,kind,time){
   const {combat,target}=arrangeCondition('taoist');
   target.x=origin.x+2.3;
   target.y=origin.y;
-  const cast=combat.castSkill(1,origin,20,{fighting:true,permit:mob=>mob===target});
-  assert.ok(cast.spec);
-  let time=40;
-  for(;time<2500&&combat.aggroTarget(target,origin,time)===origin;time+=40)combat.update(time,origin);
-  const pet=combat.aggroTarget(target,origin,time);
-  assert.ok(combat.skills.summons.includes(pet));
+  target.hp=target.attrs.hp=50000;
+  combat.update(100,origin);
+  combat.attack(origin,100,target);
+  combat.update(1300,origin);
+  combat.update(4999,origin);
+  assert.equal(combat.skills.summons.length,0);
+  combat.update(5000,origin);
+  const [pet]=combat.skills.summons;
+  assert.ok(pet);
+  const playerId=[...target.ai.threat.keys()][0];
+  target.ai.threat.set(playerId,0);
+  let time=5040;
+  for(;time<9400&&combat.aggroTarget(target,origin,time)===origin;time+=40)combat.update(time,origin);
+  assert.equal(combat.aggroTarget(target,origin,time),pet);
   const before=pet.hp;
   target.cast={mob:target,kind:'pool',origin:{x:target.x,y:target.y},target:{x:pet.x,y:pet.y},
     dx:1,dy:0,move:{...monsterMoves.pool,size:.5},hitAt:time,ends:time+100};
@@ -397,7 +422,7 @@ function landMonsterMove(combat,target,kind,time){
   assert.ok(pet.hp<before);
   combat.player.maxHp=1400;
   combat.player.hp=240;
-  const heal=combat.castSkill(9,origin,time+20);
+  const heal=combat.castSkill(8,origin,time+20);
   assert.ok(heal.spec);
   combat.update(time+20+heal.spec.windup,origin);
   assert.ok(combat.player.hp>240);
@@ -411,8 +436,7 @@ function landMonsterMove(combat,target,kind,time){
     return arrangeCondition('samurai',()=>.5,{loadout:[defense],progression:createHeroProgression(storage)});
   }
   const one=duel(0), two=duel(12);
-  const contactDelay=Math.floor((one.combat.player.profile.parryWindow+two.combat.player.profile.parryWindow)/2);
-  for(const [battle,expectParry] of [[one,false],[two,true]]){
+  for(const [battle,contactDelay,expectParry] of [[one,1490,true],[two,1510,false]]){
     const {combat,target}=battle;
     const result=combat.castSkill(0,origin,10);
     const release=10+result.spec.windup;
@@ -466,12 +490,25 @@ function landMonsterMove(combat,target,kind,time){
 }
 {
   const role=getHeroRole('berserker');
-  const launch=skillsFor(role).find(item=>item.launch);
-  const {combat,target}=arrangeCondition('berserker',()=>.5,{loadout:[launch]});
-  target.x=origin.x-1.4;
+  const empower=skillsFor(role).find(item=>item.id==='berserker-sup-2');
+  const {combat}=arrangeCondition('berserker',()=>.5,{loadout:[empower]});
+  assert.equal(combat.rageView(100).value,0);
+  const cast=combat.castSkill(0,origin,100);
+  assert.equal(cast.spec.windup,0);
+  combat.update(100,origin);
+  assert.equal(combat.rageView(100).value,15);
+  assert.equal(combat.skills.buff('power',8099),.28);
+  assert.equal(combat.skills.buff('power',8100),0);
+}
+{
+  const role=getHeroRole('berserker');
+  const pull=skillsFor(role).find(item=>item.id==='berserker-atk-2');
+  const {combat,target}=arrangeCondition('berserker',()=>.5,{loadout:[pull]});
+  target.x=origin.x-1.8;
   const cast=combat.castSkill(0,origin,10);
   combat.update(10+cast.spec.windup,origin);
-  assert.ok(target.step?.lift>0);
+  assert.ok(target.step?.x>target.x);
+  assert.equal(combat.skills.status(target,'burn',10+cast.spec.windup),0);
 }
 {
   const potion=lootItems.red_potion;

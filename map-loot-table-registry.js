@@ -1,5 +1,5 @@
 import { MonsterTierConfig } from './map-monster-tiers.js';
-import { armorClasses,equipStatus,equipmentItems,forgeCores,legacyEquipment } from './map-equipment-system.js';
+import { armorClasses,equipStatus,equipmentItems,forgeCores,legacyEquipment,lightWeaponTemplates,tierFor } from './map-equipment-system.js';
 import { worldBlocks,worldNumber } from './map-world-regions.js';
 import { secretRarity,tomeDropRates,universalSecrets,universalTomes } from './map-universal-tomes.js';
 import { manualList } from './map-skill-manuals.js';
@@ -23,11 +23,16 @@ const bookPools={
   small:booksByTier.advanced,grand:booksByTier.signature,world:booksByTier.signature,
 };
 const coreChance={small:.50,grand:.65,world:1};
-export function forgeLootPool(regionId,tier){
+export function forgeLootPool(regionId,tier,role,level=1){
   const map=worldNumber(regionId);
-  if(map==null)return {materials:[],cores:[]};
+  tier=MonsterTierConfig[tier]?.loot??tier;
+  const weaponTier=tierFor(level).tier;
+  const maxTier={normal:3,elite:3,small:5,grand:6,world:6}[tier]??0;
+  const equipment=['samurai','jester'].includes(role)&&weaponTier<=maxTier?
+    lightWeaponTemplates(role,weaponTier).filter(item=>item.requiredLevel<=level).map(item=>item.id):[];
+  if(map==null)return {materials:[],cores:[],equipment};
   const block=worldBlocks[Math.floor((map-1)/50)];
-  return {materials:block.id==='east'?[...block.resources,'basic_ore']:block.resources,
+  return {materials:block.id==='east'?[...block.resources,'basic_ore']:block.resources,equipment,
     cores:Object.entries(forgeCores).filter(([,core])=>core.map===map&&core.tier===tier)
       .map(([id])=>({id,rate:coreChance[tier]}))};
 }
@@ -37,9 +42,9 @@ export const baseCoinFactors=[1.2,2.5];
 export const lootTiers=Object.keys(tables);
 const levelRate=(bounds,level)=>bounds[0]+(bounds[1]-bounds[0])*level;
 const trophyRates={normal:[.006,.012],elite:[.03,.05],small:[.15,.15],grand:[.25,.25],world:[.35,.35]};
-export function rollCollectionTrophy(mob,zone,tier,level,random=Math.random){
+export function rollCollectionTrophy(mob,zone,tier,level,random=Math.random,bonus=1){
   const trophy=trophyForMonster(mob,zone);
-  return trophy&&random()<LootTableRegistry.chance(tier,level).trophy?
+  return trophy&&random()<Math.min(1,LootTableRegistry.chance(tier,level).trophy*bonus)?
     {id:trophy.id,rarity:trophy.rarity,level:1,quantity:1}:null;
 }
 
@@ -104,16 +109,25 @@ export function rollTomeDrop(tier,level,random,multiplier=1){
   return {...pick(pool[category<.55?0:category<.90?1:2],random())};
 }
 
-export function rollEquipmentDrops(tier,level,role,worldOrder,random,luck=1){
+export function rollEquipmentDrops(tier,level,role,worldOrder,random,luck=1,regionId){
   tier=MonsterTierConfig[tier]?.loot??tier;
   const row=LootTableRegistry.chance(tier,level), drops=[];
   const eligible=chance=>chance>0&&random()<Math.min(1,chance*luck);
   if(eligible(row.gear)){
     const classWeapon=equipmentItems['gear_weapon_'+role];
     const suitable=Object.hasOwn(armorClasses,role)?generic.filter(item=>equipStatus(item,{},role,Infinity)==='success'):generic;
-    const item=random()<.48?(classWeapon??pick(weapons,random())):pick(suitable,random());
+    const classDrop=random()<.48;
+    let item=classDrop?(classWeapon??pick(weapons,random())):pick(suitable,random());
     let roll=amount(0,9999,random());
-    const rarity=equipmentRarity[row.quality.findIndex(weight=>(roll-=weight)<0)];
+    let rarity=equipmentRarity[row.quality.findIndex(weight=>(roll-=weight)<0)];
+    if(classDrop&&['samurai','jester'].includes(role)){
+      const {equipment}=forgeLootPool(regionId,tier,role,level);
+      const eligibleWeapons=equipment.filter(id=>equipmentItems[id].rarity===rarity);
+      if(eligibleWeapons.length){
+        item=equipmentItems[pick(eligibleWeapons,random())];
+        rarity=item.rarity;
+      }else if(random()<.38)item=equipmentItems['gear_offhand_'+role];
+    }
     drops.push({id:item.id,quantity:1,rarity,level,enchant:0});
   }
   if(eligible(row.scroll)){

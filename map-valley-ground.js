@@ -2,6 +2,8 @@ import { drawSurfaceCrop,offscreenSurface } from './map-render-viewport.js';
 import { valleyShoreDepth } from './map-valley.js';
 
 // Color tiles are sampled in world-space. The elevation mesh only projects them.
+import { paintTerrainTransitions } from './map-surfaces.js';
+
 const TILE = 256;
 const CHUNK = 10;
 const SAMPLE_SIDE = CHUNK + 5;
@@ -88,6 +90,7 @@ const noiseTable = Float32Array.from({ length: 128 * 128 }, (_, i) => {
 const noiseIndex = (x, y) => (x & 127) + ((y & 127) << 7);
 const ease = t => t * t * (3 - 2 * t);
 const blend = (a, b, t) => a + (b - a) * t;
+const bilinear=(a,b,c,d,u,v)=>blend(blend(a,b,u),blend(c,d,u),v);
 const below = (value, min, max) => Math.max(min, Math.min(max, value));
 const ramp = (min, max, value) => ease(below((value - min) / (max - min), 0, 1));
 
@@ -231,6 +234,10 @@ function* makeChunkJob(layout, cx, cy, spawn, region = null,density=1) {
   }
   coverRasterEdges(image.data, width, height);
   ctx.putImageData(image, 0, 0);
+  ctx.setTransform(density,0,0,density,-left,-top);
+  ctx.globalCompositeOperation='source-atop';
+  paintTerrainTransitions(ctx,layout,{fromX:x0,fromY:y0,toX:x0+CHUNK-1,toY:y0+CHUNK-1},
+    (x,y)=>[(x+y)*24,(y-x)*12-(layout.getHeight?.(x,y)??0)],region?.terrainSeed??region?.seed);
   return {canvas,left,top};
 }
 
@@ -326,7 +333,7 @@ function worldMaterialAt(pixels, destination, wx, wy, light, samples) {
   const n1 = noise(globalX * 1.34, globalY * 1.26) - .5;
   const n2 = noise(globalX * 1.19 + 23, globalY * 1.51 + 37) - .5;
   const broad = noise(globalX * .20, globalY * .24) - .5;
-  const u = wx + n1 * .48, v = wy + n2 * .46;
+  const u=wx+n1*.68,v=wy+n2*.64;
   const cellX = Math.floor(u), cellY = Math.floor(v), tx = ease(u-cellX), ty = ease(v-cellY);
   const first = (cellY-samples.baseY)*SAMPLE_SIDE + cellX-samples.baseX;
   const second = first + SAMPLE_SIDE;
@@ -337,21 +344,28 @@ function worldMaterialAt(pixels, destination, wx, wy, light, samples) {
   const selected = rigid[first] || rigid[first + 1] || rigid[second] || rigid[second + 1] ?
     (ty < .5 ? first : second) + (tx < .5 ? 0 : 1) : -1;
   let contrast=(1+light+broad*.12)*(selected>=0&&rigid[selected]?.48:1);
-  if(shade){
-    const wet=id=>kinds[id]===13||kinds[id]===24?1:0;
-    const shore=blend(blend(wet(first),wet(first+1),tx),blend(wet(second),wet(second+1),tx),ty);
-    contrast*=1-.22*shore*(1-shore)-.01*blend(blend(shade[first],shade[first+1],tx),blend(shade[second],shade[second+1],tx),ty);
+  const ka=kinds[first],kb=kinds[first+1],kc=kinds[second],kd=kinds[second+1];
+  let shallow=0,deep=0;
+  if(waterWeight(ka)||waterWeight(kb)||waterWeight(kc)||waterWeight(kd)){
+    shallow=bilinear(+(ka===24),+(kb===24),+(kc===24),+(kd===24),tx,ty);
+    deep=bilinear(+(ka===13),+(kb===13),+(kc===13),+(kd===13),tx,ty);
   }
-  const a = worldTexture(kinds[first]), b = worldTexture(kinds[first + 1]);
-  const c = worldTexture(kinds[second]), d = worldTexture(kinds[second + 1]);
+  if(shade){
+    const shore=shallow+deep;
+    contrast*=1-.22*shore*(1-shore)-.01*bilinear(shade[first],shade[first+1],shade[second],shade[second+1],tx,ty);
+  }
+  const bed=shallow?textures[SILT]:null;
+  const a=worldTexture(ka),b=worldTexture(kb),c=worldTexture(kc),d=worldTexture(kd);
   const solid = selected >= 0 ? worldTexture(kinds[selected]) : null;
   const paved = paving ? blend(blend(paving[first], paving[first + 1], tx),
     blend(paving[second], paving[second + 1], tx), ty) * .72 : 0;
   const stone = paved ? pavingTone(globalX, globalY, n1) : 0;
   for (let i=0; i<3; i++) {
     const k = pixel + i;
-    const color = solid ? solid[k] : blend(blend(a[k], b[k], tx), blend(c[k], d[k], tx), ty);
-    pixels[destination + i] = blend(color, stone - i * 6 + (color - 128) * .23, paved) * contrast;
+    const sampled=solid?solid[k]:bilinear(a[k],b[k],c[k],d[k],tx,ty);
+    const water=sampled*(1-deep*.15)+deep*(i===2?7:i===1?3:0);
+    const color=bed?blend(water,bed[k]*.54+water*.40+(i===2?7:0),shallow*(.27+broad*.20)):water;
+    pixels[destination+i]=blend(color,stone-i*6+(color-128)*.23,paved)*contrast;
   }
   pixels[destination+3] = 255;
 }
@@ -376,7 +390,8 @@ export function paintWorldGround(ctx, layout, bounds, origin, viewport, region) 
 
 const staticLayers=new Map();
 let activeCoreLayer=null, idleGroundQueued=false;
-const draftTiles=new Map();
+const draftTiles=new Map(),draftEdges=new Map();
+const draftNeighbours=[-SAMPLE_SIDE,1,SAMPLE_SIDE,-1];
 
 function draftTile(id){
   let tile=draftTiles.get(id);
@@ -395,6 +410,32 @@ function draftTile(id){
   raster.drawImage(texture,0,0,1,1);
   draftTiles.set(id,tile);
   return tile;
+}
+
+function draftEdge(id,side){
+  const key=id*4+side;
+  let image=draftEdges.get(key);
+  if(image)return image;
+  image=offscreenSurface(50,26);
+  const c=image.getContext('2d');
+  c.drawImage(draftTile(id),0,0);
+  const corners=[[.5,13],[25,.75],[49.5,13],[25,25.25]];
+  const a=corners[side],b=corners[(side+1)%4];
+  const mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2;
+  const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy);
+  const nx=-dy/length,ny=dx/length;
+  c.globalCompositeOperation='destination-in';
+  const feather=c.createLinearGradient(mx,my,mx+nx*6.3,my+ny*6.3);
+  feather.addColorStop(0,'#ffffff7f');feather.addColorStop(.42,'#ffffff54');feather.addColorStop(1,'#ffffff00');
+  c.fillStyle=feather;c.fillRect(0,0,50,26);
+  c.globalCompositeOperation='destination-out';
+  c.fillStyle='#00000040';
+  for(const [part,spread] of [[.22,2.1],[.54,3.7],[.79,1.35]]){
+    const x=a[0]+dx*part+nx*spread,y=a[1]+dy*part+ny*spread;
+    c.beginPath();c.ellipse(x,y,3,1.25,Math.atan2(dy,dx),0,Math.PI*2);c.fill();
+  }
+  draftEdges.set(key,image);
+  return image;
 }
 
 function makeStaticLayer(layout,region){
@@ -429,9 +470,13 @@ function draftChunk(layer,index){
   ctx.save();ctx.setTransform(density,0,0,density,-left,-top);
   for(let y=v;y<v+CHUNK;y++)for(let x=u;x<u+CHUNK;x++){
     const cell=layout.getCell(x,y);
-    const material=samples[(y-v+2)*SAMPLE_SIDE+x-u+2];
+    const at=(y-v+2)*SAMPLE_SIDE+x-u+2,material=samples[at];
     const px=(x+y)*24,py=(y-x)*12-(cell.height??0);
     ctx.drawImage(draftTile(material),px-25,py-13);
+    for(let side=0;side<draftNeighbours.length;side++){
+      const adjacent=samples[at+draftNeighbours[side]];
+      if(adjacent!==material)ctx.drawImage(draftEdge(adjacent,side),px-25,py-13);
+    }
   }
   ctx.restore();
   layer.preview.add(index);

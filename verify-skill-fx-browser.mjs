@@ -3,14 +3,14 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const {chromium}=createRequire(import.meta.url)('C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
+const {chromium}=createRequire(import.meta.url)(process.env.XUANCHAO_PLAYWRIGHT??'playwright');
 const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
 const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
 const cases=[
   ['taoist',1,'道士',585],['greatsword',1,'雙手劍戰士',685],['samurai',1,'武士',650],['knight',2,'騎士',550],
   ['mage',1,'法師',535],['hexer',2,'降頭師',620],['priest',1,'祭司',530],['alchemist',2,'煉金術士',580],
-  ['archer',3,'弓箭手',500],['berserker',3,'雙槌狂戰士',710],['ninja',4,'忍者',380],
+  ['archer',3,'弓箭手',500],['berserker',3,'雙斧狂戰士',710],['ninja',4,'忍者',380],['jester',4,'道化師',510],
 ];
 const file=pathToFileURL(resolve('玄潮群島-十一職成長試玩.html')).href;
 try{
@@ -23,7 +23,7 @@ try{
     await page.locator('[data-role="'+role+'"]').click();
     await page.locator('#hero-roster-enter').click();
     await page.locator('#hero-skill-open').click();
-    const selector='[data-preview-skill="'+role+'-cast-'+position+'"]';
+    const selector='[data-preview-skill="'+role+(['samurai','greatsword','berserker','jester'].includes(role)?'-atk-':'-cast-')+position+'"]';
     if(await page.locator(selector).count()===0)await page.getByRole('button',{name:'輔助',exact:true}).click();
     await page.locator(selector).click();
     await panel.waitFor();
@@ -35,11 +35,11 @@ try{
     assert.notEqual(image,'data:,');
     await page.getByRole('button',{name:'關閉技能冊'}).click();
   }
-  assert.equal(new Set(shots.map(s=>s.image)).size,11);
-  console.log('All 11 public mobile skill previews rendered from the combat engine.');
+  assert.equal(new Set(shots.map(s=>s.image)).size,12);
+  console.log('All 12 public mobile skill previews rendered from the combat engine.');
   const verification=await page.evaluate(async()=>{
     const {heroRoles}=await import('@xuanchao/map-hero-roles.js');
-    const {skillsFor}=await import('@xuanchao/map-hero-skills.js');
+    const {skillsFor,taoistSummon}=await import('@xuanchao/map-hero-skills.js');
     const {createHeroSkills}=await import('@xuanchao/map-hero-skill-combat.js');
     const {paintSkillEffects}=await import('@xuanchao/map-skill-fx.js');
     const canvas=document.createElement('canvas');canvas.width=360;canvas.height=195;
@@ -59,7 +59,10 @@ try{
         const engine=createHeroSkills({player,roleAt:()=>role,selectedAt:()=>foe,unitsAt:()=>[foe],safe:()=>false,clear:()=>true,positionAt:x=>x,
           loadoutAt:()=>skills,hurt(mob,n,time){hits.push(time);mob.hp-=n;},notify(){}});
         if(skill.requiresSummon||skill.consume){
-          engine.cast(1,hero,0);
+          if(role.id==='taoist'){
+            engine.update(-taoistSummon.summonInterval,hero);
+            engine.update(0,hero);
+          }else engine.cast(1,hero,0);
           for(let time=0;time<2000;time+=20)engine.update(time,hero);
           engine.visuals.length=0;
           hits.length=0;
@@ -74,6 +77,8 @@ try{
         const until=Math.min(effect.ends-15,effect.release+(skill.hits??1)*112+570);
         for(let t=2000;t<until;t+=25){
           engine.update(t,hero);
+          const move=engine.takeMove(t);
+          if(move)Object.assign(hero,{x:move.x,y:move.y});
           if(t>=effect.release&&t%125===0)hasPixels=render(t,[effect])||hasPixels;
         }
         if(!hasPixels)issue.push([skill.name,'no pixels']);
@@ -85,12 +90,12 @@ try{
     return {total,timed,issue};
   });
   assert.deepEqual(verification.issue,[]);
-  assert.equal(verification.total,110);
+  assert.equal(verification.total,135);
   assert.ok(verification.timed>65);
   assert.deepEqual(errors,[]);
   console.log(verification);
   const board=await browser.newPage({viewport:{width:756,height:1324}});
-  await board.setContent('<!doctype html><meta charset="utf-8"><style>body{margin:12px;background:#101816;color:#f9e4ba;font:16px "Microsoft JhengHei",sans-serif}h1{font-size:24px;margin:3px 0 12px}main{display:grid;grid-template-columns:1fr 1fr;gap:12px}figure{margin:0;background:#1d2923;border:1px solid #716042;border-radius:6px;overflow:hidden}figcaption{padding:4px 8px;font-size:14px}img{display:block;width:100%;height:170px;object-fit:cover}</style><h1>刃與咒｜11 職業技能特效</h1><main></main>');
+  await board.setContent('<!doctype html><meta charset="utf-8"><style>body{margin:12px;background:#101816;color:#f9e4ba;font:16px "Microsoft JhengHei",sans-serif}h1{font-size:24px;margin:3px 0 12px}main{display:grid;grid-template-columns:1fr 1fr;gap:12px}figure{margin:0;background:#1d2923;border:1px solid #716042;border-radius:6px;overflow:hidden}figcaption{padding:4px 8px;font-size:14px}img{display:block;width:100%;height:170px;object-fit:cover}</style><h1>刃與咒｜12 職業技能特效</h1><main></main>');
   await board.evaluate(shots=>{
     for(const item of shots){
       const figure=document.createElement('figure'), cap=document.createElement('figcaption'), image=new Image();
@@ -99,5 +104,5 @@ try{
     }
   },shots);
   await board.locator('img').last().evaluate(img=>img.decode());
-  await board.screenshot({path:'玄潮群島-十一職2D技能實測.png',fullPage:true});
+  await board.screenshot({path:process.env.XUANCHAO_SKILL_FX_PROOF??'玄潮群島-十一職2D技能實測.png',fullPage:true});
 }finally{await browser.close();}

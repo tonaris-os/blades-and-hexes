@@ -1,7 +1,8 @@
+import { cultureBossEncounter } from './map-boss-behavior.js';
 import { findPath } from './map-path.js';
 import { MonsterTier,MonsterTierConfig,monsterTier } from './map-monster-tiers.js';
-import { ZoneSpawnRegistry,coreBossTiers,pantheonBossFor } from './map-zone-spawn-registry.js';
-import { worldBossMapId,worldNumber } from './map-world-regions.js';
+import { ZoneSpawnRegistry,coreBossTiers,pantheonBossFor,zoneBossSpecies } from './map-zone-spawn-registry.js';
+import { worldBossMapId,worldNumber,worldBlockId } from './map-world-regions.js';
 import { regionMonsterLevel } from './map-monsters.js';
 import { monsterBossAttributes } from './map-monster-stats.js';
 import { smallBossTemplate } from './map-small-boss-templates.js';
@@ -110,7 +111,7 @@ export function createBossRegistry(storage, { now = Date.now, random = Math.rand
     if(!ecology)return [];
     const entries=[];
     for(const tier of coreBossTiers){
-      const spec=ecology[tier];
+      const spec=zoneBossSpecies(mapId,tier);
       if(!spec)continue;
       const prior=ledger[spec.id];
       let record=prior;
@@ -177,10 +178,12 @@ export function createBossRegistry(storage, { now = Date.now, random = Math.rand
 
 export function coreBossType(regionId,tier,generation=1){
   const rotating=regionId===worldBossMapId&&tier===MonsterTier.WORLD_BOSS;
-  const config=rotating?pantheonBossFor(generation):ZoneSpawnRegistry[regionId]?.[tier];
+  const config=rotating?pantheonBossFor(generation):zoneBossSpecies(regionId,tier);
   if(!config)return null;
   const base=tier===MonsterTier.WORLD_BOSS?worldBossTemplates[config.id]:bossTypes[config.familyKey];
-  return {...bossTypes[base?.familyKey??config.familyKey],...base,...config,mapNumber:config.mapNumber??worldNumber(regionId),hp:config.weight??base?.hp??base?.weight??1};
+  const mapNumber=config.mapNumber??worldNumber(regionId);
+  const encounter=tier===MonsterTier.MAP_BOSS?cultureBossEncounter(worldBlockId(regionId),mapNumber):null;
+  return {...bossTypes[base?.familyKey??config.familyKey],...base,...config,mapNumber,encounter,hp:config.weight??base?.hp??base?.weight??1};
 }
 
 function bossFor(region, rovingId) {
@@ -305,6 +308,8 @@ export function placeWorldBoss(region, layout, record, peers = [], rovingId = nu
       !gates.has(keyOf(x, y)))) ?? point;
   return { ...point, id: modern?type.id:rovingId ? tier + '-boss-' + rovingId : 'world-boss', group: null, type, seed: record.seed,
     tier:modern?record.tier:monsterTier({bossTier:tier}),coreSlot:modern?record:null,
+    race:type.race,elementId:type.elementId,damageType:type.damageType,bodySize:type.bodySize,bodyScale:type.bodyScale,
+    collectionKey:type.collectionKey,visual:type.visual,
     bossTier: tier, bodyTier, rovingId, family: type.family, rank: 'boss', level, mapNumber:type.mapNumber, attrs,
     name:type.name,element:type.element,color:type.color,hue:type.hue??0,culture:type.culture,origin:type.origin,
     approach: { ...approach, label: type.name + '附近' } };

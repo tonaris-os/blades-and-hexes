@@ -32,16 +32,24 @@ function battle(id='knight',withBoss=false,alliesAt=()=>[]){
   return game;
 }
 
-function skill(game,hero,id,time){
-  const role=getHeroRole(id.split('-cast-')[0]);
+function skill(game,hero,id,time,{lastHit=false}={}){
+  const role=getHeroRole(id.split('-')[0]);
   game.setRole(role);
   const slot=skillsFor(role).findIndex(spec=>spec.id===id);
   const cast=game.castSkill(slot,hero,time);
   assert.equal(cast.error,undefined,id+' '+cast.error);
   const fx=game.skills.visuals.at(-1);
   const hitAt=(fx?.release??time+(cast.spec.windup??0))+(fx?.flight??0);
-  game.update(hitAt+1,hero);
-  return hitAt+1;
+  const finish=hitAt+(lastHit?(cast.spec.hits-1)*fx.hitInterval:0)+1;
+  const actor={...hero};
+  if(cast.spec.meleeRush){
+    game.update(fx.release-175,actor);
+    const move=game.skills.takeMove(fx.release-175);
+    if(move)Object.assign(actor,move);
+  }
+  for(let index=0;lastHit&&index<cast.spec.hits-1;index++)game.update(hitAt+index*fx.hitInterval+1,actor);
+  game.update(finish,actor);
+  return finish;
 }
 
 {
@@ -68,7 +76,7 @@ function skill(game,hero,id,time){
   const [leader,peer,outside,other]=game.units.slice(0,4);
   const hero={x:42,y:40};
   for(const [mob,x,y,family] of [[leader,45,40,'beast'],[peer,47,40,'beast'],[outside,49,40,'beast'],[other,46,40,'wisp']]){
-    Object.assign(mob,{x,y,home:{x,y},family,step:null,attrs:{...mob.attrs,alert:mob===leader?3.5:.25}});
+    Object.assign(mob,{x,y,home:{x,y},family,rangedAttack:null,step:null,attrs:{...mob.attrs,alert:mob===leader?3.5:.25}});
     mob.ai.reset(0);
   }
   game.update(100,hero);
@@ -95,6 +103,27 @@ function skill(game,hero,id,time){
   assert.ok(dist(leader,leader.home)<.15);
 }
 
+{
+  const game=battle();
+  const mob=game.units[0],hero={x:40,y:40};
+  for(const other of game.units){if(other===mob)continue;other.hp=0;other.respawn=Infinity;}
+  Object.assign(mob,{x:46,y:40,home:{x:46,y:40},rangedAttack:{name:'測試咒彈',range:6.25,elemental:true},
+    aggro:true,step:null,nextAction:0,nextSkill:Infinity});
+  mob.ai.reset(0);
+  game.update(100,hero);
+  assert.equal(mob.cast?.kind,'rangedShot');
+  assert.equal(mob.step,null);
+  const hp=game.player.hp;
+  game.update(mob.cast.hitAt,hero);
+  assert.ok(game.player.hp<hp);
+  assert.equal(mob.x,46);
+  assert.ok(strikeCovers(mob.cast,hero,.25));
+  assert.ok(!strikeCovers(mob.cast,{x:hero.x,y:hero.y+2},.25));
+  Object.assign(mob,{x:41.8,y:40,home:{x:41.8,y:40},cast:null,rangedAttack:null,nextAction:0});
+  mob.ai.reset(0);
+  game.update(3000,hero);
+  assert.equal(mob.cast?.kind,'melee');
+}
 {
   const game=battle();
   const mob=game.units.find(unit=>dist(unit,start)>8&&dist(unit,start)<17);
@@ -157,12 +186,12 @@ function startPrimary(game,boss,hero,time){
   const inside={x:claw.origin.x+claw.dx*2,y:claw.origin.y+claw.dy*2};
   assert.ok(strikeCovers(claw,inside));
   assert.equal(strikeCovers(claw,{x:claw.origin.x-claw.dx*2,y:claw.origin.y-claw.dy*2}),false);
-  const interrupted=skill(game,hero,'greatsword-cast-1',claw.starts+30);
+  boss.poise=1;
+  const interrupted=skill(game,hero,'greatsword-atk-1',claw.starts+30,{lastHit:true});
   assert.equal(claw.cancelled,true);
   assert.equal(boss.cast,null);
-  assert.equal(game.skills.status(boss,'exposed',interrupted+1999),.25);
-  assert.equal(game.skills.status(boss,'exposed',interrupted+2000),0);
-  assert.ok(game.impacts.some(hit=>hit.amount==='破招打斷！'));
+  assert.equal(boss.poise,0);
+  assert.ok(boss.poiseBrokenUntil>interrupted+2400&&boss.poiseBrokenUntil<=interrupted+3000);
   const effects=[];
   const ctx={save(){},restore(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},
     fill(){effects.push(this.fillStyle);},stroke(){},fillRect(_x,_y,w){effects.push([this.fillStyle,w]);},
@@ -170,7 +199,7 @@ function startPrimary(game,boss,hero,time){
   const project=(x,y)=>[(x+y)*24,(y-x)*12];
   paintMonsterWarnings(ctx,[claw],project,interrupted);
   assert.deepEqual(effects,[]);
-  const breath=startPrimary(game,boss,hero,interrupted+2600);
+  const breath=startPrimary(game,boss,hero,interrupted+3100);
   assert.equal(breath.kind,'corrosiveBreath');
   paintMonsterWarnings(ctx,[breath],project,breath.starts+500);
   paintMonsterCastBar(ctx,boss,180,360,breath.starts+500);
@@ -187,7 +216,7 @@ function startPrimary(game,boss,hero,time){
   assert.equal(game.player.hp,afterTick);
 }
 
-for(const interrupted of [true,false]){
+for(const interruption of ['mage','greatsword',null]){
   const {game,boss,hero,taunted}=prepareBoss();
   const entry=taunted+50;
   boss.hp=Math.floor(boss.attrs.hp*.65);
@@ -203,15 +232,20 @@ for(const interrupted of [true,false]){
   assert.equal(roar.kind,'worldRoar');
   assert.equal(roar.hitAt-roar.starts,3000);
   assert.equal(roar.bar,'spell');
-  const updateAt=skill(game,hero,'greatsword-cast-1',roarAt+30);
-  assert.equal(boss.cast,roar,'physical stagger leaves purple cast intact');
-  if(interrupted){
+  const updateAt=skill(game,hero,interruption==='greatsword'?'greatsword-atk-1':'greatsword-atk-2',roarAt+30,
+    {lastHit:interruption==='greatsword'});
+  if(interruption==='greatsword'){
+    assert.ok(updateAt<roar.hitAt);
+    assert.ok(roar.cancelled,'The third greatsword contact interrupts the spell');
+    assert.equal(boss.cast,null);
+  }else assert.equal(boss.cast,roar,'physical rush leaves the spell intact');
+  if(interruption==='mage'){
     const time=skill(game,hero,'mage-cast-3',updateAt+80);
     assert.ok(time<roar.hitAt);
     assert.ok(roar.cancelled);
-    assert.equal(game.skills.status(boss,'exposed',time),.25);
+    assert.equal(game.skills.status(boss,'exposed',time),.125);
     assert.equal(game.hazards.length,0);
-  }else{
+  }else if(!interruption){
     const before=game.player.hp;
     const far={x:boss.home.x+9,y:boss.home.y};
     game.update(roar.hitAt,far);
@@ -226,7 +260,7 @@ for(const interrupted of [true,false]){
   game.update(enrageAt,hero);
   assert.equal(boss.phase,3);
   assert.equal(boss.enraged,true);
-  assert.equal(boss.nextSkill-enrageAt,7000);
+  assert.equal(boss.nextSkill-enrageAt,5600);
   assert.ok(game.units.filter(mob=>mob.master===boss).length<=3);
   const far={x:boss.home.x+13,y:boss.home.y};
   game.update(enrageAt+100,far);

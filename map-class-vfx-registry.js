@@ -2,10 +2,10 @@ import { castMotionOf } from './map-hero-cast-motion.js';
 import { skillBookTier } from './map-hero-skills.js';
 
 const impactLooks={
-  'greatsword-cast-1':'steel','greatsword-cast-2':'steel','greatsword-cast-4':'ember',
-  'samurai-cast-1':'steel','samurai-cast-2':'steel','samurai-cast-3':'steel',
-  'knight-cast-3':'holyChains','knight-cast-5':'holySeal','knight-cast-8':'holySeal',
-  'berserker-cast-2':'thunder','berserker-cast-3':'ember','berserker-cast-5':'thunder','berserker-cast-6':'thunder',
+  'greatsword-atk-1':'crystal','greatsword-atk-4':'steel','greatsword-atk-5':'crystal','greatsword-atk-7':'crystal',
+  'samurai-atk-5':'steel','samurai-atk-6':'steel','samurai-atk-7':'ember',
+  'knight-cast-3':'shadow','knight-cast-5':'steel','knight-cast-8':'ember',
+  'berserker-atk-2':'ember','berserker-atk-4':'frost','berserker-atk-5':'steel','berserker-atk-7':'ember',
   'ninja-cast-2':'fireStar','ninja-cast-3':'shadow','ninja-cast-4':'shadow','ninja-cast-5':'shadow','ninja-cast-7':'shadow','ninja-cast-10':'shadow',
   'archer-cast-3':'arrowRain','archer-cast-6':'wind',
   'taoist-cast-1':'thunder','taoist-cast-4':'talisman','taoist-cast-5':'talisman','taoist-cast-6':'talisman','taoist-cast-8':'trigram',
@@ -14,7 +14,7 @@ const impactLooks={
   'mage-cast-1':'frost','mage-cast-2':'ember','mage-cast-4':'frost','mage-cast-5':'frost','mage-cast-6':'arcLance',
   'priest-cast-2':'holySeal','priest-cast-4':'holySeal',
 };
-const ultimateStops={'samurai-cast-1':52,'samurai-cast-3':46,'mage-cast-1':56,'taoist-cast-1':54,'berserker-cast-3':58};
+const ultimateStops={'greatsword-atk-7':54,'samurai-atk-5':52,'samurai-atk-7':46,'mage-cast-1':56,'taoist-cast-1':54,'berserker-atk-7':58};
 const elementalTones={
   fire:'#FF4500', lightning:'#00E5FF', frost:'#53AAFF', holy:'#FFC96A',
   talisman:'#FFB54D', shadow:'#B026FF', poison:'#79DB48',
@@ -22,6 +22,7 @@ const elementalTones={
 export function energyTone(profile){
   if(!profile)return null;
   const {role,body,flavor,ground}=profile;
+  if(role==='jester'||role==='greatsword'||role==='samurai'||role==='berserker'||role==='knight'&&['silverWall','lifeWall','shadowBind','shieldQuake','fang'].includes(flavor))return profile.tint;
   const type=body==='storm'||body==='lightning'||['shock','thunderWard','returnHammer','titan'].includes(flavor)?'lightning':
     body==='ice'||body==='blizzard'||ground==='ice'||flavor==='frost'||body==='dual'?'frost':
     body==='meteor'||['fire','fireBottle','fireSword','blast','fallingStar','redCrystal','dualSlam','eighteen','fallingBlade'].includes(flavor)||
@@ -32,41 +33,20 @@ export function energyTone(profile){
   return elementalTones[type]??null;
 }
 function contactLook(role,id,body,flavor){
-  const tier=skillBookTier(role,{id});
+  const tier=skillBookTier(role,{id,category:id.includes('-sup-')?'support':'attack'});
   const stop=ultimateStops[id]??(tier==='signature'?48:0);
   const power=stop?3:tier==='advanced'?2:tier==='intermediate'?1:0;
   return {impact:impactLooks[id],stop,power,
-    echoes:flavor==='iai'?6:body==='dash'||body==='ghost'?5:body==='blink'||body==='decoy'?4:0};
+    echoes:flavor==='iai'?6:flavor==='eight'?6:body==='dash'||body==='ghost'?5:body==='blink'||body==='decoy'?4:0};
 }
 
 const groups={
-  greatsword:[
-    ['blade','fault','#ff734d','redArc','赤紅厚刃與暈眩火星'],['dash','fault','#ff634f','redRush','赤紅直線劍氣與疾衝殘影'],
-    ['ring','ring','#ff8c57','wideGuard','環形反身劍氣'],['slam','fault','#ff7046','fallingBlade','放射熔岩裂縫與落地氣浪'],
-    ['fracture','fault','#ff6f54','vertical','垂直劈斬與破甲十字裂痕'],['fireArc','wind','#ffc480','wave','金色新月劍氣與外擴衝擊波'],
-    ['ward','stone','#ffc170','rockGuard','赤金岩盾架勢'],['fracture','fault','#ff5960','diagonal','斜斬與紅色易傷裂痕'],
-    ['rage','fault','#ff6e42','edgeCharge','劍身蓄力與上升戰意'],['ward','stone','#ff9b52','lastStand','赤金岩盾與回生光點'],
-  ],
-  samurai:[
-    ['blade','ring','#ffd9df','nine','九道銀紅交錯新月'],['dash','ring','#fff0ba','iai','白金居合一閃'],
-    ['fracture','fault','#fff2df','vertical','八相縱向重劈'],['fireArc','wind','#eafaff','waves','三道銀白真空刀氣'],
-    ['blade','ring','#f4fbff','returnBlade','燕返交叉新月'],['fireLine','fault','#fff1de','fang','貫心直刺軌跡'],
-    ['rage','ring','#ff91af','sakura','血櫻繞刃','sakura'],['ward','water','#bcefff','parry','心眼彈反'],
-    ['fireArc','fault','#ff7130','fireCrescent','赤金業火新月'],['ward','water','#a9eaff','calm','回復法力與淨化光波'],
-  ],
   knight:[
-    ['shieldThrow','ring','#ffe07c','boomerang','金盾橢圓往返與金帶拖尾'],['dome','hex','#ffe183','bastion','蜂巢半罩與三面公轉金盾','dome'],
-    ['chains','star','#ffd886','hook','最多十道金鉤鏈與拉回'],['shout','ring','#ff9a65','taunt','多圈戰吼與紅色仇恨標記'],
-    ['slam','star','#ffdf82','shieldQuake','六芒星震地與反震火花'],['dash','star','#ffe598','shieldDash','持盾前衝與金色殘影'],
-    ['dome','hex','#ffd385','oath','三盾環繞與金色蜂巢護壁','dome'],['ring','star','#fff4af','holyCounter','六芒聖印與放射金色反震'],
+    ['shieldThrow','ring','#ffe07c','boomerang','金盾橢圓往返與金帶拖尾'],['dome','hex','#abe5ff','silverWall','立體銀藍塔盾力場與反擊六角波'],
+    ['chains','hex','#b285e7','shadowBind','黑紫影刺與聖金鎖鏈定身'],['shout','ring','#ff9a65','taunt','多圈戰吼與紅色仇恨標記'],
+    ['slam','hex','#b8eaff','shieldQuake','銀藍盾震與帶印記的紅銀重牙'],['dash','star','#ffe598','shieldDash','持盾前衝與金色殘影'],
+    ['dome','hex','#a8ddff','lifeWall','銀藍六角板式護盾'],['blade','fault','#fc4453','fang','黑紅鋸齒巨型狂牙斬波'],
     ['shout','ring','#e8d38e','horn','號角擴音波與灰色虛弱箭頭'],['column','rosette','#ffe4a1','medic','金色急救光柱與上升十字'],
-  ],
-  berserker:[
-    ['hammer','fault','#ff632d','dualSlam','躍起雙槌砸地及熔岩十字'],['lightning','fault','#bad5ff','doubleThunder','雙道垂直雷槌'],
-    ['hammer','fault','#ff7338','eighteen','十八段交替爆破與碎石'],['lightning','fault','#ffe398','fiveThunder','五道前方落雷'],
-    ['dash','fault','#ffe395','titan','雷光雙錘衝撞'],['slam','fault','#ff8149','titan','落地擴散多重熔岩氣浪'],
-    ['rage','fault','#f05b48','blood','暗赤血焰與脈動血環','blood'],['whirl','fault','#ff5337','vortex','赤紅旋槌錘影龍捲'],
-    ['ward','hex','#a8d2ff','thunderWard','電弧護脈與雷紋盾片','electric'],['drain','ring','#f5656c','life','重槌引出回血的紅色靈脈'],
   ],
   ninja:[
     ['blink','smoke','#b49fff','shadowRush','低姿化影閃進與暗紫十字'],['kunai','ring','#ff8853','fire','火光手裏劍扇面及爆火'],
@@ -126,12 +106,13 @@ const legacyColors={storm:'#a7dbff',corpse:'#83e4a1',spirits:'#a5e6a2',sealRay:'
   peach:'#ffb677',petOrder:'#f4c86b',trigrams:'#fff0a2',ward:'#ffe08b',restore:'#a8f7e2',skull:'#f691bf',
   toxin:'#a0e951',chains:'#b080ff',rupture:'#e5a2ff',boneRot:'#dd84dc',swarm:'#a9e35c',drain:'#ff719c',inhale:'#bf97ff'};
 const basics={
-  greatsword:['blade','fault','#ff8654','sweep','150 度厚重橘紅半月與火星'],
-  samurai:['blade','ring','#c4f3ff','draw','青白細刀光與收刀白十字'],
+  jester:['cards','ring','#ef8cd7','throw','四花色念氣飛牌'],
+  greatsword:['blade','fault','#a5edf7','sweep','右向橫掃、反手斜撩與青藍金白下劈'],
+  samurai:['blade','ring','#ff3b5c','draw','二天一流，緋紅太刀、暗紫脇差與交叉十字刀浪'],
   knight:['blade','star','#fff0b3','thrust','白金短斬與碎金火星'],
   taoist:['talisman','rune','#ffd072','throw','金色飛符與符光餘燼'],
   hexer:['skull','rune','#c47de8','curse','暗紫頭骨怨靈飛霧'],
-  berserker:['hammer','fault','#ff9c4d','chop','交替雙槌氣浪和飛石'],
+  berserker:['blade','fault','#ff9c4d','sweep','左斧橫掃、右斧斜劈、金紅交叉重斬'],
   ninja:['blade','smoke','#ba7fe8','thrust','反手連刺與紫黑火花'],
   archer:['arrow','wind','#96ffb2','aim','翠綠風壓流光箭'],
   alchemist:['flask','pool','#9ff2b0','throw','旋轉拋物瓶、彩液及玻璃'],
@@ -139,7 +120,88 @@ const basics={
   priest:['orb','rosette','#fff2cf','prayer','乳白金色聖球與十字星光'],
 };
 
+
+const samuraiProfiles={
+  atk:[
+    ['blade','ring','#ff3b5c','fireMelee','雙月交叉刀痕'],
+    ['dash','fault','#9d4edd','fangMelee','雙牙瞬刺與紫電破綻'],
+    ['whirl','ring','#ff5276','shuraSpin','血櫻旋風與環形刀刃'],
+    ['blade','fault','#b074f6','duetMelee','紫電先斬與紅蓮後劈'],
+    ['blade','ring','#fb4568','eight','八方交替閃斬與血櫻'],
+    ['dash','ring','#ff3b5c','iai','紅紫雙龍居合'],
+    ['blade','fault','#9d4edd','shuraSeal','腳下鬼陣與雙刀炸裂'],
+  ],
+  sup:[
+    ['ward','water','#b654cb','parry','交架與彈反火花'],
+    ['rage','ring','#e54e80','sakura','血櫻妖火','sakura'],
+    ['ward','smoke','#b697ff','shadowStep','紫焰疾行'],
+    ['rage','ring','#db557f','bladeLeech','赤紫刀銘','sakura'],
+    ['ward','water','#bd739e','calm','調息與淨化光'],
+    ['shout','ring','#a961cf','demonCry','修羅威嚇擴散波'],
+    ['ward','ring','#e2ab70','ironSpirit','金剛護身幽光'],
+  ],
+};
+
+const greatswordProfiles={
+  atk:[
+    ['blade','ring','#92ecff','crystalGlyph','三段青金交錯劍印'],
+    ['dash','fault','#91f2e7','crystalThrust','掠地衝鋒與交替重斬'],
+    ['whirl','ring','#8de1ee','crystalSpin','迴旋青藍刀幕與白金外緣'],
+    ['fracture','fault','#a5eeff','crystalRise','垂直昇龍劍芒與碎甲'],
+    ['slam','fault','#81daf5','crystalChop','青藍落地震波與碎石'],
+    ['blade','fault','#a5eafd','crystalPressure','青藍重壓與收束金刃'],
+    ['blade','ring','#8cf6ff','crystalOrbit','八道近身交錯刀痕與終擊光柱'],
+  ],
+  sup:[
+    ['ward','hex','#a3e6f6','crystalGuard','銀青折面架勢','arcane'],
+    ['rage','ring','#a1fae3','crystalCharge','綠藍晶石充能與金白上升光帶','arcane'],
+    ['orbit','wind','#98ecff','crystalHaste','青藍流線與疾行碎光','wind'],
+    ['shout','ring','#b2f5ff','crystalRoar','青白戰吼震波'],
+    ['column','water','#c8fafa','crystalHeal','淺青回生光與金白淨化環'],
+    ['ward','hex','#82d9ff','crystalReflect','青藍能量屏障與反震光紋','arcane'],
+    ['ward','hex','#d3f7f2','crystalStand','疊加青藍晶面與金白護體光','arcane'],
+  ],
+};
+const berserkerProfiles={
+  atk:[
+    ['blade','fault','#ff9354','axeCross','暗赤雙斧交叉刃痕'],
+    ['whirl','ring','#f9804f','axeChain','黑紅火鏈向外展開再收束'],
+    ['dash','fault','#ffb05c','axeRush','頂肩衝鋒與金紅雙斧'],
+    ['slam','ice','#a4dffb','axeFrost','冰藍裂地與金雷震波'],
+    ['blade','ring','#ff7b82','axeDrain','赤色血氣回流'],
+    ['blade','fault','#ff9262','axeFlurry','左右交替的五段重斧'],
+    ['slam','fault','#ffa75f','axeJudgment','金焰交織的雙斧落地爆發'],
+  ],
+  sup:[
+    ['ward','hex','#ff985c','axeGuard','猩紅戰紋與護身火環','blood'],
+    ['rage','ring','#ffa557','axePower','金紅怒火與餘燼','blood'],
+    ['orbit','wind','#ffcc8a','axeHaste','近地金焰氣流','wind'],
+    ['shout','ring','#ff8463','axeRoar','暗紅多重戰吼震波'],
+    ['column','rosette','#ff8880','axeHeal','浴血回生光柱'],
+    ['ward','hex','#f49763','axeReflect','環身鎖鏈反震護盾','blood'],
+    ['ward','hex','#ffd08e','axeStand','熾金霸體護盾','arcane'],
+  ],
+};
+const jesterProfiles={
+  atk:[
+    ['cards','ring','#ef8cd7','threeSuits','念氣扇形飛牌'],['cardThread','ring','#bd92fa','tether','伸縮念絲與側移'],
+    ['cardScythe','ring','#a573f6','scythe','輪盤二號・巨鐮'],['cardRifle','ring','#e0b7ff','rifle','輪盤四號・魔導步槍'],
+    ['cardHammer','ring','#ed90e1','wheelHammer','輪盤三號・重錘'],['cards','ring','#f979b7','rebound','連環彈射鬼牌'],
+    ['cardRain','rosette','#de81ec','finale','紫紅撲克雨'],
+  ],
+  sup:[
+    ['cardDecoy','smoke','#f8a4ca','paperDouble','撲克替身'],['cardThread','ring','#d997ef','empower','念絲強化','wind'],
+    ['cardDecoy','wind','#cc8df5','dance','紫紅身法殘影','wind'],['cardWheel','ring','#eea6bc','lucky','幸運輪盤'],
+    ['column','rosette','#ffe2c2','bouquet','魔術花束'],['cardThread','net','#da92f5','silkenNet','持續念氣蛛網'],
+    ['cardWheel','ring','#e4a6ff','cardWard','旋轉撲克護盾','cards'],
+  ],
+};
 const entries=Object.freeze(Object.fromEntries([
+  ...[['samurai',samuraiProfiles],['greatsword',greatswordProfiles],['berserker',berserkerProfiles],['jester',jesterProfiles]].flatMap(([role,profiles])=>
+    Object.entries(profiles).flatMap(([kind,list])=>list.map(([body,ground,tint,flavor,label,persist],index)=>{
+      const id=role+'-'+kind+'-'+(index+1);
+      return [id,Object.freeze({id,role,body,ground,tint,flavor,glow:label,label,persist,clip:castMotionOf(role,{id}),...contactLook(role,id,body,flavor)})];
+    }))),
   ...Object.entries(groups).flatMap(([role,list])=>list.map(([body,ground,tint,flavor,label,persist],index)=>{
     const id=role+'-cast-'+(index+1);
     return [id,Object.freeze({id,role,body,ground,glow:label,tint,flavor,clip:castMotionOf(role,{id}),persist,label,

@@ -99,7 +99,7 @@ const bookOffers=shopOffers(seaBreeze,mainTown,'knight').filter(offer=>offer.ite
 assert.equal(bookOffers.length,3);
 assert.ok(bookOffers.every(offer=>offer.item.role==='knight'&&offer.item.bookTier==='basic'));
 const bookContext={npc:seaBreeze,region:mainTown,role:'knight'};
-const forbidden=bookForSkill('samurai-cast-1');
+const forbidden=bookForSkill('samurai-atk-5');
 assert.equal(first.purchase({item:forbidden,unitPrice:360},1,bookContext),'invalid');
 assert.equal(first.purchase({...bookOffers[0],unitPrice:1},1,bookContext),'invalid');
 assert.equal(first.purchase(bookOffers[0],1,bookContext),'success');

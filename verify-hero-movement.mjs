@@ -12,7 +12,7 @@ import { createLootStore,lootStackKey } from './map-loot.js';
 const near=(actual,expected)=>assert.ok(Math.abs(actual-expected)<1e-8,actual+' != '+expected);
 assert.equal(baseWalkPixels,120);
 assert.equal(baseWalkTiles,2.5);
-assert.equal(Object.keys(classMoveFactors).length,11);
+assert.equal(Object.keys(classMoveFactors).length,12);
 for(const role of heroRoles){
   const profile=heroProfile(role);
   assert.equal(profile.agilityMoveBonus,0);
@@ -116,4 +116,4 @@ const walking=gaitAfter(1),fast=gaitAfter(1.65);
 near(fast.phase/walking.phase,1.65);
 assert.ok(fast.walkFrame>walking.walkFrame);
 assert.equal(fast.index,7);
-console.log('11 movement coefficients, equipment and legacy boots, 50%/83% loads, staged haste and expiry, dynamic stride timing, 2.5 tiles/s and heading continuity verified.');
+console.log('12 movement coefficients, equipment and legacy boots, 50%/83% loads, staged haste and expiry, dynamic stride timing, 2.5 tiles/s and heading continuity verified.');

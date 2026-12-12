@@ -1,3 +1,4 @@
+import { unholyRace } from './map-monster-ecology.js';
 import { monsterBodyGrade,monsterBodyMultipliers,monsterHpMultipliers } from './map-monster-tiers.js';
 import { accuracyFromDexterity,armorBreakFromStrength,attackSpeedFromAgility,criticalDamageFromDexterity,
   dodgeFromAgility,dotFromIntelligence,statusDurationReductionFromVitality } from './map-combat-mechanics.js';
@@ -29,7 +30,7 @@ function monsterHealth(vit,level,archetype){
   return (base+Math.min(8,level-5)*111+Math.max(0,level-13)*37)*reserve;
 }
 
-export function monsterAttributes(family,level,rank,{archetype,phase=1,hp=1,armorScale=1,magicArmorScale=1,fieldTuning=true,mapNumber=0}={}){
+export function monsterAttributes(family,level,rank,{archetype,phase=1,hp=1,armorScale=1,magicArmorScale=1,fieldTuning=true,mapNumber=0,race,damageType,bodySize}={}){
   const grade=monsterBodyGrade(rank);
   const tierMultiplier=monsterBodyMultipliers[grade]??1;
   const [offense,plating,casting,stability,leash]=gradeScaling[grade]??gradeScaling.normal;
@@ -50,21 +51,22 @@ export function monsterAttributes(family,level,rank,{archetype,phase=1,hp=1,armo
   const dodge=dodgeFromAgility(stats.agi*rate);
   const swiftDodge=dodge*2.15;
   const evasion=key==='skirmisher'?Math.min(.60,swiftDodge-Math.max(0,swiftDodge-.37)*.40):Math.min(.75,dodge);
+  const physical=damageType==='physical',magical=damageType==='magical',construct=race==='construct';
   return {...stats,archetype:key,tierMultiplier,
-    hp:Math.max(1,Math.round((fieldTuning?monsterHealth(vit,rankLevel,key):23+vit*3.2)*(monsterHpMultipliers[grade]??1)*hp*hpTuning)),
+    hp:Math.max(1,Math.round((fieldTuning?monsterHealth(vit,rankLevel,key):23+vit*3.2)*(monsterHpMultipliers[grade]??1)*hp*hpTuning*(bodySize==='large'?1.12:1))),
     maxMp:Math.round((18+int*2.4+spi*.8)*casting),
     mpRegen:Math.max(1,Math.round((1+spi*.25)*casting)),
     castRecoverySpeed:Math.min(.45,stats.spi*rate*.004),
-    attack:Math.round((5+str*.82)*offense),
-    rangedAttack:Math.round((5+dex*.87)*offense),
-    focus:Math.round((5+int*.98)*casting),
-    armor:Math.round((fieldTuning?18+rankLevel*.66+defenseGrowth+vit*.77:vit*.45)*plating*armorScale),
-    magicArmor:Math.round((fieldTuning?16+rankLevel*.66+defenseGrowth+spi*.80:spi*.47)*plating*magicArmorScale),
+    attack:Math.round((5+str*.82)*offense*(physical?1.12:magical?.9:1)),
+    rangedAttack:Math.round((5+dex*.87)*offense*(physical?1.12:magical?.9:1)),
+    focus:Math.round((5+int*.98)*casting*(magical?1.16:physical?.9:1)),
+    armor:Math.round((fieldTuning?18+rankLevel*.66+defenseGrowth+vit*.77:vit*.45)*plating*armorScale*(construct?(damageType==='hybrid'?1:1.32):physical?1.14:magical?.88:1)),
+    magicArmor:Math.round((fieldTuning?16+rankLevel*.66+defenseGrowth+spi*.80:spi*.47)*plating*magicArmorScale*(construct?(damageType==='hybrid'?.85:.70):magical?1.16:physical?.88:1)),
     armorBreak:armorBreakFromStrength(str)*offense*.36,
-    poise:Math.round((28+vit*2)*stability),
+    poise:Math.round((28+vit*2)*stability*(bodySize==='large'?1.22:1)),
     debuffReduction:statusDurationReductionFromVitality(stats.vit*rate),
     statusSpirit:stats.spi*rate,
-    evasion,
+    evasion:bodySize==='tiny'?Math.min(.75,evasion+.10):evasion,
     accuracyBonus:accuracyFromDexterity(stats.dex*rate),
     attackSpeed:speed,
     critical:Math.min(.30,stats.agi*rate*.0018),
@@ -78,4 +80,5 @@ export function monsterAttributes(family,level,rank,{archetype,phase=1,hp=1,armo
 
 export const monsterBossAttributes=(type,level,grade,phase=1)=>monsterAttributes(type.family,level,grade,{...type,phase});
 export const monsterFrostWeakness=mob=>mob.frostWeakness??(mob.element==='火'?1.20:1);
-export const isUnholyMonster=mob=>/闇|暗|幽|亡靈/.test(mob.element??'')||mob.family==='wisp'||/亡靈|殭屍|骷髏/.test(mob.name??'');
+export const isUnholyMonster=mob=>mob.race?unholyRace(mob.race):
+  /闇|暗|幽|亡靈/.test(mob.element??'')||mob.family==='wisp'||/亡靈|殭屍|骷髏/.test(mob.name??'');

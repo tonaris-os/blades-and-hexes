@@ -1,4 +1,4 @@
-import { monsterPulseStrike,strikeCovers } from './map-combat.js';
+import { monsterPulseStrike,strikeCovers,spreadRadius } from './map-combat.js';
 import { immovableMonster,monsterTier,MonsterTier } from './map-monster-tiers.js';
 import { canStep } from './map-path.js';
 import { skillConditions } from './map-skill-conditions.js';
@@ -9,6 +9,8 @@ export function autoHuntBoss(mob,enabled){
   const tier=monsterTier(mob);
   return enabled&&bossAssistTarget(mob)&&(tier===MonsterTier.MAP_BOSS||tier===MonsterTier.REGION_BOSS);
 }
+export const bossMechanicTarget=(boss,units)=>units.find(mob=>mob.master===boss&&mob.hp&&!mob.ai?.returning&&mob.bossMechanic==='totem')??
+  units.find(mob=>mob.master===boss&&mob.hp&&!mob.ai?.returning&&mob.bossMechanic==='illusion')??boss;
 export const bossNoticeRange=11;
 export const bossConfirmRange=17;
 const travelSteps=[[-1,0],[0,-1],[1,0],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
@@ -18,7 +20,7 @@ export function bossDangerWindows(casts,hazards,now,{includeBasic=false}={}){
   const until=now+3500, windows=[];
   const add=(cast,time)=>{if(time>=now&&time<=until)windows.push({cast,time});};
   for(const cast of casts){
-    if((!cast.bar&&!(includeBasic&&cast.kind==='melee'))||cast.cancelled||!bossAssistTarget(cast.mob))continue;
+    if((!cast.bar&&!(includeBasic&&cast.kind==='melee'))||cast.cancelled||(!cast.afterDeath&&!bossAssistTarget(cast.mob)))continue;
     if(cast.move.pulses){
       for(let i=cast.pulsesDone??0;i<cast.move.pulses;i++)
         add(monsterPulseStrike(cast,i),cast.hitAt+i*cast.move.pulseInterval);
@@ -26,7 +28,10 @@ export function bossDangerWindows(casts,hazards,now,{includeBasic=false}={}){
   }
   for(const hazard of hazards){
     if(!bossAssistTarget(hazard.mob)||!(hazard.interval>0))continue;
-    for(let time=Math.max(hazard.next,now);time<=Math.min(hazard.ends,until);time+=hazard.interval)add(hazard,time);
+    for(let time=Math.max(hazard.next,now);time<=Math.min(hazard.ends,until);time+=hazard.interval){
+      const cast=hazard.move.spread?{...hazard,move:{...hazard.move,size:spreadRadius(hazard,time)}}:hazard;
+      add(cast,time);
+    }
   }
   return windows.sort((a,b)=>a.time-b.time);
 }
@@ -94,16 +99,16 @@ export function bossDodgeRoute({layout,origin,start,now,speed,radius,windows,bos
 export function bossInterruptTiming(skills,slot,skill,hero,boss,now){
   const cast=boss?.cast;
   if(!skill||cast?.bar!=='spell'||cast.hit||cast.cancelled||cast.hitAt<=now||
-    !skillConditions(skill).some(effect=>effect.type==='silence'))return null;
+    !(skills.canBreakCast?.(skill,boss)??skillConditions(skill).some(effect=>effect.type==='silence')))return null;
   const timing=skills.assistTiming(slot,hero,boss,now);
-  return timing&&now+timing.contact+65<cast.hitAt?timing:null;
+  return timing&&now+(timing.interruptContact??timing.contact)+65<cast.hitAt?timing:null;
 }
 
 export function bossInterruptSlots(skills,loadout,enabled,hero,boss,now){
   return loadout.slice(0,skillSlotCount).flatMap((skill,slot)=>{
     if(!skill||!enabled(skill.id))return [];
     const timing=bossInterruptTiming(skills,slot,skill,hero,boss,now);
-    return timing?[{slot,contact:timing.contact}]:[];
+    return timing?[{slot,contact:timing.interruptContact??timing.contact}]:[];
   }).sort((a,b)=>a.contact-b.contact).map(option=>option.slot);
 }
 

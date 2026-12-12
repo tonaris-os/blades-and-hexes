@@ -76,11 +76,16 @@ export function mountStrainHud(){
   const label=document.createElement('div'),bar=document.createElement('progress');
   bar.max=100;bar.style.cssText='display:block;width:140px;height:9px;accent-color:#b866ef';
   hud.append(label,bar);document.body.append(hud);
-  return (role,strain,now)=>{
+  return (role,strain,now,form)=>{
     hud.hidden=!['taoist','hexer','alchemist'].includes(role);
     if(hud.hidden)return;
     const value=Math.max(0,Math.min(100,Number(strain)||0));
-    bar.value=value;label.textContent='反噬 '+Math.floor(value)+'%'+(value>80?' · 危險':'');
-    hud.style.opacity=value>80&&Math.floor(now/350)%2===0?'.48':'1';
+    bar.value=value;
+    hud.toggleAttribute('data-rampage',Boolean(form));
+    hud.style.borderColor=form?.color??'#ae70df';
+    hud.style.color=form?.color??'#eddaff';
+    bar.style.accentColor=form?.color??'#b866ef';
+    label.textContent=form?'反噬暴走中（剩餘 '+Math.ceil((form.ends-now)/1000)+' 秒）':'反噬 '+Math.floor(value)+'%'+(value>80?' · 危險':'');
+    hud.style.opacity=!form&&value>80&&Math.floor(now/350)%2===0?'.48':'1';
   };
 }

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { advanceVillage,canPlaceVillageBuilding,cleanVillage,createVillage,villageOrder,villagePopulation,villageBuildingMax,
   consumeVillageRations,villageMorale,villageRaidsUnlocked,villageRaidUnlockText } from './map-village-rts.js';
+import { chargeDuration,chargeCooldown,charging,formationMitigation,fortificationBonus } from './map-village-tactics.js';
+import { advanceVillageWar } from './map-village-network.js';
 import { resourceNodes,villageAges,villageBuildings,villageCampaigns,villageCaps,villageSize,villageUnits } from './map-village-rts-data.js';
 import { createLootStore } from './map-loot.js';
 import { getTome } from './map-universal-tomes.js';
@@ -26,6 +28,44 @@ function erected(state,kind,index=0){
   state.buildings.push(building);return building;
 }
 const treasury={food:5000,wood:5000,gold:5000,stone:5000};
+
+{
+const roster=begin();
+roster.resources={...treasury};
+const barracks=erected(roster,'barracks'),stable=erected(roster,'stable',2),range=erected(roster,'range',3);
+const elites={akazonae:stable,teppo:range,legionary:barracks,jaguar_warrior:barracks,war_chariot:stable};
+roster.age=2;
+for(const [kind,building] of Object.entries(elites))
+  assert.equal(order(roster,'train',{kind,id:building.id}),'locked');
+roster.age=3;
+for(const [kind,building] of Object.entries(elites))
+  assert.equal(order(roster,'train',{kind,id:building.id}),'success');
+assert.equal(order(roster,'train',{kind:'scout',id:stable.id}),'cap','elite units share their family capacity');
+assert.equal(villageUnits.akazonae.speed,4.4);
+assert.equal(formationMitigation({kind:'legionary'},'siege',true),.6);
+assert.equal(formationMitigation({kind:'legionary'},'ranged',false),1);
+assert.equal(fortificationBonus({kind:'jaguar_warrior'},'gate'),1.6);
+assert.equal(fortificationBonus({kind:'jaguar_warrior'},'center'),1);
+const drill=begin(),stamp=drill.time;
+const trooper=sign(drill,'akazonae');
+drill.units.push(trooper);
+drill.campaign={site:'shogun',ids:[trooper.id],started:stamp,gate:340,towers:[130,130],center:390,guards:[]};
+assert.equal(order(drill,'charge'),'success');
+assert.equal(order(drill,'charge'),'chargeCooldown');
+assert.ok(charging(cleanVillage(drill,start),stamp+chargeDuration-1));
+assert.ok(!charging(drill,stamp+chargeDuration));
+drill.time+=chargeCooldown;
+assert.equal(order(drill,'charge'),'success');
+const side=(kind,hp=800)=>({army:[{kind,hp,id:1,level:1}],hero:{hp:800,power:30},age:3,
+  gate:800,tower:0,center:800,target:'structure',resources:{food:900}});
+const war={at:stamp,end:stamp+1800,tick:stamp+32,sides:{attack:side('akazonae'),defend:side('legionary')},result:null};
+war.sides.attack.chargeAt=war.tick;
+advanceVillageWar(war,(war.tick+1)*1000);
+assert.ok(war.sides.attack.army[0].chargeAdvance>0);
+assert.equal(war.sides.attack.army[0].chargeHitAt,war.sides.attack.chargeAt);
+assert.ok(war.impacts.some(impact=>impact.kind==='flame-charge'));
+assert.ok(war.sides.defend.army[0].fracturedUntil>war.tick);
+}
 
 const tutorial=begin(),next=()=>villageGuide(tutorial,5000);
 assert.deepEqual([next().stage,next().tab],['wood','workers']);
@@ -263,7 +303,7 @@ const storage=()=>{
 };
 const registry=createBossRegistry(storage(),{now:()=>start,random:()=>.42,worldRegions:regions});
 const bossMap=getRegion('pantheon-012'),bossLayout=createLayout(bossMap);
-const bossCombat=createCombat(bossMap,bossLayout,0,registry);
+const bossCombat=createCombat(bossMap,bossLayout,0,registry,null,undefined,undefined,null,{random:()=>0});
 bossCombat.observeCarriageTravel(bossMap.spawn,1);
 const nearbyBoss=bossCombat.units.find(unit=>unit.tier==='MAP_BOSS');
 const closeToBoss=[{x:nearbyBoss.x+1,y:nearbyBoss.y},{x:nearbyBoss.x-1,y:nearbyBoss.y},

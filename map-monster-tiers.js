@@ -48,6 +48,9 @@ export function monsterTier(mob){
 export const tierConfig=mob=>MonsterTierConfig[monsterTier(mob)];
 export const avoidsTier=(mob,enabled)=>enabled&&[REGION_BOSS,WORLD_BOSS].includes(monsterTier(mob));
 export const immovableMonster=mob=>[MAP_BOSS,REGION_BOSS,WORLD_BOSS].includes(monsterTier(mob));
+export const bossLifeStealFactor=mob=>immovableMonster(mob) ? .40 : 1;
+export const bossControlPoise=(duration,bonus=0)=>Math.round(Math.min(28,Math.max(8,Math.round(duration/70)))*(1+bonus));
+export const bossFrenzy=mob=>immovableMonster(mob)&&mob.hp>0&&mob.hp<mob.attrs.hp*.40;
 export const regionBossPoise=mob=>mob.attrs?.poise??Math.round(90+mob.level*4);
 export const poiseBreakMs=3000;
 export const poiseBreakDamage=1.35;

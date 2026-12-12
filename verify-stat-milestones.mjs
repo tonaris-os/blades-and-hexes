@@ -7,7 +7,7 @@ import { physicalHitChance } from './map-basic-strike.js';
 import { createAfflictions } from './map-hero-afflictions.js';
 
 const start={
-  greatsword:[18,16,11,12,8,10],samurai:[16,12,17,14,8,8],
+  jester:[10,11,17,16,13,8],greatsword:[18,16,11,12,8,10],samurai:[16,12,17,14,8,8],
   knight:[15,18,11,11,8,12],berserker:[18,17,10,12,8,10],
   ninja:[13,11,18,16,9,8],archer:[11,12,15,18,9,10],
   taoist:[9,11,10,11,16,18],hexer:[8,12,10,11,17,17],
@@ -93,4 +93,4 @@ assert.equal(roundTrip.availableAP,189);
 assert.equal(roundTrip.legacyFreeReset,false);
 assert.equal((await saves.import(code({...fixture,baseStats:{...fixture.baseStats,str:29}}),3)).legacyBonusAP,0);
 assert.equal((await saves.import(code({...fixture,version:'0.6.0'}),4)).legacyBonusAP,45);
-console.log('All eleven 75-point starting builds, six milestone ladders, actual mana cost, and one-time migration/reset verified.');
+console.log('All twelve 75-point starting builds, six milestone ladders, actual mana cost, and one-time migration/reset verified.');

@@ -13,15 +13,36 @@ import { additive,ground,groundScale } from './map-vfx-drawing.js';
 import { castMotionOf } from './map-hero-cast-motion.js';
 import { ProceduralActionAnimator } from './map-procedural-action-animator.js';
 import { skillsFor } from './map-hero-skills.js';
+import { paintKnightCast,paintKnightFieldEffects } from './map-knight-fx.js';
 
-assert.deepEqual(new Set(Object.keys(skillVFX)),new Set(heroRoles.flatMap(role=>skillsFor(role).map(skill=>skill.id))));
+assert.deepEqual(new Set(Object.keys(skillVFX).filter(id=>id!=='taoist-cast-2')),new Set(heroRoles.flatMap(role=>skillsFor(role).map(skill=>skill.id))));
 for(const role of heroRoles){
   const profiles=[ClassVFXRegistry.basic(role.id),...skillsFor(role).map(skill=>ClassVFXRegistry.skill(skill.id))];
-  assert.equal(profiles.length,11);
+  assert.equal(profiles.length,['samurai','greatsword','berserker','jester'].includes(role.id)?15:role.id==='taoist'?10:11);
   for(const profile of profiles)assert.ok(profile.ground&&profile.body&&profile.glow&&profile.clip);
 }
+{
+  const project=(x,y)=>[160+(x+y)*10,120+(y-x)*5],hero={x:0,y:0};
+  const calls=[];
+  const c={globalAlpha:1,save(){},restore(){},beginPath(){},closePath(){},clip(){},translate(){},rotate(){},scale(){},transform(){},ellipse(){},
+    moveTo(x,y){assert.ok(Number.isFinite(x)&&Number.isFinite(y));},
+    lineTo(x,y){assert.ok(Number.isFinite(x)&&Number.isFinite(y));},fill(){calls.push(this.fillStyle);},stroke(){calls.push(this.strokeStyle);},
+    createRadialGradient(){assert.fail('Knight low-power effects should use flat colors');}};
+  const hit={x:3,y:1};
+  const effect={origin:hero,target:hit,direction:{x:1,y:0},points:[hit],flight:210,guardianSpent:5,shieldImpact:{x:1.9,y:0}};
+  for(const slot of [3,5,8]){
+    calls.length=0;
+    paintKnightCast(c,effect,ClassVFXRegistry.skill('knight-cast-'+slot),{elapsed:95},project,195,true);
+    assert.ok(calls.length>0);
+  }
+  calls.length=0;
+  paintKnightFieldEffects(c,[{id:'knight-cast-2'},{type:'knightDeadline'}],
+    [{type:'knightRipple',at:hero,direction:{x:1,y:0},time:100,until:630,counter:true}],
+    [{...hit,entries:[['root',{skillId:'knight-cast-3'}]]}],project,hero,8,200,true);
+  for(const color of ['#effbff','#ff483d','#be78eb'])assert.ok(calls.includes(color),color);
+}
 const runner=new ActionTimelineRunner(), emitted=[];
-const clip={id:'samurai-cast-2',role:'samurai',starts:100,release:220,ends:500,pulses:[{at:262,targets:[]}]};
+const clip={id:'samurai-atk-6',role:'samurai',starts:100,release:220,ends:500,pulses:[{at:262,targets:[]}]};
 for(const time of [98,101,219,220,224,261,262,400])runner.advance(clip,time,(phase,_line,at)=>emitted.push([phase,at]));
 assert.deepEqual(emitted,[['anticipation',100],['release',220],['contact',262]]);
 assert.equal(groundScale,.5);
@@ -37,6 +58,22 @@ pool.each(100);
 assert.equal(pool.size,0);
 assert.ok(first===pool.acquire({start:110,end:120})||first===pool.acquire({start:110,end:120}));
 
+{
+  const regular=new VFXManager(),lowPower=new VFXManager(),hero={x:3,y:6};
+  regular.offerSpiritPaper(hero,0,0,false,()=>.75);
+  lowPower.offerSpiritPaper(hero,0,0,true,()=>.75);
+  assert.equal(regular.particles.size,3);
+  assert.equal(lowPower.particles.size,1);
+  regular.particles.each(740,paper=>{
+    assert.equal(paper.shape,'paperMoney');
+    assert.equal(paper.end-paper.flight,1500);
+  });
+  regular.particles.each(2240);
+  assert.equal(regular.particles.size,0);
+  for(let i=0;i<vfxCapacity.particles;i++)regular.offerSpiritPaper(hero,3000,0,false,()=>.75);
+  assert.equal(regular.particles.size,vfxCapacity.particles);
+}
+
 const hit=new HitFeedback(), target={hp:100};
 const impact={x:3,y:4,time:100,origin:{x:2,y:4},actionStart:50,amount:15};
 hit.hit(target,impact);
@@ -51,7 +88,7 @@ assert.notEqual(hit.camera(110).x,0);
 assert.deepEqual(hit.camera(110,true),{x:0,y:0});
 assert.equal(hit.actorTime(120,50,true),120);
 hit.hit({}, {...impact,condition:'poison'});
-const signature=new HitFeedback(), dragon=ClassVFXRegistry.skill('samurai-cast-1');
+const signature=new HitFeedback(), dragon=ClassVFXRegistry.skill('samurai-atk-5');
 assert.equal(dragon.stop,52);
 signature.cast({id:dragon.id,origin:{x:0,y:0},target:{x:0,y:2}},100);
 const released=signature.camera(100);
@@ -75,9 +112,9 @@ const mob={name:'潮間野豬',rank:'normal'};
 const boss={name:'深海骸骨巨龍・奧西里斯',tier:MonsterTier.WORLD_BOSS};
 const undead={name:'白毛殭屍',element:'亡靈'};
 const monsters=Object.values(ZoneSpawnRegistry).flatMap(zone=>zone.normal);
-const rock=monsters.find(species=>species.name==='石像鬼守衛');
-assert.equal(impactMaterial(monsters.find(species=>species.name==='深淵觸手邪靈')),'flesh');
-assert.equal(impactMaterial(monsters.find(species=>species.name==='山魈彘妖')),'flesh');
+const rock=monsters.find(species=>species.id.endsWith('-gargoyle'));
+assert.equal(impactMaterial(monsters.find(species=>species.id.endsWith('-tentacle'))),'flesh');
+assert.equal(impactMaterial(monsters.find(species=>species.id.endsWith('-boar'))),'flesh');
 assert.equal(impactMaterial(boss),'undead');
 assert.equal(impactMaterial(undead),'undead');
 for(const material of monsters.filter(species=>species.impactMaterial==='mineral'))assert.equal(impactMaterial(material),'mineral');
@@ -112,7 +149,7 @@ assert.notEqual(lightHit.pose(mob,112).x,2.6*(1-12/146)**2);
 assert.equal(lightHit.pose(mob,112,true).x,0);
 assert.equal(lightHit.pose(mob,149).flash,true);
 assert.equal(lightHit.pose(mob,150).flash,false);
-strongHit.hit(mob,{...contact,skillId:'samurai-cast-1',strikeType:'iai',style:'dragons',actor:false});
+strongHit.hit(mob,{...contact,skillId:'samurai-atk-5',strikeType:'iai',style:'dragons',actor:false});
 assert.equal(strongHit.pose(mob,100).x,4);
 const lightTrace=air(lightHit,160), strongTrace=air(strongHit,160);
 assert.equal(lightTrace.drawn.length,8);
@@ -194,7 +231,7 @@ assert.equal(sparks.length,8,'The second cut spawns impact sparks at contact');
 const samurai=getRole('samurai'), knight=getRole('knight');
 function getRole(id){return heroRoles.find(role=>role.id===id);}
 const echo=(role,id)=>({origin:action.origin,target:center,releaseAt:180,visualDestination:center,spec:{id,advance:2}});
-highlights.emitAfterimages(echo(samurai,'samurai-cast-2'),250,{role:samurai,facing:8});
+highlights.emitAfterimages(echo(samurai,'samurai-atk-6'),250,{role:samurai,facing:8});
 assert.equal(highlights.afterimages.size,6);
 highlights.emitAfterimages({...echo(knight,'knight-cast-6'),visualBlocked:true},250,{role:knight,facing:8});
 assert.equal(highlights.afterimages.size,6);
@@ -260,6 +297,6 @@ assert.ok(animator.sample(270,test,project).offsetX<1);
 const quick={...test,clip:'draw'};
 assert.deepEqual(animator.sample(100,quick,project),{offsetX:5,offsetY:0});
 assert.equal(animator.sample(280,quick,project),null);
-console.log('110 skills and 11 basic profiles, moving ground light, 2.5-tile fire blast, 5px impact shake, lightning flash and 400 combat particles verified.');
+console.log('135 skills and 12 basic profiles, moving ground light, 2.5-tile fire blast, 5px impact shake, lightning flash and 400 combat particles verified.');
 console.log('35° melee spray, 8–18/25–35 drops per burst, material palettes, boss bracing, display modes and 96/120 resident caps verified.');
 

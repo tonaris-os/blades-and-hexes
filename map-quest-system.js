@@ -3,6 +3,7 @@ import { capitalId,firstCampaignBossMap,worldMapId,worldMapCount,worldNumber,wor
 import { villageDay,militaryTechnology } from './map-village-economy.js';
 import { ZoneSpawnRegistry } from './map-zone-spawn-registry.js';
 import { universalTomes } from './map-universal-tomes.js';
+import { numberedCampaign } from './map-campaign.js';
 
 const {NORMAL,ELITE,MAP_BOSS,REGION_BOSS,WORLD_BOSS}=MonsterTier;
 const dayMs=86400000;
@@ -135,6 +136,29 @@ function period(raw,stamp,definitions){
       bounded(row.count,quest.steps[0].count),claimed:row.claimed===true}]]:[];
   }))};
 }
+function cleanCampaign(raw){
+  const next=Math.max(1,bounded(raw?.next,numberedCampaign.length+1));
+  const quest=numberedCampaign[next-1];
+  let reached=true;
+  const marks=quest?.steps.map((step,i)=>{
+    const value=reached?bounded(raw?.marks?.[i],step.count):0;
+    reached=value===step.count;
+    return value;
+  })??[];
+  return {next,marks};
+}
+
+export function completedCampaignQuest(state){
+  const campaign=state.campaign;
+  const quest=numberedCampaign[campaign.next-1];
+  return quest&&quest.steps.every((step,i)=>campaign.marks[i]>=step.count)?quest:null;
+}
+
+function completeCampaign(state,quest){
+  const tracked=state.tracked==='main/'+quest.id?null:state.tracked;
+  return {...state,tracked,campaign:{next:quest.number+1,marks:[]}};
+}
+
 export function cleanQuestState(raw,now,level=1,{legacy=false}={}){
   const {day,week}=questCalendar(now);
   const band=raw?.daily?.at===day?bounded(raw.daily.band,3):bandFor(level);
@@ -148,7 +172,7 @@ export function cleanQuestState(raw,now,level=1,{legacy=false}={}){
     .map(([id,row])=>[id,{count:row.claimed===true?sides[id].steps[0].count:bounded(row.count,sides[id].steps[0].count),claimed:row.claimed===true}]));
   const discoveries=Array.isArray(raw?.seen)?[...new Set(raw.seen.filter(id=>sideId(id)&&id!=='scout'))]:[];
   const tracked=raw?.tracked;
-  return {main:{first,next,marks},daily:{...period(raw?.daily,day,dailyQuests(day,band)),band},
+  return {main:{first,next,marks},campaign:cleanCampaign(raw?.campaign),daily:{...period(raw?.daily,day,dailyQuests(day,band)),band},
     weekly:period(raw?.weekly,week,weeklyQuests),sides:sideRows,seen:discoveries,
     tracked:typeof tracked==='string'&&/^(main|daily|side|weekly)\/[a-z0-9-]{1,30}$/u.test(tracked)?tracked:null};
 }
@@ -166,7 +190,7 @@ export function questArrivalAction({event,route={}}){
 
 export function questEventMatches(step,event){
   if(step.event!==event.type)return false;
-  return Object.entries(step.match).every(([key,wanted])=>event[key]===wanted);
+  return Object.entries(step.match).every(([key,wanted])=>key==='speciesIds'?wanted.includes(event.species):event[key]===wanted);
 }
 
 export function advanceQuestEvent(raw,event,now,level){
@@ -179,6 +203,12 @@ export function advanceQuestEvent(raw,event,now,level){
   if(event.type==='rescue'&&!state.sides.scout){state.sides.scout={count:0,claimed:false};changed=true;}
   const amount=bounded(event.amount??1,200);
   const advance=(step,before)=>questEventMatches(step,event)?Math.min(step.count,amount+before):before;
+  const campaign=numberedCampaign[state.campaign.next-1];
+  const index=campaign?.steps.findIndex((step,i)=>state.campaign.marks[i]<step.count)??-1;
+  if(index>=0){
+    const before=state.campaign.marks[index], after=advance(campaign.steps[index],before);
+    if(after>before){state.campaign.marks[index]=after;changed=true;}
+  }
   for(const quest of mainQuests.slice(state.main.next)){
     quest.steps.forEach((step,i)=>{
       const key=quest.id+'/'+i,before=state.main.marks[key]??0,after=advance(step,before);
@@ -218,7 +248,7 @@ function existingMainProgress(step,context){
 export function questRows(state,group,context={}){
   const indexed=group==='main'?mainQuests:group==='daily'?dailyQuests(state.daily.at,state.daily.band):
     group==='weekly'?weeklyQuests:Object.values(sides).filter(quest=>quest.id==='scout'||state.seen.includes(quest.id)||state.sides[quest.id]);
-  return indexed.map((quest,index)=>{
+  const rows=indexed.map((quest,index)=>{
     const main=group==='main', row=(group==='side'?state.sides:state[group]?.rows)?.[quest.id];
     const skipped=main&&index<state.main.first;
     const claimed=main?index<state.main.next:row?.claimed===true;
@@ -233,6 +263,14 @@ export function questRows(state,group,context={}){
     return {...quest,key:group+'/'+quest.id,skipped,claimed,locked,accepted,steps,
       ready:accepted&&steps.every(step=>step.done>=step.count)};
   });
+  if(group==='main')rows.push(...numberedCampaign.map(quest=>{
+    const accepted=quest.number===state.campaign.next;
+    const claimed=quest.number<state.campaign.next;
+    const steps=quest.steps.map((step,index)=>({...step,index,done:claimed?step.count:accepted?state.campaign.marks[index]??0:0}));
+    return {...quest,key:'main/'+quest.id,accepted,claimed,locked:quest.number>state.campaign.next,steps,
+      ready:accepted&&steps.every(step=>step.done>=step.count)};
+  }));
+  return rows;
 }
 
 export function questCommand(state,action,key,context){
@@ -251,7 +289,8 @@ export function questCommand(state,action,key,context){
   }else if(action!=='claim'||!quest.ready)return {status:'locked'};
   const claiming=action==='claim', row={count:claiming?quest.steps[0].count:0,claimed:claiming};
   let next={...state,tracked:claiming?(state.tracked===key?null:state.tracked):key};
-  if(group==='main')next={...next,main:{...state.main,next:state.main.next+1}};
+  if(quest.number)next=completeCampaign(next,quest);
+  else if(group==='main')next={...next,main:{...state.main,next:state.main.next+1}};
   else if(group==='side')next={...next,sides:{...state.sides,[quest.id]:row}};
   else next={...next,[group]:{...state[group],rows:{...state[group].rows,[quest.id]:row}}};
   return {status:'success',state:next,quest};
@@ -259,7 +298,8 @@ export function questCommand(state,action,key,context){
 
 export function questTitles(state){
   const campaign=mainQuests.slice(state.main.first,state.main.next).map(quest=>quest.reward.title).filter(Boolean);
-  return [...new Set([...campaign,...Object.keys(state.sides).filter(id=>state.sides[id].claimed).map(id=>sides[id].reward.title)])];
+  const numbered=numberedCampaign.slice(0,state.campaign.next-1).map(quest=>quest.reward.title).filter(Boolean);
+  return [...new Set([...campaign,...numbered,...Object.keys(state.sides).filter(id=>state.sides[id].claimed).map(id=>sides[id].reward.title)])];
 }
 
 export function questVillageEvents(previous,next){

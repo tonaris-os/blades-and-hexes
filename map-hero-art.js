@@ -1,10 +1,18 @@
-import { additive,crescentRibbon,drawSprite,energyTail } from './map-vfx-drawing.js';
+import { additive,crescentRibbon,drawSprite,energyTail,lowPowerEffects } from './map-vfx-drawing.js';
 import { getHeroPaletteCel,heroWeaponLight,paintHeroRim } from './map-hero-palette.js';
+import { paintSceneShadow } from './map-scene-sprites.js';
 import { mythicLightStyle } from './map-equipment-appearance.js';
 import { paintMythicAir,paintMythicGround } from './map-mythic-art.js';
 import { knightMountPose,paintRageAdornment } from './map-rage-art.js';
+import { paintSpiritBell } from './map-taoist-procession.js';
+import { paintSamuraiCel,samuraiDirection } from './map-samurai-art.js';
 
-let original, summoned;
+import { paintTacticalGreatsword,paintTacticalPortrait } from './map-greatsword-art.js';
+import { paintJester,paintJesterPortrait } from './map-jester-art.js';
+import { heroBodyScale } from './map-hero-roles.js';
+import { hasReforgedHero,paintAncientMantle,paintReforgedHero,paintReforgedPortrait } from './map-reforged-hero-art.js';
+
+let original, samurai, knight, summoned, taoistJiangshi;
 const fullTurn = Math.PI * 2;
 export const heroDirections = 64;
 
@@ -12,6 +20,13 @@ export function heroHeadingOf(dx, dy, fallback = 8) {
   if (Math.hypot(dx, dy) < .0001) return fallback;
   const angle = Math.atan2((dy - dx) * .5, dx + dy);
   return (Math.round(angle / fullTurn * heroDirections) + heroDirections) % heroDirections;
+}
+
+export function heroHeadingVector(facing){
+  const angle=facing*fullTurn/heroDirections;
+  const right=Math.cos(angle)*.5, down=Math.sin(angle);
+  const x=right-down, y=right+down, length=Math.hypot(x,y);
+  return {x:x/length,y:y/length};
 }
 
 async function decodeArt(source, columns, rows, width, height) {
@@ -24,15 +39,21 @@ async function decodeArt(source, columns, rows, width, height) {
   return image;
 }
 
-export async function loadHeroArt(source, roleCount) {
-  original = await decodeArt(source, 6, roleCount, 144, 112);
+export async function loadHeroArt(source,roleCount,samuraiSource=document.body?.dataset.samuraiArt??'./world-samurai-sengoku.webp',
+  knightSource=document.body?.dataset.knightArt??'./world-knight-tower.webp') {
+  [original,samurai,knight]=await Promise.all([decodeArt(source,6,roleCount,144,112),
+    decodeArt(samuraiSource,8,1,144,112),decodeArt(knightSource,8,1,144,112)]);
 }
 
 export async function loadSummonArt(source) {
   summoned = await decodeArt(source, 20, 4, 104, 96);
 }
 
-export const heroAtlas=()=>original;
+export async function loadTaoistJiangshiArt(source) {
+  taoistJiangshi = await decodeArt(source, 20, 4, 104, 96);
+}
+
+export const heroAtlas=role=>role?.id==='samurai'?samurai:role?.id==='knight'?knight:original;
 
 const cycles = { idle: 3, walk: 6, attack: 5, skill: 6 };
 const summonRow = [0, 1, 2, 3];
@@ -53,8 +74,9 @@ function paintMythicTrail(ctx,role,appearance,route,facing,frame,size,scale,time
   const alpha=ctx.globalAlpha;
   const copies=role.id==='ninja'?4:3, drift=(time%100)/100;
   for(let step=copies;step>=1;step--){
-    const {column,mirror}=originalFrame(facing,'walk',(frame+cycles.walk-step)%cycles.walk);
-    const sprite=getHeroPaletteCel(original,role,column,appearance,route);
+    const eightWay=role.id==='samurai'||role.id==='knight';
+    const {column,mirror}=eightWay?{column:samuraiDirection(facing),mirror:false}:originalFrame(facing,'walk',(frame+cycles.walk-step)%cycles.walk);
+    const sprite=getHeroPaletteCel(heroAtlas(role),role,column,appearance,route,null,eightWay?0:role.row);
     if(!sprite)continue;
     ctx.save();
     const distance=(step+drift)*6.6*scale;
@@ -90,12 +112,13 @@ function paintNinjaDoubles(ctx,sprite,size,action,frame,time,opacity,reduced){
   }
 }
 
-// Near-side shield contours in the authored idle, walk and swing cels.
-const knightShields=[
-  [[76,43],[89,39],[91,55],[89,71],[85,86],[79,79],[76,65]],
-  [[77,42],[89,38],[91,55],[88,74],[85,84],[80,78],[77,62]],
-  [[78,42],[91,38],[93,52],[91,68],[87,87],[82,81],[78,67]],
-];
+// Tower shield silhouettes in the front and shield-side three-quarter cels.
+const knightShields={
+  1:[[82,43],[91,36],[95,36],[95,65],[90,85],[84,74]],
+  2:[[87,44],[117,34],[127,38],[127,67],[118,89],[101,76]],
+  3:[[72,43],[86,36],[94,38],[93,68],[86,83],[78,75]],
+  4:[[59,47],[68,38],[84,43],[80,68],[72,87],[64,76]],
+};
 
 function clipKnightShield(ctx,column,size){
   ctx.beginPath();
@@ -106,14 +129,23 @@ function clipKnightShield(ctx,column,size){
   ctx.closePath();ctx.clip();
 }
 
-export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame = 0, scale = 1, fallen = false, marker = true, shadow = true, pose, hit, emerge=1, gait, opacity=1, appearance, rage=null, rageStrength=1, rageFrame=frame, time=0, reduced=false, mythicEffects=true, mythicGround=true, rageEffects=true } = {}) {
-  const pet = role.id === 'jiangshi';
-  const sheet=pet?summoned:original;
-  if(!sheet)return;
+export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame = 0, scale = 1, fallen = false, marker = true, shadow = true, pose, hit, emerge=1, gait, opacity=1, appearance, rage=null, rageStrength=1, rageFrame=frame, time=0, reduced=false, mythicEffects=true, mythicGround=true, rageEffects=true, samuraiEffects=true, legacySamurai=false, spiritBellAt, ancient=false, detailEffects=true, bladeBeat, castClip, releasePose, readyStance, chargeStride, roulette, samuraiWeapons=true } = {}) {
+  const taoistGuard=role.id==='taoist-jiangshi';
+  const pet=taoistGuard||role.id==='jiangshi';
+  const demon=role.id==='samurai'&&!legacySamurai;
+  const eightWay=demon||role.id==='knight';
+  const jester=role.id==='jester';
+  const reforged=jester||hasReforgedHero(role.id);
+  const lowPower=lowPowerEffects(ctx);
+  scale*=legacySamurai?1:heroBodyScale(role);
+  const sheet=taoistGuard?taoistJiangshi:pet?summoned:eightWay?heroAtlas(role):original;
+  if(!sheet&&!reforged)return;
+  if((reforged||demon)&&action==='idle'&&gait?.moving)action='walk';
   if(action==='walk'&&gait?.walkFrame!==undefined)frame=gait.walkFrame;
   // Keep the authored head, body and equipment together as one cel.
-  const source=pet?{column:offsets[action]+frame,mirror:false}:originalFrame(facing,action,frame);
-  const row=pet?summonRow[Math.floor(facing/16)]:role.row;
+  const source=pet?{column:offsets[action]+frame,mirror:false}:
+    eightWay?{column:samuraiDirection(facing),mirror:false}:originalFrame(facing,action,frame);
+  const row=pet?summonRow[Math.floor(facing/16)]:eightWay?0:role.row;
   const width=pet?104:144, height=pet?96:112;
   const anchor=pet?81:100;
   const route=!pet&&!fallen?appearance?.polymorph?.route:null;
@@ -125,10 +157,7 @@ export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame 
   ctx.save();
   ctx.translate(x, y);
   if(mythic&&mythicEffects&&mythicGround)paintMythicGround(ctx,0,0,mythic,time,scale,reduced);
-  if(shadow){
-    ctx.fillStyle='#1317156f';
-    ctx.beginPath();ctx.ellipse(0,1,13*scale,4*scale,0,0,fullTurn);ctx.fill();
-  }
+  if(shadow)paintSceneShadow(ctx,0,1,(mount?61:38)*scale,.83,(mount?23:13)*scale);
   if (marker && !fallen) {
     const angle = facing * fullTurn / heroDirections, dx = Math.cos(angle), dy = Math.sin(angle);
     const radius = 13 * scale;
@@ -160,35 +189,49 @@ export function paintHero(ctx, role, x, y, { facing = 8, action = 'idle', frame 
   ctx.translate(actorX,actorY);
   if(intensity&&rageEffects&&role.id==='mage')ctx.translate(0,-(3+(reduced?0:Math.sin(time/450)*1.5))*scale*intensity);
   ctx.globalAlpha*=opacity;
-  if(!reduced&&mythic&&mythicEffects&&action==='walk')
+  if(ancient)paintAncientMantle(ctx,facing,size,time,reduced||lowPower);
+  if(!reforged&&!lowPower&&!reduced&&mythic&&mythicEffects&&action==='walk')
     paintMythicTrail(ctx,role,appearance,route,facing,frame,size,scale,time);
-  if(source.mirror)ctx.scale(-1,1);
+  if(source.mirror&&!reforged)ctx.scale(-1,1);
   if(mount){
     // Mask the boots and only the bottom of the greaves; the cel remains undistorted.
     ctx.beginPath();ctx.rect(-82*size,-110*size,164*size,194*size);ctx.clip();
   }
   ctx.imageSmoothingEnabled=true;
-  const palette=pet?null:getHeroPaletteCel(sheet,role,source.column,appearance,route);
-  const awakened=intensity?getHeroPaletteCel(sheet,role,source.column,appearance,route,rage):null;
+  const palette=pet||reforged?null:getHeroPaletteCel(sheet,role,source.column,appearance,route,null,row);
+  const awakened=intensity&&!reforged?getHeroPaletteCel(sheet,role,source.column,appearance,route,rage,row):null;
   if(mythic&&mythicEffects){
     // The entire aura stack sits beneath the authored cel, including the weapon glow.
     paintHeroRim(ctx,palette?.rim,size,time,reduced);
-    paintMythicAir(ctx,mythic,heroWeaponLight(role,source.column),size,time,reduced);
+    paintMythicAir(ctx,mythic,demon||reforged?null:heroWeaponLight(role,source.column,row),size,time,reduced);
   }
   if(awakened?.rim&&rageEffects){
     if(role.id==='ninja')paintNinjaDoubles(ctx,awakened,size,action,rageFrame,time,intensity,reduced);
     ctx.save();ctx.globalAlpha*=intensity*(mythic?.55:1);paintHeroRim(ctx,awakened.rim,size,time,reduced);ctx.restore();
   }
   const gearTint=awakened?null:palette?.image;
-  drawSprite(ctx,gearTint??sheet,hit?.flash,gearTint?0:source.column*width,gearTint?0:row*height,
+  if(demon)paintSamuraiCel(ctx,{sheet:gearTint??sheet,column:source.column,sourceX:gearTint?0:source.column*width,
+    size,action:fallen?'idle':action,frame,gait,flash:hit?.flash,time,reduced,
+    intensity:rageEffects?intensity:0,finish:appearance?.main?.blade,offhandFinish:appearance?.offhand?.blade,
+    dualMythic:!fallen&&mythicEffects&&appearance?.dualBlades,
+    effects:!fallen,embers:!fallen&&samuraiEffects,bladeBeat,weapons:samuraiWeapons});
+  else if(role.id==='greatsword')paintTacticalGreatsword(ctx,{facing,action:fallen?'idle':action,frame,size,time,reduced,appearance,
+    rage:rageEffects&&intensity?rage:null,flash:hit?.flash,effects:detailEffects&&!fallen,gait,bladeBeat,castClip,releasePose,readyStance,chargeStride});
+  else if(jester)paintJester(ctx,{facing,action:fallen?'idle':action,frame:releasePose??frame,size,time,reduced:reduced||lowPower,
+    gait,appearance,roulette,effects:detailEffects&&!fallen,readyStance});
+  else if(reforged)paintReforgedHero(ctx,role.id,{facing,action:fallen?'idle':action,frame,size,time,reduced,
+    appearance,rage:rageEffects&&intensity?rage:null,flash:hit?.flash,effects:detailEffects&&!fallen,bladeBeat,castClip,releasePose});
+  else drawSprite(ctx,gearTint??sheet,hit?.flash,gearTint?0:source.column*width,gearTint?0:row*height,
     width,height,-width*size/2,-anchor*size,width*size,height*size);
+  if(role.id==='taoist'&&action==='walk'&&!fallen&&spiritBellAt!==undefined)
+    paintSpiritBell(ctx,size,time,spiritBellAt,{rear:source.column>=3,reduced});
   if(mount){
     ctx.restore();
     ctx.save();ctx.globalAlpha*=intensity;
     paintRageAdornment(ctx,rage,0,0,time,{...mountRender,layer:'front'});
     ctx.restore();
-    if(source.column<3){
-      // In the forward-facing cels the knight's own shield is nearest the camera.
+    if(knightShields[source.column]){
+      // The near-side tower shield overlaps the saddle trim.
       ctx.save();ctx.translate(actorX,actorY);
       if(source.mirror)ctx.scale(-1,1);
       ctx.globalAlpha*=opacity;
@@ -207,7 +250,13 @@ export function paintHeroPortrait(canvas,role) {
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.imageSmoothingEnabled=true;
   const size=Math.min(canvas.width,canvas.height);
-  ctx.drawImage(original,49,role.row*112+17,49,49,(canvas.width-size)/2,(canvas.height-size)/2,size,size);
+  const x=(canvas.width-size)/2,y=(canvas.height-size)/2;
+  if(role.id==='jester')paintJesterPortrait(ctx,x,y,size);
+  else if(role.id==='greatsword')paintTacticalPortrait(ctx,x,y,size);
+  else if(hasReforgedHero(role.id))paintReforgedPortrait(ctx,role.id,x,y,size);
+  else if(role.id==='samurai')ctx.drawImage(samurai,2*144+49,14,46,46,x,y,size,size);
+  else if(role.id==='knight')ctx.drawImage(knight,2*144+54,8,50,50,x,y,size,size);
+  else ctx.drawImage(original,49,role.row*112+17,49,49,x,y,size,size);
 }
 
 export function heroActionFrame(now,start,release,end) {

@@ -155,6 +155,10 @@ export class ProceduralAudioManager {
     playEffect(this.#synth,this.#effects,now+.006+(options.delay??0),id,options);
   }
 
+  playSpiritBell(){
+    this.play('spiritBell',1350);
+  }
+
   hooves(duration=1.2){
     if(this.#context?.state!=='running'||this.#paused||this.settings.sfxMuted||!this.settings.sfx)return;
     const now=this.#context.currentTime+.006;

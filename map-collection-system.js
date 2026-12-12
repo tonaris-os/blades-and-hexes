@@ -70,7 +70,7 @@ for(const block of worldBlocks){
       add(chapter[seenNormal.get(species.collectionKey)],species,NORMAL,zone,fieldNames[species.collectionKey]);
     }
     for(const species of spawn.elites)add(chapter[2],species,ELITE,zone,fieldNames[species.collectionKey]);
-    if(spawn[MAP_BOSS]){
+    if(spawn.campaignBoss){
       const boss=spawn[MAP_BOSS],map=Number(boss.id.slice('exp-map-boss-'.length));
       const index=(map-block.first+1)/5-1;
       add(chapter[index<5?3:4],boss,MAP_BOSS,zone,mapNames[block.id][index]);
@@ -79,6 +79,10 @@ for(const block of worldBlocks){
       const boss=spawn[REGION_BOSS];add(regional,boss,REGION_BOSS,zone,rulerNames[boss.id]);
     }
   }
+}
+for(const [zone,spawn] of Object.entries(ZoneSpawnRegistry)){
+  const boss=spawn.localBoss;
+  if(boss)entries['collection_'+boss.collectionKey].maps.push(zone);
 }
 for(const boss of pantheonWorldBosses)add(world,boss,WORLD_BOSS,worldMapId(worldMapCount),rulerNames[boss.id]);
 

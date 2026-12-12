@@ -21,8 +21,9 @@ assert.equal(gauge.value,0);
 assert.equal(gauge.view(13_201,'knight').form.name,'幽靈戰馬騎乘');
 assert.ok(gauge.active(28_199));
 assert.ok(!gauge.active(28_200));
-assert.equal(Object.keys(rageForms).length,11);
-assert.ok(heroRoles.every(role=>rageForms[role.id]&&passivesFor(role).length===8));
+assert.equal(Object.keys(rageForms).length,12);
+assert.ok(heroRoles.every(role=>rageForms[role.id]&&
+  passivesFor(role).filter(skill=>!skill.innate).length===(['samurai','greatsword','berserker','jester'].includes(role.id)?7:role.id==='hexer'?9:8)));
 assert.equal(hasReadiedShield({offhand:{id:'gear_tide_buckler'}}),true);
 assert.equal(hasReadiedShield({offhand:{id:'gear_tide_buckler',durability:0}}),false);
 assert.equal(hasReadiedShield({offhand:{id:'gear_offhand_taoist'}}),false);
@@ -39,14 +40,16 @@ function fixture(id,{level=1,awake=false,die=false,shield=true,roll=.01,advanced
   const north={...target,x:6,y:-2},south={...target,x:6,y:2};
   const player={hp:die?20:850,maxHp:1000,profile:{power:100,spellPower:100}};
   const near={...target,x:1,y:0};
-  const hits=[],notices=[],statuses=[],heals=[],mana=[],strain=[],purifies=[],spreads=[];
+  const hits=[],notices=[],statuses=[],heals=[],mana=[],strain=[],purifies=[],spreads=[],shortened=[];
   const state=new RageGauge(),pet={};
   if(awake){fill(state,0);state.activate(0);}
-  const skills={boons:()=>[{type:'dodge',id:'ninja-cast-7',start:1}],summons:[pet],
+  const skills={maxMp:200,buff:()=>0,status:()=>0,shortenSamuraiAttacks:(...args)=>shortened.push(args),
+    jesterWard:(at,time)=>talents.addWard(player.maxHp*.16,time,5000),
+    samuraiWard:(at,time,fraction)=>{purifies.push([at,time,fraction]);talents.addWard(player.maxHp*fraction,time,5000);},boons:()=>[{type:'dodge',id:'ninja-cast-7',start:1}],summons:[pet],
     supportMarks:()=>[['poison',{until:5000,value:.2}],['exposed',{until:5000,value:.28}]],
     recoverTomeHealth:(_hero,_time,amount)=>heals.push(amount),restoreTomeMana:(_hero,_time,amount)=>mana.push(amount),
     easeStrain:amount=>strain.push(amount),applyTalentStatus:(...args)=>statuses.push(args),
-    priestWard:(...args)=>purifies.push(args),spreadTalentStatus:(...args)=>spreads.push(args),knockbackTalent:()=>{}};
+    priestWard:(...args)=>purifies.push(args),showKnightDeadline:()=>{},showMartialResolve:(...args)=>purifies.push(args),spreadTalentStatus:(...args)=>spreads.push(args),knockbackTalent:()=>{}};
   let landed;
   const talents=createBattleTalents({player,roleAt:()=>role,rankAt:id=>Number(id.split('-').at(-1))<=4||advanced?level:0,gauge:state,skills:()=>skills,
     units:()=>[target,north,south,near],pointAt:mob=>mob,canHit:mob=>mob.hp>0,
@@ -54,22 +57,31 @@ function fixture(id,{level=1,awake=false,die=false,shield=true,roll=.01,advanced
     hit:(mob,amount,_time,_color,effect)=>hits.push({mob,amount,effect}),show:(...args)=>notices.push(args),random:()=>roll});
   const contact=(effect={basic:true},mob=target)=>talents.onHit(mob,100,effect,mob,100,hero);
   return {talents,player,hero,target,near,hits,notices,statuses,heals,mana,strain,purifies,spreads,pet,state,
-    contact,get landed(){return landed;},advance:()=>talents.advance(3000,hero)};
+    contact,shortened,get landed(){return landed;},advance:()=>talents.advance(3000,hero)};
 }
 
 {
-  const f=fixture('samurai',{level:5,awake:true});
-  f.contact();
-  assert.deepEqual(f.heals,[15]);
-  assert.equal(f.talents.incoming(f.near,120,150,f.hero,true,true),0);
+  const f=fixture('samurai',{level:5,awake:true,advanced:true});
+  f.contact({basic:true,critical:true,origin:f.hero},f.near);
+  assert.deepEqual(f.heals,[10]);
+  assert.equal(f.talents.offense(150).combo,.03);
+  assert.equal(f.talents.offense(4200).combo,0);
+  assert.equal(f.spreads[0][1][0][0],'bleed');
+  f.talents.dodge(150);
+  assert.deepEqual(f.shortened,[[150,500]]);
+  f.player.hp=300;
+  f.talents.incoming(f.near,120,160,f.hero,true,true);
+  f.talents.incoming(f.near,120,170,f.hero,true,true);
+  assert.equal(f.purifies.length,1);
   f.advance();
-  assert.equal(f.hits.length,3);
-  assert.ok(f.hits.some(hit=>hit.effect.critical));
-  assert.equal(f.state.value,4);
+  assert.equal(f.hits.length,4);
+  assert.ok(f.hits.some(hit=>hit.amount===25));
+  assert.equal(f.state.value,7);
 }
 {
   const f=fixture('ninja',{awake:true});
   const stealth=f.talents.stealth(10);
+  f.near.hp=290;
   const hit=f.talents.beforeHit(f.near,90,{basic:true,stealth},f.near,1600,f.hero);
   assert.ok(hit.effect.execute&&hit.effect.critical&&f.landed);
   assert.equal(f.talents.beforeHit(f.near,90,{basic:true,stealth},f.near,1650,f.hero).loss,90);
@@ -89,20 +101,44 @@ function fixture(id,{level=1,awake=false,die=false,shield=true,roll=.01,advanced
   assert.equal(f.state.value,4);
 }
 {
-  const f=fixture('berserker',{awake:true});
+  const f=fixture('berserker',{awake:true,advanced:true});
   f.player.hp=490;
-  assert.equal(f.talents.offense(100).attack,.50);
-  assert.equal(f.talents.offense(100).critical,.25);
-  f.contact({basic:true,heavy:true});f.advance();
-  assert.equal(f.statuses[0][1],'fracture');
+  assert.equal(f.talents.offense(100).attack,.475);
+  assert.equal(f.talents.offense(100).critical,.22499999999999998);
+  assert.equal(f.talents.dotBonus(f.near,100,'bleed'),1.18);
+  assert.equal(f.talents.dotBonus(f.near,100,'poison'),1);
+  f.contact({basic:true,heavy:true,critical:true},f.near);f.advance();
+  assert.deepEqual(f.statuses[0].slice(1),['fracture',100,.15,3800]);
+  assert.equal(f.talents.bossPoise({...f.near,rank:'boss'},{basic:true}),.25);
   assert.ok(f.hits.length>=3);
+  const rage=f.state.value;
+  f.talents.death(f.near,f.near,3100,f.hero);
+  assert.deepEqual(f.heals,[30]);
+  assert.equal(f.state.value,rage+6);
+  f.talents.gainRage(15,3100);
+  assert.equal(f.state.value,rage+21);
 }
 {
   const f=fixture('greatsword',{awake:true});
   f.contact();f.advance();
-  assert.equal(f.hits.length,7);
+  assert.equal(f.hits.length,6);
   assert.equal(f.hits.filter(hit=>hit.effect.magic).reduce((sum,hit)=>sum+hit.amount,0),69);
   assert.equal(f.talents.bossPoise({...f.target,rank:'boss'},{basic:true}),.30);
+}
+{
+  const f=fixture('greatsword',{level:5,advanced:true});
+  f.talents.castResolved(f.hero,10);
+  assert.deepEqual(f.mana,[8]);
+  assert.ok(Math.abs(f.talents.beforeHit(f.near,100,{basic:true},f.near,100,f.hero).loss-116)<1e-9);
+  assert.equal(f.talents.beforeHit(f.near,100,{basic:true},f.near,110,f.hero).loss,100);
+  f.talents.onHit(f.near,100,{basic:true,critical:true},f.near,100,f.hero);
+  f.talents.onHit(f.near,100,{skillId:'greatsword-atk-2',critical:true},f.near,115,f.hero);
+  f.advance();
+  assert.deepEqual(f.hits.map(hit=>Math.round(hit.amount)).sort((a,b)=>a-b),[32,55]);
+  f.player.hp=420;
+  f.talents.incoming(f.near,120,3000,f.hero,true,true);
+  f.talents.incoming(f.near,120,3500,f.hero,true,true);
+  assert.deepEqual(f.purifies,[[f.hero,3000,.30]]);
 }
 {
   const f=fixture('knight',{awake:true});
@@ -140,7 +176,8 @@ function fixture(id,{level=1,awake=false,die=false,shield=true,roll=.01,advanced
   f.contact({skillId:'mage-cast-1',element:'冰',elementCombo:{used:false}});
   f.contact({skillId:'mage-cast-2',element:'火',elementCombo:{used:false}});
   f.talents.manaSpent(20,150);
-  assert.equal(f.talents.wardAt(200),28);
+  assert.equal(f.talents.wardAt(200),78);
+  assert.deepEqual(f.mana,[4]);
   f.advance();assert.ok(f.hits.length>=5);
 }
 {
@@ -186,15 +223,16 @@ automatic.combat.update(100,hero);
 assert.equal(automatic.combat.rageView(100).remaining,15_000);
 assert.equal(automatic.combat.rageView(100).value,0);
 assert.ok(automatic.combat.skills.specAt(0).cooldown<ordinary.combat.skills.specAt(0).cooldown);
-console.log('Combat gauge, 11 role triggers, guard, crit, teleport, protection, cooldown, preference and damage scaling verified.');
+console.log('Combat gauge, 12 role triggers, guard, crit, teleport, protection, cooldown, preference and damage scaling verified.');
 
 // Every class has working advanced triggers; scheduled hits are marked as procs.
 for(const role of heroRoles){
   const f=fixture(role.id,{advanced:true});
-  f.contact({basic:true,critical:true});
+  f.contact({basic:true,critical:true},['samurai','greatsword','berserker'].includes(role.id)?f.near:f.target);
   f.advance();
   assert.ok(f.hits.some(hit=>hit.effect.proc),role.id+' advanced proc');
-  f.player.hp=300;
+  f.player.hp=299;
   f.talents.incoming(f.near,1,3100,f.hero,false,false);
-  assert.ok(f.talents.wardAt(3100)>0,role.id+' emergency ward');
+  if(['greatsword','berserker'].includes(role.id))assert.deepEqual(f.purifies,[[f.hero,3100,role.id==='berserker'?.16:.20]]);
+  else assert.ok(f.talents.wardAt(3100)>0,role.id+' emergency ward');
 }

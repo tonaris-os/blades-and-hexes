@@ -3,9 +3,9 @@ import { unit } from './map-vfx-drawing.js';
 
 export const closeCombatRoles=new Set(['greatsword','samurai','knight','berserker','ninja']);
 export const isCloseCombat=role=>closeCombatRoles.has(role?.id??role);
-export const basicChainLength=role=>role==='samurai'?3:2;
+export const basicChainLength=role=>role==='jester'?4:['samurai','greatsword','berserker'].includes(role)?3:2;
 export const demoStrikeRange=(role,skill)=>isCloseCombat(role)&&(skill.basic||skill.power&&
-  (skill.range<=3.2||skill.kind==='selfRing')&&!['boomerang','shuriken'].includes(skill.style))?1.28:
+  (skill.meleeContact||skill.range<=3.2||skill.kind==='selfRing')&&!['boomerang','shuriken'].includes(skill.style))?1.28:
   Math.min(3.6,Math.max(.65,(skill.range||2.1)*.8));
 
 export function weaponStep(action,now,screenDistance){
@@ -23,8 +23,8 @@ export function weaponStep(action,now,screenDistance){
 
 export function skillTravelPoint(mode,origin,target,index){
   const direction=Math.atan2(target.y-origin.y,target.x-origin.x);
-  const angle=mode==='orbit'?direction+Math.PI+index*Math.PI*3/4:direction;
-  const skirt=mode==='charge'?1.60:1.46;
+  const angle=mode==='orbit'?direction+Math.PI+index*Math.PI*3/4:mode==='lunge'?direction+Math.PI:direction;
+  const skirt=mode==='charge'?1.60:mode==='lunge'?1.10:1.46;
   return {x:target.x+Math.cos(angle)*skirt,y:target.y+Math.sin(angle)*skirt};
 }
 

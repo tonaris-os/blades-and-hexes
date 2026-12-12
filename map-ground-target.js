@@ -19,7 +19,7 @@ export function paintGroundTarget(ctx,project,origin,target,skill){
     });
   }else{
     const opening=skill.kind==='line'?skill.width??.4:.61;
-    const end=skill.kind==='line'?opening:opening+length*.76;
+    const end=skill.kind==='line'?opening:opening+length*(skill.angle??.76);
     outline=[at(0,-opening),at(length,-end),at(length,end),at(0,opening)];
   }
   ctx.save();

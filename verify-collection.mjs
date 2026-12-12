@@ -24,7 +24,7 @@ assert.equal(new Set(Object.values(monsterTrophies).map(row=>row.name)).size,77)
 const verified=new Set();
 for(const [zone,spawn] of Object.entries(ZoneSpawnRegistry)){
   const map=getRegion(zone), population=createMonsterPopulation(map,createLayout(map));
-  const expected=[[NORMAL,spawn.normal],[ELITE,spawn.elites],[MAP_BOSS,[spawn[MAP_BOSS]]],[REGION_BOSS,[spawn[REGION_BOSS]]],
+  const expected=[[NORMAL,spawn.normal],[ELITE,spawn.elites],[MAP_BOSS,[spawn[MAP_BOSS]??spawn.localBoss]],[REGION_BOSS,[spawn[REGION_BOSS]]],
     [WORLD_BOSS,zone===worldBossMapId?pantheonWorldBosses:[]]];
   for(const [tier,species] of expected)for(const entry of species.filter(Boolean)){
     const trophy=trophyForMonster(entry,zone);
@@ -125,7 +125,7 @@ assert.equal(loot.collection.levelCap,70);
 assert.equal(collectionBenefits(collectionGroups.find(row=>row.reward==='cap65').ids).levelCap,65);
 slot.storage.setItem(levelKey,JSON.stringify({xp:heroXpAt(70)-1,statVersion:statLayoutVersion,xpCurveVersion}));
 assert.equal(growth.level(role),69);
-assert.equal(growth.award(role,{level:58,rank:'boss',bodyTier:MonsterTierConfig[WORLD_BOSS].loot}).levels,1);
+assert.equal(growth.award(role,{level:70,rank:'boss',bodyTier:MonsterTierConfig[WORLD_BOSS].loot}).levels,1);
 assert.equal(growth.level(role),70);
 assert.equal(growth.profile(role).earned,345);
 assert.equal(growth.profile(role).next,0);

@@ -11,6 +11,17 @@ const dangerLabels={
   safe:'🟢 安全區',suitable:'🟢 適合練功',challenge:'🟡 略有挑戰',danger:'🔴 極度危險',
 };
 
+export function updateRegionalIndicator(button,info,anomaly,boon,time){
+  button.hidden=!anomaly&&!boon;
+  if(button.hidden){if(info.matches(':popover-open'))info.hidePopover();return;}
+  const content=[anomaly&&anomaly.icon+' '+anomaly.name,boon&&boon.icon+' '+boon.name].filter(Boolean).join(' · ');
+  const detail=[anomaly&&anomaly.name+'｜'+anomaly.description,boon&&
+    boon.name+'｜'+boon.description+'（剩餘 '+Math.max(0,Math.ceil((boon.until-time)/1000))+' 秒）'].filter(Boolean).join('\n');
+  if(button.textContent!==content)button.textContent=content;
+  if(info.textContent!==detail){button.title=detail;info.textContent=detail;}
+  button.style.setProperty('--anomaly-color',anomaly?.color??boon.color);
+}
+
 export function updateMapDangerBadge(badge,danger){
   if(badge.dataset.danger===danger)return;
   badge.dataset.danger=danger;
@@ -55,49 +66,58 @@ export function radarCamera(canvas,region,center,overview){
 
 
 const radarTerrain=new WeakMap();
+function paintRadarTile(c,layout,localLayout,x,y,px,py,sx,sy){
+  const cell=layout.getCell(x,y);
+  const flags=layout===localLayout&&cell.flags!==undefined?cell.flags:localLayout.getFlags?.(x,y)??0;
+  c.beginPath();c.moveTo(px-sx-.4,py);c.lineTo(px,py-sy-.2);c.lineTo(px+sx+.4,py);c.lineTo(px,py+sy+.2);c.closePath();
+  c.fillStyle=palette[cell.bridge?'timber':cell.terrain]??'#454e3d';c.fill();
+  if(flags&ZoneFlag.SAFE_ZONE||flags&ZoneFlag.PVP_BOSS_ZONE||cell.blocked){
+    c.fillStyle=flags&ZoneFlag.SAFE_ZONE?'#7dfa963d':flags&ZoneFlag.PVP_BOSS_ZONE?'#ee446b48':'#070d0f55';c.fill();
+  }
+}
+
 function coreRadarBackground(layout,region){
   let cached=radarTerrain.get(layout);
   if(cached)return cached;
   const left=-5,top=-region.width*1.5-4;
   const canvas=offscreenSurface(Math.ceil((region.width+region.height)*3)+10,Math.ceil((region.width+region.height)*1.5)+9);
   const c=canvas.getContext('2d');
-  const groups=new Map(), masks=new Map();
-  function diamond(map,tone,x,y){
-    let path=map.get(tone);
-    if(!path){path=new Path2D();map.set(tone,path);}
-    path.moveTo(x-3.12,y);path.lineTo(x,y-1.57);path.lineTo(x+3.12,y);path.lineTo(x,y+1.57);path.closePath();
+  cached={canvas,left,top,ready:false};radarTerrain.set(layout,cached);
+  let cursor=0;
+  const end=region.width*region.height;
+  function schedule(){
+    if(globalThis.requestIdleCallback)requestIdleCallback(bake,{timeout:90});
+    else setTimeout(bake,16);
   }
-  for(let y=0;y<region.height;y++)for(let x=0;x<region.width;x++){
-    const px=(x+y)*3-left,py=(y-x)*1.5-top;
-    const cell=layout.getCell(x,y), flags=layout.getFlags(x,y);
-    diamond(groups,palette[cell.bridge?'timber':cell.terrain]??'#454e3d',px,py);
-    const overlay=flags&ZoneFlag.SAFE_ZONE?'#7dfa963d':flags&ZoneFlag.PVP_BOSS_ZONE?'#ee446b48':cell.blocked?'#070d0f55':null;
-    if(overlay)diamond(masks,overlay,px,py);
+  function bake(deadline){
+    const stop=performance.now()+Math.min(2,Math.max(.5,deadline?.timeRemaining?.()??2));
+    do {
+      const x=cursor%region.width,y=Math.floor(cursor/region.width);
+      paintRadarTile(c,layout,layout,x,y,(x+y)*3-left,(y-x)*1.5-top,3,1.5);
+      cursor++;
+    }while(cursor<end&&performance.now()<stop);
+    if(cursor<end)schedule();
+    else cached.ready=true;
   }
-  for(const layer of [groups,masks])for(const [tone,path] of layer){c.fillStyle=tone;c.fill(path);}
-  cached={canvas,left,top};radarTerrain.set(layout,cached);return cached;
+  schedule();
+  return cached;
 }
 
-export function paintRadar(c,{region,layout,localLayout=layout,hero,units=[],allies=[],fieldNpcs=[],bossRoster=[],soulAnchor,now,overview=false,positionAt=unit=>unit}){
+export function paintRadar(c,{region,layout,localLayout=layout,hero,units=[],allies=[],fieldNpcs=[],bossRoster=[],regionalSites=localLayout.regionalSites??[],regionalRift=null,soulAnchor,now,overview=false,positionAt=unit=>unit}){
   const {canvas}=c,{iso,camera}=radarCamera(canvas,region,hero,overview),w=canvas.width,h=canvas.height;
-  const size=overview?Math.max(1,Math.floor(Math.max(region.width,region.height)/115)):1;
+  const background=region.core?coreRadarBackground(localLayout,region):null;
+  const size=overview?Math.max(background&&!background.ready?4:1,Math.floor(Math.max(region.width,region.height)/115)):1;
   const lowX=overview?0:Math.floor(hero.x)-20,highX=overview?region.width-1:Math.floor(hero.x)+20;
   const lowY=overview?0:Math.floor(hero.y)-20,highY=overview?region.height-1:Math.floor(hero.y)+20;
   const sx=iso.halfWidth*size,sy=iso.halfHeight*size;
   c.fillStyle='#182321';c.fillRect(0,0,w,h);
-  if(region.core){
+  if(background?.ready){
     const [ox,oy]=iso.worldToScreen(0,0,camera);
-    drawSurfaceCrop(c,{...coreRadarBackground(localLayout,region),density:3/iso.halfWidth},ox,oy,w,h);
+    drawSurfaceCrop(c,{...background,density:3/iso.halfWidth},ox,oy,w,h);
   }else for(let y=lowY;y<=highY;y+=size)for(let x=lowX;x<=highX;x+=size){
     const [px,py]=iso.worldToScreen(x,y,camera);
     if(px< -sx||px>w+sx||py< -sy||py>h+sy)continue;
-    const cell=layout.getCell(x,y);
-    c.beginPath();c.moveTo(px-sx-.4,py);c.lineTo(px,py-sy-.2);c.lineTo(px+sx+.4,py);c.lineTo(px,py+sy+.2);c.closePath();
-    c.fillStyle=palette[cell.bridge?'timber':cell.terrain]??'#454e3d';c.fill();
-    const flags=localLayout.getFlags?.(x,y)??0;
-    if(flags&ZoneFlag.SAFE_ZONE||flags&ZoneFlag.PVP_BOSS_ZONE||cell.blocked){
-      c.fillStyle=flags&ZoneFlag.SAFE_ZONE?'#7dfa963d':flags&ZoneFlag.PVP_BOSS_ZONE?'#ee446b48':'#070d0f55';c.fill();
-    }
+    paintRadarTile(c,layout,localLayout,x,y,px,py,sx,sy);
   }
   function marker(point,color,r=2){
     const [x,y]=iso.worldToScreen(point.x,point.y,camera);
@@ -109,6 +129,21 @@ export function paintRadar(c,{region,layout,localLayout=layout,hero,units=[],all
   if(localLayout.station)marker(localLayout.station.post,'#e7a86d',3);
   for(const npc of localLayout.npcs??[])marker(npc,'#93f19a',2.4);
   for(const npc of fieldNpcs)marker(npc,'#f4c678',3);
+  for(const prop of [...regionalSites,...(regionalRift?[regionalRift]:[])]){
+    const [x,y]=iso.worldToScreen(prop.x,prop.y,camera);
+    if(x<1||x>w-1||y<1||y>h-1)continue;
+    c.save();c.translate(x,y);
+    c.fillStyle='#292846';c.strokeStyle=prop.color??'#ffe59a';
+    c.globalAlpha=prop.kind==='rift'?.63+.37*Math.abs(Math.sin(now/240)):1;
+    if(prop.kind==='rift'){
+      c.lineWidth=2;c.beginPath();c.moveTo(-4,4);c.lineTo(-4,-2);c.quadraticCurveTo(0,-8,4,-2);c.lineTo(4,4);c.stroke();
+    }else{
+      c.beginPath();c.moveTo(0,-4.5);c.lineTo(4,0);c.lineTo(0,4.5);c.lineTo(-4,0);c.closePath();c.fill();c.stroke();
+      if(prop.kind==='shrine'||prop.wonder){c.fillStyle=c.strokeStyle;c.fillRect(-1,-2,2,4);}
+      if(prop.kind==='pylon'){c.fillStyle=c.strokeStyle;c.fillRect(-2,-.5,4,1);}
+    }
+    c.restore();
+  }
   const unitsVisible=units.filter(unit=>unit.hp&&!unit.ai?.returning);
   function enemy(point,tier,dim=false){
     const [x,y]=iso.worldToScreen(point.x,point.y,camera);

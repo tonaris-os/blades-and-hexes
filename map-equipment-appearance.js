@@ -8,9 +8,10 @@ const weaponLights={
 };
 const classLights={
   greatsword:['赤金烈陽','solar','#ffac42','#ff6331','#fff3bc'],
-  samurai:['緋紅修羅','sakura','#ff6587','#ba4bd5','#ffc0ad'],
+  samurai:['二天妖焰','sakura','#ff3b5c','#9d4edd','#ffb6ba'],
   knight:['聖白金十字','cross','#ffe29a','#bfe1ff','#fff9de'],
-  berserker:['金紫雷霆','thunder','#ffcf50','#9c62ff','#fff0a3'],
+  jester:['詭術輪盤','arcane','#ef73ab','#9d6cfd','#ffe197'],
+  berserker:['赤燼寒牙','thunder','#ff8853','#86d8ff','#ffedb1'],
   ninja:['幽冥青紫','phantom','#8d79ff','#36d8ce','#d7caff'],
   archer:['蒼翠風神','wind','#62f0a5','#2dce90','#d6ffb4'],
   taoist:['太極金紫','talisman','#c182ff','#f8c165','#fff1a1'],
@@ -49,7 +50,14 @@ function appearance(stack,role){
 export function equipmentAppearance(gear={},role){
   const main=appearance(gear.weapon,role),offhand=appearance(gear.offhand,role);
   const polymorph=mythicPolymorph(gear,role);
-  return {main,offhand,body:appearance(gear.body,role),head:appearance(gear.head,role),feet:appearance(gear.feet,role),polymorph,
+  const samurai=role==='samurai'||!role&&gearTemplate(gear.weapon?.id)?.role==='samurai';
+  const dualBlades=Boolean(samurai&&polymorph&&offhand&&gear.offhand.rarity==='mythic'&&
+    gearTemplate(gear.offhand.id)?.setId===polymorph.setId);
+  if(samurai){
+    if(main)main.blade={metal:main.tier>=4?'#862e48':'#70243d',trim:'#ff3b5c',light:main.glow?.highlight??'#ffb2b2'};
+    if(offhand)offhand.blade={metal:offhand.tier>=4?'#61368b':'#523475',trim:'#9d4edd',light:offhand.glow?.highlight??'#e0b2ff'};
+  }
+  return {main,offhand,dualBlades,body:appearance(gear.body,role),head:appearance(gear.head,role),feet:appearance(gear.feet,role),polymorph,
     mythicLight:mythicLightStyle(role,polymorph?.route)};
 }
 

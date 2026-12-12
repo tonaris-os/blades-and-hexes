@@ -74,7 +74,7 @@ assert.equal(other.research.activeResearchQueue.length,2);
 
 const region=getRegion('core-harbor'),layout=createLayout(region);
 assert.ok(layout.npcs.some(npc=>npc.id==='researcher'&&npc.name==='奧古斯都・亞歷山大'&&!layout.getCell(npc.approach.x,npc.approach.y).blocked));
-assert.equal(layout.getCell(region.spawn.x+3,region.spawn.y-8).prop,'core-research-lab');
+assert.equal(layout.getCell(region.spawn.x+2,region.spawn.y-19).prop,'core-research-lab');
 const knight=getHeroRole('knight'),plain=createHeroProgression().profile(knight);
 const boosted=createHeroProgression(undefined,undefined,undefined,{researchFor:()=>max});
 const maxProfile=boosted.profile(knight);

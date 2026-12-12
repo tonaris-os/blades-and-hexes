@@ -1,4 +1,4 @@
-import { equipmentItems,equipmentPartName,tierOf,weaponMaterials } from './map-equipment-system.js';
+import { equipmentItems,equipmentPartName,isWeaponEquipment,tierOf,weaponMaterials } from './map-equipment-system.js';
 export { equipmentItems,equipmentSlots,EquipmentSlots,EquipmentRegistry,EquipmentGenerator,equipmentBonus,affixLabels,cleanAffixes } from './map-equipment-system.js';
 
 const material=(id,name,icon,weight,description)=>({id,name,kind:'material',icon,weight,description});
@@ -8,7 +8,7 @@ const supply=(id,name,role,icon)=>({id,name,kind:'consumable',icon,role,weight:.
 export const economyItems={
   ...equipmentItems,
   enchant_weapon:material('enchant_weapon','武器強化卷軸',15,.12,'鐵匠使用此卷軸強化武器。'),
-  enchant_armor:material('enchant_armor','防具強化卷軸',15,.12,'鐵匠使用此卷軸強化護甲、副手或飾品。'),
+  enchant_armor:material('enchant_armor','防具強化卷軸',15,.12,'鐵匠使用此卷軸強化護甲、防禦型副手或飾品。'),
   enchant_blessed:material('enchant_blessed','祝福強化卷軸',15,.12,'通用強化卷軸。成功時可一次提升 1 至 3 級。'),
   enchant_weapon_blessed:material('enchant_weapon_blessed','受祝福的武器強化卷軸',15,.12,'武器卷軸，可機率提升 1 至 3 級。'),
   enchant_armor_blessed:material('enchant_armor_blessed','受祝福的防具強化卷軸',15,.12,'防具卷軸，可機率提升 1 至 3 級。'),
@@ -45,7 +45,7 @@ export function enchantQuote(stack, scroll='standard',research=0){
     !['standard','blessed','cursed','legacyBlessed'].includes(scroll))return null;
   if(scroll==='cursed'&&stack.enchant===0||scroll!=='cursed'&&stack.enchant>=maxEnchant)return null;
   const next=stack.enchant+1, safe=safeEnchant(stack);
-  const weapon=item.slot==='weapon'||item.slot==='offhand'&&item.base.attack>=4;
+  const weapon=isWeaponEquipment(item);
   const type=weapon?'weapon':'armor';
   const scrollId=scroll==='legacyBlessed'?'enchant_blessed':'enchant_'+type+(scroll==='standard'?'':'_'+scroll);
   return {next,safe,chance:scroll==='cursed'||next<=safe?1:Math.min(.99,rateByTarget[next]+research),

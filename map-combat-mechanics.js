@@ -1,3 +1,6 @@
+import { ecologySize,monsterBodies } from './map-monster-ecology.js';
+import { immovableMonster } from './map-monster-tiers.js';
+
 const bodyRadii={
   knight:.33, greatsword:.31, berserker:.34, samurai:.26, ninja:.18, archer:.23,
   taoist:.24, hexer:.24, mage:.23, priest:.25, alchemist:.27,
@@ -15,6 +18,8 @@ const curseTypes=new Set(['weaken','fracture','exposed','blind','antiheal']);
 export function heroBodyRadius(role){return bodyRadii[role.id]??.25;}
 
 export function monsterBodyRadius(mob){
+  const body=monsterBodies[mob.bodySize];
+  if(body)return body.radius*ecologySize(mob)/body.scale;
   if(mob.rank==='boss'){
     if(mob.bossTier==='world'||String(mob.bodyTier).startsWith('world'))return .70;
     return mob.bossTier==='grand'||mob.bodyTier==='grand'?.61:.45;
@@ -22,9 +27,10 @@ export function monsterBodyRadius(mob){
   return mob.rank==='elite'?.31:.22;
 }
 
-export function poiseLimit(role,profile){
+export function poiseLimit(role,profile,bonus=0){
   const {vit=10}=profile.attributes??{};
-  return (poiseByRole[role.id]??32)+vit*2+(profile.tomes?.poise??0)+(profile.gear?.poise??0);
+  const base=(poiseByRole[role.id]??32)+vit*2+(profile.tomes?.poise??0)+(profile.gear?.poise??0)+(profile.passives?.poise??0);
+  return base*(1+(profile.passives?.poiseRate??0)+bonus)*(profile.rampagePoiseMultiplier??1);
 }
 
 export function impactForce(kind,damage,guard){
@@ -63,8 +69,10 @@ export const armorBreakFromStrength=str=>str*.5;
 export const dotFromIntelligence=int=>1+int*.006;
 export const statusDurationReductionFromVitality=vit=>Math.min(.60,Math.floor(vit/10)*.03);
 
-export function defenseReduction(defense,attackerLevel,{fracture=0,armorBreak=0,penetration=0}={}){
-  const effective=Math.max(0,defense*(1-fracture)-armorBreak)*(1-Math.min(.80,Math.max(0,penetration)));
+export function defenseReduction(defense,attackerLevel,{fracture=0,armorBreak=0,penetration=0,defenseFactor=1,target}={}){
+  const baseline=Math.max(0,defense*(1-fracture));
+  const bypassed=Math.max(0,baseline*defenseFactor-armorBreak)*(1-Math.min(.80,Math.max(0,penetration)));
+  const effective=target&&immovableMonster(target)?Math.max(baseline*.55,bypassed):bypassed;
   return effective/(effective+80+12*Math.max(1,attackerLevel??1));
 }
 

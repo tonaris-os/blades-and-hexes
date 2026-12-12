@@ -83,10 +83,9 @@ export function paintHeroStrike(ctx, strike, project, now) {
       }
       break;
     }
-    case 'hammers':
-      ctx.save(); ctx.translate(tx, ty); ctx.rotate(-.8 + t * 1.8);
-      ctx.lineWidth = 3; line(ctx, 0, -20, 0, 9); ctx.strokeRect(-9, -23, 18, 8); ctx.restore();
-      if (impact) sparks(ctx, tx, ty + 8, impact, 6); break;
+    case 'axes':
+      if (impact) sparks(ctx, tx, ty + 8, impact, 6);
+      break;
     default:
       sparks(ctx, tx, ty, t, 6);
   }

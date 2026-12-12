@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHeroProgression,heroXpAt } from './map-hero-progression.js';
+import { createHeroProgression,heroCombatPower,heroProfile,heroXpAt } from './map-hero-progression.js';
 import { getHeroRole,heroRoles } from './map-hero-roles.js';
 import { skillsFor,passivesFor,starterSkillsFor } from './map-hero-skills.js';
 import { EquipmentGenerator,EquipmentRegistry,equipmentSets } from './map-equipment-system.js';
@@ -61,6 +61,19 @@ assert.equal(cp().polymorph,0);
 gear.ring2=coreRing;
 assert.equal(cp().polymorph,2500);
 
+const samurai=getHeroRole('samurai'),progress={xp:heroXpAt(60)};
+const hunting=equipmentSets.find(set=>set.id==='t6_samurai_pve');
+const dual=Object.fromEntries(hunting.parts.map(id=>[EquipmentRegistry[id].slot,
+  EquipmentGenerator.generate(id,60,'mythic',{role:'samurai',random:()=>.43})]));
+const withoutSide={...dual,offhand:undefined};
+const baseBlade=heroProfile(samurai,progress,{},undefined,undefined,withoutSide);
+const dualBlade=heroProfile(samurai,progress,{},undefined,undefined,dual);
+const score=heroCombatPower(samurai,dualBlade,{loadout:dual});
+const singleBladeScore=heroCombatPower(samurai,baseBlade,{loadout:withoutSide});
+assert.equal(score.polymorph,singleBladeScore.polymorph);
+assert.equal(score.parts.equipment-singleBladeScore.parts.equipment,6*55*3);
+assert.ok(dualBlade.physicalPower>baseBlade.physicalPower&&score.total>singleBladeScore.total);
+assert.equal(dualBlade.gear.samuraiBleedDamage,.08);
 const village=createVillage(1_800_000_000_000);
 const troop={kind:'sword',level:3,hp:55,loyalty:79,medal:0,order:'patrol'};
 village.units.push(troop);
@@ -95,7 +108,7 @@ assert.equal(session.ancient.hero.armament,null);
 
 const fields=regions.map(zoneCombatPower).filter(Boolean);
 assert.equal(fields.length,200);
-assert.equal(fields.filter(score=>MonsterTier.MAP_BOSS in score.bosses).length,40);
+assert.equal(fields.filter(score=>MonsterTier.MAP_BOSS in score.bosses).length,200);
 assert.equal(fields.filter(score=>MonsterTier.REGION_BOSS in score.bosses).length,4);
 for(const score of fields)assert.ok(Object.values(score.bosses).every(boss=>Number.isSafeInteger(boss)&&boss>score.field));
 assert.ok(fields.at(-1).bosses.WORLD_BOSS>fields.at(-1).bosses.MAP_BOSS);

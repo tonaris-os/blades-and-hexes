@@ -74,8 +74,9 @@ export function solveHeroLocomotion(gait,offhandKind) {
     if(kind==='greatsword'){
       size=51;
       v=vec(-.92,-.34,.31+Math.sin(wiggle));
-    }else if(kind==='katana'){
-      size=35;v=vec(-side*.07,-.87,-.51);
+    }else if(kind==='katana'||kind==='wakizashi'){
+      size=kind==='katana'?44:28;
+      v=kind==='katana'?vec(-side*.09,.85,.27):vec(-side*.16,-.84,.17);
     }else if(kind==='shield'){
       size=25;
       extent=10.8*Math.abs(Math.sin(view))+.7;

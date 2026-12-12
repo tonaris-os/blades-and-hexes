@@ -1,3 +1,5 @@
+import { ancientHero,ancientLevel } from './map-ancient-heroes.js';
+import { chargeDamage,chargeEligible,charging,chargeSpeed,flamingSiege,formationMitigation,fortificationBonus,orderVillageCharge } from './map-village-tactics.js';
 import { hasVillageBuilding,createVillage,villageUnitStats,consumeVillageRations,recoverVillageTroop,
   villageMorale,villageSiegeProtection,truceSeconds,logVillage } from './map-village-rts.js';
 import { academyMaterials,isVillageResource,territoryGateMap,territoryHomeMap,villageDay } from './map-village-economy.js';
@@ -126,20 +128,32 @@ function makeSide(actor){
   const village=actor.village;
   const defenses=kind=>village.buildings.filter(b=>b.kind===kind&&!b.work).reduce((sum,b)=>sum+b.hp,0);
   const gate=defenses('gate')+Math.floor(defenses('wall')*.28),tower=defenses('tower');
-  return {army:military(village).map(unit=>({...cleanSoldierHonor(unit),id:unit.id,hp:unit.hp,
-    kind:unit.kind,level:unit.level,combatAt:unit.combatAt})),age:village.age,
+  const leader=actor.ancientHero,profile=ancientHero(leader?.id);
+  const marshal=profile&&leader.hp>0?{name:profile.name,role:profile.role,hp:leader.hp,guardSize:leader.guardSize,
+    power:12+ancientLevel(leader)*2.9,skill:profile.skill}:null;
+  return {marshal,army:military(village).map(unit=>({...cleanSoldierHonor(unit),id:unit.id,hp:unit.hp,
+    kind:unit.kind,level:unit.level,x:unit.x,y:unit.y,combatAt:unit.combatAt})),age:village.age,
     hero:makeHero(actor),troopStats:actor.universalPassives?.troopStats??0,resources:{food:village.resources.food},rationTicks:village.rationTicks??0,
+    sites:Object.fromEntries(['gate','tower','center'].flatMap(kind=>{
+      const site=village.buildings.find(b=>b.kind===kind&&!b.work);
+      return site?[[kind,{x:site.x,y:site.y}]]:[];
+    })),
+    walls:village.buildings.filter(b=>b.kind==='wall'&&!b.work).slice(0,24).map(({x,y})=>({x,y})),
     gate,tower,gateMax:gate,towerMax:tower,
     center:village.buildings.find(b=>b.kind==='center').hp,last:0,target:'army'};
 }
-function damageArmy(source,target,power,second){
+function damageArmy(source,target,power,second,kind){
   let remainder=power;
   const line=target.army.filter(u=>u.hp>0).sort((a,b)=>{
     const priority=u=>villageUnits[u.kind].family==='siege'?2:villageUnits[u.kind].family==='ranged'?1:0;
     return priority(a)-priority(b)||a.id-b.id;
   });
   while(line.length&&remainder>0){
-    const u=line[0],incoming=(1-villageUnitStats(u).armor)*villageMorale(target.resources?.food>0).incoming/(1+(target.troopStats??0));
+    const u=line[0];
+    const pierce=kind==='teppo'?(villageUnits.teppo.pierce??0):0;
+    const armor=villageUnitStats(u).armor*(1-pierce)*(u.fracturedUntil>second?.75:1);
+    const incoming=(1-armor)*formationMitigation(u,kind==='teppo'?'ranged':kind,true)*
+      villageMorale(target.resources?.food>0).incoming/(1+(target.troopStats??0));
     const hit=Math.min(u.hp,remainder*incoming);
     u.combatAt=second;
     u.hp-=hit;remainder-=hit/incoming;
@@ -156,7 +170,11 @@ const armyDps=(side,other)=>{
     (1+villageUnitStats(u).critical*.5):p,0)*
     villageMorale(side.resources?.food>0).attack*(1+(side.troopStats??0));
 };
-const siegeDps=side=>side.army.reduce((p,u)=>u.hp>0?p+(villageUnits[u.kind].buildingPower??0)*villageUnitStats(u).attack:p,0)*
+const siegeDps=(side,stage)=>side.army.reduce((p,u)=>{
+  if(u.hp<=0)return p;
+  const spec=villageUnits[u.kind];
+  return p+(spec.buildingPower??(spec.fortifications?fortificationBonus(u,stage)*.75:0))*villageUnitStats(u).attack;
+},0)*
   villageMorale(side.resources?.food>0).attack*(1+(side.troopStats??0));
 const sideOf=(war,id)=>war.attacker===id?'attack':'defend';
 function walkSiegeHero(hero,side,gate){
@@ -188,6 +206,51 @@ function fieldSupport(war){
   return Object.values(war.allies??{}).filter(member=>inField(member,war.tick)&&member.hero.hp>0);
 }
 const heroPower=hero=>hero.hp>0?hero.power*(1+(hero.appearance?.polymorph?.attackSpeed??0)):0;
+export function siegeFormation(side,second,starts,index,position={},chargeAdvance=0){
+  const attacker=side==='attack',advance=attacker?Math.min(23,Math.max(0,(second-starts)*23/35)):0;
+  return {x:(attacker?33+advance-(index%5)*1.25:position.x??67)+(attacker?1:-1)*chargeAdvance,
+    y:attacker?49+Math.floor(index/5)*2.1:position.y??62+index%9};
+}
+function formationTick(war,name,side,opponent,structure,stage){
+  const second=war.tick,attacker=name==='attack';
+  const front=side.army.filter(unit=>unit.hp>0);
+  const victims=opponent.army.filter(unit=>unit.hp>0);
+  const contacts=war.impacts;
+  let burst=0;
+  front.forEach((unit,index)=>{
+    const def=villageUnits[unit.kind],family=def.family;
+    const active=charging(side,second)&&chargeEligible(unit);
+    if(active)unit.chargeAdvance=Math.min(8,(unit.chargeAdvance??0)+def.speed*(chargeSpeed-1));
+    const from=siegeFormation(name,second,war.at,index,{x:unit.x??structure.x+3,y:unit.y},unit.chargeAdvance??0);
+    const target=attacker?structure:{x:Math.min(structure.x-2,33+Math.max(0,(second-war.at)*23/35)),y:from.y};
+    const gap=Math.abs(target.x-from.x);
+    if(contacts.length<36&&((family==='ranged'&&second%3===0)||flamingSiege(unit.kind)&&second%4===0)){
+      const walls=opponent.walls;
+      const wall=attacker&&flamingSiege(unit.kind)&&stage==='gate'&&walls?.length&&index%3===0?
+        walls[(second+index)%walls.length]:null;
+      contacts.push({from,to:wall??{...target,y:target.y+(index%5-2)*.36},
+        kind:unit.kind==='teppo'||flamingSiege(unit.kind)?unit.kind:'ranged',enemy:attacker,fort:false});
+    }
+    if(gap>Math.max(8,def.range+3)||!victims.length)return;
+    const bonus=chargeDamage(side,unit,second);
+    if(!bonus)return;
+    burst+=villageUnitStats(unit).attack*bonus*.12;
+    const targets=unit.kind==='war_chariot'?victims.filter(foe=>villageUnits[foe.kind].family==='infantry').slice(0,4):
+      victims.slice(0,unit.kind==='akazonae'?4:1);
+    for(const victim of targets){
+      victim.chargeAdvance=Math.max(-4,(victim.chargeAdvance??0)-1.25);
+      if(unit.kind==='akazonae')victim.fracturedUntil=second+4;
+      if(unit.kind==='war_chariot'&&heroPower(side.hero))victim.hp=Math.max(0,victim.hp-def.attack*.06);
+    }
+    if(contacts.length<54)contacts.push({from,to:target,kind:unit.kind==='akazonae'?'flame-charge':'charge',enemy:attacker,fort:false});
+  });
+  if(side.marshal?.hp>0&&victims.length&&second-war.at>=5&&second>=(side.marshal.ready??0)){
+    side.marshal.ready=second+20;side.marshal.cast=second;
+    orderVillageCharge(side,front,second);
+    burst+=side.marshal.power*.1;
+  }
+  return burst;
+}
 export function advanceVillageWar(war,now){
   const until=Math.min(war.end,seconds(now));
   if(war.result||until<=war.tick)return;
@@ -201,20 +264,36 @@ export function advanceVillageWar(war,now){
       if(war.tick<=war.at)for(const soldier of army)recoverVillageTroop(soldier,side.age,war.tick,fed);
     }
     if(war.tick<=war.at)continue;
+    war.impacts=[];
     attack.hero.clock=defend.hero.clock=war.tick;
     walkSiegeHero(attack.hero,'attack',defend.gate);
     walkSiegeHero(defend.hero,'defend',defend.gate);
     const pressure=armyDps(attack,defend),response=armyDps(defend,attack);
     const stage=defend.gate>0?'gate':defend.tower>0?'tower':'center';
-    const siege=siegeDps(attack);
+    const structure=defend.sites?.[stage]??{x:stage==='gate'?64:stage==='tower'?71:75,y:61};
+    const attackCharge=formationTick(war,'attack',attack,defend,structure,stage);
+    const defendCharge=formationTick(war,'defend',defend,attack,structure,stage);
+    const siege=siegeDps(attack,stage);
     if(attack.target!=='army'||!defend.army.some(u=>u.hp>0)){
       const prior=defend[stage];
       defend[stage]=Math.max(0,defend[stage]-(siege+(stage==='center'?pressure*.25+heroPower(attack.hero)*.18:0))*.018);
       if(prior>0&&defend[stage]===0)
         for(const soldier of defend.army)if(soldier.hp>0)changeSoldierLoyalty(soldier,-5);
     }
-    damageArmy(attack,defend,(pressure+heroPower(attack.hero)*.6)*(defend.gate>0?.018:.06)*(attack.target==='army'?1:.48),war.tick);
-    damageArmy(defend,attack,(response+heroPower(defend.hero)*.7+Math.min(90,defend.tower*.12))*(defend.gate>0?.056:.062),war.tick);
+    function fire(source,target,power,extra){
+      const shots=source.army.filter(u=>u.hp>0&&['ranged','siege'].includes(villageUnits[u.kind].family));
+      const all=source.army.filter(u=>u.hp>0).length;
+      const p=shots.length/Math.max(1,all);
+      const gunners=shots.filter(u=>u.kind==='teppo').length/Math.max(1,all);
+      const heavy=shots.filter(u=>villageUnits[u.kind].family==='siege').length/Math.max(1,all);
+      if(p>gunners+heavy)damageArmy(source,target,power*(p-gunners-heavy),war.tick,'ranged');
+      if(gunners)damageArmy(source,target,power*gunners,war.tick,'teppo');
+      if(heavy)damageArmy(source,target,power*heavy,war.tick,'siege');
+      damageArmy(source,target,power*(1-p)+extra,war.tick);
+    }
+    fire(attack,defend,(pressure+heroPower(attack.hero)*.6)*(defend.gate>0?.018:.06)*(attack.target==='army'?1:.48),attackCharge);
+    fire(defend,attack,(response+heroPower(defend.hero)*.7)*(defend.gate>0?.056:.062),defendCharge);
+    if(defend.tower>0)damageArmy(defend,attack,Math.min(90,defend.tower*.12)*(defend.gate>0?.056:.062),war.tick,'ranged');
     const defenders=[defend.hero];
     for(const member of fieldSupport(war)){
       const ally=member.hero;
@@ -318,13 +397,14 @@ export function applyVillageNetwork(network,actors,self,action,now,zone){
     if(result.status==='success')network.caravanBought=stamp;
     return result;
   }
-  if(['tick','cast','focus','move','join-defense','leave-defense'].includes(action.kind)){
+  if(['tick','cast','focus','move','charge','join-defense','leave-defense'].includes(action.kind)){
     const joining=action.kind==='join-defense';
     const war=joining?defensiveVillageSiege(network,self,foe?.id):engaged(self);
     if(!war)return fail('none');
     if(joining&&(me.peer||zone!==foe.zone||engaged(self)&&engaged(self)!==war))return fail('gate');
     if(joining&&war.allies?.[self]&&inField(war.allies[self],war.tick))return fail('none');
     if(action.kind==='tick'&&stamp<=war.tick)return fail('none');
+    if(action.kind==='charge'&&stamp<war.at)return fail('locked');
     for(const side of ['attack','defend']){
       const participant=actors.get(side==='attack'?war.attacker:war.defender);
       if(!participant?.village)continue;
@@ -352,6 +432,11 @@ export function applyVillageNetwork(network,actors,self,action,now,zone){
     if(!war.result&&stamp>=war.at){
       const ally=war.allies?.[self]?.present?war.allies[self]:null;
       const side=sideOf(war,self),unit=war.sides[side],hero=ally?.hero??unit.hero;
+      if(action.kind==='charge'){
+        if(ally||hero.hp<=0)return fail('locked');
+        const status=orderVillageCharge(unit,unit.army,stamp);
+        if(status!=='success')return fail(status);
+      }
       if(action.kind==='focus'&&!ally&&side==='attack'&&['army','structure'].includes(action.target))unit.target=action.target;
       if(action.kind==='move'&&[action.x,action.y].every(n=>Number.isInteger(n)&&n>=2&&n<=villageSize-3)){
         hero.to={x:action.x,y:action.y};

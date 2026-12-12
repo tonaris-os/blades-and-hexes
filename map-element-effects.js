@@ -13,11 +13,11 @@ const palettes={
   shadow:['#191a2a','#594b93','#bdaee8','#f0eaff'],
 };
 export function elementLook(e){
-  if(e.id==='samurai-cast-8')return 'water';
+  if(e.id==='samurai-sup-1')return 'water';
   if(e.id==='ninja-cast-9')return 'wind';
   if(e.style==='ghost'&&e.role==='ninja')return 'shadow';
   if(['shuriken','smoke'].includes(e.style)&&e.role==='ninja')return e.style==='shuriken'?'wind':'shadow';
-  if(e.style==='meteor'&&e.role==='mage'||e.style==='waves'&&e.role==='samurai'||e.style==='blast'&&e.role==='berserker')return 'fire';
+  if(e.style==='meteor'&&e.role==='mage'||e.style==='waves'&&e.role==='samurai'||e.id==='berserker-atk-7')return 'fire';
   if(['blizzard','frostBolt','frostRing'].includes(e.style))return 'ice';
   if(e.style==='thunder'||e.style==='chainbolt')return 'thunder';
   if(e.style==='boomerang')return 'wind';

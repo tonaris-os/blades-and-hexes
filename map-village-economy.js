@@ -16,7 +16,10 @@ export const academyMaterials={
 export const isAcademyMaterial=id=>Object.hasOwn(academyMaterials,id);
 export const marketVillageResources=['food','wood','stone'];
 export const isVillageResource=id=>marketVillageResources.includes(id);
-export const academyCost=(rank,advanced=false)=>advanced?[
+export const academyCost=(rank,advanced=false,id)=>id==='hexer-passive-9'?[
+  {academy_rune:2,academy_boss:1},{academy_rune:3,academy_boss:1},{academy_rune:4,academy_boss:2},
+  {academy_rune:6,academy_boss:3},{academy_rune:8,academy_boss:4},
+][rank-1]??null:advanced?[
   {academy_elite:2,academy_boss:1},{academy_elite:3,academy_boss:2},{academy_elite:4,academy_boss:3,academy_region:1},
   {academy_elite:5,academy_boss:4,academy_region:2},{academy_elite:6,academy_boss:5,academy_region:3},
 ][rank-1]??null:[

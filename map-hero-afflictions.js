@@ -5,6 +5,8 @@ const groups={
   control:['root','disarm','silence','stagger','petrify','fear','confusion'],
   wounds:['poison','bleed','burn'],
   mobility:['root','slow'],
+  steadfast:['root','stagger'],
+  ironBody:['root','stagger','silence'],
   ward:['root','silence'],
 };
 const includes=(group,type)=>group==='all'||groups[group]?.includes(type);
@@ -14,8 +16,14 @@ const counters = {
   'taoist-cast-10':{cleanse:'wounds'},
   'taoist-cast-9':{ward:'control',duration:2500},
   'knight-cast-2':{ward:'control',duration:3000},
-  'knight-cast-7':{ward:'control',duration:2200},
-  'samurai-cast-10':{cleanse:'all'},
+  'samurai-sup-5':{cleanse:'all'},
+  'samurai-sup-7':{ward:'control',duration:5000},
+  'greatsword-sup-5':{cleanse:'all'},
+  'greatsword-sup-7':{ward:'steadfast',duration:6000},
+  'berserker-sup-5':{cleanse:'all'},
+  'berserker-sup-7':{ward:'ironBody',duration:6000,knockback:true},
+  'jester-sup-5':{cleanse:'all'},
+  'jester-sup-7':{ward:'steadfast',duration:6000},
   'mage-cast-9':{ward:'ward',duration:3000},
   'ninja-cast-3':{cleanse:'mobility',ward:'mobility',duration:1300},
   'alchemist-cast-10':{cleanse:'wounds'},
@@ -25,10 +33,11 @@ export const counterFor=skill=>counters[skill?.id];
 
 export function counterDescription(counter){
   const category={all:'可淨化的負面狀態',control:'定身、繳械、沉默、暈眩、石化、恐懼與混亂',
-    wounds:'中毒、出血與灼燒',mobility:'定身與減速',ward:'定身與沉默'};
+    wounds:'中毒、出血與灼燒',mobility:'定身與減速',steadfast:'暈眩與定身',ironBody:'暈眩、定身與沉默',ward:'定身與沉默'};
   return [
     counter.cleanse?'解除'+category[counter.cleanse]:'',
     counter.ward?'免疫'+category[counter.ward]+' '+counter.duration/1000+' 秒':'',
+    counter.knockback?'同時免疫擊退':'',
     counter.emergency?'受控制時可立即施放':'',
   ].filter(Boolean).join('。')+'。';
 }
@@ -48,7 +57,7 @@ const attacks={
 
 export const attackAfflictions=kind=>attacks[kind]??[];
 
-export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,bonusResistance=()=>0,spirit=()=>0,controlReduction=()=>0,random=Math.random}={}){
+export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,bonusResistance=()=>0,spirit=()=>0,controlReduction=()=>0,temporaryResistance=()=>0,immuneTo=()=>false,random=Math.random}={}){
   const effects=new Map(), wards=new Map(), history=new Map(),controlHistory=new Map();
 
   function value(type,time){
@@ -70,13 +79,13 @@ export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,
   function apply(item,time,damage,{forced=false,cost=false,sourceSpi,baseHit=.90,source,controlResist=0,controlDuration=0,dotMultiplier=1}={}){
     const type=conditionType(item.type),def=conditions[type];
     if(!Object.hasOwn(conditions,type)||!Number.isFinite(item.duration)||item.duration<=0)return 'invalid';
-    if(!forced&&protectedBy(time).some(([group])=>includes(group,type)))return 'immune';
+    if(immuneTo(type,time)||!forced&&protectedBy(time).some(([group])=>includes(group,type)))return 'immune';
     const streak=!forced&&!cost&&hardControl(type)?controlStreakAt(controlHistory,type,time):null;
     if(streak?.immuneUntil>time)return 'immune';
     const family=cost||streak?null:statusFamily(type,def);
     const factor=streak?(streak.hits.length?.5:1):statusDiminishing(history,family,time);
     const baseChance=sourceSpi===undefined?resistChance():1-statusHitChance(baseHit,sourceSpi,spirit())+bonusResistance();
-    const chance=Math.min(1,baseChance+(def.control?controlResist:0));
+    const chance=Math.min(1,baseChance+temporaryResistance(time)+(def.control?controlResist:0));
     if(!forced&&(factor===0||chance>0&&random()<chance))return 'immune';
     const reduction=def.control?(passives().controlResist??0):def.dot?(passives().dotResist??0):0;
     const combined=1-(1-reduction)*(1-resistance());
@@ -84,7 +93,7 @@ export function createAfflictions(passives,resistance=()=>0,{resistChance=()=>0,
     if(duration<=0)return 'immune';
     const amount=def.dot?Math.max(1,Math.round(damage*(item.factor??1)*dotMultiplier)):0;
     const next={value:Math.max(0,Math.min(1,item.value??1)),damage:amount,weight:item.weight??0,
-      stackMode:item.stackMode,maxStacks:item.maxStacks,source,cost,duration,until:time+duration};
+      stackMode:item.stackMode,maxStacks:item.maxStacks,source,cost,label:item.label,duration,until:time+duration};
     if(streak&&!recordControlStreak(controlHistory,type,time,streak.hits)){
       effects.delete(type);
       return 'immune';

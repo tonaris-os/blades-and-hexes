@@ -5,7 +5,7 @@ import {createSkillLoadouts} from './map-skill-loadout.js';
 import {manualList,manualBonuses} from './map-skill-manuals.js';
 import {rollTomeDrop} from './map-loot-table-registry.js';
 import {bookForSkill,classBooks,duplicateBookPractice,masteryState,practiceReward,scaleCast} from './map-skill-mastery.js';
-import {createLootStore,lootStackKey,rollLoot} from './map-loot.js';
+import {createLootStore,lootStackKey,rollLoot,normalizeLootSave} from './map-loot.js';
 import {createCombat} from './map-combat.js';
 import {createLayout} from './map-layout.js';
 import {getRegion} from './map-world.js';
@@ -15,15 +15,89 @@ const gear=createSkillLoadouts(storage);
 const mage=getHeroRole('mage'), archer=getHeroRole('archer');
 const ice=skillsFor(mage)[0], fire=skillsFor(mage)[1], wizard=passivesFor(mage)[0];
 for(const role of heroRoles) {
-  assert.equal(skillsFor(role).length,10);
-  assert.equal(passivesFor(role).length,8);
+  assert.equal(skillsFor(role).length,['samurai','greatsword','berserker','jester'].includes(role.id)?14:role.id==='taoist'?9:10);
+  assert.equal(passivesFor(role).length,['samurai','greatsword','berserker','jester'].includes(role.id)?7:['taoist','hexer'].includes(role.id)?9:8);
   assert.ok(skillsFor(role).some(item=>item.category==='support'));
   assert.equal(gear.get(role).length,7);
   assert.deepEqual(gear.get(role).filter(Boolean),starterSkillsFor(role));
   assert.deepEqual(starterSkillsFor(role).map(skill=>skill.category),['attack','support']);
   assert.equal(gear.get(role).filter(skill=>skill===null).length,5);
 }
-assert.equal(Object.keys(classBooks).length,198);
+assert.equal(Object.keys(classBooks).length,229);
+
+const sam=getHeroRole('samurai'), legacyBarKey='xuanchao-skill-loadout-v1-samurai';
+save.set(legacyBarKey,JSON.stringify({active:'hunt',
+  bars:{hunt:['samurai-cast-1','samurai-cast-2'],boss:['samurai-cast-9']},
+  tactical:{hunt:'samurai-cast-8',boss:'samurai-cast-7'},support:{hunt:['samurai-cast-10']}}));
+const legacySkill='samurai-cast-1', newSkill='samurai-atk-5';
+const legacyBook={...bookForSkill(newSkill),id:'skillbook_'+legacySkill,quantity:2};
+const beforeMigration={training:{samurai:{
+  [legacySkill]:{rank:7,practice:5000},[newSkill]:{rank:4,practice:200},
+  'samurai-passive-1':{rank:3},'samurai-passive-8':{rank:5},
+  'samurai-cast-2':{rank:3},'samurai-cast-9':{rank:4},'samurai-cast-7':{rank:4},'samurai-cast-10':{rank:4},
+}},bag:[legacyBook],warehouse:[legacyBook]};
+const migrated=normalizeLootSave(beforeMigration);
+const oldSkills=migrated.training.samurai;
+assert.deepEqual(oldSkills[newSkill],{rank:7,practice:5000});
+assert.equal(oldSkills['samurai-pas-1'].rank,5);
+assert.equal(migrated.bag[0].id,'skillbook_'+newSkill);
+assert.equal(migrated.warehouse[0].id,migrated.bag[0].id);
+assert.equal(migrated.bag[0].quantity,2);
+const migratedBar=createSkillLoadouts(storage,(role,id)=>Boolean(oldSkills[id]?.rank)||starterSkillsFor(role).some(s=>s.id===id));
+assert.deepEqual(migratedBar.get(sam).slice(0,2).map(s=>s.id),[newSkill,'samurai-atk-6']);
+assert.equal(migratedBar.tactical(sam).id,'samurai-sup-1');
+assert.equal(migratedBar.support(sam)[0].id,'samurai-sup-5');
+assert.ok(migratedBar.setPreset(sam,'boss'));
+assert.equal(migratedBar.get(sam)[0].id,'samurai-atk-7');
+assert.equal(migratedBar.tactical(sam).id,'samurai-sup-2');
+assert.deepEqual(normalizeLootSave(migrated).training,migrated.training);
+
+{
+  const role=getHeroRole('greatsword');
+  const barKey='xuanchao-skill-loadout-v1-greatsword', old='greatsword-cast-8', current='greatsword-atk-7';
+  const book={...bookForSkill(current),id:'skillbook_'+old,quantity:2};
+  const migrated=normalizeLootSave({training:{greatsword:{
+    [old]:{rank:6,practice:3800},[current]:{rank:5,practice:20},
+    'greatsword-passive-4':{rank:3},'greatsword-passive-8':{rank:5},
+    'greatsword-cast-9':{rank:4},'greatsword-cast-10':{rank:4},
+  }},bag:[book],warehouse:[book]});
+  assert.deepEqual(migrated.training.greatsword[current],{rank:6,practice:3800});
+  assert.equal(migrated.training.greatsword['greatsword-pas-2'].rank,5);
+  assert.equal(migrated.bag[0].id,'skillbook_'+current);
+  assert.equal(migrated.warehouse[0].quantity,2);
+  save.set(barKey,JSON.stringify({active:'hunt',bars:{hunt:[old],boss:['greatsword-cast-1']},
+    tactical:{hunt:'greatsword-cast-7',boss:'greatsword-cast-9'},support:{hunt:['greatsword-cast-10']}}));
+  const bars=createSkillLoadouts(storage,(_role,id)=>Boolean(migrated.training.greatsword[id]?.rank)||
+    starterSkillsFor(role).some(skill=>skill.id===id));
+  assert.equal(bars.get(role)[0].id,current);
+  assert.equal(bars.tactical(role).id,'greatsword-sup-1');
+  assert.equal(bars.support(role)[0].id,'greatsword-sup-5');
+  assert.ok(bars.setPreset(role,'boss'));
+  assert.equal(bars.get(role)[0].id,'greatsword-atk-1');
+  assert.equal(bars.tactical(role).id,'greatsword-sup-2');
+}
+{
+  const role=getHeroRole('berserker'), book=bookForSkill('berserker-atk-6');
+  const oldBook={...book,id:'skillbook_berserker-cast-3',quantity:2};
+  const migrated=normalizeLootSave({training:{berserker:{
+    'berserker-cast-3':{rank:7,practice:4567},'berserker-passive-5':{rank:3},'berserker-passive-6':{rank:5},
+    'berserker-cast-7':{rank:2},
+  }},bag:[oldBook],warehouse:[oldBook]});
+  const {berserker}=migrated.training;
+  assert.deepEqual(berserker['berserker-atk-6'],{rank:7,practice:4567});
+  assert.equal(berserker['berserker-pas-5'].rank,5);
+  assert.equal(migrated.bag[0].id,book.id);
+  assert.equal(migrated.warehouse[0].quantity,2);
+  save.set('xuanchao-skill-loadout-v1-berserker',JSON.stringify({active:'hunt',
+    bars:{hunt:['berserker-cast-3'],boss:['berserker-cast-1']},
+    tactical:{hunt:'berserker-cast-9',boss:'berserker-cast-7'}}));
+  const bars=createSkillLoadouts(storage,(_role,id)=>Boolean(berserker[id]?.rank)||starterSkillsFor(role).some(skill=>skill.id===id));
+  assert.equal(bars.get(role)[0].id,'berserker-atk-6');
+  assert.equal(bars.tactical(role).id,'berserker-sup-1');
+  assert.ok(bars.setPreset(role,'boss'));
+  assert.equal(bars.get(role)[0].id,'berserker-atk-1');
+  assert.equal(bars.tactical(role).id,'berserker-sup-2');
+}
 assert.equal(manualList.length,30);
 const strongest={rank:'boss',bossTier:'world',type:{worldOrder:3}};
 for(const tier of ['normal','elite'])assert.equal(rollTomeDrop(tier,60,()=>0),null);
@@ -147,5 +221,5 @@ assert.ok(battle.castSkill(6,origin,6200).spec);
 for(let time=6210;time<8200;time+=40)battle.update(time,origin);
 assert.equal(target.hp,0);
 assert.equal(practiceLoot.skillProgress('mage',startingAttack.id).practice,3);
-console.log('11 loadouts; 198 class skills; 30 stat manuals; rank 10; live mastery before death and no duplicate kill credit; cooldown survives swapping.');
+console.log('12 loadouts; 229 class skills; 30 stat manuals; rank 10; live mastery before death and no duplicate kill credit; cooldown survives swapping.');
 

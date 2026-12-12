@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { SaveManager, autosaveMs } from './map-save.js';
+import { SaveManager,accountKey,autosaveMs } from './map-save.js';
 import { createHeroProgression,heroXpAt } from './map-hero-progression.js';
 import { getHeroRole } from './map-hero-roles.js';
 import { createLootStore } from './map-loot.js';
@@ -149,14 +149,31 @@ assert.equal(legacy.inspect(1).data.characterName,'紫符');
 assert.match(legacy.inspect(1).data.characterId,/^\d{10}$/u);
 assert.equal(legacy.inspect(1).data.gold,109);
 assert.equal(legacy.inspect(1).data.tutorialSeen,true);
-assert.equal(Object.keys(legacy.inspect(1).data.learnedSkills).filter(id=>id.includes('-cast-')).length,10);
+assert.deepEqual(legacy.inspect(1).data.learnedSkills['taoist-cast-2'],{rank:1,practice:0});
+assert.equal(Object.keys(legacy.inspect(1).data.learnedSkills).filter(id=>id.includes('-cast-')&&id!=='taoist-cast-2').length,9);
+assert.ok(!legacy.inspect(1).data.hotbarSlots.includes('taoist-cast-2'));
 legacy.remove(1,'紫符');legacy.migrateLegacy();
 assert.equal(legacy.inspect(1).state,'empty');
+const partialStore=memoryStorage({'xuanchao-save-slot-v2:1':JSON.stringify({
+  saveVersion:7,classId:'samurai',characterName:'部分舊檔',gold:51,inventoryItems:[item('return_scroll')],
+  migrationWarehouse:{map:true},modules:{'xuanchao-adventure-loot-v1':'true'},
+})});
+const partial=new SaveManager(partialStore);
+const recovered=partial.inspect(1);
+assert.equal(recovered.state,'ready');
+assert.equal(recovered.data.gold,51);
+assert.equal(recovered.data.inventoryItems[0].id,'return_scroll');
+assert.deepEqual(recovered.data.migrationWarehouse,[]);
+for(const other of [[null,{slot:1,raw:42}],0,false,'']){
+  partialStore.setItem(accountKey,JSON.stringify({sharedStorage:[],pending:{slot:2,raw:'{}',other}}));
+  assert.equal(partial.inspect(1).state,'ready');
+  assert.throws(()=>partial.settleAccount(),/領地交易紀錄無法讀取/);
+}
 console.log('Verified ten-digit character IDs, isolated slots, legacy migration, points, loadouts, loot, affixes, Unicode import/export, corruption and stale-session protection.');
 
 if(process.argv.includes('--browser')){
-  const {chromium}=createRequire(import.meta.url)('C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
-  const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+  const {chromium}=createRequire(import.meta.url)(process.env.XUANCHAO_PLAYWRIGHT??'C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
+  const browser=await chromium.launch({executablePath:process.env.XUANCHAO_CHROME??'C:/Program Files/Google/Chrome/Application/chrome.exe'});
   const preview=new URL('./玄潮群島-角色大廳試玩.html',import.meta.url).href;
   try{
     const page=await browser.newPage({viewport:{width:844,height:390},hasTouch:true,isMobile:true});
@@ -176,7 +193,7 @@ if(process.argv.includes('--browser')){
     await tap('#title-start');
     assert.equal(await page.locator('.slot-card').count(),4);
     await tap('[data-slot="1"] .slot-card');
-    assert.equal(await page.locator('[data-class-id]').count(),11);
+    assert.equal(await page.locator('[data-class-id]').count(),12);
     await tap('[data-class-id="taoist"]');
     assert.equal(await page.locator('.workspace').isVisible(),false);
     assert.equal(await page.locator('.hero-xp-footer').isVisible(),false);
@@ -196,12 +213,12 @@ if(process.argv.includes('--browser')){
     assert.ok(createButton.y+createButton.height<=390,'create button fits in the landscape viewport');
     if(process.argv.includes('--proof'))await page.screenshot({path:'玄潮群島-角色大廳實測.png'});
     await tap('#creation-skill');
-    assert.equal(await page.locator('#creation-demo h3').textContent(),'茅山趕屍・陰兵召喚');
+    assert.equal(await page.locator('#creation-demo h3').textContent(),'上清・五雷正法天雷咒');
     await page.waitForFunction(()=>Boolean(document.querySelector('#creation-demo [role="status"]').textContent));
     await tap('#creation-demo [data-close-skill-preview]');
     const previews={
-      greatsword:'天墜・泰坦巨劍落',samurai:'神速居合・一閃',knight:'鐵壁盾陣・龜甲防禦',berserker:'英靈践踏・地震波',
-      ninja:'影舞・朧月五連斬',archer:'不列顛・遮天箭雨',hexer:'南洋降頭・白骨死印',alchemist:'磷火結晶・連環爆破',mage:'星象禁咒・末日隕石雨',priest:'天罰・晨星聖光柱',
+      greatsword:'極限奧義・超究武神霸斬',samurai:'八方鬼哭・雙刀亂舞連斬',knight:'城壁反擊',berserker:'奧林匹斯・弒神審判',
+      jester:'瘋狂輪盤・魔導步槍',ninja:'影舞・朧月五連斬',archer:'不列顛・遮天箭雨',hexer:'南洋降頭・白骨死印',alchemist:'磷火結晶・連環爆破',mage:'星象禁咒・末日隕石雨',priest:'天罰・晨星聖光柱',
     };
     for(const [id,skill] of Object.entries(previews)){
       await tap('[data-class-id="'+id+'"]');
@@ -275,7 +292,7 @@ if(process.argv.includes('--browser')){
     await tap('#delete-character-form button[type=submit]');
     assert.equal(await page.locator('[data-slot="2"]').getAttribute('data-state'),'empty');
     assert.deepEqual(errors,[]);
-    console.log('Landscape touch lobby, 11 signature VFX demonstrations, eight headings, walking, timer, portal autosave, reload, settings backup, and confirmed deletion passed.');
+    console.log('Landscape touch lobby, 12 signature VFX demonstrations, eight headings, walking, timer, portal autosave, reload, settings backup, and confirmed deletion passed.');
   }finally{await browser.close();}
 }
 

@@ -4,6 +4,7 @@ import { paintElementContact, paintElementMotion, paintTaoistRitual } from './ma
 import { paintSkillAnticipation, paintClassSkill, paintConfirmedSkillImpacts } from './map-skill-cels.js';
 import { additive,groundScale } from './map-vfx-drawing.js';
 import { skillVFX } from './map-vfx-manager.js';
+export { paintKnightFieldEffects } from './map-knight-fx.js';
 
 const TAU=Math.PI*2;
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));

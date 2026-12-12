@@ -80,23 +80,23 @@ function run(seconds){
   return runner.report();
 }
 const report=run(60);
-assert.equal(report.rows.length,11);
+assert.equal(report.rows.length,12);
 assert.deepEqual(report,run(60));
 assert.ok(report.rows.every(row=>row.totalDamage>0&&row.peak5sDps>0&&row.damageTaken>=0&&row.survivalSeconds<=60));
 assert.ok(report.rows.some(row=>row.damage.summon>0));
 assert.ok(report.rows.some(row=>row.damage.dot>0));
 assert.ok(report.rows.some(row=>row.warnings.includes('high'))&&report.rows.some(row=>row.warnings.includes('low')));
 assert.equal(report.baseline.seed,benchmarkBaseline.seed);
-assert.equal(balanceCsv(report).split('\r\n').length,12);
+assert.equal(balanceCsv(report).split('\r\n').length,13);
 if(process.argv.includes('--report')){
   await writeFile('刃與咒-11職平衡報表.json',JSON.stringify(report,null,2));
   await writeFile('刃與咒-11職平衡報表.csv',balanceCsv(report));
 }
-console.log('132 gear templates, four targets, locked HP, MP and cooldown switches, incoming mitigation, peak DPS, all damage channels and deterministic 60s x 11 benchmark verified.');
+console.log('144 gear templates, four targets, locked HP, MP and cooldown switches, incoming mitigation, peak DPS, all damage channels and deterministic 60s x 12 benchmark verified.');
 
 if(process.argv.includes('--browser')){
-  const {chromium}=createRequire(import.meta.url)('C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
-  const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+  const {chromium}=createRequire(import.meta.url)(process.env.XUANCHAO_PLAYWRIGHT??'C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
+  const browser=await chromium.launch({executablePath:process.env.XUANCHAO_CHROME??'C:/Program Files/Google/Chrome/Application/chrome.exe'});
   try{
     const url=new URL('./玄潮群島-角色大廳試玩.html',import.meta.url).href;
     const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,acceptDownloads:true});
@@ -112,7 +112,7 @@ if(process.argv.includes('--browser')){
     const original=await state();
     await page.keyboard.press('Backquote');
     await page.locator('#balance-console').waitFor();
-    assert.equal(await page.locator('#balance-role option').count(),11);
+    assert.equal(await page.locator('#balance-role option').count(),12);
     await page.locator('#balance-role').selectOption('samurai');
     await page.locator('#balance-level').selectOption('35');
     await page.locator('#balance-fit').selectOption('mythic');
@@ -123,7 +123,7 @@ if(process.argv.includes('--browser')){
     assert.equal(await lab.locator('#region-name').textContent(),'潮印實驗場');
     assert.equal(await lab.locator('#hero-hud-level').textContent(),'35');
     assert.ok((await lab.locator('#combat-role').textContent()).includes('武士'));
-    for(let index=0;index<5;index++)await lab.locator('#balance-version').tap();
+    await lab.locator('#balance-reopen').tap();
     await lab.locator('#balance-console').waitFor();
     assert.match(await lab.locator('#balance-loadout-description').textContent(),/全套 \+15 神話/);
     for(const flag of ['invincible','infiniteMana','noCooldown','showTelemetry'])
@@ -144,7 +144,7 @@ if(process.argv.includes('--browser')){
     await lab.locator('#balance-speed').selectOption('10');
     await lab.locator('#balance-benchmark').tap();
     await lab.locator('#balance-report').waitFor({timeout:full?105000:20000});
-    assert.equal(await lab.locator('[data-balance-role]').count(),11);
+    assert.equal(await lab.locator('[data-balance-role]').count(),12);
     assert.ok(await lab.locator('[data-warning="high"]').count());
     assert.ok(await lab.locator('[data-warning="low"]').count());
     if(process.argv.includes('--proof'))await lab.screenshot({path:'刃與咒-11職平衡實測.png'});

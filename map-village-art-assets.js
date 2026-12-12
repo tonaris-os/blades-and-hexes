@@ -1,3 +1,5 @@
+import { paintSunlitSprite } from './map-post-processing.js';
+
 const sheetFiles={
   structures:'./village-structures-art.webp',
   field:'./village-field-art.webp',
@@ -48,7 +50,7 @@ export const loadVillageUnitArt=(source,field)=>Promise.all([loadSheet('units',s
 export const loadVillageArt=()=>Promise.all(Object.keys(sheetFiles).map(kind=>
   loadSheet(kind,document.body.getAttribute('data-village-'+kind+'-art')??undefined)));
 export const villageSurfaces=()=>surfaces;
-export function paintVillageSprite(ctx,name,x,y,size,{flip=false,shade=''}={}){
+export function paintVillageSprite(ctx,name,x,y,size,{flip=false,shade='',sunlit=false}={}){
   const art=sprites.get(name);
   if(!art)return false;
   let {image,x:sx,y:sy}=art;
@@ -66,7 +68,9 @@ export function paintVillageSprite(ctx,name,x,y,size,{flip=false,shade=''}={}){
   }
   const top=y-size*155/cell;
   if(flip){ctx.save();ctx.translate(x,0);ctx.scale(-1,1);}
-  ctx.drawImage(image,sx,sy,cell,cell,(flip?0:x)-size/2,top,size,size);
+  const drawing=[image,sx,sy,cell,cell,(flip?0:x)-size/2,top,size,size];
+  if(sunlit)paintSunlitSprite(ctx,...drawing,flip);
+  else ctx.drawImage(...drawing);
   if(flip)ctx.restore();
   return true;
 }

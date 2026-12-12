@@ -1,11 +1,15 @@
+import { meleeCastPose } from './map-hero-cast-motion.js';
 import { basicChainLength,demoStrikeRange } from './map-action-timeline-runner.js';
-import { heroHeadingOf, heroMotionFrame, paintHero } from './map-hero-art.js';
+import { heroHeadingOf, heroActionFrame,heroMotionFrame, paintHero } from './map-hero-art.js';
+import { paintTaoistJiangshi } from './map-taoist-jiangshi-art.js';
+import { paintKuman } from './map-kuman-thong-art.js';
+import { setLowPowerEffects } from './map-vfx-drawing.js';
 import { createHeroSkills } from './map-hero-skill-combat.js';
-import { paintSkillEffects } from './map-skill-fx.js';
+import { paintKnightFieldEffects,paintSkillEffects } from './map-skill-fx.js';
 import { conditions, skillCosts, skillConditions } from './map-skill-conditions.js';
-import { skillsFor } from './map-hero-skills.js';
+import { skillsFor,taoistSummon } from './map-hero-skills.js';
 import { attackAfflictions, counterFor } from './map-hero-afflictions.js';
-import { paintProtection, paintSupportGround, paintSupportEffects, paintSupportMarks, paintSupportPet } from './map-support-fx.js';
+import { paintProtection, paintSupportGround, paintSupportEffects, paintSupportMarks, paintSupportPet, paintSpiritFamiliar, summonArtKind } from './map-support-fx.js';
 import { paintPhysicalGround, paintPhysicalHits, strikeContact } from './map-strike-effects.js';
 import { HitFeedback } from './map-hit-feedback.js';
 import { fallbackImpact, VFXManager } from './map-vfx-manager.js';
@@ -32,7 +36,7 @@ function paintTrialDummy(ctx,dummy,x,y,hit){
   ctx.fillStyle='#d59d55';ctx.fillRect(x-width/2,y-49*dummy.scale,width*dummy.hp/dummy.maxHp,3);
 }
 
-export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 'full'}={}) {
+export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 'full',lowPower=()=>false}={}) {
   const canvas=panel.querySelector('canvas'), ctx=canvas.getContext('2d');
   const label=panel.querySelector('h3'), progress=panel.querySelector('[role="status"]');
   const replay=panel.querySelector('[data-replay-skill]'), close=panel.querySelector('[data-close-skill-preview]');
@@ -76,7 +80,7 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
       impactMaterial:'flesh',recoverAt:0,
     }));
     const [monster]=dummies;
-    const player={hp:150,maxHp:280,level:24,profile:{maxMp:320,power:75,spellPower:80,manaRegen:8,support:1}};
+    const player={hp:150,maxHp:280,level:24,profile:{maxMp:320,power:75,spellPower:80,armor:50,magicArmor:40,manaRegen:8,support:1}};
     const impacts=[], healing=[], visibleHits=[], seenConditions=new Set(),hitDummies=new Set();
     const feedback=new HitFeedback({impactMode:impactMode()}), vfx=new VFXManager(), animator=new ProceduralActionAnimator();
     const skills=skillsFor(role);
@@ -104,7 +108,10 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
     const begin=2200;
     const seeded=skill.requiresSummon||skill.consume||markDemo;
     if(seeded){
-      engine.cast(1,hero,0);
+      if(role.id==='taoist'){
+        engine.update(-taoistSummon.summonInterval,hero);
+        engine.update(0,hero);
+      }else engine.cast(1,hero,0);
       for(let time=0;time<begin;time+=16)engine.update(time,hero);
       // Keep the summoned template in the preview, and start the chosen spell with a clean visual timeline.
       engine.visuals.length=0;
@@ -117,11 +124,12 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
     const trialType={all:counter?.emergency?'dirge':'breath',wounds:'pool',mobility:'frostBreath'}[counter?.cleanse];
     if(trialType)for(const effect of attackAfflictions(trialType))engine.afflict(effect,begin-16,hero,40);
     engine.update(begin,hero);
+    if(skill.guardianBurst)for(let i=0;i<5;i++)engine.knightContact(hero,monster,begin-20+i*4,false);
     const cast=isBasic?{spec:skill}:engine.cast(0,hero,begin);
     if(cast.error){progress.textContent=cast.error;return;}
-    const responseAt=skill.buff?.type==='guard'?begin+cast.spec.windup+520:Infinity;
-    const challengeAt=counter?.ward?begin+cast.spec.windup+640:Infinity;
-    const challenge={control:'quake',ward:'frostBreath',mobility:'frostBreath'}[counter?.ward];
+    const responseAt=skill.buff?.type==='guard'||skill.lifeShield?begin+cast.spec.windup+520:Infinity;
+    const challenge={control:'quake',ward:'frostBreath',mobility:'frostBreath',steadfast:'quake',ironBody:'dirge'}[counter?.ward];
+    const challengeAt=challenge?begin+cast.spec.windup+640:Infinity;
     const dotSpan=Math.max(0,...skillConditions(cast.spec).filter(entry=>entry.factor).map(entry=>entry.duration));
     const basicProfile=isBasic?createHeroProgression().profile(role):null;
     const strikes=isBasic?Array.from({length:basicChainLength(role.id)},(_,side)=>
@@ -148,7 +156,7 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
         for(const dummy of dummies)if(dummy.recoverAt&&time>=dummy.recoverAt){dummy.hp=dummy.maxHp;dummy.recoverAt=0;}
         const move=engine.takeMove(time);
         if(move){
-          if(move.mode==='run')travel={from:{...hero},to:move,at:time,duration:Math.max(115,Math.hypot(move.x-hero.x,move.y-hero.y)*50)};
+          if(move.mode==='run')travel={from:{...hero},to:move,at:time,duration:move.duration??Math.max(115,Math.hypot(move.x-hero.x,move.y-hero.y)*50)};
           else Object.assign(hero,{x:move.x,y:move.y});
         }
         const contact=contacts[nextBasic];
@@ -168,7 +176,8 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
         if(!showedGuard&&time>=responseAt){
           const prevented=40-Math.round(40*(1-engine.buff('guard',time)));
           engine.guardContact(hero,monster,time,prevented);
-          showedGuard=prevented>0;
+          engine.knightContact(hero,monster,time,prevented>0);
+          showedGuard=prevented>0||engine.absorbKnightShield(40,time)<40;
         }
       }
       if(time>=begin+duration)for(const dummy of dummies){dummy.hp=dummy.maxHp;dummy.recoverAt=0;}
@@ -185,6 +194,8 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
       const secondaryImpacts=impacts.filter(fallbackImpact);
       vfx.sync(engine.visuals,visibleHits,engine.supportEffects,time,strike);
       if(!reduced.matches)vfx.emitAfterimages(engine.motion??strike,time,{role,facing:direction});
+      const lite=lowPower();
+      setLowPowerEffects(ctx,lite);
       renderFloor();
       vfx.collectLights(engine.visuals,strike,project,time,canvas);
       vfx.paintLights(ctx);
@@ -202,20 +213,33 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
       const poseTime=feedback.actorTime(time,motion?.time??strike?.time,reduced.matches);
       for(const pet of engine.summons){
         const [x,y]=project(pet.x,pet.y);
-        paintHero(ctx,jungle,x,y,{facing:direction,marker:false,scale:.69,emerge:Math.min(1,(time-pet.born)/610)});
-        paintSupportPet(ctx,x,y,petBoon,time);
+        const kind=summonArtKind(pet), settings={lowPower:lite,reduced:reduced.matches};
+        if(pet.bonded)paintTaoistJiangshi(ctx,pet,x,y,time,{boon:petBoon,project,scale:.69,...settings});
+        else if(kind==='kuman')paintKuman(ctx,pet,x,y,time,settings);
+        else if(kind==='imp'||kind==='familiar')paintSpiritFamiliar(ctx,pet,x,y,time,kind,settings);
+        else{
+          paintHero(ctx,jungle,x,y,{facing:direction,marker:false,scale:.69,emerge:Math.min(1,(time-pet.born)/610)});
+          paintSupportPet(ctx,x,y,petBoon,time);
+        }
       }
       const action=motion&&time<motion.lock?'skill':strike&&time<strike.ends?'attack':'idle';
-      const pose=action==='attack'?animator.sampleBasic(poseTime,strike,project,reduced.matches):
+      let pose=action==='attack'?animator.sampleBasic(poseTime,strike,project,reduced.matches):
         animator.sample(poseTime,action==='skill'?motion:null,project,action==='idle'&&auras.some(e=>e.style==='dome'),reduced.matches);
       const opacity=auras.some(entry=>entry.id==='ninja-cast-7')?.66:1;
       const active=action==='skill'?motion:action==='attack'?strike:null;
+      const crystalPose=meleeCastPose(action==='skill'?motion:null,poseTime);
+      if(crystalPose?.lift&&!reduced.matches)pose={...pose,offsetY:(pose.offsetY??0)-crystalPose.lift};
       const spriteFrame=active?heroMotionFrame(action,poseTime-active.time,(active.lock??active.ends)-active.time):0;
-      paintHero(ctx,role,...project(hero.x,hero.y),{facing:heroHeadingOf(monster.x-hero.x,monster.y-hero.y,direction),scale:.94,marker:false,action,pose,frame:spriteFrame,opacity});
+      paintHero(ctx,role,...project(hero.x,hero.y),{facing:heroHeadingOf(monster.x-hero.x,monster.y-hero.y,direction),scale:.94,marker:false,action,pose,frame:spriteFrame,opacity,time,reduced:reduced.matches,bladeBeat:crystalPose?.beat??active?.bladeBeat,castClip:active?.clip,
+        releasePose:crystalPose?.frame??(active?heroActionFrame(poseTime,active.time,active.releaseAt,active.lock??active.ends):undefined)});
       for(const dummy of byDepth)if(dummy.y-dummy.x>=heroDepth)drawDummy(dummy);
-      vfx.paintSustained(ctx,auras,...project(hero.x,hero.y),direction,time);
+      vfx.paintSustained(ctx,auras,...project(hero.x,hero.y),direction,time,{reduced:reduced.matches});
       vfx.paintLights(ctx,true);
       paintSkillEffects(ctx,engine.visuals,project,time,hero,true);
+      if(role.id==='knight'){
+        const fangActive=motion?.spec.id==='knight-cast-8'&&time<motion.lock;
+        paintKnightFieldEffects(ctx,auras,engine.supportEffects,subjects,project,hero,direction,time,reduced.matches,fangActive);
+      }
       paintPhysicalHits(ctx,secondaryImpacts,project,time,feedback.impactMode);
       feedback.paintImpactAir(ctx,project,time,canvas);
       paintSupportEffects(ctx,engine.supportEffects,auras,project,hero,time,mob=>mob);
