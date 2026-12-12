@@ -1,5 +1,5 @@
 import { heroDirections,heroHeadingOf,heroMotionFrame,paintHero } from './map-hero-art.js';
-import { summonBodyScales } from './map-hero-roles.js';
+import { heroBodyScale,heroLabelHeight } from './map-hero-roles.js';
 import { paintSceneShadow } from './map-scene-sprites.js';
 import { taoistHopHeight,taoistHopProgress } from './map-taoist-followers.js';
 
@@ -8,11 +8,22 @@ const fullTurn=Math.PI*2;
 const trigrams=[7,6,5,4,3,2,1,0];
 const gold='#ffe393';
 const jade='#9fffe1';
+const bodyScale=heroBodyScale('taoist');
 
-function paintBagua(ctx,x,y,time,edict,reduced){
+export const taoistGuardLabelWidth=32*bodyScale;
+
+function guardLift(pet,time,reduced,scale=1){
+  return reduced?0:taoistHopHeight(pet,time)*bodyScale*scale;
+}
+
+export function taoistGuardLabelHeight(pet,time,reduced=false){
+  return heroLabelHeight('taoist')+4*bodyScale+guardLift(pet,time,reduced);
+}
+
+function paintBagua(ctx,x,y,time,edict,reduced,scale){
   ctx.save();
   ctx.translate(x,y+2);
-  ctx.scale(1,.43);
+  ctx.scale(scale,scale*.43);
   ctx.rotate(reduced?0:time*.00061);
   ctx.globalAlpha*=edict ? .76 : .6;
   ctx.strokeStyle=edict?jade:gold;
@@ -70,11 +81,12 @@ function paintLanding(ctx,x,y,age,seed){
   ctx.restore();
 }
 
-function paintClaws(ctx,x,y,heading,age,lowPower){
+function paintClaws(ctx,x,y,heading,age,lowPower,scale){
   if(age<0||age>=275)return;
   const phase=age/275;
   ctx.save();
-  ctx.translate(x+Math.cos(heading)*23,y-30+Math.sin(heading)*16);
+  ctx.translate(x+Math.cos(heading)*23*scale,y+(-30+Math.sin(heading)*16)*scale);
+  ctx.scale(scale,scale);
   ctx.rotate(heading);
   if(!lowPower)ctx.globalCompositeOperation='lighter';
   for(const side of [-1,1]){
@@ -94,9 +106,9 @@ function paintClaws(ctx,x,y,heading,age,lowPower){
   ctx.restore();
 }
 
-function paintEdict(ctx,x,y,time,reduced,lowPower){
+function paintEdict(ctx,x,y,time,reduced,lowPower,scale){
   const phase=reduced?0:time*.004;
-  ctx.save();ctx.translate(x,y-23);
+  ctx.save();ctx.translate(x,y-23*scale);ctx.scale(scale,scale);
   if(!lowPower)ctx.globalCompositeOperation='lighter';
   ctx.globalAlpha=.42+.16*Math.cos(phase);
   ctx.strokeStyle=jade;ctx.lineWidth=1.2;
@@ -124,7 +136,7 @@ function paintEdict(ctx,x,y,time,reduced,lowPower){
   ctx.closePath();ctx.stroke();ctx.restore();
 }
 
-export function paintTaoistJiangshi(ctx,pet,x,y,time,{boon,project,scale=summonBodyScales.jiangshi,lowPower=false,reduced=false}={}){
+export function paintTaoistJiangshi(ctx,pet,x,y,time,{boon,project,scale=1,lowPower=false,reduced=false}={}){
   const age=time-pet.attackAt;
   const striking=!pet.hop&&age>=0&&age<370;
   const aim=(striking?pet.strikeAim:null)??pet.aim;
@@ -132,17 +144,18 @@ export function paintTaoistJiangshi(ctx,pet,x,y,time,{boon,project,scale=summonB
   const action=striking?'attack':pet.hop?'walk':'idle';
   const frame=pet.hop?Math.min(5,Math.floor(taoistHopProgress(pet,time)*6)):
     heroMotionFrame(action,striking?age:time-pet.born,striking?370:840);
-  const lift=reduced?0:taoistHopHeight(pet,time);
+  const lift=guardLift(pet,time,reduced,scale);
+  const size=scale*bodyScale;
   const edict=boon?.until>time;
   const landingAge=time-(pet.landedAt??-Infinity);
   if(!reduced&&project&&landingAge<270){
     const [dx,dy]=project(pet.landedX,pet.landedY);
     paintLanding(ctx,dx,dy,landingAge,pet.slot);
   }
-  paintSceneShadow(ctx,x,y+1,26.4*scale,.56,8.8*scale);
-  paintBagua(ctx,x,y,time,edict,reduced);
-  paintHero(ctx,role,x,y,{action,scale,marker:false,shadow:false,frame,facing,
-    emerge:Math.min(1,(time-pet.born)/430),gait:{bob:lift},reduced});
-  if(edict)paintEdict(ctx,x,y-lift,time,reduced,lowPower);
-  if(striking)paintClaws(ctx,x,y,facing*fullTurn/heroDirections,age,lowPower);
+  paintSceneShadow(ctx,x,y+1,38*size,.56,13*size);
+  paintBagua(ctx,x,y,time,edict,reduced,1.1*size);
+  paintHero(ctx,role,x,y-lift,{action,scale,marker:false,shadow:false,frame,facing,
+    emerge:Math.min(1,(time-pet.born)/430),reduced});
+  if(edict)paintEdict(ctx,x,y-lift,time,reduced,lowPower,size);
+  if(striking)paintClaws(ctx,x,y-lift,facing*fullTurn/heroDirections,age,lowPower,size);
 }

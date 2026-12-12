@@ -50,17 +50,18 @@ export function advanceTaoistSummon(bond,hero,time,{facing,clear,player,basePowe
 
 export function taoistFormationPoint(hero,facing,index,clear){
   const rank=Math.floor(index/2);
-  const back=1.35+rank*1.1;
-  const side=index%2?.60:-.60;
+  const right=index%2===1;
+  const back=1.55+rank*1.48+(right?.28:0);
+  const side=right?.84:-.84;
   const offset=(depth,width)=>({
     x:hero.x-facing.x*depth-facing.y*width,
     y:hero.y-facing.y*depth+facing.x*width,
   });
   const candidates=[
     offset(back,side),
-    offset(back+.24*(index%2),side*.46),
-    offset(.95+index*.56,0),
-    offset((back+1.35)*.5,side*.38),
+    offset(back,side*.52),
+    offset(1.05+index*.82,0),
+    offset((back+1.55)*.5,side*.38),
   ];
   return candidates.find(point=>clear(hero,point))??{x:hero.x,y:hero.y};
 }

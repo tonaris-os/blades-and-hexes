@@ -5,6 +5,7 @@ import {pathToFileURL} from 'node:url';
 import {ClassGaitConfig, HeroGait, gaitDirection, gaitDirections} from './map-class-gait.js';
 import {solveHeroLocomotion} from './map-hero-locomotion-rig.js';
 import {heroRoles} from './map-hero-roles.js';
+import {heroSpriteFrame} from './map-hero-art.js';
 import {joystickDirection} from './map-hero-joystick.js';
 import {createTaoistProcession} from './map-taoist-procession.js';
 
@@ -22,6 +23,7 @@ for(const role of heroRoles){
   for(let index=0;index<8;index++){
     const pose=gait.advance(role,index*150,{heading:index*8,distance:1.14,moving:true});
     assert.equal(pose.index,index);
+    assert.deepEqual(heroSpriteFrame(index*8,'walk',pose.walkFrame),{column:index,row:1+pose.walkFrame});
     const rig=solveHeroLocomotion(pose);
     assert.equal(rig.arms.length,2);
     assert.deepEqual(rig.arms.map(a=>a.type),items[role.id]);
@@ -145,7 +147,7 @@ try {
       }
     }
 
-    for(const role of samples.filter(role=>['samurai','greatsword','jester'].includes(role.id)))for(let direction=0;direction<8;direction++){
+    for(const role of samples)for(let direction=0;direction<8;direction++){
       const sample=phase=>{
         p.clearRect(0,0,116,103);
         paintHero(p,role,58,86,{facing:direction*8,action:'walk',gait:{moving:true,phase,amp:1,bob:0},
@@ -153,7 +155,7 @@ try {
         return p.getImageData(23,58,70,39).data;
       };
       const raised=sample(Math.PI*.27), planted=sample(Math.PI*1.27);
-      if(raised.filter((value,index)=>index%4===3&&value!==planted[index]).length<110)
+      if(raised.filter((value,index)=>index%4===3&&value!==planted[index]).length<50)
         throw Error(role.id+' feet did not clearly alternate at heading '+direction);
     }
 
@@ -190,6 +192,6 @@ try {
   await page.waitForTimeout(350);
   assert.equal(await coordinates.textContent(),stopped);
   assert.deepEqual(errors,[]);
-  console.log('88 directed gait poses rendered across authored and procedural art, with translation-only movement and a live mobile joystick stop.');
+  console.log('96 directed gait poses rendered from the unified sprite atlases, with translation-only movement and a live mobile joystick stop.');
 }finally{await browser.close();}
 

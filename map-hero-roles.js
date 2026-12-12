@@ -9,7 +9,7 @@ const roles = [
   { id: 'hexer', name: '降頭師', distance: '遠距離', range: 8.25, reach: '頭骨與銅缽', attack: '巫毒・蝕魂咒彈', power: 28, cooldown: 605, fx: 'curse', color: '#eaa2ea' },
   { id: 'alchemist', name: '煉金術士', distance: '中距離', range: 5.90, reach: '煉金藥瓶', attack: '煉金・強酸投擲瓶', power: 30, cooldown: 585, fx: 'flask', color: '#82eaba' },
   { id: 'mage', name: '法師', distance: '遠距離', range: 8.85, reach: '元素法杖', attack: '奧術・冰霜魔彈', power: 31, cooldown: 590, fx: 'frost', color: '#9ee5ff', hp: .89 },
-  { id: 'priest', name: '祭司', distance: '遠距離', range: 8, reach: '聖徽與香爐', attack: '聖光・懲戒光彈', power: 23, cooldown: 510, fx: 'sun', color: '#fff1ae', heal: true },
+  { id: 'priest', name: '祭司', distance: '遠距離', range: 8, reach: '太陽聖杖與白金聖典', attack: '聖光・懲戒光彈', power: 23, cooldown: 510, fx: 'sun', color: '#fff1ae', heal: true },
   { id: 'archer', name: '弓箭手', distance: '遠距離', range: 9.7, reach: '長弓與箭袋', attack: '長弓・穿雲箭', power: 26, cooldown: 440, fx: 'arrow', color: '#f6df95', hp: .95 },
   { id: 'berserker', name: '雙斧狂戰士', distance: '近距離', range: 2.1, reach: '左右雙戰斧', attack: '弒神・雙斧撕裂連斬', power: 39, cooldown: 665, fx: 'axes', color: '#ffad73', hp: 1.15 },
   { id: 'ninja', name: '忍者', distance: '近距離', range: 1.8, reach: '雙短刃', attack: '伊賀流・苦無連斬', power: 21, cooldown: 325, fx: 'twin', color: '#d2caff', hp: .94 },
@@ -33,9 +33,9 @@ const strikes = {
 };
 
 const bodyScales=Object.freeze({
-  greatsword:1.15, berserker:1.15, knight:1.14,
-  samurai:1.02, priest:1.02, taoist:1.02, hexer:1,
-  ninja:.92, archer:.94, alchemist:.94, mage:.93, jester:.96,
+  greatsword:1.12, berserker:1.12, knight:1.12,
+  samurai:1, priest:1, taoist:1, hexer:.94,
+  ninja:.94, archer:.94, alchemist:.94, mage:.94, jester:.94,
 });
 
 export const heroBodyScale=role=>bodyScales[role?.id??role]??1;

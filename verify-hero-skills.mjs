@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { passiveEffectsFor,passivesFor,skillsFor,taoistSummon } from './map-hero-skills.js';
-import { taoistHopHeight } from './map-taoist-followers.js';
+import { taoistFormationPoint,taoistHopHeight } from './map-taoist-followers.js';
+import { taoistGuardLabelHeight } from './map-taoist-jiangshi-art.js';
 import { autoRotation } from './map-auto-combat.js';
 import { rageDamageBonus } from './map-rage-awakening.js';
 import { createEnemyStatusState, createHeroSkills,createTaoistBond } from './map-hero-skill-combat.js';
@@ -240,8 +241,10 @@ tao.engine.update(37_000,hero);
 assert.equal(tao.engine.summons.length,6);
 assert.ok(!tao.engine.summons.includes(firstPet));
 const transferred=harness(taoistRole,{profile,taoistBond:bond});
-transferred.engine.update(38_000,{x:9,y:10});
-assert.ok(transferred.engine.summons.every(pet=>pet.x<9&&Math.hypot(pet.x-9,pet.y-10)<3.7));
+const arrival={x:9,y:10};
+transferred.engine.update(38_000,arrival);
+assert.deepEqual(transferred.engine.summons.map(({x,y})=>({x,y})),
+  Array.from({length:6},(_,index)=>taoistFormationPoint(arrival,{x:1,y:0},index,()=>true)));
 assert.equal(new Set(transferred.engine.summons).size,6);
 transferred.engine.update(2030000,hero);
 assert.equal(transferred.engine.summons.length,0);
@@ -281,15 +284,16 @@ assert.equal(taoistSummon.innate,true);
   const field=harness(taoistRole,{profile,count:0,taoistFacing:()=>facing});
   for(let time=0;time<=30_000;time+=5000)field.engine.update(time,hero);
   const pets=field.engine.summons;
-  const verifyFormation=(owner,forward,lateral)=>{
+  const verifyFormation=(owner,forward,lateral,minGap)=>{
     for(const [index,pet] of pets.entries()){
       const back=(owner.x-pet.x)*forward.x+(owner.y-pet.y)*forward.y;
       const side=(pet.x-owner.x)*lateral.x+(pet.y-owner.y)*lateral.y;
-      assert.ok(Math.abs(back-(1.35+Math.floor(index/2)*1.1))<=.16);
-      assert.ok(Math.abs(side-(index%2?.60:-.60))<=.16);
+      assert.ok(Math.abs(back-(1.55+Math.floor(index/2)*1.48+(index%2?.28:0)))<=.16);
+      assert.ok(Math.abs(side-(index%2?.84:-.84))<=.16);
+      for(const other of pets.slice(index+1))assert.ok(Math.hypot(pet.x-other.x,pet.y-other.y)>=minGap);
     }
   };
-  verifyFormation(hero,facing,{x:0,y:1});
+  verifyFormation(hero,facing,{x:0,y:1},1.45);
   facing={x:0,y:1};
   const owner={x:5,y:6};
   const start=180000;
@@ -297,10 +301,17 @@ assert.equal(taoistSummon.innate,true);
   assert.equal(taoistHopHeight(pets[0],start),0);
   field.engine.update(start+115,owner);
   assert.equal(taoistHopHeight(pets[0],start+115),13);
+  const raised=taoistGuardLabelHeight(pets[0],start+115);
+  const grounded=taoistGuardLabelHeight(pets[0],start+115,true);
+  assert.ok(Math.abs(raised-grounded-13*taoistRole.bodyScale)<1e-6);
   field.engine.update(start+240,owner);
   assert.equal(taoistHopHeight(pets[0],start+240),0);
   for(let time=start+270;time<=start+2900;time+=30)field.engine.update(time,owner);
-  verifyFormation(owner,facing,{x:-1,y:0});
+  // A settled hop can stop up to .15 tiles short at either position.
+  verifyFormation(owner,facing,{x:-1,y:0},1.17);
+  const corridor=pets.map((_,index)=>taoistFormationPoint(hero,{x:1,y:0},index,(_from,to)=>to.y===hero.y));
+  assert.ok(corridor.every(point=>point.y===hero.y&&point.x<hero.x));
+  assert.equal(new Set(corridor.map(point=>point.x)).size,6);
 }
 {
   const bond=createTaoistBond(),profile={power:40,attackSpeed:8,attributes:{spi:75}};

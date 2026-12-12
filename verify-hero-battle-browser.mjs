@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {heroRoles} from './map-hero-roles.js';
-import {hasReforgedHero} from './map-reforged-hero-art.js';
 import {productionBrowser,seedCombatSlot} from './qa-production-browser.mjs';
 
 function trackAtlas(){
   window.actorCels=[];
   window.jiangshiAtlases={wild:0,guard:0};
+  window.taoistCelScales={owner:null,guard:null};
   window.spiritCels={imp:0,familiar:0};
   const fill=CanvasRenderingContext2D.prototype.fill;
   CanvasRenderingContext2D.prototype.fill=function(...args){
@@ -14,16 +14,23 @@ function trackAtlas(){
     if(this.canvas.id==='scene'&&this.fillStyle==='#bbf8f5')window.spiritCels.familiar++;
     return fill.apply(this,args);
   };
+  let sources;
   const draw=CanvasRenderingContext2D.prototype.drawImage;
   CanvasRenderingContext2D.prototype.drawImage=function(image,...args){
     const w=image.naturalWidth??image.width,h=image.naturalHeight??image.height;
-    if(args.length===8&&(((w===864&&h===1232||w===1152&&h===112)&&args[2]===144&&args[3]===112)||
-        (w===2080&&h===384&&args[2]===104&&args[3]===96)||((w===280&&h===160||w===264&&h===173)&&args[2]===w&&args[3]===h))){
-      window.actorCels.push([this.canvas.id,w,args[0],args[1]]);
+    if(args.length===8&&w===864&&h===1232&&args[2]===108&&args[3]===112){
+      sources??=new Map([...document.body.attributes].filter(attr=>attr.name.startsWith('data-hero-')&&attr.name.endsWith('-art'))
+        .map(attr=>[attr.value.startsWith('data:')?attr.value:new URL(attr.value,location.href).href,attr.name.slice(10,-4)]));
+      const id=sources.get(image.src);
+      window.actorCels.push([this.canvas.id,id,args[0]/108,args[1]/112]);
       if(window.actorCels.length>800)window.actorCels.shift();
-      if(this.canvas.id==='scene'&&w===2080){
-        if(image.src?.endsWith('/world-summoned-jiangshi.webp'))window.jiangshiAtlases.wild++;
-        if(image.src?.endsWith('/world-taoist-jiangshi.webp'))window.jiangshiAtlases.guard++;
+      if(this.canvas.id==='scene'&&id==='taoist')window.taoistCelScales.owner=args[7]/112;
+    }
+    if(this.canvas.id==='scene'&&w===2080){
+      if(image.src?.endsWith('/world-summoned-jiangshi.webp'))window.jiangshiAtlases.wild++;
+      if(image.src?.endsWith('/world-taoist-jiangshi.webp')){
+        window.jiangshiAtlases.guard++;
+        window.taoistCelScales.guard=args[7]/96;
       }
     }
     return draw.call(this,image,...args);
@@ -48,19 +55,9 @@ try{
       for(const action of ['attack','skill']){
         await page.evaluate(()=>{window.actorCels.length=0;});
         await mode.selectOption(action);
-        if(role.id==='jester'){
-          await page.waitForFunction(()=>{
-            const canvas=document.querySelector('#hero-roster-preview'), {width,height}=canvas;
-            const pixels=canvas.getContext('2d').getImageData(0,0,width,height).data;
-            for(let i=0;i<pixels.length;i+=4)if(pixels[i]>120&&pixels[i+2]>110&&pixels[i+1]<95)return true;
-            return false;
-          });
-          continue;
-        }
-        const expected=hasReforgedHero(role.id)?[role.id==='greatsword'?264:280,0,0]:
-          ['samurai','knight'].includes(role.id)?[1152,0,facing/8]:[864,role.row,facing>32?5:2];
-        await page.waitForFunction(([atlas,row,column])=>window.actorCels.some(([canvas,width,sx,sy])=>
-          canvas==='hero-roster-preview'&&width===atlas&&sx===column*144&&sy===row*112),expected);
+        await page.waitForFunction(({id,column,action})=>window.actorCels.some(([canvas,role,x,row])=>
+          canvas==='hero-roster-preview'&&role===id&&x===column&&(action==='attack'?row===8:row===9)),
+          {id:role.id,column:facing/8,action});
       }
     }
   }
@@ -100,17 +97,14 @@ try{
       await page.waitForFunction(()=>document.querySelector('#combat-mana').textContent.includes('殭屍 1 / 6'),
         undefined,{timeout:12000});
     }else if(['samurai','knight'].includes(test.role)){
-      await page.waitForFunction(()=>window.actorCels.some(([canvas,width])=>canvas==='scene'&&width===1152));
+      await page.waitForFunction(()=>window.actorCels.some(([canvas,id,,row])=>canvas==='scene'&&id==='samurai'&&row>=7));
       await page.waitForFunction(()=>document.querySelector('#combat-target-hp')?.value<1);
     }else{
       const target=page.locator('#combat-target');
       await target.waitFor();
       const [hud,foe]=await Promise.all([page.locator('.hero-hud').boundingBox(),target.boundingBox()]);
       assert.ok(hud.y+hud.height<=foe.y+1);
-      const role=heroRoles.find(role=>role.id===test.role);
-      await page.waitForFunction(({reforged,row})=>window.actorCels.some(([canvas,width,x,y])=>
-        canvas==='scene'&&(reforged?width===280:width===864&&x%432===288&&y===row*112)),
-        {reforged:hasReforgedHero(role.id),row:role.row});
+      await page.waitForFunction(id=>window.actorCels.some(([canvas,role])=>canvas==='scene'&&role===id),test.role);
     }
     if(test.spirit){
       const button=page.locator('[data-skill-slot="2"]');
@@ -156,6 +150,30 @@ try{
     null,{timeout:18000});
   await page.evaluate(()=>{window.jiangshiAtlases={wild:0,guard:0};});
   await page.waitForFunction(()=>window.jiangshiAtlases.wild>0&&window.jiangshiAtlases.guard>=2);
+  const {scales,measurements}=await page.evaluate(async assets=>{
+    const [{paintHero},{getHeroRole}]=await Promise.all(['map-hero-art.js','map-hero-roles.js'].map(file=>import(assets+file)));
+    const canvas=Object.assign(document.createElement('canvas'),{width:160,height:122});
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    const height=(role,facing)=>{
+      ctx.clearRect(0,0,160,122);
+      paintHero(ctx,role,80,100,{facing,marker:false,shadow:false,reduced:true});
+      const rgba=ctx.getImageData(0,0,160,122).data;
+      let top=122,bottom=-1;
+      for(let y=0;y<122;y++)for(let x=0;x<160;x++)if(rgba[(y*160+x)*4+3]>=128){
+        top=Math.min(top,y);bottom=Math.max(bottom,y);break;
+      }
+      return {top,bottom,height:bottom-top+1};
+    };
+    return {scales:window.taoistCelScales,measurements:Array.from({length:8},(_,i)=>[
+      height(getHeroRole('taoist'),i*8),height({id:'taoist-jiangshi'},i*8),
+    ])};
+  },assets);
+  assert.ok(scales.owner>0&&Math.abs(scales.owner-scales.guard)<1e-9);
+  for(const [owner,guard] of measurements){
+    assert.ok(owner.height>=68&&guard.height>=68);
+    assert.ok(Math.abs(owner.height-guard.height)<=4&&Math.abs(owner.bottom-guard.bottom)<=2,
+      JSON.stringify({owner,guard}));
+  }
   if(process.env.XUANCHAO_JIANGSHI_CAPTURE)await page.screenshot({path:process.env.XUANCHAO_JIANGSHI_CAPTURE});
   const heavy=await productionBrowser(mobile),heavyPage=heavy.page;
   try{
@@ -174,6 +192,6 @@ try{
     assert.deepEqual(heavy.errors,[]);
   }finally{await heavy.browser.close();}
   assert.deepEqual(errors,[]);
-  console.log('Eleven roles render front and rear attack and skill cels, including the dedicated Sengoku atlas. Live timed passive summoning, starter basic attack, learned curse, Imp and elemental familiar verified.');
-  console.log('Two Purple-Gold Corpse Guards and Xiangxi white-haired jiangshi use distinct sprite sheets in the same battle scene.');
+  console.log('Twelve role-specific atlases render front and rear battle motions in the roster. Live timed passive summoning, starter basic attack, learned curse, Imp and elemental familiar verified.');
+  console.log('Two adult-height Corpse Guards use a dedicated sprite sheet; all eight idle silhouettes share the Taoist scale and floor anchor.');
 }finally{await browser.close();}

@@ -70,16 +70,6 @@ export function paintRageGround(ctx,form,x,y,time,reduced=false){
   });
 }
 
-function paintArsenal(ctx,x,y,flip,time,reduced,release,sweep){
-  const side=flip?-1:1;
-  for(let i=0;i<6;i++){
-    const offset=i-2.5,spread=Math.abs(offset),hover=reduced?0:Math.sin(time/370+i)*3;
-    const launched=release?sweep*(45+6*i):0;
-    const px=x+offset*20+side*launched,py=y-90+spread*11+hover-launched*.31;
-    if(release&&!reduced)additive(ctx,c=>energyTail(c,px,py,flip?Math.PI+.31:-.31,37,4,'#80c6ff',sweep));
-    sprite(ctx,'sword',px,py,32,58,{flip,rotation:release?side*.70:offset*.27-.21,alpha:.79});
-  }
-}
 
 function paintHexRelics(ctx,x,y,time,reduced){
   additive(ctx,c=>{
@@ -218,12 +208,10 @@ export function paintRageAdornment(ctx,form,x,y,time,{facing=8,reduced=false,lay
     }
     if(form.sprite==='arsenal'){
       sprite(ctx,'war-god',x,y-70+pulse*2,151,139,{flip,alpha:.61});
-      paintArsenal(ctx,x,y,flip,time,reduced,release,sweep);
     }
     if(form.sprite==='hex-idol')sprite(ctx,'hex-idol',x,y-76+pulse*2,151,138,{flip,alpha:.68});
     if(form.sprite==='storm-bow'){
       sprite(ctx,'wind-wings',x,y-67+pulse*2,161,119,{alpha:.67});
-      sprite(ctx,armed&&frame<=4?'storm-bow-drawn':'storm-bow',x+side*34,y-62,91,113,{flip,alpha:.79});
     }
     if(form.sprite==='truth-gate')sprite(ctx,'truth-gate',x,y-73+pulse*2,142,145,{flip,alpha:.66});
     if(form.sprite==='bear')sprite(ctx,'bear',x,y-52,116,100,{flip,alpha:.58+pulse*.04});
@@ -252,6 +240,11 @@ export function paintRageAdornment(ctx,form,x,y,time,{facing=8,reduced=false,lay
         }
         if(release&&!reduced)energyTail(c,x+side*(42+sweep*20),y-76,flip?Math.PI+.24:-.24,47,5,'#55bdff',sweep);
       });
+    }
+    if(form.sprite==='arsenal'&&release){
+      const angle=facing*TAU/64;
+      crescentRibbon(ctx,x+Math.cos(angle)*21,y-43,angle,54,1.98,'#5bb1e8',11,false,sweep);
+      crescentRibbon(ctx,x+Math.cos(angle)*21,y-43,angle,57,1.87,'#e1faff',4,false,sweep);
     }
     if(form.sprite==='hex-idol')paintHexRelics(ctx,x,y,time,reduced);
     if(form.sprite==='truth-gate')paintAlchemyOrbit(ctx,x,y,time,reduced);

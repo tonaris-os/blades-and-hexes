@@ -108,8 +108,8 @@ import { createTaoistBond } from './map-hero-skill-combat.js';
 import { advanceKumanSummon,createKumanBond,followKuman,pruneKuman } from './map-kuman-thong.js';
 import { loadKumanArt,paintKuman } from './map-kuman-thong-art.js';
 import { loadBacklashArt,paintBacklashAttack,paintBacklashForm } from './map-backlash-art.js';
-import { advanceTaoistHop,advanceTaoistSummon,placeTaoistFollower,taoistFormationPoint,taoistHopHeight } from './map-taoist-followers.js';
-import { paintTaoistJiangshi } from './map-taoist-jiangshi-art.js';
+import { advanceTaoistHop,advanceTaoistSummon,placeTaoistFollower,taoistFormationPoint } from './map-taoist-followers.js';
+import { paintTaoistJiangshi,taoistGuardLabelHeight,taoistGuardLabelWidth } from './map-taoist-jiangshi-art.js';
 import { createTaoistProcession,paintProcessionCall } from './map-taoist-procession.js';
 import { guideScoutSpecies,mountQuestJournal,mountSmartGuide } from './map-quest-ui.js';
 import { questArrivalAction,questEventMatches,questGroups } from './map-quest-system.js';
@@ -1931,7 +1931,7 @@ function drawScene(now) {
   scenePost.paintReflections(ctx,()=>{
     if(heroOptions&&!surveyingCapital&&!heroOptions.fallen)
       scenePost.reflect(ctx,sx,sy,c=>form?paintBacklashForm(c,form,0,0,now,{...formPaint,reflection:true}):
-        paintHero(c,heroRole,0,0,{...heroOptions,marker:false,shadow:false,mythicEffects:false,samuraiEffects:false,detailEffects:false,rage:null}));
+        paintHero(c,heroRole,0,0,{...heroOptions,marker:false,shadow:false,mythicEffects:false,detailEffects:false,rage:null}));
     for(const node of foreground)if(node.monster?.hp)
       scenePost.reflect(ctx,node.sx,node.sy,c=>paintMonsterReflection(c,node.monster,now));
     vfx?.visitLights(({x,y,radius,color,intensity})=>scenePost.reflect(ctx,x,y+6,c=>{
@@ -2030,10 +2030,9 @@ function drawScene(now) {
     }
     if (node.ally) {
       const ally=node.ally, striking=!ally.hop&&now-ally.attackAt<370;
-      const lift=!reducedMotion.matches&&ally.bonded?taoistHopHeight(ally,now)*summonBodyScales.jiangshi:0;
       const action=striking?'attack':ally.moving?'walk':'idle';
       const kind=summonArtKind(ally);
-      const height=summonLabelHeight(kind,lift);
+      const height=ally.bonded?taoistGuardLabelHeight(ally,now,reducedMotion.matches):summonLabelHeight(kind);
       if(ally.kuman){
         paintKuman(ctx,ally,node.sx,node.sy,now,{lowPower,reduced:reducedMotion.matches});
       }else if(ally.bonded){
@@ -2047,7 +2046,13 @@ function drawScene(now) {
       const frenzy=now<(ally.frenzyUntil??0);
       if(frenzy||ally.hp<ally.maxHp){
         ctx.fillStyle='#171019';
-        const top=node.sy-height, width=32*summonBodyScales[kind];
+        const top=node.sy-height, width=ally.bonded?taoistGuardLabelWidth:32*summonBodyScales[kind];
+        if(ally.bonded){
+          ctx.save();ctx.font='10px sans-serif';ctx.textAlign='center';ctx.lineWidth=2.5;
+          ctx.strokeStyle='#25182a';ctx.fillStyle='#ffe393';
+          ctx.strokeText('紫金屍衛',node.sx,top-3);ctx.fillText('紫金屍衛',node.sx,top-3);
+          ctx.restore();
+        }
         ctx.fillRect(node.sx-width/2,top,width,4);
         ctx.fillStyle=frenzy?'#db469d':'#9fc979';
         ctx.fillRect(node.sx-width/2+1,top+1,(width-2)*ally.hp/ally.maxHp,2);
@@ -2209,7 +2214,6 @@ function drawScene(now) {
     return {facing:heroFacing,action,frame,pose,hit,gait,opacity,appearance:heroOutfit,mythicGround:false,
       bladeBeat:crystalPose?.beat??activeStrike?.bladeBeat,castClip:activeStrike?.clip,roulette:poseTime>=releasedAt?cast?.spec?.roulette:undefined,
       releasePose:crystalPose?.frame??(activeStrike?heroActionFrame(poseTime,activeStrike.time,releasedAt,recoveryEnd):undefined),
-      readyStance:heroRole.id==='greatsword'&&Boolean(combat?.inCombat(now,explorer)),
       chargeStride:step?.skillRush?Math.min(1,(now-step.began)/step.duration):undefined,
       spiritBellAt:procession.walking?procession.bellAt:undefined,
       mythicEffects:!lowPower,rage:quiet?null:rage,rageStrength,rageFrame,time:now,reduced:reducedMotion.matches,
@@ -5081,7 +5085,7 @@ reducedMotion.addEventListener('change', requestFrame);
 visibleInterval(()=>{if(region){refreshFieldNpcs(loot.now());requestFrame();}},2000);
 
 const heroArtReady=Promise.all([
-  loadHeroArt(document.body.dataset.heroArt ?? './world-heroes.webp',authoredHeroRows,document.body.dataset.samuraiArt,document.body.dataset.knightArt),
+  loadHeroArt(document.body.dataset.heroArt ?? './world-heroes.webp',authoredHeroRows),
   loadPixelBattle(document.body.dataset.pixelBattleArt ?? './world-pixel-battle.webp'),
   loadSummonArt(document.body.dataset.summonArt ?? './world-summoned-jiangshi.webp'),
   loadTaoistJiangshiArt(document.body.dataset.taoistJiangshiArt ?? './world-taoist-jiangshi.webp'),

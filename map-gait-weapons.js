@@ -60,13 +60,6 @@ function demonBlade(c,length,finish){
   line(c,[[-10.8,-1.4],[-10.8,1.6]],'#d6a970',1);
 }
 
-export function paintDemonKatana(c,grip,tip,finish){
-  c.save();c.translate(grip.x,grip.y);
-  c.rotate(Math.atan2(tip.y-grip.y,tip.x-grip.x));
-  demonBlade(c,Math.hypot(tip.x-grip.x,tip.y-grip.y),finish);
-  c.restore();
-}
-
 export function paintWarAxe(c,length,cold,finish){
   const tint=cold?'#77dafe':'#ff6740', edge=cold?'#d6f6ff':'#ffda9d';
   const steel=c.createLinearGradient(length-16,-13,length+11,18);
@@ -204,68 +197,4 @@ export function paintGaitWeapon(c,item,finish){
     weaponProfile(c,kind,length,item,finish);
   }
   c.restore();
-}
-
-
-export function paintReforgedWeapon(c,id,x,y,angle,paint,{attack=false,phase=0,short=false}={}){
-  const {dark,trim,glow}=paint;
-  c.save();c.translate(x,y);c.rotate(angle);
-  if(id==='greatsword'){
-    const tip=92;
-    outline(c,[[-23,-2],[-2,-2],[0,-6],[77,-5],[tip,0],[77,5],[0,6],[-2,2],[-23,2]],'#5c3e3a');
-    outline(c,[[2,-4],[76,-3.5],[tip,0],[76,1],[2,1]],'#b29280',null);
-    line(c,[[3,-4],[76,-3.5],[tip,0]],'#fbd6a0',1.1);
-    line(c,[[6,2],[75,2],[85,0]],glow,1.25);
-    for(let i=12;i<72;i+=9)line(c,[[i,1],[i+2,-2],[i+4,1]],'#f6a15c',.85);
-    outline(c,[[-5,-11],[3,-10],[1,-3],[1,3],[3,10],[-5,11],[-4,3],[-4,-3]],'#c4864b');
-    orb(c,-23,0,3,'#fcdca0','#925037');
-  }else if(id==='berserker'){
-    paintWarAxe(c,short?30:34,short,paint.axeFinish);
-  }else if(id==='ninja'){
-    const tip=short?-26:-32;
-    outline(c,[[tip,0],[-14,-3.5],[-8,-1.5],[2,-1.3],[2,1.3],[-8,1.5],[-14,3.5]],'#667385');
-    line(c,[[tip,0],[-14,-.2],[-8,-1]],'#d6c7eb',.75);
-    c.lineWidth=1.25;c.strokeStyle=glow;
-    c.beginPath();c.arc(3,0,2.1,0,Math.PI*2);c.stroke();
-  }
-  c.restore();
-  if(id==='archer'){
-    c.save();c.translate(x,y);c.scale(Math.cos(angle)<0?-1:1,1);
-    c.beginPath();c.moveTo(-4,-24);c.bezierCurveTo(11,-25,7,-10,11,0);
-    c.bezierCurveTo(7,12,12,23,-5,25);
-    c.strokeStyle='#241b19';c.lineWidth=4.1;c.stroke();
-    c.strokeStyle='#b28b4e';c.lineWidth=2.5;c.stroke();
-    c.strokeStyle='#b7e6a0';c.lineWidth=.75;c.stroke();
-    line(c,[[-4,-24],[attack?-19:-4,0],[-5,25]],'#d2e0bf',.65);
-    if(attack){
-      line(c,[[-19,0],[30,0]],glow,1.3);
-      outline(c,[[27,-2],[35,0],[27,2],[29,0]],'#d7ffcd',null);
-    }
-    c.restore();
-  }
-  if(id==='mage'||id==='priest'){
-    const sacred=id==='priest';
-    c.save();c.translate(x,y);c.rotate(angle);
-    outline(c,[[-2,-34],[1,-35],[1,25],[-1,28]],sacred?'#a8793b':'#566a81',dark);
-    line(c,[[0,-34],[.25,22]],sacred?'#f6d693':'#bdcfdf',.75);
-    if(sacred){
-      const dangle=phase*4-2;
-      outline(c,[[0,-47],[9,-42],[9,-33],[0,-28],[-9,-33],[-9,-42]],'#ab6f32','#f6db9c',.85);
-      line(c,[[-4,-38],[4,-38],[0,-38],[0,-43],[0,-32]],'#fff0bd',1.7);
-      line(c,[[8,-35],[10+dangle,-20],[10+dangle,-16]],'#e3b76d',.7);
-      outline(c,[[6+dangle,-16],[14+dangle,-16],[13+dangle,-12],[10+dangle,-10],[7+dangle,-12]],'#bd8549','#fbeaab',.8);
-      orb(c,10+dangle,-15,2.15,'#ffffda',glow);
-    }else{
-      outline(c,[[0,-49],[7,-40],[4,-31],[-3,-29],[-7,-38]],'#4c91c9','#b5e8fb',.85);
-      outline(c,[[0,-49],[2,-38],[-3,-29],[-7,-38]],'#abebfc',null);
-      line(c,[[-5,-33],[-2,-29],[3,-29],[6,-34]],trim,1.6);
-    }
-    c.restore();
-  }
-  if(id==='alchemist'&&attack){
-    c.save();c.translate(x,y);c.rotate(angle);
-    outline(c,[[1,-4],[7,-4],[7,-2],[11,1],[10,6],[1,6],[-1,1],[1,-2]],'#4fc7a1','#afffe1',.85);
-    line(c,[[2,-1],[2,3],[6,4]],'#d8ffee',.85);
-    c.restore();
-  }
 }

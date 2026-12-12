@@ -214,7 +214,7 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
       for(const pet of engine.summons){
         const [x,y]=project(pet.x,pet.y);
         const kind=summonArtKind(pet), settings={lowPower:lite,reduced:reduced.matches};
-        if(pet.bonded)paintTaoistJiangshi(ctx,pet,x,y,time,{boon:petBoon,project,scale:.69,...settings});
+        if(pet.bonded)paintTaoistJiangshi(ctx,pet,x,y,time,{boon:petBoon,project,scale:.94,...settings});
         else if(kind==='kuman')paintKuman(ctx,pet,x,y,time,settings);
         else if(kind==='imp'||kind==='familiar')paintSpiritFamiliar(ctx,pet,x,y,time,kind,settings);
         else{

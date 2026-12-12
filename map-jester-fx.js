@@ -1,6 +1,7 @@
 import { jesterCardSuits } from './map-hero-roles.js';
 import { circle,crescentRibbon,energyTail,fillOval,lowPowerEffects,path,TAU,unit } from './map-vfx-drawing.js';
-import { paintJester,paintJesterCard,paintJesterWheel } from './map-jester-art.js';
+import { paintJesterCard,paintJesterWheel } from './map-jester-art.js';
+import { paintHero } from './map-hero-art.js';
 
 const pink='#ef8cd7', purple='#a47af9', pale='#fff2de';
 const gold='#e9bb77';
@@ -108,7 +109,7 @@ export function paintJesterDecoy(c,x,y,time){
   const low=lowPowerEffects(c);
   c.save();c.globalAlpha*=.8*(1-time);
   c.translate(x,y);
-  if(time<.38)paintJester(c,{size:.73,reduced:true,effects:false});
+  if(time<.38)paintHero(c,{id:'jester'},0,0,{scale:.73,reduced:true,detailEffects:false,shadow:false,marker:false});
   for(let i=0;i<(low?4:9);i++){
     const a=i*TAU/(low?4:9), r=5+20*time;
     paintJesterCard(c,Math.cos(a)*r,-8-i*6+Math.sin(a)*r*.3,.8,a+time*2,circleSuit(i),i%2===0);

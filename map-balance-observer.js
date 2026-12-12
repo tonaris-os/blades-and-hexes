@@ -58,7 +58,7 @@ export function balanceObserver(canvas,impactMode=()=> 'full'){
       if(actor.mob)paintMonster(ctx,actor.mob,sx,sy,time,actor.mob===trial.boss,true,feedback.pose(actor.mob,time,reduced.matches),0,reduced.matches);
       else if(actor.pet){
         const boon=auras.find(entry=>entry.type==='summonPower');
-        if(actor.pet.bonded)paintTaoistJiangshi(ctx,actor.pet,sx,sy,time,{boon,project,scale:.73,reduced:reduced.matches});
+        if(actor.pet.bonded)paintTaoistJiangshi(ctx,actor.pet,sx,sy,time,{boon,project,reduced:reduced.matches});
         else{
           paintHero(ctx,{id:'jiangshi'},sx,sy,{facing,marker:false,scale:.73,emerge:Math.min(1,(time-actor.pet.born)/610)});
           paintSupportPet(ctx,sx,sy,boon,time);

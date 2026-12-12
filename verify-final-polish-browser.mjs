@@ -48,6 +48,19 @@ async function layout(page){
 }
 try{
   const page=await mobile({width:390,height:844});
+  await page.addInitScript(()=>{
+    window.creationSprites=new Set();
+    let sources;
+    const draw=CanvasRenderingContext2D.prototype.drawImage;
+    CanvasRenderingContext2D.prototype.drawImage=function(image,...args){
+      if(this.canvas.id==='creation-canvas'&&args.length===8&&args[2]===108&&args[3]===112){
+        sources??=new Map([...document.body.attributes].filter(attr=>attr.name.startsWith('data-hero-'))
+          .map(attr=>[attr.value,attr.name.slice(10,-4)]));
+        window.creationSprites.add(sources.get(image.src));
+      }
+      return draw.call(this,image,...args);
+    };
+  });
   await page.goto(preview);await page.locator('#title-start').waitFor();
   // The title screen does not initialize a game scene until entering a character.
   await page.locator('#title-start').tap();
@@ -55,6 +68,7 @@ try{
   for(const role of heroRoles){
     await page.locator('#creation-classes [data-class-id="'+role.id+'"]').tap();
     assert.equal(await page.locator('#creation-role-name').textContent(),role.name);
+    await page.waitForFunction(id=>window.creationSprites.has(id),role.id);
   }
   await page.locator('#creation-classes [data-class-id=taoist]').tap();
   await page.locator('#creation-name').fill('潮岬試聲');
