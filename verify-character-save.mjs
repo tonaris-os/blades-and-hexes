@@ -183,7 +183,7 @@ if(process.argv.includes('--browser')){
     await page.addInitScript(()=>{
       const setIntervalOriginal=window.setInterval;
       window.setInterval=(fn,ms,...args)=>{
-        if(ms===30000)window.testAutosave=()=>fn(...args);
+        if(ms===30000&&!window.testAutosave)window.testAutosave=()=>fn(...args);
         return setIntervalOriginal(fn,ms,...args);
       };
     });
@@ -232,17 +232,19 @@ if(process.argv.includes('--browser')){
     assert.ok(await page.locator('#creation-name').inputValue());
     await page.locator('#creation-name').fill('潮生·道士');
     await tap('#create-character-form button[type=submit]');
-    await page.locator('#new-player-guide').waitFor({state:'visible'});
+    await page.locator('#smart-guide-action').waitFor({state:'visible'});
     assert.equal(await page.locator('#region-name').textContent(),'潮汐港鎮・萬國樞紐');
     assert.equal((await saved(1)).classId,'taoist');
     assert.equal((await saved(1)).characterName,'潮生·道士');
-    await tap('#dismiss-new-player');
-    assert.equal((await saved(1)).tutorialSeen,true);
+    await tap('#smart-guide-toggle');
+    assert.ok(await page.locator('#smart-guide-action').isHidden());
+    await tap('#smart-guide-toggle');
 
     const before=(await saved(1)).revision;
     assert.equal(autosaveMs,30000);
     await page.evaluate(()=>window.testAutosave());
     assert.ok((await saved(1)).revision>before);
+    if(!await page.locator('#hud-settings-open').isVisible())await tap('#hud-drawer-toggle');
     await tap('#hud-settings-open');
     assert.equal(await page.locator('#hunt-range').count(),0);
     await page.locator('#auto-engage-bosses').uncheck();
@@ -261,16 +263,17 @@ if(process.argv.includes('--browser')){
     await tap('[data-class-id="samurai"]');
     await page.locator('#creation-name').fill('返潮');
     await tap('#create-character-form button[type=submit]');
-    await page.locator('#new-player-guide').waitFor({state:'visible'});
+    await page.locator('#smart-guide-action').waitFor({state:'visible'});
     assert.equal((await saved(2)).classId,'samurai');
-    assert.equal((await saved(2)).autoCombatSettings.range,'hold');
+    assert.notEqual((await saved(2)).autoCombatSettings.autoAttackBosses,false);
     await page.reload();
     await tap('#title-start');
     await tap('[data-slot="1"] .slot-card');
     await page.waitForFunction(()=>document.querySelector('#hero-nameplate')?.textContent==='潮生·道士');
     assert.equal(await page.locator('#new-player-guide').isVisible(),false);
-    assert.equal((await saved(1)).autoCombatSettings.range,'full');
+    assert.equal((await saved(1)).autoCombatSettings.autoAttackBosses,false);
 
+    if(!await page.locator('.hud-navigation summary').isVisible())await tap('#hud-drawer-toggle');
     await tap('.hud-navigation summary');
     await page.locator('#exit-select').selectOption('0');
     await tap('#route-exit');

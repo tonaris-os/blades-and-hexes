@@ -4,6 +4,8 @@ import { circle,energyTail,fillOval,lowPowerEffects,path,TAU,unit } from './map-
 const gold='#eac178', rose='#fa87bc', lilac='#bc8dff', ink='#241933';
 const symbols={spade:'♠',heart:'♥',diamond:'♦',club:'♣'};
 const headings=[1,.73,.10,-.62,-1,-.73,-.10,.62];
+const outfits=[null,['#241832','#763650'],['#322032','#864b5c'],['#352149','#884367'],
+  ['#422749','#a2476f'],['#512854','#a7557f'],['#4f255b','#ba6097']];
 
 export function paintJesterCard(c,x,y,size,angle,suit='diamond',back=false){
   c.save();c.translate(x,y);c.rotate(angle);c.scale(size,size);
@@ -89,8 +91,9 @@ export function paintJester(c,{facing=8,action='idle',frame=0,size=1,time=0,redu
     if(sign===-1||casting)paintJesterCard(c,wrist+lateral*3,wy-2,.57+release*.22,lateral*.85,jesterCardSuits[frame%4],rear);
   };
   arm(far);
+  const [cloth,metal]=outfits[appearance?.body?.tier]??outfits[1];
   const coat=c.createLinearGradient(-14,-67,14,-46);
-  coat.addColorStop(0,appearance?.body?.cloth??'#241832');coat.addColorStop(.43,appearance?.body?.metal??'#763650');coat.addColorStop(1,'#38234f');
+  coat.addColorStop(0,appearance?.body?.cloth??cloth);coat.addColorStop(.43,appearance?.body?.metal??metal);coat.addColorStop(1,'#38234f');
   path(c,[[torso-11,-66],[torso-6,-71],[torso+7,-71],[torso+12,-63],[8,waist],[-8,waist]],trim,.83,coat);
   for(let row=0;row<3;row++)for(let col=0;col<3;col++){
     const xx=torso*.5+(col-1)*5+(row%2)*1.5, yy=-62+row*5;
