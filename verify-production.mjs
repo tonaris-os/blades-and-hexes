@@ -404,7 +404,7 @@ try{
   await portrait.locator('#atlas-toggle').tap();
   await portrait.locator('[data-atlas-tab=all]').tap();
   await portrait.locator('#atlas-search').fill('萬神終焉祭壇');
-  const ratingRow=portrait.locator('.atlas-travel-row').filter({hasText:'萬神終焉祭壇'});
+  const ratingRow=portrait.locator('.atlas-travel-row').filter({has:portrait.locator('[data-region="pantheon-200"]')});
   assert.equal(await ratingRow.locator('.map-cp-rating.power-warning').count(),2);
   await ratingRow.getByRole('button',{name:/查看 .*地形/u}).tap();
   await portrait.locator('#region-map[open]').waitFor();
