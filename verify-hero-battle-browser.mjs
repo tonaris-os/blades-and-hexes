@@ -18,11 +18,11 @@ function trackAtlas(){
   const draw=CanvasRenderingContext2D.prototype.drawImage;
   CanvasRenderingContext2D.prototype.drawImage=function(image,...args){
     const w=image.naturalWidth??image.width,h=image.naturalHeight??image.height;
-    if(args.length===8&&w===864&&h===1232&&args[2]===108&&args[3]===112){
+    if(args.length===8&&w===args[2]*8&&h===args[3]*11){
       sources??=new Map([...document.body.attributes].filter(attr=>attr.name.startsWith('data-hero-')&&attr.name.endsWith('-art'))
         .map(attr=>[attr.value.startsWith('data:')?attr.value:new URL(attr.value,location.href).href,attr.name.slice(10,-4)]));
       const id=sources.get(image.src);
-      window.actorCels.push([this.canvas.id,id,args[0]/108,args[1]/112]);
+      window.actorCels.push([this.canvas.id,id,args[0]/args[2],args[1]/args[3]]);
       if(window.actorCels.length>800)window.actorCels.shift();
       if(this.canvas.id==='scene'&&id==='taoist')window.taoistCelScales.owner=args[7]/112;
     }

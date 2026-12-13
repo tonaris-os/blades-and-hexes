@@ -1,10 +1,10 @@
 import { offscreenSurface } from './map-render-viewport.js';
 
-const width=108,height=112,anchor=99,padding=8;
+const padding=8;
 const tones=[null,[151,152,143],[184,142,99],[139,171,205],[177,131,202],[228,184,108]];
 const atlases=new WeakMap();
 
-export function getHeroPaletteCel(atlas,role,{column,row},appearance,mythic,rage){
+export function getHeroPaletteCel(atlas,role,{column,row},appearance,mythic,rage,{width,height,anchor}){
   const tiers=['head','body','feet'].map(slot=>appearance?.[slot]?.tier??0);
   const halo=rage?.palette?.[1]??mythic?.halo;
   const edge=rage?.palette?.[2]??mythic?.edge;
@@ -18,16 +18,17 @@ export function getHeroPaletteCel(atlas,role,{column,row},appearance,mythic,rage
   let tinted=null,rim=null;
   if(tiers.some(tier=>tones[tier])){
     const pixels=ctx.getImageData(0,0,width,height);
-    for(let y=0;y<height;y++){
-      const tier=tiers[y<32?0:y<76?1:2],tone=tones[tier];
+    const left=(width-108)/2+20,right=left+68,top=anchor-99;
+    for(let y=top;y<top+112;y++){
+      const tier=tiers[y<top+32?0:y<top+76?1:2],tone=tones[tier];
       if(!tone)continue;
-      for(let x=20;x<88;x++){
+      for(let x=left;x<right;x++){
         const i=(y*width+x)*4;
         if(!pixels.data[i+3])continue;
         const [r,g,b]=pixels.data.subarray(i,i+3);
         // Keep facial highlights, fabric hue accents and blade glows intact.
         if(r>g*1.18&&g>b*1.16||Math.max(r,g,b)-Math.min(r,g,b)>52)continue;
-        const strength=(.05+.018*tier)*Math.min(1,(x-20)/8,(88-x)/8);
+        const strength=(.05+.018*tier)*Math.min(1,(x-left)/8,(right-x)/8);
         for(let channel=0;channel<3;channel++)
           pixels.data[i+channel]+=(tone[channel]-pixels.data[i+channel])*strength;
       }
@@ -55,7 +56,7 @@ export function getHeroPaletteCel(atlas,role,{column,row},appearance,mythic,rage
   return result;
 }
 
-export function paintHeroRim(ctx,rim,size,time,reduced){
+export function paintHeroRim(ctx,rim,size,time,reduced,{width,height,anchor}){
   if(!rim)return;
   ctx.save();
   ctx.globalAlpha*=reduced?.8:.83+.12*Math.sin(time/270);

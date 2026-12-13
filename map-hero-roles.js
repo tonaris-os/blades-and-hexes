@@ -2,16 +2,16 @@
 export const authoredHeroRows = 11;
 export const jesterCardSuits = Object.freeze(['spade','heart','diamond','club']);
 const roles = [
-  { id: 'greatsword', name: '雙手劍戰士', distance: '近距離', range: 2.30, reach: '脈晶破陣巨劍', attack: '脈晶重鋒・三段連斬', power: 35, cooldown: 620, fx: 'slash', color: '#a3edf1', hp: 1.17 },
+  { id: 'greatsword', name: '雙手劍戰士', shortName: '巨劍戰士', distance: '近距離', range: 2.30, reach: '脈晶破陣巨劍', attack: '脈晶重鋒・三段連斬', power: 35, cooldown: 620, fx: 'slash', color: '#a3edf1', hp: 1.17 },
   { id: 'samurai', name: '武士', distance: '近距離', range: 2.12, reach: '緋紅太刀與暗紫脇差', attack: '二天一流・雙刀亂舞連斬', power: 30, cooldown: 460, fx: 'iai', color: '#addbff' },
   { id: 'knight', name: '騎士', distance: '近距離', range: 1.95, reach: '騎士長劍與符文塔盾', attack: '聖殿劍盾連擊', power: 24, cooldown: 475, fx: 'shield', color: '#f8d889', hp: 1.36, resistance: .78 },
   { id: 'taoist', name: '道士', distance: '中距離', range: 5.25, reach: '黃符與桃木劍', attack: '茅山・靈符飛射', power: 25, cooldown: 490, fx: 'talisman', color: '#ffd56a' },
   { id: 'hexer', name: '降頭師', distance: '遠距離', range: 8.25, reach: '頭骨與銅缽', attack: '巫毒・蝕魂咒彈', power: 28, cooldown: 605, fx: 'curse', color: '#eaa2ea' },
-  { id: 'alchemist', name: '鋼之鍊金術師', distance: '中距離', range: 5.90, reach: '機械鎧鋼刃與爆裂燒瓶', attack: '鍊金・爆裂試劑瓶', power: 30, cooldown: 585, fx: 'flask', color: '#82eaba' },
+  { id: 'alchemist', name: '鋼之鍊金術師', shortName: '鍊金術士', distance: '中距離', range: 5.90, reach: '機械鎧鋼刃與爆裂燒瓶', attack: '鍊金・爆裂試劑瓶', power: 30, cooldown: 585, fx: 'flask', color: '#82eaba' },
   { id: 'mage', name: '法師', distance: '遠距離', range: 9.0, reach: '月牙紅寶石黃金法杖', attack: '一般攻擊魔法・貫穿光束', power: 31, cooldown: 590, fx: 'astralBeam', color: '#c8edff', hp: .89 },
-  { id: 'priest', name: '晨星審判官・白金聖座', distance: '遠距離', range: 8, reach: '黃金審判聖杖與白金聖典', attack: '聖光・懲戒光彈', power: 23, cooldown: 510, fx: 'sun', color: '#fff1ae', heal: true },
-  { id: 'archer', name: '無限劍制・投影魔弓使', distance: '遠距離', range: 9.7, reach: '漆黑長弓與投影劍矢', attack: '投影連射・破空劍矢', power: 26, cooldown: 440, fx: 'projectionArrow', color: '#a0dbff', hp: .95 },
-  { id: 'berserker', name: '雙斧狂戰士', distance: '近距離', range: 2.1, reach: '左右雙戰斧', attack: '弒神・雙斧撕裂連斬', power: 39, cooldown: 665, fx: 'axes', color: '#ffad73', hp: 1.15 },
+  { id: 'priest', name: '晨星審判官・白金聖座', shortName: '審判祭司', distance: '遠距離', range: 8, reach: '黃金審判聖杖與白金聖典', attack: '聖光・懲戒光彈', power: 23, cooldown: 510, fx: 'sun', color: '#fff1ae', heal: true },
+  { id: 'archer', name: '無限劍制・投影魔弓使', shortName: '投影弓使', distance: '遠距離', range: 9.7, reach: '漆黑長弓與投影劍矢', attack: '投影連射・破空劍矢', power: 26, cooldown: 440, fx: 'projectionArrow', color: '#a0dbff', hp: .95 },
+  { id: 'berserker', name: '雙斧狂戰士', shortName: '雙斧狂戰', distance: '近距離', range: 2.1, reach: '左右雙戰斧', attack: '弒神・雙斧撕裂連斬', power: 39, cooldown: 665, fx: 'axes', color: '#ffad73', hp: 1.15 },
   { id: 'ninja', name: '忍者', distance: '近距離', range: 1.8, reach: '雙苦無與術式卷軸', attack: '暗部體術・雙苦無', power: 21, cooldown: 325, fx: 'twin', color: '#d2caff', hp: .94 },
   { id: 'jester', name: '道化師', distance: '中遠距離', range: 6.8, reach: '魔術撲克與念氣輪盤', attack: '死神撲克・飛牌連擲', power: 31, cooldown: 480, fx: 'cards', color: '#f189e9' },
 ];

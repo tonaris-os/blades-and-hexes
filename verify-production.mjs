@@ -873,17 +873,18 @@ try{
   armorPage.on('pageerror',error=>armorErrors.push(error.message));
   await armorPage.goto(origin+'/');
   const armorFrames=await armorPage.evaluate(async ({assets,proof})=>{
-    const [{heroRoles,heroBodyScale,authoredHeroRows},{equipmentAppearance},{armorClasses,equipmentSets,gearTemplate},{loadHeroArt,paintHero,heroAtlas},rageArt,{rageForms}]=await Promise.all(
+    const [{heroRoles,heroBodyScale,authoredHeroRows},{equipmentAppearance},{armorClasses,equipmentSets,gearTemplate},{loadHeroArt,paintHero,heroAtlas,heroCelGeometry},rageArt,{rageForms}]=await Promise.all(
       ['map-hero-roles.js','map-equipment-appearance.js','map-equipment-system.js','map-hero-art.js','map-rage-art.js','map-rage-awakening.js']
         .map(file=>import(assets+file)));
     await Promise.all([loadHeroArt(assets+'world-heroes.webp',authoredHeroRows),
       rageArt.loadRageArt(assets+'world-rage-relics.webp',assets+'world-rage-spirits.webp',assets+'world-rage-avatars.webp')]);
-    const canvas=document.createElement('canvas');canvas.width=144;canvas.height=120;
+    const canvas=document.createElement('canvas');canvas.width=244;canvas.height=240;
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
     const drawImage=ctx.drawImage.bind(ctx);
     let trace,activeRole;
     ctx.drawImage=(image,...args)=>{
-      if(args.length===8&&args[2]===108&&args[3]===112){
+      const {width,height}=heroCelGeometry(activeRole);
+      if(args.length===8&&args[2]===width&&args[3]===height){
         const {a,b,c,d}=ctx.getTransform();trace={a,b,c,d,w:args[6],h:args[7],image};
       }
       drawImage(image,...args);
@@ -898,13 +899,13 @@ try{
       })),role);
     }
     function frame(role,facing,action,cel,appearance,{effects=false,reduced=true,time=1150,rage=null}={}){
-      ctx.clearRect(0,0,144,120);
+      ctx.clearRect(0,0,canvas.width,canvas.height);
       activeRole=role;trace=null;
-      paintHero(ctx,role,72,103,{facing,action,frame:cel,appearance,scale:1/(.93*heroBodyScale(role)),time,
+      paintHero(ctx,role,122,162,{facing,action,frame:cel,appearance,scale:1/(.93*heroBodyScale(role)),time,
         marker:false,shadow:false,reduced,detailEffects:false,mythicEffects:effects,rageEffects:effects,rage});
-      const pixels=ctx.getImageData(0,0,144,120).data;
-      if(!trace||trace.a!==1||trace.b||trace.c||trace.d!==1||Math.abs(trace.w-108)>1e-9||
-          Math.abs(trace.h-112)>1e-9||pixels.filter((a,i)=>i%4===3&&a>110).length<570)
+      const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data, {width,height}=heroCelGeometry(role);
+      if(!trace||trace.a!==1||trace.b||trace.c||trace.d!==1||Math.abs(trace.w-width)>1e-9||
+          Math.abs(trace.h-height)>1e-9||pixels.filter((a,i)=>i%4===3&&a>110).length<570)
         throw Error('Invalid rigid atlas cel '+activeRole.id+' '+action);
       return pixels;
     }
@@ -981,7 +982,7 @@ try{
           spriteWidths.length=0;spiritCtx.clearRect(0,0,220,205);
           paintHero(spiritCtx,mountRole,110,171,{rage:rageForms.knight,facing,time,action,gait:{bob:9}});
           const [,horse,rider,saddle]=spriteWidths;
-          if(spriteWidths.map(frame=>frame.width).join(',')!=='768,768,864,768')throw Error('Mounted layer order changed at '+facing);
+          if(spriteWidths.map(frame=>frame.width).join(',')!==[768,768,heroAtlas(mountRole).naturalWidth,768].join(','))throw Error('Mounted layer order changed at '+facing);
           if(saddle.y!==horse.y)throw Error('Mounted foreground is misaligned');
           return {seat:rider.y-horse.y,y:rider.y,x:rider.x};
         };

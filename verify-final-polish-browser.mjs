@@ -53,7 +53,7 @@ try{
     let sources;
     const draw=CanvasRenderingContext2D.prototype.drawImage;
     CanvasRenderingContext2D.prototype.drawImage=function(image,...args){
-      if(this.canvas.id==='creation-canvas'&&args.length===8&&args[2]===108&&args[3]===112){
+      if(this.canvas.id==='creation-canvas'&&args.length===8&&image.naturalWidth===args[2]*8&&image.naturalHeight===args[3]*11){
         sources??=new Map([...document.body.attributes].filter(attr=>attr.name.startsWith('data-hero-'))
           .map(attr=>[attr.value,attr.name.slice(10,-4)]));
         window.creationSprites.add(sources.get(image.src));

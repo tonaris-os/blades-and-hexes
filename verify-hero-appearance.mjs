@@ -26,13 +26,13 @@ try{
   await page.goto(new URL('./玄潮群島-角色大廳試玩.html',import.meta.url).href);
   await page.locator('#title-start').waitFor();
   const result=await page.evaluate(async({roles,proof})=>{
-    const [{heroAtlas,heroSpriteFrame,paintHero,paintHeroPortrait},{setLowPowerEffects},{rageForms},
+    const [{heroAtlas,heroCelGeometry,heroSpriteFrame,paintHero,paintHeroPortrait},{setLowPowerEffects},{rageForms},
       {paintTaoistJiangshi},{paintKuman},{paintSpiritFamiliar},{ancientHeroes}]=await Promise.all([
       'map-hero-art.js','map-vfx-drawing.js','map-rage-awakening.js','map-taoist-jiangshi-art.js',
       'map-kuman-thong-art.js','map-support-fx.js','map-ancient-heroes.js',
     ].map(file=>import('@xuanchao/'+file)));
     const make=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h}).getContext('2d',{willReadFrequently:true});
-    const ctx=make(156,124), raw=make(108,112);
+    const ctx=make(244,246);
     const board=proof?make(936,12*112+40):null;
     if(board){
       board.fillStyle='#202c32';board.fillRect(0,0,936,board.canvas.height);
@@ -49,9 +49,9 @@ try{
       browserDraw(image,...args);
     };
     function paint(role,options){
-      ctx.clearRect(0,0,156,124);
+      ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
       trace=[];
-      paintHero(ctx,role,78,106,{marker:false,shadow:false,reduced:true,detailEffects:false,...options});
+      paintHero(ctx,role,122,160,{marker:false,shadow:false,reduced:true,detailEffects:false,...options});
       return ctx.canvas.toDataURL();
     }
     {
@@ -86,29 +86,47 @@ try{
       }
       if(used.size!==1||frames.size!==24)throw Error('Expected 24 unique poses in the archer projection atlas');
     }
+    {
+      const sheet=heroAtlas('greatsword'),{width,height,anchor}=heroCelGeometry('greatsword');
+      const grid=make(width,height),left=(width-108)/2,top=anchor-99;
+      for(const [row,handX,handY,oldX,oldY] of [[0,65,64,82,92],[7,68,52,95,29],[8,74,68,105,85]]){
+        grid.clearRect(0,0,width,height);grid.drawImage(sheet,0,row*height,width,height,0,0,width,height);
+        const angle=Math.atan2(oldY-handY,oldX-handX);
+        const blade=(distance,side)=>grid.getImageData(
+          Math.round(left+handX+Math.cos(angle)*distance-Math.sin(angle)*side),
+          Math.round(top+handY+Math.sin(angle)*distance+Math.cos(angle)*side),1,1).data[3]>48;
+        if(![-2,-1,0,1,2].some(side=>blade(94,side))||
+            [-8,-6,-4,-2,0,2,4,6,8].filter(side=>blade(47,side)).length<7)
+          throw Error('The greatsword lost its blade length or width in row '+row);
+      }
+    }
     const samples=[['idle',0],['walk',0],['walk',3],['attack',1],['attack',2],['skill',2],['skill',4]];
     let rendered=0,cells=0;
     for(const [index,role] of roles.entries()){
       if(role.bodyScale!==(expected[role.id]??.94))throw Error('Incorrect body scale '+role.id);
-      const sheet=heroAtlas(role);
-      if(!sheet||sheet.naturalWidth!==864||sheet.naturalHeight!==1232||allSheets.has(sheet))
-        throw Error('Missing dedicated 864x1232 atlas '+role.id);
+      const sheet=heroAtlas(role),{width,height,anchor}=heroCelGeometry(role);
+      const raw=make(width,height);
+      if(!sheet||sheet.naturalWidth!==8*width||sheet.naturalHeight!==11*height||allSheets.has(sheet))
+        throw Error('Missing dedicated 8×11 atlas '+role.id);
       allSheets.add(sheet);
       const directions=new Set();
       for(let direction=0;direction<8;direction++){
         // Every source cell must contain an anchored silhouette with opaque core and clear cell edges.
         for(let row=0;row<11;row++){
-          raw.clearRect(0,0,108,112);
-          raw.drawImage(sheet,direction*108,row*112,108,112,0,0,108,112);
-          const pixels=raw.getImageData(0,0,108,112).data;
-          let ink=0,minY=112,maxY=-1,edge=0;
-          for(let y=0;y<112;y++)for(let x=0;x<108;x++){
-            const alpha=pixels[(y*108+x)*4+3];
-            if((x===0||x===107||y===0||y===111)&&alpha>0)edge++;
-            if(alpha>128){ink++;minY=Math.min(minY,y);maxY=Math.max(maxY,y);}
+          raw.clearRect(0,0,width,height);
+          raw.drawImage(sheet,direction*width,row*height,width,height,0,0,width,height);
+          const pixels=raw.getImageData(0,0,width,height).data;
+          let ink=0,minY=height,maxY=-1,edge=0,feet=0;
+          for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+            const alpha=pixels[(y*width+x)*4+3];
+            if((x===0||x===width-1||y===0||y===height-1)&&alpha>0)edge++;
+            if(alpha>128){
+              ink++;minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+              if(y>=anchor-7&&y<=anchor+2&&Math.abs(x-width/2)<42)feet++;
+            }
           }
-          if(ink<570||maxY-minY<46||maxY<93||maxY>101||edge)
-            throw Error(JSON.stringify({role:role.id,direction,row,ink,minY,maxY,edge}));
+          if(ink<570||maxY-minY<46||feet<18||edge)
+            throw Error(JSON.stringify({role:role.id,direction,row,ink,minY,maxY,feet,edge}));
           cells++;
         }
         const poses=[];
@@ -117,8 +135,8 @@ try{
           poses.push(paint(role,{facing,action,frame,pose:{offsetX:2,offsetY:-1,skew:2,rotation:.75}}));
           const {column,row}=heroSpriteFrame(facing,action,frame);
           const [draw]=trace;
-          if(trace.length!==1||draw.image!==sheet||draw.args[0]!==column*108||draw.args[1]!==row*112||
-              draw.args[2]!==108||draw.args[3]!==112||draw.a!==1||draw.b||draw.c||draw.d!==1)
+          if(trace.length!==1||draw.image!==sheet||draw.args[0]!==column*width||draw.args[1]!==row*height||
+              draw.args[2]!==width||draw.args[3]!==height||draw.a!==1||draw.b||draw.c||draw.d!==1)
             throw Error('Expected one rigid authored cel '+[role.id,direction,action,frame].join('/'));
           rendered++;
         }
@@ -164,7 +182,17 @@ try{
   },{roles:heroRoles,proof:process.argv.includes('--proof')});
   assert.equal(result.cells,1056);
   assert.equal(result.rendered,672);
+  await page.locator('#title-start').tap();
+  await page.locator('[data-slot="1"] .slot-card').tap();
+  for(const role of heroRoles){
+    const choice=page.locator('#creation-classes [data-class-id="'+role.id+'"]');
+    const label=(await choice.textContent()).trim();
+    assert.equal(label,role.shortName??role.name);
+    assert.match(label,/^\p{Script=Han}{2,4}$/u);
+    await choice.tap();
+    assert.equal(await page.locator('#creation-role-name').textContent(),role.name);
+  }
   assert.deepEqual(errors,[]);
   if(result.proof)await writeFile(process.env.XUANCHAO_HERO_PROOF??new URL('../刃與咒-十二職外觀核對.png',import.meta.url),Buffer.from(result.proof,'base64'));
-  console.log('Twelve 864x1232 role atlases, 1,056 alpha/foot-pivot checks and 672 draw-call checks passed. Portrait, gear tint, low power, Ancient heroes and summons verified.');
+  console.log('Twelve 8×11 role atlases, 1,056 alpha/foot-pivot checks and 672 draw-call checks passed. Portrait, gear tint, low power, Ancient heroes and summons verified.');
 }finally{await browser.close();}

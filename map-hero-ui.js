@@ -42,7 +42,7 @@ export function mountHeroRoster({ roles, current, choose, beforeOpen, profileFor
     for (const [id, button] of buttons) button.setAttribute('aria-pressed', String(id === candidate.id));
     const profile=profileFor(role);
     const statName=key=>heroStatInfo[key][0].split(' ')[0];
-    detail.textContent='Lv.'+profile.level+'　'+role.reach+'　'+role.range+' 格　'+profile.identity+
+    detail.textContent=role.name+'　Lv.'+profile.level+'　'+role.reach+'　'+role.range+' 格　'+profile.identity+
       '　主修 '+statName(profile.primary)+'／副修 '+profile.secondary.map(statName).join('、');
     showStartingStats(stats,profile);
     skillList.replaceChildren(...[...skillsFor(role),...passivesFor(role)].map(skill=>{
@@ -65,7 +65,8 @@ export function mountHeroRoster({ roles, current, choose, beforeOpen, profileFor
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.role = role.id;
-      button.textContent = role.name;
+      button.textContent = role.shortName??role.name;
+      button.title = role.name;
       button.addEventListener('click', () => showRole(role));
       cards.append(button);
       buttons.set(role.id, button);
@@ -84,8 +85,10 @@ export function mountHeroRoster({ roles, current, choose, beforeOpen, profileFor
     previousFrame=now;
     const distance=action==='walk'?elapsed/1000*baseWalkTiles*classMoveFactors[candidate.id]:0;
     const gait=previewGait.advance(candidate,now,{heading:facing,moving:action==='walk',distance,reduced:reducedMotion.matches});
-    const scale=1.87;
-    paintHero(canvas,candidate,preview.width/2,preview.height-27,{facing,scale,action,frame:cel,
+    const longBlade=candidate.id==='greatsword',strike=action==='attack'||action==='skill';
+    const scale=longBlade?(strike?.86:1.4):1.87;
+    const feet=longBlade?preview.height*(strike?.67:.55):preview.height-27;
+    paintHero(canvas,candidate,preview.width/2,feet,{facing,scale,action,frame:cel,
       gait:action==='walk'||action==='idle'?gait:null,time:now,reduced:reducedMotion.matches});
     if (dialog.open) frame = requestAnimationFrame(animate);
   }

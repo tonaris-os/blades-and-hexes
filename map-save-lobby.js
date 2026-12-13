@@ -160,12 +160,14 @@ export function mountSaveLobby(manager,errorMessage=''){
   function animate(now){
     if(root.hidden||screen==='title')return;
     if(screen==='creation'&&!canvas.hidden){
-      paintStage(ctx,canvas.width,canvas.height,[canvas.width*.5,canvas.height*.71],reduced.matches?0:now);
+      const longBlade=role.id==='greatsword';
+      const feetY=canvas.height*(longBlade?.56:.71);
+      paintStage(ctx,canvas.width,canvas.height,[canvas.width*.5,feetY],reduced.matches?0:now);
       const elapsed=lastFrame===null?0:Math.min(80,Math.max(0,now-lastFrame));
       const distance=moving?elapsed/1000*baseWalkTiles*classMoveFactors[role.id]:0;
       const gait=stageGait.advance(role,now,{moving,heading,distance,reduced:reduced.matches});
       const action=moving&&!reduced.matches?'walk':'idle';
-      paintHero(ctx,role,canvas.width*.5,canvas.height*.71,{facing:heading,scale:1.87,action,gait,marker:false,time:now,reduced:reduced.matches});
+      paintHero(ctx,role,canvas.width*.5,feetY,{facing:heading,scale:longBlade?1.55:1.87,action,gait,marker:false,time:now,reduced:reduced.matches});
     }
     if(screen==='roster'){
       for(const {art,hero,gait} of portraits){
@@ -292,7 +294,9 @@ export function mountSaveLobby(manager,errorMessage=''){
     title.textContent=label;group.append(title);
     for(const id of ids){
       const hero=heroRoles.find(entry=>entry.id===id);
-      const choice=button(hero.name,()=>selectRole(hero));choice.dataset.classId=hero.id;
+      const choice=button(hero.shortName??hero.name,()=>selectRole(hero));
+      choice.dataset.classId=hero.id;
+      choice.title=hero.name;
       roleButtons.set(id,choice);group.append(choice);
     }
     classes.append(group);

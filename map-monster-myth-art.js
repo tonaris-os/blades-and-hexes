@@ -8,7 +8,8 @@ const clamp=n=>Math.max(0,Math.min(1,n));
 export const mythicAtlasFiles=Object.fromEntries(Object.keys(mythicRealms).map(id=>[id,'./world-monster-myth-'+id+'.webp']));
 export async function loadMythicMonsterArt(){
   await Promise.all(Object.entries(mythicAtlasFiles).map(async ([id,file])=>{
-    const image=new Image();image.src=new URL(file,import.meta.url).href;
+    const image=new Image();
+    image.src=document.body.getAttribute('data-monster-myth-'+id+'-art')??new URL(file,import.meta.url).href;
     await image.decode();
     if(image.naturalWidth!==768||image.naturalHeight!==512)throw Error('Invalid monster atlas: '+id);
     atlas.set(id,image);
