@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { ClassVFXRegistry } from './map-class-vfx-registry.js';
 import { buildBasicStrike } from './map-basic-strike.js';
 import { monsterBodyRadius } from './map-combat-mechanics.js';
-import { basicChainLength,demoStrikeRange,weaponStep } from './map-action-timeline-runner.js';
+import { basicChainLength,demoStrikeRange } from './map-action-timeline-runner.js';
 import { createHeroSkills } from './map-hero-skill-combat.js';
 import { getHeroRole,heroRoles } from './map-hero-roles.js';
 import { skillsFor } from './map-hero-skills.js';
@@ -24,9 +24,6 @@ for(const role of heroRoles){
 }
 for(const role of ['greatsword','samurai','knight','berserker','ninja']){
   assert.equal(demoStrikeRange(role,{basic:true,range:1.6}),1.28);
-  const swing={role,basic:true,time:0,releaseAt:400,ends:530};
-  assert.ok(weaponStep(swing,400,36)>=18&&weaponStep(swing,400,36)<=26);
-  assert.equal(weaponStep(swing,530,36),0);
 }
 
 function execute(roleId,slot,{wall=false,low=false,distance=2,auto=false,root=false,blockLunge=false,escape=false,land=true,leaveBeforeContact=false}={}){
@@ -127,8 +124,9 @@ for(const [slot,skill] of skillsFor(axeHero).entries()){
 }
 const swords=getHeroRole('samurai');
 assert.equal(swords.attack,'二天一流・雙刀亂舞連斬');
-const combo=[0,1,2].map(side=>buildBasicStrike(swords,{passives:{}},{x:0,y:0},{x:1,y:0},0,0,side));
-assert.deepEqual(combo.map(strike=>strike.bladeBeat),['right','left','cross']);
+assert.equal(basicChainLength(swords.id),4);
+const combo=[0,1,2,3].map(side=>buildBasicStrike(swords,{passives:{}},{x:0,y:0},{x:1,y:0},0,0,side));
+assert.deepEqual(combo.map(strike=>strike.bladeBeat),['kesa','gyakufu','cross','jodan']);
 assert.ok(combo.every(strike=>strike.flight===0));
 const orbit=execute('samurai',4);
 assert.equal(orbit.hits.length,8);

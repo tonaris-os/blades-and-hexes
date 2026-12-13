@@ -67,3 +67,25 @@ export function castMotionOf(role,skill){
   if(skill?.id?.startsWith('samurai-sup-'))return ["guard","brace","charge","brace","chant","rally","guard"][slot];
   return castChoreography[role?.id??role]?.[slot];
 }
+
+const unit=value=>Math.max(0,Math.min(1,value));
+export const strokeEase=value=>1-(1-unit(value))**3;
+const smooth=value=>{const t=unit(value);return t*t*(3-2*t);};
+
+export function heroActionAt(now,cast,strike){
+  if(cast&&now>=cast.time&&now<cast.lock)return cast;
+  if(strike&&now>=strike.time&&now<strike.ends)return strike;
+  return null;
+}
+
+export function heroActionPhase(action,now){
+  if(!action)return null;
+  const start=action.time, end=action.lock??action.ends;
+  if(now<start||now>=end)return null;
+  const release=action.releaseAt;
+  const activeUntil=action.activeUntil??release+(end-release)*(32/72);
+  if(now<release){const t=unit((now-start)/Math.max(1,release-start));return {stage:'anticipation',t,prep:smooth(t),swing:0,settle:0};}
+  if(now<activeUntil){const t=unit((now-release)/Math.max(1,activeUntil-release));return {stage:'active',t,prep:1,swing:strokeEase(t),settle:0};}
+  const t=unit((now-activeUntil)/Math.max(1,end-activeUntil));
+  return {stage:'recovery',t,prep:1,swing:1,settle:smooth((t-.24)/.76)};
+}

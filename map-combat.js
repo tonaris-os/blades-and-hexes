@@ -18,7 +18,7 @@ import { rampageDamage,rampageRadius } from './map-backlash-rampage.js';
 import { createHeroProgression, pointsPerLevel } from './map-hero-progression.js';
 import { basicStrikeType, strikeContact } from './map-strike-effects.js';
 import { basicChainLength,isCloseCombat } from './map-action-timeline-runner.js';
-import { attackCritMultiplier,automailRange,basicDamage,buildBasicStrike,heroHitChance,physicalHitChance } from './map-basic-strike.js';
+import { attackCritMultiplier,automailRange,basicDamage,basicStrikeWeight, buildBasicStrike, nextSamuraiComboStep,heroHitChance,physicalHitChance } from './map-basic-strike.js';
 import { attackAfflictions } from './map-hero-afflictions.js';
 import { HitFeedback } from './map-hit-feedback.js';
 import { conditionSpeed,defensePenalty,defenseReduction,heroBodyRadius,impactForce,lowHealthMultiplier,monsterBodyRadius,poiseLimit,swingImpactScale } from './map-combat-mechanics.js';
@@ -1658,7 +1658,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       (1+skills.buff('chakraSpeed',time)+skills.buff('chakraFlow',time)+skills.buff('alchemyHaste',time)+skills.buff('seraphHaste',time)+skills.buff('knightTempo',time))*
       (1+talent.attack)*(1+(regionalBoon(time)?.speed??0))*conditionSpeed(skills.afflictions.value('attackSpeed',time));
     const haste=rate-base;
-    recentHeroStrike=buildBasicStrike(role,player.profile,hero,struck,time,haste,basicSequence++%basicChainLength(role.id),role.id==='alchemist'&&rage.active(time));
+    const side=nextBasicSide(time);
+    recentHeroStrike=buildBasicStrike(role,player.profile,hero,struck,time,haste,side,role.id==='alchemist'&&rage.active(time));
     recentHeroStrike.stealth=talents.stealth(time);
     recentHeroStrike.enchantGlow=player.profile.gear?.glow;
     const baseRecovery=role.cooldown??450;
@@ -1667,6 +1668,10 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     player.attackLockedUntil=recentHeroStrike.ends;
     pendingStrike={mob,strike:recentHeroStrike};
     return null;
+  }
+
+  function nextBasicSide(time){
+    return role.id==='samurai'?nextSamuraiComboStep(recentHeroStrike,time)-1:basicSequence++%basicChainLength(role.id);
   }
 
   function resolveAttack(time) {
@@ -1678,7 +1683,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     if(!mob.hp||!player.hp||overloaded())return;
     const position=positionAt(mob,time);
     const allowed=(strike.automail?automailRange:attackRange())+(strike.flight?.9:.36)+monsterBodyRadius(mob);
-    const attackName=strike.automail?'機械鎧・鋼刃連斬':role.attack;
+    const attackName=strike.name??(strike.automail?'機械鎧・鋼刃連斬':role.attack);
     if(safe(position)||distance(strike.origin,position)>allowed||!lineClear(layout,strike.origin,position)){
       message=attackName+'未命中。';
       return;
@@ -1702,15 +1707,15 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     const bonus=tomeDamageBonus(player.profile.tomes,{basic:true,
       marked:Boolean(skills.status(mob,'exposed',time)||skills.status(mob,'fracture',time)),
       distance:distance(strike.origin,position),hpRatio:player.hp/player.maxHp});
-    const hitWeight=strike.automail?.5:strike.followHit?(followup?.61:.39):1;
+    const hitWeight=basicStrikeWeight(strike,followup);
     const automailBonus=strike.automail?1+(player.profile.passives?.automailDamage??0):1;
     const loss=Math.round(base*bonus*(1+(player.profile.gear?.basicDamage??0)+(player.profile.passives?.basicDamage??0))*hitWeight*automailBonus);
     const color=critical?'#fff2a2':role.color;
     const critFactor=critical?attackCritMultiplier(player.profile,magic&&role.id!=='alchemist')+critDamage:1;
     const earned=hurt(mob,loss,time,color,{basic:true,critical,critFactor,stealth:strike.stealth,magic,origin:strike.origin,
-      strikeType:followup&&!strike.automail?'blade':strike.strikeType,basicCombo:strike.side,role:role.id,
-      alchemyCast:role.id==='alchemist'?strike:null,archerCast:role.id==='archer'?strike:null,ranged:role.id==='archer',index:strike.automail?Number(followup):undefined,total:strike.automail?2:undefined,
-      actionStart:strike.time,actor:!strike.flight,heavy:basicChainLength(role.id)===3&&strike.side===2});
+      strikeType:followup&&!strike.automail&&!strike.comboStep?'blade':strike.strikeType,basicCombo:strike.side,comboStep:strike.comboStep,role:role.id,
+      alchemyCast:role.id==='alchemist'?strike:null,archerCast:role.id==='archer'?strike:null,ranged:role.id==='archer',index:strike.automail||strike.comboStep===3?Number(followup):undefined,total:strike.automail||strike.comboStep===3?2:undefined,
+      actionStart:strike.time,actor:!strike.flight,heavy:strike.comboStep===4||basicChainLength(role.id)===3&&strike.side===2});
     if(!earned)message=mob.hp?attackName+(critical?'爆擊 ':'命中 ')+mob.name+'，造成 '+loss+' 傷害':
       attackName+'擊倒 '+mob.name;
   }
@@ -1845,7 +1850,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     }else if(!lifeSteal||player.hp===player.maxHp)lifeStealCarry=0;
     const dx=effect.origin?hitPoint.x-effect.origin.x:0,dy=effect.origin?hitPoint.y-effect.origin.y:0;
     const screenX=dx+dy,screenY=(dy-dx)*.5, length=Math.hypot(screenX,screenY)||1;
-    const presentation=strikeContact(effect.strikeType,effect);
+    const presentation=strikeContact(effect.strikeType,{role:role.id,...effect});
     mob.recoil={x:screenX/length,y:screenY/length,intensity:presentation?.intensity??.75,hold:presentation?.stop??0};
     if(presentation?.stop)latestContact={...presentation,time,actionStart:effect.actionStart};
     const scale=tierConfig(mob).size;
@@ -1966,7 +1971,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       if(!player.hp||skills.rampageAt(time))return {status:'blocked'};
       return regionalCombat.interact(prop,hero,time,target=>{
         if(overloaded()||skills.casting||!skills.afflictions.can('melee',time)||time<Math.max(player.attackReady,player.staggerUntil,skills.motion?.lock??0))return 'busy';
-        recentHeroStrike=buildBasicStrike(role,player.profile,hero,target,time,0,basicSequence++%basicChainLength(role.id));
+        recentHeroStrike=buildBasicStrike(role,player.profile,hero,target,time,0,nextBasicSide(time));
         pendingStrike={mob:target,strike:recentHeroStrike,pylon:true};
         player.attackReady=player.attackLockedUntil=recentHeroStrike.ends;
         return 'success';

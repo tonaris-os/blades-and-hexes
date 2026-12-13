@@ -4,7 +4,7 @@ import { animationFamily } from './map-procedural-action-animator.js';
 import { castMotionOf } from './map-hero-cast-motion.js';
 import { ClassVFXRegistry, energyTone, skillVFX } from './map-class-vfx-registry.js';
 export { skillVFX };
-import { ActionTimelineRunner, weaponStep } from './map-action-timeline-runner.js';
+import { ActionTimelineRunner } from './map-action-timeline-runner.js';
 import { paintClassBody,paintClassGround,paintClassSustain,skyStrikePoint,visitFlyingBodies } from './map-class-vfx-art.js';
 import { boltStroke,energyStroke,fireBlastRadius,paintCastSigil,paintContactAir,paintContactGround } from './map-skill-impact-art.js';
 import { additive,circle,diamond,ease,energyTail,fillOval,glow,ground,lowPowerEffects,path,TAU,unit,useAdditiveBlend } from './map-vfx-drawing.js';
@@ -680,14 +680,12 @@ export class VFXManager {
     if(profile)paintClassGround(c,strike,profile,project,now);
   }
 
-  paintBasic(c,strike,project,now,quality=2,actor=null){
+  paintBasic(c,strike,project,now,quality=2,actor=null,pose=null){
     const profile=ClassVFXRegistry.basic(strike?.role);
     if(!profile||now<strike.time||now>strike.hitAt+270)return;
     const line=this.timeline.sample(strike,now);
-    const [ox,oy]=project(strike.origin.x,strike.origin.y),[tx,ty]=project(strike.target.x,strike.target.y);
-    const offset=weaponStep(strike,now,Math.hypot(tx-ox,ty-oy))??0;
-    paintClassBody(c,strike,profile,line,project,actor??strike.origin,now,false,quality,offset);
-    if(!lowPowerEffects(c))additive(c,ctx=>paintClassBody(ctx,strike,profile,line,project,actor??strike.origin,now,true,quality,offset));
+    paintClassBody(c,strike,profile,line,project,actor??strike.origin,now,false,quality,pose);
+    if(!lowPowerEffects(c))additive(c,ctx=>paintClassBody(ctx,strike,profile,line,project,actor??strike.origin,now,true,quality,pose));
   }
 
   paintSustained(c,auras,x,y,facing,now,{reduced=false}={}){

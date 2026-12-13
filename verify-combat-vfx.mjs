@@ -10,9 +10,11 @@ import { ClassVFXRegistry } from './map-class-vfx-registry.js';
 import { ActionTimelineRunner } from './map-action-timeline-runner.js';
 import { heroRoles } from './map-hero-roles.js';
 import { additive,ground,groundScale } from './map-vfx-drawing.js';
-import { castMotionOf } from './map-hero-cast-motion.js';
+import { castMotionOf, heroActionPhase } from './map-hero-cast-motion.js';
 import { ProceduralActionAnimator } from './map-procedural-action-animator.js';
 import { skillsFor } from './map-hero-skills.js';
+import { buildBasicStrike, nextSamuraiComboStep } from './map-basic-strike.js';
+import { strikeContact } from './map-strike-effects.js';
 import { paintKnightCast,paintKnightFieldEffects } from './map-knight-fx.js';
 
 assert.deepEqual(new Set(Object.keys(skillVFX).filter(id=>id!=='taoist-cast-2')),new Set(heroRoles.flatMap(role=>skillsFor(role).map(skill=>skill.id))));
@@ -292,12 +294,45 @@ const animator=new ProceduralActionAnimator();
 const project=(x,y)=>[x*24,y*12];
 const test={time:0,releaseAt:100,impactAt:100,lock:280,origin:{x:0,y:0},target:{x:1,y:0},spec:skillsFor('greatsword')[0]};
 test.clip=castMotionOf('greatsword',test.spec);
-assert.deepEqual(animator.sample(100,test,project),{offsetX:6,offsetY:0});
-assert.ok(animator.sample(99,test,project).offsetX< -2.9);
-assert.ok(animator.sample(270,test,project).offsetX<1);
-const quick={...test,clip:'draw'};
-assert.deepEqual(animator.sample(100,quick,project),{offsetX:5,offsetY:0});
-assert.equal(animator.sample(280,quick,project),null);
+assert.equal(animator.combatPose(99,test,project).stage,'anticipation');
+assert.equal(animator.combatPose(100,test,project).stage,'active');
+assert.ok(animator.combatPose(128,test,project).swing>.70);
+assert.equal(animator.combatPose(185,test,project).stage,'recovery');
+assert.deepEqual(animator.sample(128,test,project),{offsetX:0,offsetY:0});
+assert.ok(animator.combatPose(279,test,project).rest>.95);
+assert.equal(animator.combatPose(280,test,project),null);
+const forms=Array.from({length:4},(_,side)=>buildBasicStrike(samurai,{passives:{}},{x:0,y:0},{x:1,y:0},1000,0,side));
+assert.deepEqual(forms.map(form=>form.bladeBeat),['kesa','gyakufu','cross','jodan']);
+for(const form of forms){
+  const {time,releaseAt,activeUntil,ends,hitAt,comboStep}=form, span=ends-time;
+  assert.ok(Math.abs((releaseAt-time)/span-.25)<1e-9);
+  assert.ok(Math.abs((activeUntil-releaseAt)/span-.30)<1e-9);
+  assert.ok(Math.abs((ends-activeUntil)/span-.45)<1e-9);
+  assert.equal(heroActionPhase(form,hitAt).stage,'active');
+  assert.equal(nextSamuraiComboStep(form,ends+2200),comboStep%4+1);
+  assert.equal(nextSamuraiComboStep(form,ends+2201),1);
+  const presentation=strikeContact('iai',{role:'samurai',comboStep,actor:true});
+  assert.equal(presentation.actorStop,comboStep===4?40:0);
+}
+assert.ok(forms[2].followHit>forms[2].hitAt&&forms[2].followHit<forms[2].activeUntil);
+const jodan=forms.at(-1), contactAt=jodan.hitAt, stop=new HitFeedback();
+stop.hit(mob,{...contact,role:'samurai',strikeType:'iai',comboStep:4,time:contactAt,actionStart:jodan.time,
+  presentation:strikeContact('iai',{role:'samurai',comboStep:4,actor:true})});
+assert.equal(stop.actorTime(contactAt+39,jodan.time),contactAt);
+assert.equal(stop.actorTime(contactAt+40,jodan.time),contactAt);
+assert.ok(stop.actorTime(contactAt+55,jodan.time)>contactAt);
+assert.equal(stop.actorTime(contactAt+102,jodan.time),contactAt+102);
+assert.equal(stop.actorTime(contactAt+25,jodan.time,true),contactAt+25);
+assert.ok(Math.hypot(...Object.values(stop.camera(contactAt)))>0);
+for(const role of heroRoles){
+  const basic=buildBasicStrike(role,{passives:{}},{x:0,y:0},{x:2,y:1},10);
+  for(const action of [basic,...skillsFor(role).map(spec=>({...test,spec,role:role.id,clip:castMotionOf(role,spec)}))]){
+    const poses=[action.time+.1,action.releaseAt+1,(action.lock??action.ends)-1].map(time=>animator.combatPose(time,action,project));
+    assert.deepEqual(poses.map(pose=>pose.stage),[action.releaseAt===action.time?'active':'anticipation','active','recovery']);
+    assert.ok(poses.every(pose=>[pose.rotation,pose.scaleY,pose.aim].every(Number.isFinite)));
+  }
+}
+console.log('Twelve role timelines and the four samurai forms verified, including the 25/30/45 split and a 40ms confirmed finisher stop.');
 console.log('159 skills and 12 basic profiles, moving ground light, 2.8-tile fire blast, 5px impact shake, lightning flash and 400 combat particles verified.');
 console.log('35° melee spray, 8–18/25–35 drops per burst, material palettes, boss bracing, display modes and 96/120 resident caps verified.');
 

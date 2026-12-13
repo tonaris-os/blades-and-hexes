@@ -46,6 +46,14 @@ for(const role of heroRoles){
   const stop=gait.pose(2090);
   assert.equal(stop.amp,0);assert.equal(stop.index,7);
   assert.equal(gait.advance(role,2110,{heading:0,distance:4,moving:true,reduced:true}).amp,0);
+  const before=gait.advance(role,2150,{heading:24,distance:1,moving:true});
+  for(let time=2166;time<2440;time+=16){
+    const locked=gait.advance(role,time,{heading:24,distance:.25,moving:true,combat:true});
+    assert.equal(locked.phase,before.phase);assert.equal(locked.moving,false);
+    assert.equal(locked.bob,0);assert.equal(locked.landingFoot,0);
+  }
+  const resumed=gait.advance(role,2456,{heading:24,distance:.5,moving:true});
+  assert.ok(resumed.moving&&resumed.phase!==before.phase);
 }
 assert.equal(gaits.size,12);
 assert.equal(ClassGaitConfig.greatsword.bodyBobAmp,2);

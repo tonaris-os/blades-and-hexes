@@ -1,4 +1,5 @@
-import { heroHeadingOf,heroMotionFrame,paintHero } from './map-hero-art.js';
+import { alchemistActionPose,archerActionPose,archerVolleyFrame,heroHeadingOf,heroMotionFrame,paintHero } from './map-hero-art.js';
+import { heroActionAt,meleeCastPose } from './map-hero-cast-motion.js';
 import { paintTaoistJiangshi } from './map-taoist-jiangshi-art.js';
 import { paintMonster,paintMonsterCastBar,paintMonsterWarnings } from './map-monster-art.js';
 import { positionAt } from './map-combat.js';
@@ -19,12 +20,16 @@ export function balanceObserver(canvas,impactMode=()=> 'full'){
     const {skills,player,heroStrike:strike,feedback}=combat;
     feedback.setImpactMode(impactMode());
     const motion=skills.motion;
-    const action=motion&&time<motion.lock?'skill':strike&&time<strike.ends?'attack':trial.moving?'walk':'idle';
+    const active=heroActionAt(time,motion,strike);
+    const action=active?(active.basic?'attack':'skill'):trial.moving?'walk':'idle';
     const origin=trial.boss.home;
     const shake=feedback.camera(time,reduced.matches);
     const project=(x,y)=>[canvas.width*.50+(x+y-origin.x-origin.y)*25+(shake?.x??0),
       canvas.height*.64+(y-x-origin.y+origin.x)*12.5+(shake?.y??0)];
-    const aim=motion?.target??strike?.target??positionAt(trial.boss,time);
+    const poseTime=feedback.actorTime(time,active?.time,reduced.matches);
+    const melee=meleeCastPose(action==='skill'?motion:null,poseTime);
+    const combatPose=animator.combatPose(poseTime,active,project,melee?.beat??active?.bladeBeat);
+    const aim=active?.target??positionAt(trial.boss,time);
     facing=heroHeadingOf(aim.x-hero.x,aim.y-hero.y,facing);
     const auras=skills.supportState(time);
     const mobActors=combat.units.filter(mob=>mob.hp).map(mob=>{
@@ -64,13 +69,11 @@ export function balanceObserver(canvas,impactMode=()=> 'full'){
           paintSupportPet(ctx,sx,sy,boon,time);
         }
       }else{
-        const active=action==='skill'?motion:action==='attack'?strike:null;
-        const poseTime=feedback.actorTime(time,active?.time,reduced.matches);
-        const pose=action==='attack'?animator.sampleBasic(poseTime,strike,project,reduced.matches):
-          animator.sample(poseTime,action==='skill'?motion:null,project,false,reduced.matches);
-        const frame=active?heroMotionFrame(action,poseTime-active.time,(active.lock??active.ends)-active.time):
-          heroMotionFrame(action,time,650);
-        paintHero(ctx,role,sx,sy,{facing,action,frame,pose,marker:false,fallen:!player.hp,
+        const frame=combatPose?.frame??heroMotionFrame(action,time,650);
+        const pose=reduced.matches?null:{offsetY:-(melee?.lift||combatPose?.lift||0)};
+        paintHero(ctx,role,sx,sy,{facing,action,frame,pose,combatPose,marker:false,fallen:!player.hp,time,reduced:reduced.matches,
+          alchemistPose:alchemistActionPose(role,action,active,poseTime),archerPose:archerActionPose(role,action,active,poseTime),
+          castClip:active?.clip,releasePose:melee?.frame??archerVolleyFrame(active,poseTime),
           appearance:equipmentAppearance(trial.build.equipment),hit:feedback.pose(player,time,reduced.matches)});
         effects.paintSustained(ctx,auras,sx,sy,facing,time);
       }
@@ -81,7 +84,7 @@ export function balanceObserver(canvas,impactMode=()=> 'full'){
     feedback.paintImpactAir(ctx,project,time,canvas);
     paintSupportEffects(ctx,skills.supportEffects,auras,project,hero,time,positionAt);
     effects.paintAir(ctx,skills.visuals,subjects,project,hero,time,canvas);
-    effects.paintBasic(ctx,strike,project,time);
+    effects.paintBasic(ctx,strike,project,time,2,hero,action==='attack'?combatPose:null);
     feedback.paintLightningFlash(ctx,canvas.width,canvas.height,time,reduced.matches);
     for(const subject of mobActors)paintMonsterCastBar(ctx,subject.mob,...project(subject.x,subject.y),time);
     effects.paintText(ctx,project,time);

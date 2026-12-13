@@ -23,7 +23,7 @@ const timings = {
   berserker: [99, 158, 68, 249], ninja: [54, 83, 16, 115],
   jester: [61, 101, 30, 139],
 };
-export const samuraiBladeBeats=Object.freeze(['right','left','cross']);
+export const samuraiBladeBeats=Object.freeze(['kesa','gyakufu','cross','jodan']);
 export const greatswordBladeBeats=Object.freeze(['sweep','rise','chop']);
 
 const strikes = {

@@ -38,14 +38,18 @@ export class HeroGait {
   constructor(){this.reset();}
   reset(){this.phase=0;this.blend=0;this.stamp=null;this.role=null;this.heading=8;this.dustAt=0;this.moving=false;}
 
-  advance(role,now,{distance=0,moving=false,heading=this.heading,reduced=false}={}){
+  advance(role,now,{distance=0,moving=false,heading=this.heading,reduced=false,combat=false}={}){
     const config=ClassGaitConfig[role.id];
     if(!config)return null;
     if(this.role!==role.id){this.reset();this.role=role.id;}
     const dt=this.stamp===null?16:clamp(now-this.stamp,0,110);
     this.stamp=now;
     this.heading=heading;
-    this.moving=moving;
+    this.moving=moving&&!combat;
+    if(combat){
+      this.blend=0;
+      return {...this.pose(now,reduced),bob:0};
+    }
     const previous=this.phase;
     const advanced=previous+TAU*config.strideFrequency*walkCadenceScale*Math.max(0,distance);
     this.phase=advanced%TAU;

@@ -43,18 +43,24 @@ export function skillStrikeType(role,skill) {
   return role==='ninja'&&skill.style==='shuriken'?'point':basic[role];
 }
 
+const powerStrikesWithHold=new Set(['greatsword-atk-1','greatsword-atk-5','greatsword-atk-7','berserker-atk-1','berserker-atk-4','berserker-atk-7','knight-atk-3']);
+
 export function strikeContact(type,hit) {
   const look=looks[type];
   if(!look)return null;
   const total=hit.total??1,index=hit.index??0;
   const last=index===total-1;
   const heavyBasic=['greatsword','berserker'].includes(hit.role)&&hit.basicCombo===2;
-  const finisher=total>1&&last||heavyBasic;
+  const samuraiBasic=hit.role==='samurai'&&hit.comboStep!=null;
+  const finisher=samuraiBasic?hit.comboStep===4:total>1&&last||heavyBasic;
+  const plantedHeavy=hit.actor!==false&&!hit.magic&&!hit.sourceUnit&&['blade','axe','shield','earth'].includes(type)&&
+    ['greatsword','berserker','knight'].includes(hit.role)&&
+    (hit.basicCombo!=null||hit.heavy||powerStrikesWithHold.has(hit.skillId));
+  const actorStop=samuraiBasic&&finisher||plantedHeavy?40:0;
   const cadence=finisher?1.34:total>=8?.69:total>2?.82:1;
   const intensity=look.weight*cadence*(hit.critical?1.28:1);
-  const stop=hit.role==='samurai'&&hit.basicCombo===2?25:hit.actor===false || (total>=5&&!last)
-    ?0 : Math.min(65,Math.round(look.stop*cadence*(hit.critical?1.16:1)));
-  return {type,index,finisher:finisher||hit.role==='samurai'&&hit.basicCombo===2,intensity,stop};
+  const stop=actorStop||(hit.actor===false||total>=5&&!last?0:Math.min(65,Math.round(look.stop*cadence*(hit.critical?1.16:1))));
+  return {type,index,finisher,intensity,stop,actorStop};
 }
 
 // Compress only the drawn pose around contact. World time still runs normally.

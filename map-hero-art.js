@@ -12,6 +12,7 @@ import { paintJesterWheel } from './map-jester-art.js';
 import { gaitDirection } from './map-class-gait.js';
 import { heroBodyScale,heroRoles } from './map-hero-roles.js';
 import { paintAncientMantle } from './map-reforged-hero-art.js';
+import { paintSamuraiBasicSlash, paintSamuraiBladeGlint } from './map-samurai-art.js';
 
 export const heroAtlasFiles=Object.freeze({
   greatsword:'./world-hero-greatsword.webp',samurai:'./world-hero-samurai.webp',
@@ -175,7 +176,7 @@ function paintNinjaMirages(ctx,sheet,source,size,time,reduced){
 export function paintHero(ctx,role,x,y,{facing=8,action='idle',frame=0,scale=1,fallen=false,marker=true,shadow=true,
   pose,hit,emerge=1,gait,opacity=1,appearance,rage=null,rageStrength=1,rageFrame=frame,time=0,reduced=false,
   mythicEffects=true,mythicGround=true,rageEffects=true,legacySamurai=false,spiritBellAt,ancient=false,
-  detailEffects=true,releasePose,chargeStride,roulette,alchemistPose,archerPose,castClip}={}){
+  detailEffects=true,releasePose,chargeStride,roulette,alchemistPose,archerPose,castClip,combatPose}={}){
   const taoistGuard=role.id==='taoist-jiangshi';
   const pet=taoistGuard||role.id==='jiangshi';
   const standard=!pet&&!legacySamurai;
@@ -187,12 +188,13 @@ export function paintHero(ctx,role,x,y,{facing=8,action='idle',frame=0,scale=1,f
   if(!sheet)return;
   const lowPower=lowPowerEffects(ctx);
   scale*=legacySamurai?1:heroBodyScale(taoistGuard?'taoist':role);
-  if(fallen){action='idle';frame=0;}
+  if(fallen){action='idle';frame=0;combatPose=null;}
   else if(action==='idle'&&gait?.moving)action='walk';
   if(action==='walk'){
     const walk=chargeStride!=null?Math.floor(chargeStride*6)%6:gait?.walkFrame??(gait?.phase==null?frame:Math.floor(gait.phase/fullTurn*6));
     frame=walk;
   }else if(action==='skill'&&releasePose!=null)frame=releasePose;
+  else if(combatPose)frame=combatPose.frame;
   const reading=role.id==='priest'&&action==='skill'&&['prayer','rally'].includes(castClip);
   const source=reading?{column:gaitDirection(facing),row:9}:projecting?{column:gaitDirection(facing),row:archerRow}:transmuting?{column:gaitDirection(facing),row:alchemyRow}:standard?heroSpriteFrame(facing,action,frame):pet?
     {column:summonOffsets[action]+Math.min(cycles[action]-1,frame),row:Math.floor(facing/16),mirror:false}:
@@ -232,12 +234,22 @@ export function paintHero(ctx,role,x,y,{facing=8,action='idle',frame=0,scale=1,f
     ctx.restore();
     ctx.save();
   }
-  const bob=fallen||mount?0:(gait?.bob??0)*scale*.48;
+  const bob=fallen||mount||action==='attack'||action==='skill'?0:(gait?.bob??0)*scale*.48;
   ctx.translate((pose?.offsetX??0)+(hit?.x??0)+(mount?.riderX??0)*scale,
     mount?mount.riderY*scale:(pose?.offsetY??0)+(hit?.y??0)-bob);
   if(intensity&&rageEffects&&role.id==='priest')ctx.translate(0,-seraphLift(time,reduced||lowPower)*scale*intensity);
   if(intensity&&rageEffects&&role.id==='mage')ctx.translate(0,-(3+(reduced?0:Math.sin(time/450)*1.5))*scale*intensity);
   ctx.globalAlpha*=opacity;
+  if(combatPose&&detailEffects&&combatPose.samurai){
+    const tilt=reduced?0:combatPose.rotation;
+    ctx.save();ctx.scale(size,size);
+    paintSamuraiBasicSlash(ctx,Math.sin(tilt)*37,-37,combatPose.aim,32,combatPose.beat,combatPose,reduced||lowPower);
+    ctx.restore();
+  }
+  if(combatPose&&!reduced){
+    ctx.rotate(combatPose.rotation);
+    ctx.transform(1,0,combatPose.lean,combatPose.scaleY,0,0);
+  }
   if(source.mirror)ctx.scale(-1,1);
   if(mount){ctx.beginPath();ctx.rect(-width*size/2,-height*size,width*size,(height-28)*size);ctx.clip();}
   ctx.imageSmoothingEnabled=true;
@@ -256,9 +268,18 @@ export function paintHero(ctx,role,x,y,{facing=8,action='idle',frame=0,scale=1,f
     ctx.restore();
   }
   if(legacySamurai&&!hit?.flash)ctx.filter='sepia(.4) saturate(.8)';
-  const image=palette?.image??sheet;
-  drawSprite(ctx,image,hit?.flash,palette?.image?0:source.column*width,palette?.image?0:source.row*height,width,height,
-    -width*size/2,-anchor*size,width*size,height*size);
+  const paintCel=(frame,paint)=>{
+    drawSprite(ctx,paint?.image??sheet,hit?.flash,paint?.image?0:frame.column*width,paint?.image?0:frame.row*height,width,height,
+      -width*size/2,-anchor*size,width*size,height*size);
+  };
+  const rest=standard&&!projecting&&!transmuting&&!reduced?combatPose?.rest??0:0;
+  if(rest){
+    const idle={column:source.column,row:0};
+    const idlePalette=getHeroPaletteCel(sheet,role,idle,appearance,mythicEffects?mythic:null,rageEffects&&intensity?rage:null,cel);
+    ctx.save();ctx.globalAlpha*=rest;paintCel(idle,idlePalette);ctx.restore();
+  }
+  ctx.save();ctx.globalAlpha*=1-rest;paintCel(source,palette);ctx.restore();
+  if(combatPose?.samurai&&detailEffects)paintSamuraiBladeGlint(ctx,source.column,source.row,size,combatPose,reduced||lowPower);
   if(detailEffects&&!fallen&&role.id==='ninja'&&intensity&&rageEffects)paintChakraEyes(ctx,source.column,source.row,size,time,intensity);
   if(detailEffects&&!fallen&&role.id==='priest'&&!reduced&&!lowPower)paintCodexLight(ctx,source.column,size,time,reading);
   if(detailEffects&&!fallen&&role.id==='mage'&&!reduced&&!lowPower)paintAstralMotes(ctx,time,size);

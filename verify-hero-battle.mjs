@@ -87,6 +87,32 @@ function arrange(role='archer'){
   assert.ok(target.hp<hp);
 }
 {
+  const combat=createCombat(region,layout,0,null,null,getHeroRole('samurai'),undefined,null,{random:()=>.01});
+  combat.update(0,origin);
+  const target=combat.units.find(mob=>combat.canAttackFrom({x:mob.x-1,y:mob.y},mob));
+  assert.ok(target);
+  const attacker={x:target.x-1,y:target.y};
+  target.hp=100000;
+  for(let comboStep=1,time=1;comboStep<=4;comboStep++){
+    combat.attack(attacker,time,target);
+    const strike=combat.heroStrike;
+    assert.equal(strike.comboStep,comboStep);
+    combat.update(strike.hitAt,attacker);
+    if(strike.followHit)combat.update(strike.followHit,attacker);
+    const hits=combat.impacts.filter(hit=>hit.confirmed&&hit.actionStart===strike.time);
+    assert.equal(hits.length,comboStep===3?2:1);
+    assert.ok(hits.every(hit=>hit.strikeType==='iai'));
+    if(comboStep===4){
+      const contact=hits[0].time;
+      assert.equal(combat.feedback.actorTime(contact+39,strike.time),contact);
+      assert.ok(combat.feedback.actorTime(contact+41,strike.time)>contact);
+    }
+    time=combat.player.attackReady+1;
+  }
+  combat.attack(attacker,combat.heroStrike.ends+2201,target);
+  assert.equal(combat.heroStrike.comboStep,1);
+}
+{
   const regular=strikeContact('hammer',{total:18,index:4});
   const final=strikeContact('hammer',{total:18,index:17});
   assert.ok(final.finisher&&final.stop>0&&final.intensity>regular.intensity);

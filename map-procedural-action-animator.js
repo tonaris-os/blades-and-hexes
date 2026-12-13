@@ -1,6 +1,6 @@
-import { weaponStep } from './map-action-timeline-runner.js';
+import { heroActionPhase } from './map-hero-cast-motion.js';
+import { samuraiCombatStance } from './map-samurai-art.js';
 import { ClassVFXRegistry } from './map-class-vfx-registry.js';
-import { ease, unit } from './map-vfx-drawing.js';
 
 const heavy=new Set(['sweep','chop','leap','run','thrust']);
 const quick=new Set(['draw','blink','backstep']);
@@ -15,38 +15,42 @@ export function animationFamily(clip){
   return 'brace';
 }
 
+const motionStrength={heavy:[.12,.22,.71],quick:[.08,.18,.66],spell:[.055,.105,.59],ranged:[.07,.14,.53],brace:[.04,.075,.58]};
+const beatStrength={sweep:1,rise:-.91,chop:1.36,thrust:.72,axeLeft:-.85,axeRight:1.03,axeCross:1.25,shieldLead:.56,diagonal:.89};
+
 export class ProceduralActionAnimator {
+  combatPose(now,action,project,beat=action?.bladeBeat){
+    const phase=heroActionPhase(action,now);
+    if(!phase)return null;
+    const profile=ClassVFXRegistry.basic(action.role);
+    const clip=action.clip??(profile?.role==='ninja'?'draw':profile?.clip);
+    const family=animationFamily(clip);
+    const [back,lean,contact]=motionStrength[family];
+    const [ox,oy]=project(action.origin.x,action.origin.y), [tx,ty]=project(action.target.x,action.target.y);
+    const aimX=tx-ox, aimY=ty-oy, length=Math.hypot(aimX,aimY);
+    const facing=length>1?(aimX<0?-1:1)*(.38+.62*Math.abs(aimX)/length):0;
+    const anticipation=phase.stage==='anticipation', recovery=phase.stage==='recovery';
+    const drive=phase.swing*contact*(1-phase.settle);
+    const preload=phase.prep*(1-phase.swing);
+    const samurai=action.basic&&action.role==='samurai';
+    const style=beatStrength[beat]??(['sky','invoke','prayer'].includes(clip)?-.71:clip==='backstep'?-.82:1);
+    const stance=samurai?samuraiCombatStance(phase,beat):{
+      rotation:(lean*drive-back*preload)*style,lean:(drive-preload*.13)*.13,
+      scaleY:1-preload*.044+drive*.028,frame:action.basic?(anticipation?1:2):anticipation?1:4,
+    };
+    const rest=anticipation?.08*(1-phase.prep):recovery?Math.max(0,(phase.t-.78)/.22):0;
+    return {...phase,...stance,rotation:stance.rotation*facing,lean:stance.lean*facing,rest,
+      aim:Math.atan2(aimY,aimX),facing,beat,samurai,
+      lift:clip==='leap'&&anticipation?Math.sin(phase.t*Math.PI)*12:0};
+  }
+
   sampleBasic(now,strike,project,reduced=false){
-    const profile=ClassVFXRegistry.basic(strike?.role);
-    if(!profile)return null;
-    return this.sample(now,{...strike,clip:strike.clip??(profile.role==='ninja'?'draw':profile.clip),
-      lock:strike.ends,impactAt:strike.hitAt},project,false,reduced);
+    return this.sample(now,strike,project,false,reduced);
   }
 
   sample(now,action,project,heldGuard=false,reduced=false){
     if(reduced)return null;
-    if(!action||now>=action.lock)return heldGuard?{offsetX:0,offsetY:2}:null;
-    const {clip,time,releaseAt,impactAt=releaseAt,origin,target}=action;
-    const family=animationFamily(clip);
-    const elapsed=now-releaseAt, prep=ease((now-time)/Math.max(1,releaseAt-time));
-    const recoil=1-ease(elapsed/175);
-    let shift=0, rise=0;
-    if(family==='heavy'){
-      shift=elapsed<0?-3*prep:6*recoil;
-      if(clip==='leap'&&now<impactAt)rise=5*Math.sin(Math.PI*unit((now-time)/Math.max(1,impactAt-time)));
-    }else if(family==='quick'){
-      shift=elapsed<0?-2*prep:(clip==='backstep'?-5:5)*recoil;
-    }else if(family==='spell'){
-      rise=2*(elapsed<0?prep:recoil);
-      shift=elapsed<0?0:3*recoil;
-    }else if(family==='ranged'){
-      shift=elapsed<0?0:-3*recoil;
-      if(clip==='drink')rise=2*(elapsed<0?prep:recoil);
-    }
-    const [ox,oy]=project(origin.x,origin.y),[tx,ty]=project(target.x,target.y);
-    const length=Math.hypot(tx-ox,ty-oy)||1;
-    shift=weaponStep(action,now,length)??shift;
-    if(clip==='leap'&&now<releaseAt)rise=Math.max(rise,16*Math.sin(prep*Math.PI));
-    return {offsetX:(tx-ox)/length*shift,offsetY:(ty-oy)/length*shift-rise};
+    const pose=this.combatPose(now,action,project);
+    return pose?{offsetX:0,offsetY:pose.lift?-pose.lift:0}:heldGuard?{offsetX:0,offsetY:2}:null;
   }
 }

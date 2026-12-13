@@ -9,7 +9,7 @@ import { paintKnightCast } from './map-knight-fx.js';
 import { additive,circle,crescentRibbon,diamond,ease,energyTail,fillOval,glow,ground,lowPowerEffects,path,TAU,unit } from './map-vfx-drawing.js';
 import { energyStroke } from './map-skill-impact-art.js';
 import { energyTone } from './map-class-vfx-registry.js';
-import { paintDemonSlash,paintSamuraiBasicSlash,paintShuraSigil,samuraiScarlet,samuraiViolet } from './map-samurai-art.js';
+import { paintDemonSlash,paintSamuraiSkillSlash,paintShuraSigil,samuraiScarlet,samuraiViolet } from './map-samurai-art.js';
 
 const core='#fff8e6', iceRim='#a8ebff', PI=Math.PI;
 const lerp=(a,b,t)=>a+(b-a)*t;
@@ -265,7 +265,8 @@ export function visitFlyingBodies(e,profile,line,project,visit){
 }
 
 function impactPoints(e,now,life){
-  if(e.basic)return now>=e.hitAt&&now<e.hitAt+life?[{at:e.hitAt,index:e.side??0,targets:[e.target]}]:[];
+  if(e.basic)return [e.hitAt,e.followHit].filter(at=>at!=null&&now>=at&&now<at+life)
+    .map(at=>({at,index:at===e.followHit?1:0,targets:[e.target]}));
   return ticks(e,now,life);
 }
 
@@ -366,6 +367,14 @@ export function paintClassGround(c,e,profile,project,now){
   const field=e.kind==='pool'||e.kind==='target'&&['fracture','column','lightning'].includes(profile.body);
   const at=e.meleeRadius?(e.contactOrigin??e.aimTarget??e.target):field?(e.aimTarget??e.target):e.origin;
   const [x,y]=project(at.x,at.y);
+  if(e.basic&&e.role==='greatsword'&&e.bladeBeat==='chop'&&now>=e.hitAt&&now<e.hitAt+320){
+    const [px,py]=project(e.target.x,e.target.y), t=unit((now-e.hitAt)/320);
+    ground(c,px,py,ctx=>{
+      ctx.globalAlpha*=.66*(1-t);
+      circle(ctx,0,0,9+33*ease(t),'#91e8f4',2.25*(1-t));
+      circle(ctx,0,0,5+20*ease(t),'#ffe7b3',1.2*(1-t));
+    });
+  }
   const reach=e.meleeRadius??e.radius;
   const edge=reach?project(at.x+reach*Math.SQRT1_2,at.y+reach*Math.SQRT1_2):null;
   const base=edge?Math.max(21,Math.min(154,Math.abs(edge[0]-x))):(e.basic?22:38);
@@ -391,7 +400,7 @@ export function paintClassGround(c,e,profile,project,now){
   });
 }
 
-export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2,actorOffset=0){
+export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2,pose){
   if(profile.role==='priest'&&e.style?.startsWith('seraph')){
     if(!lit)paintPriestCast(c,e,line,project,now,quality,actor);
     return;
@@ -420,12 +429,11 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2,
   const {body,tint,flavor}=profile;
   const {elapsed,release,impact}=line;
   const {x:ax,y:ay}=e.contactOrigin??actor??e.origin;
-  const [baseX,baseY]=project(ax,ay);
+  const [x,y]=project(ax,ay);
   const target=e.aimTarget??e.target??e.origin;
   const [tx,ty]=project(target.x,target.y);
   const a=aimFor(e,project);
   const greatswordBeat=profile.role==='greatsword'&&(e.bladeBeat??({crystalChop:'chop',crystalThrust:'thrust',crystalSpin:'sweep',crystalRise:'rise',crystalPressure:'chop'}[flavor]));
-  const x=baseX+Math.cos(a)*actorOffset,y=baseY+Math.sin(a)*actorOffset;
   const age=unit(elapsed/780), q=ease(age);
   c.save();c.lineJoin='round';c.lineCap='round';
   if(elapsed<0){
@@ -557,13 +565,12 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2,
     const bodyElapsed=follow?Math.max(0,now-(e.followHit-45)):elapsed-(twoHands?Math.floor(elapsed/112)*112:0);
     const side=(e.basic?e.side??0:Math.floor(elapsed/112))%2?1:-1;
     if(bodyElapsed<280&&elapsed<(twoHands?Math.max(180,(e.hits??1)*112):320)){
-      const phase=unit(bodyElapsed/250);
-      c.save();c.globalAlpha*=1-phase;
+      const phase=pose?pose.swing*.72+pose.settle*.28:unit(bodyElapsed/250);
+      c.save();c.globalAlpha*=pose?Math.min(1,pose.swing*4)*(1-pose.settle):1-phase;
       const angle=body==='fracture'?(flavor==='vertical'?PI*.53:a+PI*.37):a+(hammer?side*.60:(sam&&e.basic?side*.48:0));
       const radius=r*(.86+phase*.32);
       if(sam){
-        if(!lit&&e.basic)paintSamuraiBasicSlash(c,x,y-24,a,radius,e.bladeBeat??'right',phase,quality===0||lowPowerEffects(c));
-        else if(!lit&&!['fangMelee','fireMelee','shuraSpin','duetMelee','shuraSeal'].includes(flavor)){
+        if(!lit&&!e.basic&&!['fangMelee','fireMelee','shuraSpin','duetMelee','shuraSeal'].includes(flavor)){
           paintDemonSlash(c,x,y-24,angle,radius,span,9,phase,quality===0);
           if(flavor==='returnBlade')paintDemonSlash(c,x,y-24,a-.8,r,span,7,phase,true);
         }
@@ -586,7 +593,7 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2,
         }
       }else if(greatswordBeat){
         const reverse=greatswordBeat==='rise',down=greatswordBeat==='chop',thrust=greatswordBeat==='thrust';
-        const heading=a+(reverse?-.95:down?.39:0);
+        const heading=a+(reverse?.65:down?-.92:-.82)+(reverse?-1.65:down?1.95:1.74)*(pose?.swing??1);
         c.save();c.translate(x,y-(down?15:26));c.scale(1,down?1.30:reverse?1.05:.77);
         if(thrust){
           if(!lit)energyStroke(c,[[0,0],[Math.cos(a)*radius,Math.sin(a)*radius]],'#d4f9ed',6);
@@ -600,9 +607,13 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2,
           }else glow(c,Math.cos(heading)*breadth*.56,Math.sin(heading)*breadth*.56,down?26:17,tint,.5);
         }
         c.restore();
+      }else if(knight&&e.basic&&!lit){
+        if(e.bladeBeat==='shieldLead'&&!follow)crescent(c,x,y-28,a,21,1.45,'#9ac6eb',false,9);
+        else if(follow)energyStroke(c,[[x,y-24],polar(x,y-24,46,a)],'#c4edff',4);
+        else crescent(c,x,y-26,a-.7+(pose?.swing??1)*1.38,32,1.8,'#d6e3ef',false,8);
       }else crescent(c,x+side*(hammer?7:0),y-(body==='slam'?10:24),angle,radius,span,tint,lit,hammer?11:9);
       if(follow&&knight&&lit)energyStroke(c,[[x,y-25],[x+Math.cos(a)*55,y-25+Math.sin(a)*55]],'#fff3bb',5);
-      if(sam&&lit&&phase>.45)glow(c,x+Math.cos(a)*18,y-27,11+phase*5,samuraiViolet,.56);
+      if(sam&&!e.basic&&lit&&phase>.45)glow(c,x+Math.cos(a)*18,y-27,11+phase*5,samuraiViolet,.56);
       if((body==='dash'||flavor==='iai')&&lit)energyTail(c,x+Math.cos(a)*36,y-20,a,68,9,tint,phase);
       if(body==='whirl'&&lit){
         for(let i=0;i<3;i++)crescent(c,x,y-15-i*8,now/100+i*2.1,34+i*5,2.3,tint,true,5);
@@ -691,8 +702,8 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2,
         const heading=a+pulse.index*PI*.75;
         const [sx,sy]=polar(px,py-25,13,heading+PI);
         if(!lit){
-          paintSamuraiBasicSlash(c,sx,sy,heading,28+13*ease(t),pulse.index%2?'left':'right',t,quality===0||lowPowerEffects(c));
-          if(pulse.index===7)for(let i=0;i<4;i++)paintSamuraiBasicSlash(c,px,py-25,a+i*TAU/4,18+13*ease(t),i%2?'left':'right',t,true);
+          paintSamuraiSkillSlash(c,sx,sy,heading,28+13*ease(t),pulse.index%2?'left':'right',t,quality===0||lowPowerEffects(c));
+          if(pulse.index===7)for(let i=0;i<4;i++)paintSamuraiSkillSlash(c,px,py-25,a+i*TAU/4,18+13*ease(t),i%2?'left':'right',t,true);
         }else if(pulse.index===7)glow(c,px,py-25,23+18*ease(t),samuraiScarlet,.62*(1-t));
       }else if(['fangMelee','fireMelee','shuraSpin','duetMelee','shuraSeal'].includes(flavor)&&!lit){
         const [ox,oy]=project(pulse.contactOrigin?.x??ax,pulse.contactOrigin?.y??ay);
@@ -704,9 +715,9 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2,
           path(c,[[ox,oy-25],tip],'#ff7586',2.1);
         }else if(flavor==='shuraSpin'||flavor==='shuraSeal'){
           if(flavor==='shuraSeal')paintShuraSigil(c,ox,oy,now,quality===0,.88+t*.24);
-          for(const arc of [0,1,2])paintSamuraiBasicSlash(c,ox,oy-23,heading+arc*TAU/3+pulse.index*.43,
+          for(const arc of [0,1,2])paintSamuraiSkillSlash(c,ox,oy-23,heading+arc*TAU/3+pulse.index*.43,
             29+ease(t)*11,arc%2?'left':'right',t,true);
-        }else paintSamuraiBasicSlash(c,ox,oy-24,heading,flavor==='fireMelee'?39+ease(t)*6:33+ease(t)*5,
+        }else paintSamuraiSkillSlash(c,ox,oy-24,heading,flavor==='fireMelee'?39+ease(t)*6:33+ease(t)*5,
           flavor==='fireMelee'?'cross':pulse.index?'right':'left',t,quality===0||lowPowerEffects(c));
       }else if(body==='fracture'||flavor==='shieldQuake'){
         fracture(c,px,py-23,tint,28,pulse.index,lit);

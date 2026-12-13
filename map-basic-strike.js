@@ -4,6 +4,10 @@ import { suppressedLevelGap } from './map-monster-tiers.js';
 import { greatswordBladeBeats,samuraiBladeBeats,jesterCardSuits } from './map-hero-roles.js';
 
 export const automailRange=3;
+export const samuraiComboResetMs=2200;
+const samuraiComboNames=['八相袈裟斬','逆風上撩斬','二天十字剪斬','雙刀齊劈殘心'];
+export const nextSamuraiComboStep=(strike,time)=>strike?.role==='samurai'&&time-strike.ends<=samuraiComboResetMs
+  ?strike.comboStep%samuraiBladeBeats.length+1:1;
 
 export function buildBasicStrike(role,profile,origin,target,time,haste=0,side=0,instant=false){
   const [baseWindup,baseRecovery,speed]=role.strike??[155,195,0];
@@ -13,6 +17,15 @@ export function buildBasicStrike(role,profile,origin,target,time,haste=0,side=0,
   const windup=(automail?130:baseWindup)+(heavyBlade?[-22,-8,30][beat]:0);
   const recovery=(automail?220:baseRecovery)+(heavyBlade?[-14,-10,24][beat]:0);
   const pace=1/(1+(profile.passives.haste??0)+(profile.attackSpeed??0)+haste);
+  if(role.id==='samurai'){
+    const comboStep=side%samuraiBladeBeats.length+1;
+    const duration=Math.max(180,(baseWindup+baseRecovery)*pace);
+    const releaseAt=time+duration*.25, activeUntil=time+duration*.55;
+    return {origin:{...origin},target:{x:target.x,y:target.y},time,releaseAt,activeUntil,
+      hitAt:time+duration*.37,followHit:comboStep===3?time+duration*.49:null,
+      ends:time+duration,flight:0,role:role.id,fx:role.fx,color:role.color,strikeType:'iai',
+      basic:true,side,comboStep,name:samuraiComboNames[side%samuraiBladeBeats.length],bladeBeat:samuraiBladeBeats[comboStep-1],clip:comboStep===4?'chop':'draw'};
+  }
   const flight=automail?0:Math.round(distance*speed);
   const releaseAt=instant?time:time+windup*pace, hitAt=releaseAt+flight;
   const followHit=automail||role.id==='knight'?hitAt+Math.round((automail?105:112)*pace):null;
@@ -21,8 +34,13 @@ export function buildBasicStrike(role,profile,origin,target,time,haste=0,side=0,
     color:role.color,strikeType:automail?'automail':basicStrikeType(role.id),basic:true,side,automail,
     ...(automail?{clip:'sweep',hits:2,hitInterval:followHit-hitAt}:{}),
     ...(role.id==='jester'?{suit:jesterCardSuits[side%jesterCardSuits.length]}:{}),
-    ...(role.id==='samurai'?{bladeBeat:samuraiBladeBeats[side%samuraiBladeBeats.length]}:
-      heavyBlade?{bladeBeat:(role.id==='berserker'?['axeLeft','axeRight','axeCross']:greatswordBladeBeats)[beat],clip:beat===2?'chop':'sweep'}:{})};
+    ...(role.id==='knight'?{bladeBeat:side===0?'shieldLead':'diagonal',clip:side===0?'guard':'sweep'}:{}),
+    ...(heavyBlade?{bladeBeat:(role.id==='berserker'?['axeLeft','axeRight','axeCross']:greatswordBladeBeats)[beat],clip:beat===2?'chop':'sweep'}:{})};
+}
+
+export function basicStrikeWeight(strike,followup){
+  if(strike.automail||strike.comboStep===3)return .5;
+  return strike.followHit?(followup?.61:.39):1;
 }
 
 export function physicalHitChance(profile,target,melee=false,{accuracy=0,evasion=0}={}){

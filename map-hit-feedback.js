@@ -250,11 +250,14 @@ export class HitFeedback {
       const material=this.#mode==='sparks'?'sparks':impactMaterial(target);
       this.#splatter.emit(impact,vector,material,force);
     }
-    if(profile?.impact==='fireStar'){
+    const actorStop=melee?impact.presentation?.actorStop:0;
+    if(actorStop){
+      this.promote(target,time,actionStart,4.2,actorStop,vector,true);
+    }else if(profile?.impact==='fireStar'){
       this.promote(target,time,actionStart,5,stop,vector);
     }else if(profile?.body==='meteor'){
       this.promote(target,time,actionStart,heavy?8:6,stop,vector);
-    }else if(first||heavy){
+    }else if((first||heavy)&&!(impact.role==='samurai'&&impact.comboStep!=null)){
       const strength=first?Math.min(10,8.5+(impact.critical?1.5:0)):
         impact.critical?(impact.role==='berserker'?9:6.8):impact.role==='berserker'?6:4.2;
       this.promote(target,time,actionStart,strength,stop,vector);
@@ -277,11 +280,11 @@ export class HitFeedback {
       this.#shake={time,strength,...vector};
   }
 
-  promote(target,time,actionStart,strength=4.3,stop=hitstopMs,vector){
+  promote(target,time,actionStart,strength=4.3,stop=hitstopMs,vector,resume=false){
     const contact=this.#targets.get(target);
     if(contact?.time===time)contact.stop=Math.max(contact.stop,stop);
     if(Number.isFinite(actionStart)&&(!this.#actor||time+stop>this.#actor.time+this.#actor.stop))
-      this.#actor={time,actionStart,stop};
+      this.#actor={time,actionStart,stop,resume};
     this.#jolt(time,strength,vector??(contact?.x||contact?.y?contact:{x:1,y:0}));
   }
 
@@ -304,7 +307,10 @@ export class HitFeedback {
 
   actorTime(now,actionStart,reduced=false){
     const c=this.#actor;
-    return !reduced&&c&&actionStart===c.actionStart&&now>=c.time&&now-c.time<c.stop?c.time:now;
+    if(reduced||!c||actionStart!==c.actionStart||now<c.time)return now;
+    const age=now-c.time;
+    if(age<c.stop)return c.time;
+    return c.resume?now-c.stop*(1-unit((age-c.stop)/62)):now;
   }
 
   inheritCamera(previous){this.#shake=previous.#shake;}

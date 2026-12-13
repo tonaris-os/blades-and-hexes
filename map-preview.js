@@ -1,6 +1,6 @@
 import { rebaseWorldPoint,sceneProjection,translatedBounds } from './map-camera.js';
 import { authoredHeroRows } from './map-hero-roles.js';
-import { meleeCastPose } from './map-hero-cast-motion.js';
+import { heroActionAt, meleeCastPose } from './map-hero-cast-motion.js';
 import { ScenePostProcessing,isWaterSurface,paintFootprintOcclusion,shorelineEdges,paintSunlitSprite,
   setEnvironmentLight,paintDirectionalShadow } from './map-post-processing.js';
 import { trialArena,trialFloors,trialOutcome,trialTimeMs } from './map-trial-tower.js';
@@ -83,7 +83,7 @@ import { monsterArenaRadius } from './map-monster-ai.js';
 import { createMonsterPopulation } from './map-monsters.js';
 import { clampAim,groundTargetable,paintGroundTarget,paintTargetLock } from './map-ground-target.js';
 import { mountHeroJoystick } from './map-hero-joystick.js';
-import { alchemistActionPose, archerActionPose, archerVolleyFrame, heroActionFrame, heroHeadingOf, heroHeadingVector, heroMotionFrame, loadHeroArt, loadSummonArt, loadTaoistJiangshiArt, paintHero, paintHeroPortrait } from './map-hero-art.js';
+import { alchemistActionPose, archerActionPose, archerVolleyFrame, heroHeadingOf, heroHeadingVector, heroMotionFrame, loadHeroArt, loadSummonArt, loadTaoistJiangshiArt, paintHero, paintHeroPortrait } from './map-hero-art.js';
 import { installHudGlyphs, mountPlayerHud, mountRageHud, startTaipeiClock } from './map-hud.js';
 import { RageGauge } from './map-rage-awakening.js';
 import { paintMythicGround } from './map-mythic-art.js';
@@ -2232,7 +2232,7 @@ function drawScene(now) {
     for(const effect of combat.rampageEffects)paintBacklashAttack(ctx,effect,battleProject,now,lowPower);
     combat.feedback.paintImpactAir(ctx,battleProject,now,battleViewport);
     vfx.paintAir(ctx,combat.skills.visuals,subjects,battleProject,explorer,now,battleViewport);
-    vfx.paintBasic(ctx,combat.heroStrike,battleProject,now,battleViewport.quality,explorer);
+    vfx.paintBasic(ctx,combat.heroStrike,battleProject,now,battleViewport.quality,explorer,heroOptions?.action==='attack'?heroOptions.combatPose:null);
     if(!lowPower)paintEnchantedBasic(ctx,combat.heroStrike,battleProject,now);
     combat.feedback.paintLightningFlash(ctx,w,h,now,lowPower||reducedMotion.matches);
   }else if(!quiet&&townDust&&now<Math.max(tpDustUntil,processionPaperUntil))
@@ -2261,31 +2261,30 @@ function drawScene(now) {
 
   function heroPresentation(){
     const cast=combat?.skills.motion, strike=combat?.heroStrike;
-    const action=step?.forced?'idle':cast&&now<cast.lock?'skill':strike&&now<strike.ends?'attack':step?.locomotion&&gaitPose?.moving?'walk':'idle';
-    const activeStrike=action==='skill'?cast:action==='attack'?strike:null;
-    const poseTime=activeStrike?combat.feedback.actorTime(now,activeStrike.time,reducedMotion.matches):now;
-    const frame=activeStrike?heroMotionFrame(action,poseTime-activeStrike.time,(activeStrike.lock??activeStrike.ends)-activeStrike.time):
-      action==='walk'?gaitPose.walkFrame:heroMotionFrame(action,now,1760);
+    const activeStrike=heroActionAt(now,cast,strike);
+    const action=activeStrike?(activeStrike.basic?'attack':'skill'):!step?.forced&&step?.locomotion&&gaitPose?.moving?'walk':'idle';
+    const reduced=reducedMotion.matches;
+    const poseTime=activeStrike?combat.feedback.actorTime(now,activeStrike.time,reduced):now;
+    const crystalPose=meleeCastPose(action==='skill'?cast:null,poseTime);
+    const bladeBeat=crystalPose?.beat??activeStrike?.bladeBeat;
+    const combatPose=actionAnimator.combatPose(poseTime,activeStrike,battleProject,bladeBeat);
+    const frame=combatPose?.frame??(action==='walk'?gaitPose.walkFrame:heroMotionFrame(action,now,1760));
     const releasedAt=activeStrike?.releaseAt??-Infinity;
     const recoveryEnd=activeStrike?.lock??activeStrike?.ends;
     const rageFrame=activeStrike?(poseTime<releasedAt?0:1+Math.min(4,Math.floor(4*(poseTime-releasedAt)/Math.max(1,recoveryEnd-releasedAt)))):frame;
     const hold=action==='idle'&&heroRole.id==='knight'&&supportState.some(entry=>entry.style==='dome');
-    let pose=action==='attack'?actionAnimator.sampleBasic(poseTime,strike,battleProject,reducedMotion.matches):
-      actionAnimator.sample(poseTime,action==='skill'?cast:null,battleProject,hold,reducedMotion.matches);
-    if(step?.forced&&!reducedMotion.matches){
-      const progress=Math.max(0,Math.min(1,(now-step.began)/step.duration));
-      pose={...pose,offsetY:-Math.sin(progress*Math.PI)*4};
-    }
-    const crystalPose=meleeCastPose(action==='skill'?cast:null,poseTime);
-    if(crystalPose?.lift&&!reducedMotion.matches)pose={...pose,offsetY:(pose.offsetY??0)-crystalPose.lift};
+    const rise=crystalPose?.lift||combatPose?.lift||0;
+    const forcedLift=step?.forced&&!activeStrike?Math.sin(Math.PI*Math.max(0,Math.min(1,(now-step.began)/step.duration)))*4:0;
+    const pose=reduced?null:{offsetY:hold?2:-Math.max(rise,forcedLift)};
     const opacity=supportState.some(entry=>entry.type==='ninjaStealth')?.66:1;
-    const hit=combat?.feedback.pose(combat.player,now,reducedMotion.matches);
-    const gait=(action==='walk'||action==='idle')&&!step?.forced?gaitPose:null;
-    return {facing:heroFacing,action,frame,pose,hit,gait,opacity,appearance:heroOutfit,mythicGround:false,
+    const hit=combat?.feedback.pose(combat.player,now,reduced);
+    const gait=!activeStrike&&!step?.forced?gaitPose:null;
+    const facing=activeStrike?heroHeadingOf(activeStrike.target.x-activeStrike.origin.x,activeStrike.target.y-activeStrike.origin.y,heroFacing):heroFacing;
+    return {facing,action,frame,pose,combatPose,hit,gait,opacity,appearance:heroOutfit,mythicGround:false,
       alchemistPose:alchemistActionPose(heroRole,action,activeStrike,poseTime),
       archerPose:archerActionPose(heroRole,action,activeStrike,poseTime,step?.projectionBackstep),
-      bladeBeat:crystalPose?.beat??activeStrike?.bladeBeat,castClip:activeStrike?.clip,roulette:poseTime>=releasedAt?cast?.spec?.roulette:undefined,
-      releasePose:crystalPose?.frame??archerVolleyFrame(activeStrike,poseTime)??(activeStrike?heroActionFrame(poseTime,activeStrike.time,releasedAt,recoveryEnd):undefined),
+      bladeBeat,castClip:activeStrike?.clip,roulette:poseTime>=releasedAt?cast?.spec?.roulette:undefined,
+      releasePose:crystalPose?.frame??archerVolleyFrame(activeStrike,poseTime),
       chargeStride:step?.skillRush?Math.min(1,(now-step.began)/step.duration):undefined,
       spiritBellAt:procession.walking?procession.bellAt:undefined,
       mythicEffects:!lowPower,rage:quiet?null:rage,rageStrength,rageFrame,time:now,reduced:reducedMotion.matches,
@@ -3400,7 +3399,7 @@ function tick(realNow) {
   }
   if(!combat&&simulate&&!carriage.riding&&townFollowersActive())updateTownFollowers(displayedPlayer(now),now,walkingProfile());
   gaitPose=locomotion.advance(heroRole,now,{distance:walkedDistance,moving:Boolean(step?.locomotion&&canMove),
-    heading:heroFacing,reduced:reducedMotion.matches});
+    heading:heroFacing,reduced:reducedMotion.matches,combat:Boolean(heroActionAt(now,combat?.skills.motion,combat?.heroStrike))});
   if(gaitPose?.landingFoot&&!powerIdle.active&&!surveyingCapital&&!carriage.riding){
     const poseFeet=heroRole.id==='greatsword'?greatswordFootPose:samuraiFootPose;
     const foot=poseFeet(gaitPose.index,gaitPose.phase,gaitPose.amp).find(entry=>entry.side===gaitPose.landingFoot);

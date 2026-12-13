@@ -18,11 +18,11 @@ function trackAtlas(){
   const draw=CanvasRenderingContext2D.prototype.drawImage;
   CanvasRenderingContext2D.prototype.drawImage=function(image,...args){
     const w=image.naturalWidth??image.width,h=image.naturalHeight??image.height;
-    if(args.length===8&&w===args[2]*8&&h===args[3]*11){
+    if(args.length===8&&w===args[2]*8&&[args[3]*11,args[3]*3].includes(h)){
       sources??=new Map([...document.body.attributes].filter(attr=>attr.name.startsWith('data-hero-')&&attr.name.endsWith('-art'))
         .map(attr=>[attr.value.startsWith('data:')?attr.value:new URL(attr.value,location.href).href,attr.name.slice(10,-4)]));
       const id=sources.get(image.src);
-      window.actorCels.push([this.canvas.id,id,args[0]/args[2],args[1]/args[3]]);
+      window.actorCels.push([this.canvas.id||this.canvas.parentElement?.id,id,args[0]/args[2],args[1]/args[3]]);
       if(window.actorCels.length>800)window.actorCels.shift();
       if(this.canvas.id==='scene'&&id==='taoist')window.taoistCelScales.owner=args[7]/112;
     }
@@ -68,6 +68,21 @@ const {browser,page,origin,assets,errors}=await productionBrowser(mobile);
 try{
   await page.addInitScript(()=>{Math.random=()=>.09;});
   await page.addInitScript(trackAtlas);
+  await page.goto(origin);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.locator('#title-start').tap();
+  await page.locator('#character-slots button').first().tap();
+  for(const {id} of heroRoles){
+    await page.locator('[data-class-id='+id+']').tap();
+    await page.evaluate(()=>{window.actorCels.length=0;});
+    await page.locator('#creation-skill').tap();
+    const art=id==='alchemist'?'alchemist-transmute':id, frames=id==='alchemist'?[0,1]:[9,10];
+    await page.waitForFunction(({art,frames})=>frames.every(frame=>window.actorCels.some(([place,role,,row])=>
+      place==='creation-demo'&&role===art&&row===frame)),{art,frames});
+    const rows=await page.evaluate(id=>window.actorCels.filter(([place,role])=>place==='creation-demo'&&role===id).map(([, , ,row])=>row),id);
+    assert.ok(rows.every(row=>row===0||row>=7),id);
+  }
+  await page.emulateMedia({reducedMotion:'reduce'});
   await page.goto(origin);
   const tests=[
     {role:'taoist',name:'召喚測試',slot:1,skill:'taoist-cast-4',cast:'天師鎮魔・三清斬邪符'},
@@ -192,6 +207,7 @@ try{
     assert.deepEqual(heavy.errors,[]);
   }finally{await heavy.browser.close();}
   assert.deepEqual(errors,[]);
+  console.log('All twelve creation signature demos use windup and release poses on a mobile viewport.');
   console.log('Twelve role-specific atlases render front and rear battle motions in the roster. Live timed passive summoning, starter basic attack, learned curse, Imp and elemental familiar verified.');
   console.log('Two adult-height Corpse Guards use a dedicated sprite sheet; all eight idle silhouettes share the Taoist scale and floor anchor.');
 }finally{await browser.close();}

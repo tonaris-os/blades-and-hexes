@@ -1,6 +1,6 @@
-import { meleeCastPose } from './map-hero-cast-motion.js';
+import { heroActionAt, meleeCastPose } from './map-hero-cast-motion.js';
 import { basicChainLength,demoStrikeRange } from './map-action-timeline-runner.js';
-import { alchemistActionPose, archerActionPose, archerVolleyFrame, heroHeadingOf, heroActionFrame,heroMotionFrame, paintHero } from './map-hero-art.js';
+import { alchemistActionPose, archerActionPose, archerVolleyFrame, heroHeadingOf, paintHero } from './map-hero-art.js';
 import { paintTaoistJiangshi } from './map-taoist-jiangshi-art.js';
 import { paintKuman } from './map-kuman-thong-art.js';
 import { setLowPowerEffects } from './map-vfx-drawing.js';
@@ -14,7 +14,7 @@ import { paintPhysicalGround, paintPhysicalHits, strikeContact } from './map-str
 import { HitFeedback } from './map-hit-feedback.js';
 import { fallbackImpact, VFXManager } from './map-vfx-manager.js';
 import { ProceduralActionAnimator } from './map-procedural-action-animator.js';
-import { basicDamage,buildBasicStrike } from './map-basic-strike.js';
+import { basicDamage,basicStrikeWeight,buildBasicStrike } from './map-basic-strike.js';
 import { createHeroProgression } from './map-hero-progression.js';
 
 function paintTrialDummy(ctx,dummy,x,y,hit){
@@ -91,7 +91,7 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
       target.hp=Math.max(1,target.hp-damage);
       target.recoverAt=time+800;
       hitDummies.add(target);
-      const presentation=strikeContact(meta.strikeType,meta);
+      const presentation=strikeContact(meta.strikeType,{role:role.id,...meta});
       const impact={x:target.x,y:target.y,height:27*target.scale,family:'sentinel',time,damage,amount:damage,
         color,role:role.id,confirmed:true,...meta,presentation};
       impacts.push(impact);visibleHits.push(impact);feedback.hit(target,impact);
@@ -134,8 +134,10 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
     const basicProfile=isBasic?createHeroProgression().profile(role):null;
     const strikes=isBasic?Array.from({length:basicChainLength(role.id)},(_,side)=>
       buildBasicStrike(role,basicProfile,hero,monster,begin+side*760,0,side)):[];
-    const contacts=strikes.flatMap(strike=>strike.followHit?
-      [{strike,at:strike.hitAt,weight:strike.automail?.5:.39},{strike,at:strike.followHit,weight:strike.automail?.5:.61,follow:true}]:[{strike,at:strike.hitAt,weight:1}]);
+    const contacts=strikes.flatMap(strike=>[
+      {strike,at:strike.hitAt,weight:basicStrikeWeight(strike,false)},
+      ...(strike.followHit?[{strike,at:strike.followHit,weight:basicStrikeWeight(strike,true),follow:true}]:[]),
+    ]);
     const duration=isBasic?strikes.at(-1).ends-begin+850:Math.min(8000,Math.max(1450,engine.visuals.at(-1).ends-begin+900,
       dotSpan?dotSpan+cast.spec.windup+850:0,skillCosts(skill).length?(cast.spec.hits??1)*(engine.motion?.hitInterval??112)+cast.spec.windup+1800:0));
     let shake={x:0,y:0};
@@ -165,8 +167,10 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
           nextBasic++;
           const {loss,critical,magic}=basicDamage(basicProfile,monster.attrs.armor,{physical:due.automail,random:()=>due.side===1?.03:.9});
           recordHit(monster,Math.max(1,Math.round(loss*contact.weight)),time,critical?'#fff2a2':role.color,{critical,magic,origin:hero,
-            strikeType:contact.follow&&!due.automail?'blade':due.strikeType,index:due.automail?Number(Boolean(contact.follow)):undefined,total:due.hits,basicCombo:due.side,role:role.id,actionStart:due.time,actor:!due.flight,
-            heavy:role.id==='samurai'&&due.side===2});
+            strikeType:contact.follow&&!due.automail&&!due.comboStep?'blade':due.strikeType,
+            index:due.automail||due.comboStep===3?Number(Boolean(contact.follow)):undefined,total:due.followHit?2:undefined,
+            basicCombo:due.side,comboStep:due.comboStep,role:role.id,actionStart:due.time,actor:!due.flight,
+            heavy:due.comboStep===4||['greatsword','berserker'].includes(role.id)&&due.side===2});
         }
         if(!challenged&&time>=challengeAt){
           challenged=true;
@@ -210,7 +214,8 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
       const heroDepth=hero.y-hero.x;
       for(const dummy of byDepth)if(dummy.y-dummy.x<heroDepth)drawDummy(dummy);
       const motion=engine.motion;
-      const poseTime=feedback.actorTime(time,motion?.time??strike?.time,reduced.matches);
+      const active=heroActionAt(time,motion,strike);
+      const poseTime=feedback.actorTime(time,active?.time,reduced.matches);
       for(const pet of engine.summons){
         const [x,y]=project(pet.x,pet.y);
         const kind=summonArtKind(pet), settings={lowPower:lite,reduced:reduced.matches};
@@ -222,18 +227,18 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
           paintSupportPet(ctx,x,y,petBoon,time);
         }
       }
-      const action=motion&&time<motion.lock?'skill':strike&&time<strike.ends?'attack':'idle';
-      let pose=action==='attack'?animator.sampleBasic(poseTime,strike,project,reduced.matches):
-        animator.sample(poseTime,action==='skill'?motion:null,project,action==='idle'&&auras.some(e=>e.style==='dome'),reduced.matches);
+      const action=active?(active.basic?'attack':'skill'):'idle';
       const opacity=auras.some(entry=>entry.type==='ninjaStealth')?.66:1;
-      const active=action==='skill'?motion:action==='attack'?strike:null;
       const crystalPose=meleeCastPose(action==='skill'?motion:null,poseTime);
-      if(crystalPose?.lift&&!reduced.matches)pose={...pose,offsetY:(pose.offsetY??0)-crystalPose.lift};
-      const spriteFrame=active?heroMotionFrame(action,poseTime-active.time,(active.lock??active.ends)-active.time):0;
-      paintHero(ctx,role,...project(hero.x,hero.y),{facing:heroHeadingOf(monster.x-hero.x,monster.y-hero.y,direction),scale:.94,marker:false,action,pose,frame:spriteFrame,opacity,time,reduced:reduced.matches,bladeBeat:crystalPose?.beat??active?.bladeBeat,castClip:active?.clip,
+      const bladeBeat=crystalPose?.beat??active?.bladeBeat;
+      const combatPose=animator.combatPose(poseTime,active,project,bladeBeat);
+      const rise=crystalPose?.lift||combatPose?.lift||0;
+      const facing=active?heroHeadingOf(active.target.x-active.origin.x,active.target.y-active.origin.y,direction):direction;
+      paintHero(ctx,role,...project(hero.x,hero.y),{facing,scale:.94,marker:false,action,combatPose,
+        pose:reduced.matches?null:{offsetY:-rise},opacity,time,reduced:reduced.matches,bladeBeat,castClip:active?.clip,
         alchemistPose:alchemistActionPose(role,action,active,poseTime),
         archerPose:archerActionPose(role,action,active,poseTime,travel?.to.mode==='projectionBackstep'),
-        releasePose:crystalPose?.frame??archerVolleyFrame(active,poseTime)??(active?heroActionFrame(poseTime,active.time,active.releaseAt,active.lock??active.ends):undefined)});
+        releasePose:crystalPose?.frame??archerVolleyFrame(active,poseTime)});
       for(const dummy of byDepth)if(dummy.y-dummy.x>=heroDepth)drawDummy(dummy);
       vfx.paintSustained(ctx,auras,...project(hero.x,hero.y),direction,time,{reduced:reduced.matches});
       vfx.paintLights(ctx,true);
@@ -247,7 +252,7 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
       paintSupportEffects(ctx,engine.supportEffects,auras,project,hero,time,mob=>mob);
       if(engine.afflictions.protectedBy(time).length)paintProtection(ctx,...project(hero.x,hero.y),time);
       vfx.paintAir(ctx,engine.visuals,subjects,project,hero,time,canvas);
-      vfx.paintBasic(ctx,strike,project,time,2,hero);
+      vfx.paintBasic(ctx,strike,project,time,2,hero,action==='attack'?combatPose:null);
       feedback.paintLightningFlash(ctx,canvas.width,canvas.height,time,reduced.matches);
       for(const subject of subjects)paintSupportMarks(ctx,...project(subject.x,subject.y),subject.height,subject.entries,time,true);
       vfx.paintText(ctx,project,time);
