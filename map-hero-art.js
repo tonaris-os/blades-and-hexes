@@ -13,6 +13,7 @@ import { gaitDirection } from './map-class-gait.js';
 import { heroBodyScale,heroRoles } from './map-hero-roles.js';
 import { paintAncientMantle } from './map-reforged-hero-art.js';
 import { paintSamuraiBasicSlash, paintSamuraiBladeGlint } from './map-samurai-art.js';
+import { paintKnightBasicMotion, paintKnightContactGlow, paintKnightSwordCel } from './map-knight-fx.js';
 
 export const heroAtlasFiles=Object.freeze({
   greatsword:'./world-hero-greatsword.webp',samurai:'./world-hero-samurai.webp',
@@ -246,6 +247,11 @@ export function paintHero(ctx,role,x,y,{facing=8,action='idle',frame=0,scale=1,f
     paintSamuraiBasicSlash(ctx,Math.sin(tilt)*37,-37,combatPose.aim,32,combatPose.beat,combatPose,reduced||lowPower);
     ctx.restore();
   }
+  if(combatPose?.knight&&detailEffects){
+    ctx.save();ctx.scale(size,size);
+    paintKnightBasicMotion(ctx,combatPose,{simple:reduced||lowPower,articulated:!reduced});
+    ctx.restore();
+  }
   if(combatPose&&!reduced){
     ctx.rotate(combatPose.rotation);
     ctx.transform(1,0,combatPose.lean,combatPose.scaleY,0,0);
@@ -278,8 +284,12 @@ export function paintHero(ctx,role,x,y,{facing=8,action='idle',frame=0,scale=1,f
     const idlePalette=getHeroPaletteCel(sheet,role,idle,appearance,mythicEffects?mythic:null,rageEffects&&intensity?rage:null,cel);
     ctx.save();ctx.globalAlpha*=rest;paintCel(idle,idlePalette);ctx.restore();
   }
-  ctx.save();ctx.globalAlpha*=1-rest;paintCel(source,palette);ctx.restore();
+  ctx.save();ctx.globalAlpha*=1-rest;
+  if(combatPose?.knight&&!reduced)paintKnightSwordCel(ctx,source,cel,size,combatPose,()=>paintCel(source,palette));
+  else paintCel(source,palette);
+  ctx.restore();
   if(combatPose?.samurai&&detailEffects)paintSamuraiBladeGlint(ctx,source.column,source.row,size,combatPose,reduced||lowPower);
+  if(combatPose?.knight&&detailEffects)paintKnightContactGlow(ctx,source.column,source.row,size,combatPose,reduced||lowPower);
   if(detailEffects&&!fallen&&role.id==='ninja'&&intensity&&rageEffects)paintChakraEyes(ctx,source.column,source.row,size,time,intensity);
   if(detailEffects&&!fallen&&role.id==='priest'&&!reduced&&!lowPower)paintCodexLight(ctx,source.column,size,time,reading);
   if(detailEffects&&!fallen&&role.id==='mage'&&!reduced&&!lowPower)paintAstralMotes(ctx,time,size);

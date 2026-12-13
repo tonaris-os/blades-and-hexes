@@ -14,7 +14,7 @@ import { paintPhysicalGround, paintPhysicalHits, strikeContact } from './map-str
 import { HitFeedback } from './map-hit-feedback.js';
 import { fallbackImpact, VFXManager } from './map-vfx-manager.js';
 import { ProceduralActionAnimator } from './map-procedural-action-animator.js';
-import { basicDamage,basicStrikeWeight,buildBasicStrike } from './map-basic-strike.js';
+import { basicContactDetails,basicDamage,basicStrikeWeight,buildBasicStrike } from './map-basic-strike.js';
 import { createHeroProgression } from './map-hero-progression.js';
 
 function paintTrialDummy(ctx,dummy,x,y,hit){
@@ -135,8 +135,8 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
     const strikes=isBasic?Array.from({length:basicChainLength(role.id)},(_,side)=>
       buildBasicStrike(role,basicProfile,hero,monster,begin+side*760,0,side)):[];
     const contacts=strikes.flatMap(strike=>[
-      {strike,at:strike.hitAt,weight:basicStrikeWeight(strike,false)},
-      ...(strike.followHit?[{strike,at:strike.followHit,weight:basicStrikeWeight(strike,true),follow:true}]:[]),
+      {strike,at:strike.hitAt,weight:basicStrikeWeight(strike)},
+      ...(strike.followHit?[{strike,at:strike.followHit,weight:basicStrikeWeight(strike),follow:true}]:[]),
     ]);
     const duration=isBasic?strikes.at(-1).ends-begin+850:Math.min(8000,Math.max(1450,engine.visuals.at(-1).ends-begin+900,
       dotSpan?dotSpan+cast.spec.windup+850:0,skillCosts(skill).length?(cast.spec.hits??1)*(engine.motion?.hitInterval??112)+cast.spec.windup+1800:0));
@@ -167,10 +167,7 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
           nextBasic++;
           const {loss,critical,magic}=basicDamage(basicProfile,monster.attrs.armor,{physical:due.automail,random:()=>due.side===1?.03:.9});
           recordHit(monster,Math.max(1,Math.round(loss*contact.weight)),time,critical?'#fff2a2':role.color,{critical,magic,origin:hero,
-            strikeType:contact.follow&&!due.automail&&!due.comboStep?'blade':due.strikeType,
-            index:due.automail||due.comboStep===3?Number(Boolean(contact.follow)):undefined,total:due.followHit?2:undefined,
-            basicCombo:due.side,comboStep:due.comboStep,role:role.id,actionStart:due.time,actor:!due.flight,
-            heavy:due.comboStep===4||['greatsword','berserker'].includes(role.id)&&due.side===2});
+            ...basicContactDetails(due,Boolean(contact.follow))});
         }
         if(!challenged&&time>=challengeAt){
           challenged=true;

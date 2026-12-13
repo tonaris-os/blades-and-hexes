@@ -113,6 +113,36 @@ function arrange(role='archer'){
   assert.equal(combat.heroStrike.comboStep,1);
 }
 {
+  const attacker={...origin}, dummy={x:origin.x+1,y:origin.y,id:'knight-sop',name:'劍盾木樁',family:'sentinel',rank:'normal',level:1,
+    trainingDummy:true,attrs:{hp:100000,armor:0,magicArmor:0,alert:0}};
+  const combat=createCombat(region,layout,0,null,null,getHeroRole('knight'),undefined,null,
+    {random:()=>.01,sandbox:{targets:[dummy],rules:{invincible:true}}});
+  combat.update(0,attacker);
+  const target=combat.units[0];
+  target.poiseMax=1000;target.poise=1000;
+  const poise=[];
+  for(let step=1,time=1;step<=5;step++){
+    combat.attack(attacker,time,target);
+    const strike=combat.heroStrike;
+    assert.equal(strike.comboStep,(step-1)%4+1);
+    const before=target.poise;
+    combat.update(strike.hitAt,attacker);
+    const hits=combat.impacts.filter(hit=>hit.confirmed&&hit.actionStart===strike.time);
+    assert.equal(hits.length,1);
+    poise.push(before-target.poise);
+    if(step===4){
+      const contact=hits[0].time;
+      assert.equal(hits[0].presentation.actorStop,40);
+      assert.equal(combat.feedback.actorTime(contact+39,strike.time),contact);
+      assert.ok(combat.feedback.actorTime(contact+41,strike.time)>contact);
+    }
+    time=combat.player.attackReady+1;
+  }
+  assert.ok(poise[1]>=poise[0]+24,JSON.stringify(poise));
+  combat.attack(attacker,combat.heroStrike.ends+2201,target);
+  assert.equal(combat.heroStrike.comboStep,1);
+}
+{
   const regular=strikeContact('hammer',{total:18,index:4});
   const final=strikeContact('hammer',{total:18,index:17});
   assert.ok(final.finisher&&final.stop>0&&final.intensity>regular.intensity);

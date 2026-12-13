@@ -3,7 +3,7 @@ import { unit } from './map-vfx-drawing.js';
 
 export const closeCombatRoles=new Set(['greatsword','samurai','knight','berserker','ninja']);
 export const isCloseCombat=role=>closeCombatRoles.has(role?.id??role);
-export const basicChainLength=role=>['jester','samurai'].includes(role)?4:['greatsword','berserker'].includes(role)?3:2;
+export const basicChainLength=role=>['jester','samurai','knight'].includes(role)?4:['greatsword','berserker'].includes(role)?3:2;
 export const demoStrikeRange=(role,skill)=>isCloseCombat(role)&&(skill.basic||skill.power&&
   (skill.meleeContact||skill.range<=3.2||skill.kind==='selfRing')&&!['boomerang','shuriken'].includes(skill.style))?1.28:
   Math.min(3.6,Math.max(.65,(skill.range||2.1)*.8));

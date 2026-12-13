@@ -4,7 +4,7 @@ export const jesterCardSuits = Object.freeze(['spade','heart','diamond','club'])
 const roles = [
   { id: 'greatsword', name: '雙手劍戰士', shortName: '巨劍戰士', distance: '近距離', range: 2.30, reach: '脈晶破陣巨劍', attack: '脈晶重鋒・三段連斬', power: 35, cooldown: 620, fx: 'slash', color: '#a3edf1', hp: 1.17 },
   { id: 'samurai', name: '武士', distance: '近距離', range: 2.12, reach: '緋紅太刀與暗紫脇差', attack: '二天一流・雙刀亂舞連斬', power: 30, cooldown: 460, fx: 'iai', color: '#addbff' },
-  { id: 'knight', name: '騎士', distance: '近距離', range: 1.95, reach: '騎士長劍與符文塔盾', attack: '聖殿劍盾連擊', power: 24, cooldown: 475, fx: 'shield', color: '#f8d889', hp: 1.36, resistance: .78 },
+  { id: 'knight', name: '騎士', distance: '近距離', range: 1.95, reach: '騎士長劍與符文塔盾', attack: '聖殿劍盾・四式連擊', power: 24, cooldown: 475, fx: 'shield', color: '#f8d889', hp: 1.36, resistance: .78 },
   { id: 'taoist', name: '道士', distance: '中距離', range: 5.25, reach: '黃符與桃木劍', attack: '茅山・靈符飛射', power: 25, cooldown: 490, fx: 'talisman', color: '#ffd56a' },
   { id: 'hexer', name: '降頭師', distance: '遠距離', range: 8.25, reach: '頭骨與銅缽', attack: '巫毒・蝕魂咒彈', power: 28, cooldown: 605, fx: 'curse', color: '#eaa2ea' },
   { id: 'alchemist', name: '鋼之鍊金術師', shortName: '鍊金術士', distance: '中距離', range: 5.90, reach: '機械鎧鋼刃與爆裂燒瓶', attack: '鍊金・爆裂試劑瓶', power: 30, cooldown: 585, fx: 'flask', color: '#82eaba' },

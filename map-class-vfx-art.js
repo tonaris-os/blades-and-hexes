@@ -401,6 +401,7 @@ export function paintClassGround(c,e,profile,project,now){
 }
 
 export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2,pose){
+  if(profile.role==='knight'&&e.basic)return;
   if(profile.role==='priest'&&e.style?.startsWith('seraph')){
     if(!lit)paintPriestCast(c,e,line,project,now,quality,actor);
     return;
@@ -607,12 +608,7 @@ export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2,
           }else glow(c,Math.cos(heading)*breadth*.56,Math.sin(heading)*breadth*.56,down?26:17,tint,.5);
         }
         c.restore();
-      }else if(knight&&e.basic&&!lit){
-        if(e.bladeBeat==='shieldLead'&&!follow)crescent(c,x,y-28,a,21,1.45,'#9ac6eb',false,9);
-        else if(follow)energyStroke(c,[[x,y-24],polar(x,y-24,46,a)],'#c4edff',4);
-        else crescent(c,x,y-26,a-.7+(pose?.swing??1)*1.38,32,1.8,'#d6e3ef',false,8);
       }else crescent(c,x+side*(hammer?7:0),y-(body==='slam'?10:24),angle,radius,span,tint,lit,hammer?11:9);
-      if(follow&&knight&&lit)energyStroke(c,[[x,y-25],[x+Math.cos(a)*55,y-25+Math.sin(a)*55]],'#fff3bb',5);
       if(sam&&!e.basic&&lit&&phase>.45)glow(c,x+Math.cos(a)*18,y-27,11+phase*5,samuraiViolet,.56);
       if((body==='dash'||flavor==='iai')&&lit)energyTail(c,x+Math.cos(a)*36,y-20,a,68,9,tint,phase);
       if(body==='whirl'&&lit){

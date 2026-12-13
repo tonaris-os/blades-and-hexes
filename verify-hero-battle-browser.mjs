@@ -111,8 +111,8 @@ try{
       await page.waitForFunction(()=>document.querySelector('#combat-mana').textContent.includes('下次召喚'));
       await page.waitForFunction(()=>document.querySelector('#combat-mana').textContent.includes('殭屍 1 / 6'),
         undefined,{timeout:12000});
-    }else if(['samurai','knight'].includes(test.role)){
-      await page.waitForFunction(()=>window.actorCels.some(([canvas,id,,row])=>canvas==='scene'&&id==='samurai'&&row>=7));
+    }else if(test.role==='samurai'){
+      await page.waitForFunction(role=>window.actorCels.some(([canvas,id,,row])=>canvas==='scene'&&id===role&&row>=7),test.role);
       await page.waitForFunction(()=>document.querySelector('#combat-target-hp')?.value<1);
     }else{
       const target=page.locator('#combat-target');
@@ -141,6 +141,41 @@ try{
       }
     }
   }
+  const knightExposures=await page.evaluate(async assets=>{
+    const [{paintHero},{getHeroRole},{buildBasicStrike},{ProceduralActionAnimator}]=await Promise.all(
+      ['map-hero-art.js','map-hero-roles.js','map-basic-strike.js','map-procedural-action-animator.js'].map(file=>import(assets+file)));
+    const knight=getHeroRole('knight'), animator=new ProceduralActionAnimator();
+    const canvas=Object.assign(document.createElement('canvas'),{id:'knight-exposure',width:240,height:216});
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    const exposures=[];
+    for(let col=0;col<8;col++)for(let side=0;side<4;side++){
+      const angle=col*Math.PI/4, project=(x,y)=>[x,y];
+      const strike=buildBasicStrike(knight,{passives:{}},{x:0,y:0},{x:Math.cos(angle)*32,y:Math.sin(angle)*32},0,0,side);
+      for(const progress of [.18,.43,.69,.94]){
+        const pose=animator.combatPose(progress*strike.ends,strike,project);
+        ctx.clearRect(0,0,canvas.width,canvas.height);window.actorCels.length=0;
+        paintHero(ctx,knight,120,158,{facing:col*8,action:'attack',combatPose:pose,marker:false,shadow:false});
+        const draws=window.actorCels.filter(([canvas,id])=>canvas==='knight-exposure'&&id==='knight');
+        const alpha=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+        let count=0, touchEdge=false;
+        for(let y=0;y<canvas.height;y++)for(let x=0;x<canvas.width;x++)if(alpha[(y*canvas.width+x)*4+3]>6){
+          count++;touchEdge||=x===0||y===0||x===canvas.width-1||y===canvas.height-1;
+        }
+        exposures.push({col,side,progress,draws,count,touchEdge});
+      }
+    }
+    return exposures;
+  },assets);
+  assert.equal(knightExposures.length,128);
+  for(const {col,side,progress,draws,count,touchEdge} of knightExposures){
+    assert.equal(draws.length,side===3&&progress!==.94?2:1);
+    assert.ok(draws.every(([, ,x,row])=>x===col&&row===draws[0][3]));
+    assert.equal(draws[0][2],col);
+    assert.ok([0,7,8].includes(draws[0][3]));
+    if(progress===.94)assert.equal(draws[0][3],0);
+    assert.ok(count>600&&!touchEdge);
+  }
+  console.log('Knight combat renders 128 guarded exposures across eight directions without overlapping shield cels.');
   const whiteJiangshiMap=await page.evaluate(async assets=>{
     const [{SaveManager},{getRegion},{createLayout},{createMonsterPopulation},{traceWalkable},{worldMapId}]=await Promise.all(
       ['map-save.js','map-world.js','map-layout.js','map-monsters.js','map-path.js','map-world-regions.js'].map(file=>import(assets+file)));
@@ -193,6 +228,7 @@ try{
   const heavy=await productionBrowser(mobile),heavyPage=heavy.page;
   try{
     await heavyPage.addInitScript(()=>{Math.random=()=>.09;});
+    await heavyPage.addInitScript(trackAtlas);
     await heavyPage.goto(heavy.origin);
     const skill='greatsword-atk-2';
     await seedCombatSlot(heavyPage,heavy.assets,{role:'greatsword',name:'脈晶巨劍測試',training:{[skill]:{rank:1}},hotbar:[skill],reach:3});
@@ -204,6 +240,17 @@ try{
     await charge.tap();
     await heavyPage.waitForFunction(from=>document.getElementById('coordinates').textContent!==from,start);
     await heavyPage.waitForFunction(()=>document.querySelector('#combat-target-hp')?.value<1);
+    await seedCombatSlot(heavyPage,heavy.assets,{slot:2,role:'knight',name:'劍盾測試',level:5,reach:2});
+    await heavyPage.goto(heavy.origin+'/play/knight#play-2');
+    const attack=heavyPage.locator('#combat-attack');
+    await attack.waitFor();
+    await attack.tap();
+    await heavyPage.waitForFunction(()=>window.actorCels.some(([place,role,,row])=>place==='scene'&&role==='knight'&&row===8));
+    await heavyPage.waitForFunction(()=>document.querySelector('#combat-log')?.textContent.includes('盾護中線'));
+    await heavyPage.locator('#hero-skill-open').evaluate(button=>button.click());
+    await heavyPage.locator('#hero-skill-book [data-preview-basic]').tap();
+    assert.equal(await heavyPage.locator('#skill-preview h3').textContent(),'聖殿劍盾・四式連擊');
+    await heavyPage.waitForFunction(()=>document.querySelector('#skill-preview [role="status"]')?.textContent.includes('直接命中 4 次'));
     assert.deepEqual(heavy.errors,[]);
   }finally{await heavy.browser.close();}
   assert.deepEqual(errors,[]);

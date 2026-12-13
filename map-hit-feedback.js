@@ -252,7 +252,7 @@ export class HitFeedback {
     }
     const actorStop=melee?impact.presentation?.actorStop:0;
     if(actorStop){
-      this.promote(target,time,actionStart,4.2,actorStop,vector,true);
+      this.promote(target,time,actionStart,4.2*actorStop/40,actorStop,vector,true);
     }else if(profile?.impact==='fireStar'){
       this.promote(target,time,actionStart,5,stop,vector);
     }else if(profile?.body==='meteor'){

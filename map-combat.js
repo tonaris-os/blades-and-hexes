@@ -18,7 +18,7 @@ import { rampageDamage,rampageRadius } from './map-backlash-rampage.js';
 import { createHeroProgression, pointsPerLevel } from './map-hero-progression.js';
 import { basicStrikeType, strikeContact } from './map-strike-effects.js';
 import { basicChainLength,isCloseCombat } from './map-action-timeline-runner.js';
-import { attackCritMultiplier,automailRange,basicDamage,basicStrikeWeight, buildBasicStrike, nextSamuraiComboStep,heroHitChance,physicalHitChance } from './map-basic-strike.js';
+import { attackCritMultiplier,automailRange,basicContactDetails,basicDamage,basicStrikeWeight, buildBasicStrike, nextBasicComboStep,heroHitChance,physicalHitChance } from './map-basic-strike.js';
 import { attackAfflictions } from './map-hero-afflictions.js';
 import { HitFeedback } from './map-hit-feedback.js';
 import { conditionSpeed,defensePenalty,defenseReduction,heroBodyRadius,impactForce,lowHealthMultiplier,monsterBodyRadius,poiseLimit,swingImpactScale } from './map-combat-mechanics.js';
@@ -1671,7 +1671,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   }
 
   function nextBasicSide(time){
-    return role.id==='samurai'?nextSamuraiComboStep(recentHeroStrike,time)-1:basicSequence++%basicChainLength(role.id);
+    const step=nextBasicComboStep(role.id,recentHeroStrike,time);
+    return step==null?basicSequence++%basicChainLength(role.id):step-1;
   }
 
   function resolveAttack(time) {
@@ -1707,15 +1708,14 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     const bonus=tomeDamageBonus(player.profile.tomes,{basic:true,
       marked:Boolean(skills.status(mob,'exposed',time)||skills.status(mob,'fracture',time)),
       distance:distance(strike.origin,position),hpRatio:player.hp/player.maxHp});
-    const hitWeight=basicStrikeWeight(strike,followup);
+    const hitWeight=basicStrikeWeight(strike);
     const automailBonus=strike.automail?1+(player.profile.passives?.automailDamage??0):1;
     const loss=Math.round(base*bonus*(1+(player.profile.gear?.basicDamage??0)+(player.profile.passives?.basicDamage??0))*hitWeight*automailBonus);
     const color=critical?'#fff2a2':role.color;
     const critFactor=critical?attackCritMultiplier(player.profile,magic&&role.id!=='alchemist')+critDamage:1;
     const earned=hurt(mob,loss,time,color,{basic:true,critical,critFactor,stealth:strike.stealth,magic,origin:strike.origin,
-      strikeType:followup&&!strike.automail&&!strike.comboStep?'blade':strike.strikeType,basicCombo:strike.side,comboStep:strike.comboStep,role:role.id,
-      alchemyCast:role.id==='alchemist'?strike:null,archerCast:role.id==='archer'?strike:null,ranged:role.id==='archer',index:strike.automail||strike.comboStep===3?Number(followup):undefined,total:strike.automail||strike.comboStep===3?2:undefined,
-      actionStart:strike.time,actor:!strike.flight,heavy:strike.comboStep===4||basicChainLength(role.id)===3&&strike.side===2});
+      ...basicContactDetails(strike,followup),
+      alchemyCast:role.id==='alchemist'?strike:null,archerCast:role.id==='archer'?strike:null,ranged:role.id==='archer'});
     if(!earned)message=mob.hp?attackName+(critical?'爆擊 ':'命中 ')+mob.name+'，造成 '+loss+' 傷害':
       attackName+'擊倒 '+mob.name;
   }

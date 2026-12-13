@@ -13,7 +13,7 @@ import { additive,ground,groundScale } from './map-vfx-drawing.js';
 import { castMotionOf, heroActionPhase } from './map-hero-cast-motion.js';
 import { ProceduralActionAnimator } from './map-procedural-action-animator.js';
 import { skillsFor } from './map-hero-skills.js';
-import { buildBasicStrike, nextSamuraiComboStep } from './map-basic-strike.js';
+import { basicContactDetails, buildBasicStrike, nextBasicComboStep } from './map-basic-strike.js';
 import { strikeContact } from './map-strike-effects.js';
 import { paintKnightCast,paintKnightFieldEffects } from './map-knight-fx.js';
 
@@ -309,8 +309,8 @@ for(const form of forms){
   assert.ok(Math.abs((activeUntil-releaseAt)/span-.30)<1e-9);
   assert.ok(Math.abs((ends-activeUntil)/span-.45)<1e-9);
   assert.equal(heroActionPhase(form,hitAt).stage,'active');
-  assert.equal(nextSamuraiComboStep(form,ends+2200),comboStep%4+1);
-  assert.equal(nextSamuraiComboStep(form,ends+2201),1);
+  assert.equal(nextBasicComboStep('samurai',form,ends+2200),comboStep%4+1);
+  assert.equal(nextBasicComboStep('samurai',form,ends+2201),1);
   const presentation=strikeContact('iai',{role:'samurai',comboStep,actor:true});
   assert.equal(presentation.actorStop,comboStep===4?40:0);
 }
@@ -324,6 +324,29 @@ assert.ok(stop.actorTime(contactAt+55,jodan.time)>contactAt);
 assert.equal(stop.actorTime(contactAt+102,jodan.time),contactAt+102);
 assert.equal(stop.actorTime(contactAt+25,jodan.time,true),contactAt+25);
 assert.ok(Math.hypot(...Object.values(stop.camera(contactAt)))>0);
+const knightForms=Array.from({length:4},(_,side)=>buildBasicStrike(knight,{passives:{}},{x:0,y:0},{x:1,y:0},1000,0,side));
+assert.deepEqual(knightForms.map(form=>form.bladeBeat),['shieldCut','shieldBash','shieldThrust','shieldChop']);
+const stances=new Set();
+for(const form of knightForms){
+  const {time,releaseAt,activeUntil,ends,hitAt,comboStep}=form, span=ends-time;
+  assert.ok(Math.abs((releaseAt-time)/span-.25)<1e-9);
+  assert.ok(Math.abs((activeUntil-releaseAt)/span-.30)<1e-9);
+  assert.ok(Math.abs((ends-activeUntil)/span-.45)<1e-9);
+  assert.equal(nextBasicComboStep('knight',form,ends+2200),comboStep%4+1);
+  assert.equal(nextBasicComboStep('knight',form,ends+2201),1);
+  assert.equal(form.followHit,null);
+  const contact=basicContactDetails(form,false);
+  assert.equal(contact.bonusPoise??0,comboStep===2?24:0);
+  const hit=strikeContact(contact.strikeType,contact);
+  assert.equal(hit.actorStop,[14,24,16,40][comboStep-1]);
+  assert.equal(hit.finisher,comboStep===4);
+  const active=animator.combatPose(hitAt,form,project);
+  assert.equal(active.stage,'active');
+  assert.equal(active.rest,0);
+  assert.equal(animator.combatPose(ends-1,form,project).frame,0);
+  stances.add([active.rotation,active.lean,active.scaleY].join());
+}
+assert.equal(stances.size,4);
 for(const role of heroRoles){
   const basic=buildBasicStrike(role,{passives:{}},{x:0,y:0},{x:2,y:1},10);
   for(const action of [basic,...skillsFor(role).map(spec=>({...test,spec,role:role.id,clip:castMotionOf(role,spec)}))]){
@@ -332,7 +355,7 @@ for(const role of heroRoles){
     assert.ok(poses.every(pose=>[pose.rotation,pose.scaleY,pose.aim].every(Number.isFinite)));
   }
 }
-console.log('Twelve role timelines and the four samurai forms verified, including the 25/30/45 split and a 40ms confirmed finisher stop.');
+console.log('Twelve role timelines and the four samurai and knight forms verified, including the 25/30/45 split and a 40ms confirmed finisher stop.');
 console.log('159 skills and 12 basic profiles, moving ground light, 2.8-tile fire blast, 5px impact shake, lightning flash and 400 combat particles verified.');
 console.log('35° melee spray, 8–18/25–35 drops per burst, material palettes, boss bracing, display modes and 96/120 resident caps verified.');
 

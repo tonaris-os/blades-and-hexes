@@ -45,6 +45,8 @@ export function skillStrikeType(role,skill) {
 
 const powerStrikesWithHold=new Set(['greatsword-atk-1','greatsword-atk-5','greatsword-atk-7','berserker-atk-1','berserker-atk-4','berserker-atk-7','knight-atk-3']);
 
+const knightBasicStops=[14,24,16,40];
+
 export function strikeContact(type,hit) {
   const look=looks[type];
   if(!look)return null;
@@ -52,11 +54,17 @@ export function strikeContact(type,hit) {
   const last=index===total-1;
   const heavyBasic=['greatsword','berserker'].includes(hit.role)&&hit.basicCombo===2;
   const samuraiBasic=hit.role==='samurai'&&hit.comboStep!=null;
-  const finisher=samuraiBasic?hit.comboStep===4:total>1&&last||heavyBasic;
-  const plantedHeavy=hit.actor!==false&&!hit.magic&&!hit.sourceUnit&&['blade','axe','shield','earth'].includes(type)&&
+  const knightBasic=hit.role==='knight'&&hit.comboStep!=null;
+  const finisher=samuraiBasic||knightBasic?hit.comboStep===4:total>1&&last||heavyBasic;
+  const canHold=hit.actor!==false&&!hit.magic&&!hit.sourceUnit;
+  const plantedHeavy=['blade','axe','shield','earth'].includes(type)&&
     ['greatsword','berserker','knight'].includes(hit.role)&&
     (hit.basicCombo!=null||hit.heavy||powerStrikesWithHold.has(hit.skillId));
-  const actorStop=samuraiBasic&&finisher||plantedHeavy?40:0;
+  let actorStop=0;
+  if(canHold){
+    if(knightBasic)actorStop=knightBasicStops[hit.comboStep-1];
+    else if(samuraiBasic&&finisher||plantedHeavy)actorStop=40;
+  }
   const cadence=finisher?1.34:total>=8?.69:total>2?.82:1;
   const intensity=look.weight*cadence*(hit.critical?1.28:1);
   const stop=actorStop||(hit.actor===false||total>=5&&!last?0:Math.min(65,Math.round(look.stop*cadence*(hit.critical?1.16:1))));
