@@ -1,4 +1,4 @@
-import { capitalId,capitalSpawn,legacyWorldId,worldNumber } from './map-world-regions.js';
+import { canonicalWorldRegionId,capitalId,capitalSpawn,legacyWorldId,worldNumber } from './map-world-regions.js';
 
 export const bookmarkLimit = 50;
 export const bookmarkNameLimit = 32;
@@ -21,9 +21,9 @@ export function cleanBookmarks(value) {
   for (const point of value) {
     const name = bookmarkName(point?.name);
     if (!name || !isBookmarkPoint(point)) continue;
-    const key = bookmarkKey(point);
+    const key = bookmarkKey({...point,region:canonicalWorldRegionId(point.region)});
     if (unique.has(key)) continue;
-    unique.set(key, { name, region: point.region, x: point.x, y: point.y });
+    unique.set(key, { name, region: canonicalWorldRegionId(point.region), x: point.x, y: point.y });
     if (unique.size === bookmarkLimit) break;
   }
   const active=new Set([...unique.values()].filter(point=>!legacyWorldId(point.region)).map(bookmarkKey));

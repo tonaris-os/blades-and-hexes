@@ -9,8 +9,8 @@ const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
 const cases=[
   ['taoist',1,'道士',585],['greatsword',1,'雙手劍戰士',685],['samurai',1,'武士',650],['knight',2,'騎士',550],
-  ['mage',1,'法師',535],['hexer',2,'降頭師',620],['priest',1,'祭司',530],['alchemist',2,'煉金術士',580],
-  ['archer',3,'弓箭手',500],['berserker',3,'雙斧狂戰士',710],['ninja',4,'忍者',380],['jester',4,'道化師',510],
+  ['mage',1,'法師',535],['hexer',2,'降頭師',620],['priest',1,'晨星審判官・白金聖座',530],['alchemist',2,'鋼之鍊金術師',580],
+  ['archer',7,'無限劍制・投影魔弓使',560],['berserker',3,'雙斧狂戰士',710],['ninja',4,'忍者',380],['jester',4,'道化師',510],
 ];
 const file=pathToFileURL(resolve('玄潮群島-十一職成長試玩.html')).href;
 try{
@@ -23,7 +23,8 @@ try{
     await page.locator('[data-role="'+role+'"]').click();
     await page.locator('#hero-roster-enter').click();
     await page.locator('#hero-skill-open').click();
-    const selector='[data-preview-skill="'+role+(['samurai','greatsword','berserker','jester'].includes(role)?'-atk-':'-cast-')+position+'"]';
+    await page.locator('#hero-skill-book [data-skill-category="attack"]').click();
+    const selector='[data-preview-skill="'+role+(['samurai','greatsword','berserker','jester','mage','ninja','alchemist','archer','priest','knight'].includes(role)?'-atk-':'-cast-')+position+'"]';
     if(await page.locator(selector).count()===0)await page.getByRole('button',{name:'輔助',exact:true}).click();
     await page.locator(selector).click();
     await panel.waitFor();
@@ -90,7 +91,7 @@ try{
     return {total,timed,issue};
   });
   assert.deepEqual(verification.issue,[]);
-  assert.equal(verification.total,135);
+  assert.equal(verification.total,159);
   assert.ok(verification.timed>65);
   assert.deepEqual(errors,[]);
   console.log(verification);

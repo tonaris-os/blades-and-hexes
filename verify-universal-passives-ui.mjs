@@ -29,30 +29,24 @@ try {
   await page.locator('#hero-skill-open').waitFor({state:'visible'});
   await page.locator('#hero-skill-open').click();
   await page.locator('[data-skill-category=passive]').click({timeout:3000});
-  assert.equal(await page.locator('[data-universal-passive]').count(),12);
-  assert.equal(await page.locator('[data-passive-slot]').count(),4);
   const book=page.locator('#hero-skill-book');
-  await book.locator('[data-universal-upgrade=god_hunter]').click();
-  await book.locator('[data-universal-upgrade=god_hunter]').click();
-  await book.locator('[data-passive-slot="2"]').click();
-  await book.locator('[data-universal-equip=god_hunter]').click();
-  assert.match(await book.locator('[data-passive-slot="2"]').textContent(),/古神獵殺者/);
-  assert.match(await book.locator('[data-universal-passive=god_hunter]').textContent(),/Lv\.2/);
+  assert.equal(await book.locator('[data-universal-passive],[data-passive-slot]').count(),0);
+  assert.ok(await book.locator('#skill-book-slots').isHidden());
+  assert.ok(await book.locator('[data-skill-id="taoist-cast-2"]').isVisible());
+  assert.ok(await book.locator('[data-skill-id="taoist-passive-1"]').isVisible());
+  assert.match(await book.locator('#skill-book-list').textContent(),/萬國研究所/);
+  await book.locator('[data-skill-category=attack]').click();
+  assert.equal(await book.locator('[data-configure-slot]').count(),7);
+  await book.locator('[data-skill-category=support]').click();
+  assert.ok(await book.locator('[data-skill-id="taoist-cast-10"]').isVisible());
   await book.getByRole('button',{name:'關閉技能冊'}).click();
-  await page.locator('#gear-open').click();
-  const equipment=page.locator('#character-equipment');
-  await equipment.locator('[data-gear-preset=pvp]').click();
-  await equipment.locator('#gear-preset-save').click();
-  await equipment.locator('[data-gear-preset=pvp]').click();
-  await equipment.getByRole('button',{name:'關閉角色裝備'}).click();
-  await page.locator('#hero-skill-open').click();
-  await book.locator('[data-skill-category=passive]').click();
-  assert.equal(await book.locator('[data-preset=boss]').getAttribute('aria-pressed'),'true');
-  assert.match(await book.locator('[data-passive-slot="2"]').textContent(),/空白/);
-  await book.locator('[data-preset=hunt]').click();
-  assert.match(await book.locator('[data-passive-slot="2"]').textContent(),/古神獵殺者/);
+  assert.equal(await page.evaluate(async()=>{
+    const {SaveManager}=await import('/map-save.js');
+    return new SaveManager(localStorage).inspect(1).data.inventoryItems
+      .filter(item=>item.id==='enchant_dust').reduce((count,item)=>count+item.quantity,0);
+  }),6);
   assert.deepEqual(errors,[]);
-  console.log('Verified four-slot skill UI, book study/upgrade, and PvE/PvP loadout separation.');
+  console.log('Verified retired books in a saved character, class-only passive UI, and intact combat/support loadouts.');
 } finally {await browser?.close();}
 
 

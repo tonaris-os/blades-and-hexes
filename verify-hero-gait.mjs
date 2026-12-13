@@ -59,7 +59,7 @@ for(const id of ['samurai','berserker']){
   assert.ok(plants.length>=3&&plants.slice(1).every((side,i)=>side===-plants[i]));
   assert.equal(gait.advance(role,1400,{distance:.8,moving:true,reduced:true}).landingFoot,0);
 }
-assert.equal(ClassGaitConfig.archer.bodyBobAmp,3.5);
+assert.equal(ClassGaitConfig.archer.bodyBobAmp,3.1);
 assert.equal(joystickDirection(3,4),null);
 for(let k=0;k<8;k++){
   const a=k*Math.PI/4;

@@ -175,10 +175,36 @@ function townFootprints(spawn, radius, paths, marks, seed, center, capital) {
   return sites;
 }
 
+export const openBorderWidth=14;
+
+function openBorderTerrain(region){
+  const borders=Object.values(region.borders??{});
+  if(!borders.length)return null;
+  const {width,height,spawn}=region;
+  return (x,y)=>{
+    for(const edge of borders){
+      const vertical=edge.direction==='north'||edge.direction==='south';
+      const depth=vertical?(edge.direction==='north'?y:height-1-y):(edge.direction==='west'?x:width-1-x);
+      const length=vertical?height:width, middle=vertical?spawn.y:spawn.x;
+      const positive=edge.direction==='south'||edge.direction==='east';
+      const reach=positive?Math.max(40,length-middle*2+8):Math.min(40,middle-8);
+      if(depth<0||depth>=reach)continue;
+      const axis=vertical?x:y, seam=vertical?edge.x:edge.y, interior=vertical?spawn.x:spawn.y;
+      const blend=Math.min(1,Math.max(0,(depth-5)/(reach-8)));
+      const center=Math.round(seam+(interior-seam)*blend);
+      const half=Math.round(openBorderWidth/2-(openBorderWidth/2-2)*blend);
+      const offset=axis-center;
+      if(offset< -half||offset>=half)continue;
+      return {terrain:Math.abs(offset)<=1?'road':'dirt',seamGround:true,height:0,prop:null,blocked:false};
+    }
+    return null;
+  };
+}
+
 export function createLayout(region) {
   if(region.transit)return createTransportLayout(region);
   if(region.secretRift)return createSecretRiftLayout(region);
-  if(region.core)return attachRegionalSites(region,createCoreLayout(region));
+  if(region.core)return attachRegionalSites(region,createCoreLayout(region,openBorderTerrain(region)));
   const { width, height, kind, theme, spawn, portals = [], landmarks = [], arrivals = [] } = region;
   const valley = region.design === 'valley' ? createValleyPlan(region) : null;
   const seed = (Number(region.seed) || 60493) | 0;

@@ -287,7 +287,8 @@ function worldSamples(layout, cornerX, cornerY, region) {
     if (paving && cell.paving) paving[i] = 1;
     if(shade)shade[i]=cell.prop&&cell.terrain!=='water'?13:0;
     let kind = region.kind === 'dungeon' ? 15 : biome;
-    if (terrain === 'shallow-water'||terrain==='water'&&cell.shallow)kind=24;
+    if(cell.seamGround)kind=shared(DIRT);
+    else if (terrain === 'shallow-water'||terrain==='water'&&cell.shallow)kind=24;
     else if (terrain === 'water') kind = 13;
     else if (terrain === 'ice') kind = 12;
     else if (terrain === 'lava') kind = 14;
@@ -448,19 +449,22 @@ function makeStaticLayer(layout,region){
     visibleRevision:0,snapshot:null};
 }
 
-export function primeCoreGround(layout,region){
-  if(!region?.core){activeCoreLayer=null;return;}
+function coreLayerFor(layout,region){
   const key=region.id+'|'+region.seed;
   let layer=staticLayers.get(key);
   if(!layer)layer=makeStaticLayer(layout,region);
   staticLayers.delete(key);staticLayers.set(key,layer);
-  while(staticLayers.size>2){
+  while(staticLayers.size>4){
     const oldest=staticLayers.keys().next().value, previous=staticLayers.get(oldest);
     previous.canvas.width=previous.canvas.height=1;
     if(previous.snapshot)previous.snapshot.canvas.width=previous.snapshot.canvas.height=1;
     staticLayers.delete(oldest);
   }
-  activeCoreLayer=layer;
+  return layer;
+}
+
+export function primeCoreGround(layout,region){
+  activeCoreLayer=region?.core?coreLayerFor(layout,region):null;
 }
 
 function draftChunk(layer,index){
@@ -520,8 +524,7 @@ function scheduleCoreBake(){
 
 export function paintCoreGround(ctx,layout,bounds,[ox,oy],[width,height],region){
   if(!worldTextures||!textures)return false;
-  if(activeCoreLayer?.region.id!==region.id||activeCoreLayer.region.seed!==region.seed)primeCoreGround(layout,region);
-  const layer=activeCoreLayer;
+  const layer=coreLayerFor(layout,region);
   const x0=Math.max(0,Math.floor(bounds.fromX/CHUNK)),x1=Math.min(layer.columns-1,Math.floor(bounds.toX/CHUNK));
   const y0=Math.max(0,Math.floor(bounds.fromY/CHUNK)),y1=Math.min(layer.rows-1,Math.floor(bounds.toY/CHUNK));
   const priority=[];

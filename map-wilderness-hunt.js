@@ -1,4 +1,4 @@
-import { worldBlockId,worldNumber } from './map-world-regions.js';
+import { legacyWorldBlockId,worldNumber } from './map-world-regions.js';
 import { monsterAttributes } from './map-monster-stats.js';
 
 export const huntThresholds=[100,500,2000];
@@ -13,8 +13,8 @@ export const cleanHuntZones=raw=>[...new Set(Array.isArray(raw)?raw.filter(valid
 export const huntZoneBonus=(kills,zone)=>kills?.[zone]>=500?.08:0;
 export function huntBlockBonus(zones,zone){
   if(!validHuntZone(zone))return 0;
-  const block=worldBlockId(zone);
-  return Math.min(huntBlockBonusCap,cleanHuntZones(zones).filter(id=>worldBlockId(id)===block).length*.03);
+  const block=legacyWorldBlockId(zone);
+  return Math.min(huntBlockBonusCap,cleanHuntZones(zones).filter(id=>legacyWorldBlockId(id)===block).length*.03);
 }
 export function treasureBeast(at,level,time,id){
   const attrs=monsterAttributes('beast',level,'normal');
@@ -29,7 +29,7 @@ export function treasureRewards(random,zone){
   return [{id:'tide_coin',quantity:220+Math.floor(random()*281),level:1,rarity:'common'},
     {id:roll<.25?'enchant_weapon_blessed':roll<.5?'enchant_armor_blessed':roll<.75?'enchant_weapon':'enchant_armor',
       quantity:roll<.5?1:3,level:1,rarity:roll<.5?'rare':'uncommon'},
-    {id:treasureForgeMaterials[worldBlockId(zone)]??treasureForgeMaterials.east,quantity:2,level:1,rarity:'rare'}];
+    {id:treasureForgeMaterials[legacyWorldBlockId(zone)]??treasureForgeMaterials.east,quantity:2,level:1,rarity:'rare'}];
 }
 export function paintHuntMilestones(node,{kills,claimed,blockBonus,claim}){
   const line=document.createElement('p');

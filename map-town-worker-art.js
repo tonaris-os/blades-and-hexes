@@ -1,5 +1,5 @@
 import { workerJobs } from './map-town-workers.js';
-import { paintVillageSprite } from './map-village-art-assets.js';
+import { paintTownPropSprite } from './map-town-prop-art.js';
 import { paintSceneShadow,paintSceneSprite } from './map-scene-sprites.js';
 
 const CELL_W = 192, CELL_H = 216, FOOT_X = 72, FOOT_Y = 180;
@@ -45,7 +45,7 @@ export function paintTownWorker(ctx, worker, x, y, now, { scale = 1, stage = tru
     if(station){
       const [name,size,scene]=station;
       if(scene)paintSceneSprite(ctx,name,18,4,size,24);
-      else paintVillageSprite(ctx,name,18,4,size);
+      else paintTownPropSprite(ctx,name,18,4,size);
     }
   }
   paintSceneShadow(ctx,0,1,25,.78,9);

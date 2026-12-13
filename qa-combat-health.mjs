@@ -209,3 +209,7 @@ for(const scenario of ['elite','map']){
   const dps=medianDps('knight',70,scenario);
   assert.ok(dps>=7500&&dps<=8500,'Knight Lv.70 '+scenario+' median DPS: '+dps);
 }
+
+const knightWorldDps=medianDps('knight',70);
+assert.ok(knightWorldDps>=7500&&knightWorldDps<=9000,'Knight Lv.70 world median DPS: '+knightWorldDps);
+console.log('432/432 kills; Knight Lv.70 world median DPS:',Math.round(knightWorldDps));

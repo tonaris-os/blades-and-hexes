@@ -7,17 +7,16 @@ const errors={locked:'先步行靠近目的地驛站，才能購票。',funds:'�
   road:'目前找不到可行駛的路線。',busy:'請靠近站點或登船口。',red:'港務守衛攔下了紅名旅客。可走陸橋或向野外走私船長買票。',
   permit:'前往高危地區需要 Lv.25 或遠征通行證。'};
 
-export function mountCarriageUI({loot,world,ready,board,discount,rule,walk,visitVillage}){
+export function mountCarriageUI({loot,world,ready,board,discount,rule,walk}){
   const dialog=byId('carriage-dialog'), stations=byId('carriage-stations'), button=byId('travel-board');
   const charter=byId('travel-charter'), status=byId('carriage-order');
-  const village=byId('travel-village');
   let kind, origin, routes, selection, timer;
 
   function refreshQuote(){
     const route=selection;
     if(!route)return;
     const scheduled=kind==='ship';
-    const fare=discount(route.fare);
+    const fare=discount(route.fare,route);
     const locked=rule(route),wait=Math.ceil((departureAt(Date.now())-Date.now())/1000);
     byId('carriage-wallet').textContent=loot.wallet.toLocaleString('zh-TW')+' 枚潮紋幣';
     byId('carriage-fare').textContent=world(route.to).name+' · '+fare+' 枚潮紋幣';
@@ -44,12 +43,10 @@ export function mountCarriageUI({loot,world,ready,board,discount,rule,walk,visit
   button.addEventListener('click',()=>book('scheduled'));
   charter.addEventListener('click',()=>book('charter'));
   byId('travel-walk').addEventListener('click',()=>{dialog.close();if(selection)walk(selection.to);});
-  village?.addEventListener('click',()=>{dialog.close();visitVillage?.();});
   dialog.addEventListener('close',()=>clearInterval(timer));
   return {open(id,service,npc,recommended){
     if(dialog.open||!ready(service))return false;
     origin=id;kind=service;
-    if(village)village.hidden=origin!=='core-harbor'||kind!=='carriage'||!visitVillage;
     routes=kind==='carriage'?linkedCarriageStations(origin).map(to=>({kind,from:origin,to,fare:stationFare(origin,to)})):
       vehicleRoutes(origin,kind);
     if(!routes.length)return false;
@@ -60,7 +57,7 @@ export function mountCarriageUI({loot,world,ready,board,discount,rule,walk,visit
       const route=routes[index], entry=document.createElement('button'), ordinal=document.createElement('b');
       const label=document.createElement('span'), restriction=document.createElement('small');
       entry.type='button';entry.dataset.station=to;ordinal.textContent=String(index+1).padStart(2,'0');
-      label.textContent=world(to).name;restriction.textContent=rule(route)==='locked'?'未探索':discount(route.fare)+' 枚';
+      label.textContent=world(to).name;restriction.textContent=rule(route)==='locked'?'未探索':discount(route.fare,route)+' 枚';
       entry.addEventListener('click',()=>select(route));entry.append(ordinal,label,restriction);
       return entry;
     }));

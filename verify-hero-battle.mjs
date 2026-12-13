@@ -93,7 +93,7 @@ function arrange(role='archer'){
   assert.equal(regular.stop,0);
   assert.equal(strikeContact('hammer',{actor:false}).stop,0);
   assert.equal(skillStrikeType('taoist',{id:'taoist-cast-6',power:1}),'talisman');
-  assert.equal(skillStrikeType('mage',{id:'mage-cast-1',power:1}),undefined);
+  assert.equal(skillStrikeType('mage',{id:'mage-atk-2',power:1}),undefined);
   const motion={releaseAt:600,spec:{style:'blast',hits:18}};
   assert.equal(comboSwingFrame(599,motion),null);
   assert.notEqual(comboSwingFrame(605,motion),comboSwingFrame(725,motion));
@@ -105,7 +105,7 @@ for(const role of ['knight','ninja']){
   assert.ok(target);
   for(const mob of combat.units)mob.nextAction=Infinity;
   Object.assign(target,{x:origin.x-.33,y:origin.y,active:true,step:null});
-  const slot=role==='knight'?1:2, result=combat.castSkill(slot,origin,10);
+  const slot=7, result=combat.castSkill(slot,origin,10);
   assert.ok(result.spec);
   const time=10+result.spec.windup+30;
   const hp=combat.player.hp;
@@ -153,7 +153,7 @@ function arrangeCondition(role,random=()=>.5,{loadout,progression,loot}={}){
 {
   const {combat,target}=arrangeCondition('mage');
   target.step={x:origin.x+.32,y:origin.y,starts:0,ends:1000};
-  const spell=combat.castSkill(3,origin,10);
+  const spell=combat.castSkill(11,origin,10);
   const time=10+spell.spec.windup;
   target.nextAction=time;
   target.nextSkill=Infinity;
@@ -165,7 +165,7 @@ function arrangeCondition(role,random=()=>.5,{loadout,progression,loot}={}){
 {
   const {combat,target}=arrangeCondition('priest');
   target.nextSkill=0;
-  const spell=combat.castSkill(3,origin,10);
+  const spell=combat.castSkill(0,origin,10);
   const time=10+spell.spec.windup;
   target.nextAction=time;
   combat.update(time,origin);
@@ -175,7 +175,7 @@ function arrangeCondition(role,random=()=>.5,{loadout,progression,loot}={}){
 {
   const {combat,target}=arrangeCondition('knight');
   const spell=combat.castSkill(0,origin,10);
-  const time=10+spell.spec.windup+50;
+  const time=combat.skills.motion.impactAt;
   target.nextAction=time;target.nextSkill=Infinity;
   combat.update(time,origin);
   assert.equal(combat.skills.status(target,'disarm',time),1);
@@ -186,10 +186,10 @@ function arrangeCondition(role,random=()=>.5,{loadout,progression,loot}={}){
   target.rank='boss';
   target.tier=MonsterTier.MAP_BOSS;
   target.poise=target.poiseMax=200;
-  const spell=combat.castSkill(1,origin,10);
+  const spell=combat.castSkill(5,origin,10);
   const time=10+spell.spec.windup+80;
   combat.update(time,origin);
-  assert.equal(combat.skills.status(target,'petrify',time),0);
+  assert.equal(combat.skills.status(target,'root',time),0);
   assert.ok(target.poise<target.poiseMax);
 }
 {
@@ -227,7 +227,7 @@ function arrangeCondition(role,random=()=>.5,{loadout,progression,loot}={}){
   const time=combat.skills.visuals.at(-1).release+combat.skills.visuals.at(-1).flight+1;
   assert.ok(spell.spec);
   combat.update(time,origin);
-  assert.equal(combat.skills.status(target,'blind',time),.30);
+  assert.equal(combat.skills.status(target,'blind',time),.28);
   const health=combat.player.hp;
   target.cast={mob:target,kind:'melee',origin:{x:origin.x-.32,y:origin.y},dx:1,dy:0,move:monsterMoves.melee,hitAt:time+20,ends:time+200};
   roll=.20;
@@ -236,9 +236,9 @@ function arrangeCondition(role,random=()=>.5,{loadout,progression,loot}={}){
   assert.match(combat.status,/落空/);
 }
 {
-  const loot={skillProgress(_role,skill){return {rank:skill==='knight-passive-7'?5:1};}};
+  const loot={skillProgress(_role,skill){return {rank:skill==='knight-pas-7'?5:1};}};
   const {combat,target}=arrangeCondition('knight',()=>.55,{loot});
-  combat.player.hp=Math.ceil(combat.player.maxHp*.30)+1;
+  combat.player.hp=Math.floor(combat.player.maxHp*.29);
   landMonsterMove(combat,target,'melee',250);
   assert.ok(combat.player.hp>0&&combat.player.hp<combat.player.maxHp*.30);
   const active=combat.skills.boons(250).find(boon=>boon.type==='knightDeadline');
@@ -281,15 +281,34 @@ function landMonsterMove(combat,target,kind,time){
   assert.equal(combat.skills.afflictions.value('silence',100),1);
   assert.equal(combat.skills.afflictions.value('antiheal',100),.30);
   assert.match(combat.castSkill(0,origin,120).error,/受到控制/);
-  assert.equal(combat.castSkill(8,origin,130).spec.name,'神蹟・大淨化與復甦');
+  assert.equal(combat.castSkill(11,origin,130).spec.name,'神蹟・大淨化與魔力復甦');
   assert.equal(combat.skills.afflictions.value('silence',130),0);
   assert.equal(combat.skills.afflictions.value('antiheal',130),0);
-  landMonsterMove(combat,target,'quake',1400);
-  assert.equal(combat.skills.afflictions.value('stagger',1400),0);
-  landMonsterMove(combat,target,'quake',2900);
-  assert.equal(combat.skills.afflictions.value('stagger',2900),1);
-  assert.equal(combat.roll(2901),false);
-  assert.equal(combat.roll(3800),true);
+  combat.update(140,origin);
+  const miracle=combat.castSkill(13,origin,1400);
+  assert.ok(miracle.spec,JSON.stringify(miracle));
+  combat.update(1400+miracle.spec.windup,origin);
+  landMonsterMove(combat,target,'quake',1900);
+  assert.equal(combat.skills.afflictions.value('stagger',1900),0);
+  landMonsterMove(combat,target,'quake',8000);
+  assert.equal(combat.skills.afflictions.value('stagger',8000),1);
+  assert.equal(combat.roll(8001),false);
+  assert.equal(combat.roll(8900),true);
+}
+{
+  const loot={skillProgress(_role,id){return {rank:id.includes('-pas-')?0:1};}};
+  const {combat,target}=arrangeCondition('priest',()=>.2,{loot});
+  target.attrs.attack=10000;
+  const miracle=combat.castSkill(13,origin,20);
+  assert.equal(miracle.spec.mp,18);
+  combat.update(20+miracle.spec.windup,origin);
+  combat.player.hp=5;
+  landMonsterMove(combat,target,'melee',600);
+  assert.equal(combat.player.hp,1+Math.round(combat.player.maxHp*.20));
+  assert.equal(combat.skills.buff('priestMiracle',601),0);
+  assert.equal(combat.skills.afflictions.protectedBy(601)[0][0],'ironBody');
+  landMonsterMove(combat,target,'melee',950);
+  assert.equal(combat.player.hp,0);
 }
 {
   const {combat,target}=arrangeCondition('priest');
@@ -301,7 +320,7 @@ function landMonsterMove(combat,target,kind,time){
 }
 {
   const {combat,target}=arrangeCondition('knight');
-  combat.castSkill(1,origin,50);
+  combat.castSkill(7,origin,50);
   combat.update(410,origin);
   landMonsterMove(combat,target,'frostBreath',800);
   assert.equal(combat.skills.afflictions.value('root',800),0);
@@ -364,7 +383,7 @@ function landMonsterMove(combat,target,kind,time){
 }
 {
   const {combat,target}=arrangeCondition('knight');
-  const spell=combat.castSkill(1,origin,10);
+  const spell=combat.castSkill(7,origin,10);
   landMonsterMove(combat,target,'quake',150);
   assert.equal(combat.skills.casting,true);
   const release=10+spell.spec.windup;

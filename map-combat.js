@@ -1,23 +1,24 @@
+import { mythicRealms } from './map-monster-myths.js';
 import { treasureBeast,treasureBeastChance,wildHuntZone } from './map-wilderness-hunt.js';
 import { canStep,findPath,traceWalkable } from './map-path.js';
 import { createMonsterPopulation, monsterAttributes, monsterChunkSize, monsterFamilies } from './map-monsters.js';
-import { monsterBossAttributes,monsterFrostWeakness } from './map-monster-stats.js';
+import { monsterBossAttributes } from './map-monster-stats.js';
 import { facingVector } from './map-monster-facing.js';
 import { monsterDeathMs } from './map-monster-sheets.js';
-import { MonsterAIController, MonsterState, monsterArenaRadius, patrolRadius, socialRadius, eliteAffixes, rollEliteAffix, ecologyHaste } from './map-monster-ai.js';
-import { BossBehaviorProfile, dragonMoves, phaseOf, cultureBossMoves } from './map-boss-behavior.js';
+import { MonsterAIController, MonsterState, monsterArenaRadius, patrolRadius, socialRadius, eliteAffixes, rollEliteAffix, ecologyHaste,chooseEcologyAction,ecologyTimings,ecologyExplosion,damageThreat,aggroRules,fieldTechniques,locomotionType } from './map-monster-ai.js';
+import { BossBehaviorProfile, dragonMoves, phaseOf, cultureBossMoves,kingdomBossMoves } from './map-boss-behavior.js';
 import { placeWorldBoss } from './map-bosses.js';
 import { MonsterTier,MonsterTierConfig,monsterTier,tierConfig,regionBossPoise,poiseBreakMs,poiseBreakDamage,WorldBossContributions,
   fieldDamageScale,limitSameLevelBurst,immovableMonster,bossFrenzy,bossLifeStealFactor,bossControlPoise,monsterLevelAdvantage,suppressedDamage,suppressedLevelGap } from './map-monster-tiers.js';
 import { ZoneSpawnRegistry } from './map-zone-spawn-registry.js';
 import { defaultCombatRole } from './map-hero-roles.js';
-import { createHeroSkills } from './map-hero-skill-combat.js';
+import { activeCompanionBoon,createHeroSkills } from './map-hero-skill-combat.js';
 import { kumanPassive } from './map-hero-skills.js';
 import { rampageDamage,rampageRadius } from './map-backlash-rampage.js';
 import { createHeroProgression, pointsPerLevel } from './map-hero-progression.js';
 import { basicStrikeType, strikeContact } from './map-strike-effects.js';
 import { basicChainLength,isCloseCombat } from './map-action-timeline-runner.js';
-import { attackCritMultiplier,basicDamage,buildBasicStrike,heroHitChance,physicalHitChance,universalWeakness } from './map-basic-strike.js';
+import { attackCritMultiplier,automailRange,basicDamage,buildBasicStrike,heroHitChance,physicalHitChance } from './map-basic-strike.js';
 import { attackAfflictions } from './map-hero-afflictions.js';
 import { HitFeedback } from './map-hit-feedback.js';
 import { conditionSpeed,defensePenalty,defenseReduction,heroBodyRadius,impactForce,lowHealthMultiplier,monsterBodyRadius,poiseLimit,swingImpactScale } from './map-combat-mechanics.js';
@@ -40,6 +41,7 @@ import { createRegionalCombat } from './map-regional-combat.js';
 export const monsterMoves = {
   ...dragonMoves,
   ...cultureBossMoves,
+  ...kingdomBossMoves,
   melee: { name: '啃咬', shape: 'arc', range: 1.9, size: 2.2, windup: 370, recovery: 270, factor: .72 },
   rangedShot: { basic:true, ranged:true, shape:'line', width:.48, windup:800, recovery:470, factor:.65 },
   pool: { elemental: true, name: '潮漿爆裂', shape: 'pool', range: 4.4, size: 1.55, windup: 910, recovery: 540, factor: .76 },
@@ -93,15 +95,15 @@ export function strikeCovers(cast, point, radius=0) {
 export const spreadRadius=(cast,time)=>cast.move.size*(.54+.46*Math.max(0,Math.min(1,(time-cast.starts)/(cast.ends-cast.starts))));
 
 export function monsterPulseStrike(cast,index){
-  const angle=Math.atan2(cast.dy,cast.dx)+(index/Math.max(1,cast.move.pulses-1)-.5)*1.6;
+  const angle=Math.atan2(cast.dy,cast.dx)+(index/Math.max(1,cast.move.pulses-1)-.5)*(cast.move.pulseAngle??1.6);
   return {...cast,dx:Math.cos(angle),dy:Math.sin(angle)};
 }
 
 const lineClear=traceWalkable;
 
 export function createCombat(region, layout, now = 0, registry = null, loot = null, heroRole = defaultCombatRole,
-  progression=createHeroProgression(),loadoutFor=null,{random=()=>Math.random(),strainByRole=new Map(),taoistBond,kumanBond,heroFacing,taoistFacing,alliesAt=()=>[],ancientField,zoneManager=null,allowHostileTarget=()=>true,initialHp,initialMp,onLevel=()=>{},onDeath=()=>{},regional=null,onRegionalSignal=()=>{},onBossRespawn=()=>{},onTreasure=()=>{},onWorldSettlement=()=>{},participantId='local-player',sandbox=null,impactMode,rage=new RageGauge(),autoRage=()=>true}={}) {
-  const population=sandbox?{entry:sandbox.targets??[],targets:[],chunk:()=>[]}:createMonsterPopulation(region,layout);
+  progression=createHeroProgression(),loadoutFor=null,{random=()=>Math.random(),strainByRole=new Map(),taoistBond,kumanBond,heroFacing,taoistFacing,alliesAt=()=>[],ancientField,zoneManager=null,allowHostileTarget=()=>true,initialHp,initialMp,onLevel=()=>{},onDeath=()=>{},regional=null,onRegionalSignal=()=>{},onBossRespawn=()=>{},onTreasure=()=>{},onWorldSettlement=()=>{},participantId='local-player',sandbox=null,impactMode,rage=new RageGauge(),autoRage=()=>true,preparedPopulation=null,bindRage=true}={}) {
+  const population=sandbox?{entry:sandbox.targets??[],targets:[],chunk:()=>[]}:preparedPopulation??createMonsterPopulation(region,layout);
   const telemetry=sandbox?.telemetry;
   let role = heroRole;
   function roleProfile(){return progression.profile(role,loot?.gear?.(role.id));}
@@ -113,12 +115,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   const player = { resting:false, poiseLoad:0, poiseShields:profile.poiseShieldMax, staggerUntil:0, hp:initialHp===undefined?profile.maxHp:Math.max(0,Math.min(profile.maxHp,initialHp)),maxHp:profile.maxHp,damageSerial:0, level:profile.level, profile, potions: 5,
     immuneUntil: 0, arrivalProtectedUntil:0, wardUntil: 0, wardReduction: .25,
     rollReady: 0, attackReady: 0, prayerReady: 0, supplyReady:0 };
-  const universal=()=>player.profile.universalPassives??{};
-  rage.effects=()=>{
-    const effects=universal();
-    return {...effects,rageGain:(effects.rageGain??0)+(player.profile.passives?.rageGain??0)};
-  };
-  let mercyUntil=0,pvpUntil=0;
+  if(bindRage)rage.effects=()=>({rageGain:player.profile.passives?.rageGain??0});
   const chunks = new Map(), casts = [], impacts = [], hazards=[], reinforcements=new Set(), escortEnemies=new Set(), fallen=[];
   const feedback=new HitFeedback({impactMode,canStain(x,y){
     const tx=Math.round(x),ty=Math.round(y), cell=layout.getCell(tx,ty);
@@ -159,14 +156,15 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     }
     mob.mp=mob.maxMp;
     mob.mpAt=time;
-    mob.tier=monsterTier(spec);
+    mob.tier=monsterTier(spec);mob.locomotionType??=locomotionType(mob);
+    mob.fieldSkills??=fieldTechniques(mob);
     if(wilderness&&mob.fieldEcology&&mob.tier===MonsterTier.ELITE)refreshEliteAffix(mob);
     if((!sandbox||sandbox.ecology)&&mob.type?.encounter)mob.cultureEncounter=mob.type.encounter;
-    if(mob.damageType==='magical'&&!mob.rangedAttack)mob.rangedAttack={name:(mob.element??'元素')+'咒彈',range:6.65,elemental:true};
+    if(mob.damageType==='magical'&&!mob.rangedAttack&&mob.ecologyBrain!=='ranged_sniper')mob.rangedAttack={name:(mob.element??'元素')+'咒彈',range:6.65,elemental:true};
     mob.nemesis=wilderness&&Boolean(loot?.isNemesis?.(region.id,mob));
     mob.ai=new MonsterAIController(mob,time);
     if(mob.trialMechanic==='shield')mob.solarShield=Math.round(mob.hp*.35);
-    if(!mob.trainingDummy&&(mob.attrs.poise||mob.rank==='boss')){
+    if(!mob.trainingDummy&&(mob.attrs.poise||mob.rank==='boss'||mob.ecologyBrain==='shield_bearer')){
       mob.poiseMax=regionBossPoise(mob)*(eliteAffixes[mob.affix]?.poise??1);mob.poise=mob.poiseMax;mob.poiseBrokenUntil=0;
     }
     if(mob.tier===MonsterTier.WORLD_BOSS)mob.contributions=new WorldBossContributions();
@@ -254,18 +252,16 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   }
   function takePlayerDamage(damage,time,prevented=0,source){
     const before=player.hp;
-    if(mercyUntil>time||skills.buff('jesterImmune',time)){prevented+=damage;damage=0;}
+    if(skills.buff('jesterImmune',time)||skills.buff('ninjaImmune',time)){prevented+=damage;damage=0;}
     const afterShield=skills.absorbKnightShield(damage,time);
     prevented+=damage-afterShield;damage=afterShield;
-    const chance=universal().deathChance??0;
-    if(!sandbox?.rules?.invincible&&before>0&&damage>=before&&chance>0&&random()<chance&&
-      loot?.consumeUniversalMercy?.(loot.now?.()??Date.now())){
-      prevented+=damage-before+1;damage=before-1;mercyUntil=time+2000;
-      player.immuneUntil=Math.max(player.immuneUntil,mercyUntil);
-      if(lastHero)notify(lastHero,time,'神聖庇護','#fff0aa');
-    }
-    if(!sandbox?.rules?.invincible)player.hp=Math.max(0,before-damage);
+    const invincible=sandbox?.rules?.invincible;
+    const at=lastHero??region.spawn;
+    const miracle=!invincible&&before>0&&damage>=before?skills.usePriestMiracle(at,time):0;
+    if(miracle){prevented+=damage-before+1;damage=before-1;}
+    if(!invincible)player.hp=Math.max(0,before-damage);
     const actual=before-player.hp;
+    if(miracle)skills.priestRecover(at,time,miracle);
     telemetry?.incoming(time,actual,prevented,player.hp);
     if(actual>0&&player.hp&&lastHero&&source)talents.lastStand(time,lastHero);
     if(before>0&&!player.hp){
@@ -292,16 +288,9 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     if(!ancientActor||ancientActor.heroId!==saved.id)
       ancientActor={id:'companion-'+saved.id,heroId:saved.id,x:hero.x,y:hero.y,role:spec.role,name:spec.name,ready:time+750};
     const actor=ancientActor,level=ancientLevel(saved);
-    const boost=1+(player.profile.universalPassives?.ancientStats??0);
-    actor.statMultiplier=boost;
-    actor.hp=saved.hp*boost;actor.maxHp=ancientMaxHp(saved)*boost;
-    actor.profile={armor:(level*1.4+4)*boost,magicArmor:(level*1.15+4)*boost};actor.moving=false;
-    const bossZone=active.some(mob=>mob.hp&&!mob.master&&!mob.localRival&&!mob.trainingDummy&&
-      [MonsterTier.MAP_BOSS,MonsterTier.REGION_BOSS,MonsterTier.WORLD_BOSS].includes(monsterTier(mob))&&
-      (mob.active||distance(hero,positionAt(mob,time))<=Math.max(monsterArenaRadius,mob.attrs.alert)));
-    if(bossZone&&!actor.waiting)notify(hero,time,spec.name+' 在首領戰圈外待命','#dccb92');
-    actor.waiting=bossZone;
-    if(bossZone||safe(hero)){actor.visible=false;return null;}
+    actor.hp=saved.hp;actor.maxHp=ancientMaxHp(saved);
+    actor.profile={armor:level*1.4+4,magicArmor:level*1.15+4};actor.moving=false;
+    if(safe(hero)){actor.visible=false;return null;}
     actor.visible=true;
     if(distance(actor,hero)>9)Object.assign(actor,{x:hero.x,y:hero.y});
     const enemy=active.filter(mob=>mob.hp&&!mob.ai.returning&&ancientCanFight(mob)&&!safe(mob)&&
@@ -319,23 +308,25 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   }
   function rememberActors(hero,time) {
     actors=new Map();
-    if(player.hp&&!safe(hero))actors.set(playerId,{id:playerId,point:hero,unit:player});
+    if(player.hp&&!safe(hero))actors.set(playerId,{id:playerId,point:hero,unit:player,roleId:role.id,name:'你'});
     for(const ally of alliesAt()){
       if(ally.player?.hp&&ally.player!==player&&ally.position&&!safe(ally.position))
-        actors.set(ally.player.id??ally.player,{id:ally.player.id??ally.player,point:ally.position,unit:ally.player,skills:ally.skills,escort:ally.escort===true,loot:ally.loot,roleId:ally.roleId});
+        actors.set(ally.player.id??ally.player,{id:ally.player.id??ally.player,point:ally.position,unit:ally.player,skills:ally.skills,name:ally.player.name??ally.name,escort:ally.escort===true,loot:ally.loot,roleId:ally.roleId});
     }
     for(const pet of skills.summons){
-      if(pet.hp&&pet.expires>time&&!safe(pet))actors.set(pet.id,{id:pet.id,point:pet,unit:pet,pet:true});
+      if(pet.hp&&pet.expires>time&&!safe(pet))actors.set(pet.id,{id:pet.id,point:pet,unit:pet,pet:true,name:pet.kuman?'古曼童':pet.bonded?'紫金屍衛':pet.name??'使魔'});
     }
     if(ancientActor?.visible&&ancientActor.hp&&!safe(ancientActor))
-      actors.set(ancientActor.id,{id:ancientActor.id,point:ancientActor,unit:ancientActor,ancient:true});
+      actors.set(ancientActor.id,{id:ancientActor.id,point:ancientActor,unit:ancientActor,ancient:true,roleId:ancientActor.role});
+    for(const rival of active)if(rival.localRival&&rival.hp&&!safe(rival))
+      actors.set(rival.id,{id:rival.id,point:positionAt(rival,time),unit:rival,rival:true,roleId:rival.role?.id??rival.roleId});
   }
 
   function actorId(unit){return !unit||unit===player?playerId:unit.id??unit;}
 
   function allowedActor(mob,id,now) {
     const actor=actors.get(id);
-    return actor?.unit.hp&&(!actor.escort||mob.escortBandit)&&(!actor.ancient||ancientCanFight(mob))&&
+    return actor?.unit.hp&&actor.unit!==mob&&(!actor.rival||!mob.localRival)&&(!actor.escort||mob.escortBandit)&&(!actor.ancient||ancientCanFight(mob))&&
       !(actor.pet&&actor.unit.expires<=now)&&distance(mob.home,actor.point)<=monsterArenaRadius?actor:null;
   }
 
@@ -344,32 +335,35 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     for(const peer of active){
       if(peer===mob||!peer.hp||peer.rank==='boss'||peer.family!==mob.family||peer.name!==mob.name&&mob.aggro===false||peer.master!==mob.master||peer.escortGroup!==mob.escortGroup)continue;
       if(distance(positionAt(peer,time),point)<=socialRadius&&distance(peer.home,point)<=monsterArenaRadius)
-        peer.ai.addThreat(id);
+        peer.ai.addThreat(id,0,time);
     }
   }
 
   function recordThreat(mob,source,amount,time){
     const id=actorId(source);
     if(mob.ai.returning||mob.treasureBeast)return;
-    const fresh=mob.ai.addThreat(id,amount);
+    const member=actors.get(id),actorRole=source===player?role.id:member?.roleId??source?.role??source?.classId;
+    const loyalGuard=source?.bonded&&!source?.kuman;
+    const fresh=mob.ai.addThreat(id,damageThreat(amount,actorRole,loyalGuard?1.8:1),time);
     if(fresh&&mob.rank==='boss'){
       mob.nextAction=time+165;
       mob.nextSkill=time+165;
     }
-    rally(mob,id,time);
+    if(fresh)rally(mob,id,time);
   }
 
-  function skillThreat(kind,target,time,amount){
-    if(kind!=='heal'&&!allowHostileTarget(target))return;
+  function skillThreat(kind,target,time,amount,skill,recipient=player,tauntDuration){
+    if(!['heal','shield'].includes(kind)&&!allowHostileTarget(target))return;
     if(kind==='taunt'){
       if(target.ai.returning)return;
-      const fresh=target.ai.taunt(playerId,time);
+      const duration=tauntDuration??skill?.tauntDuration??skill?.taunt?.duration??skill?.conditions?.find(entry=>entry.type==='taunt')?.duration??12000;
+      const fresh=target.ai.taunt(playerId,time,duration);
       if(fresh&&target.rank==='boss'){target.nextAction=time+165;target.nextSkill=time+165;}
       rally(target,playerId,time);
       return;
     }
     if(kind==='status'&&!target.ai.returning&&target.hp)recordThreat(target,player,0,time);
-    if(kind==='heal')recordHealing(player,lastHero??target,amount,time);
+    if(kind==='heal'||kind==='shield')recordHealing(player,lastHero??target,amount,time,recipient);
   }
 
   function recordContribution(mob,source,kind,amount,finisher=false){
@@ -386,20 +380,20 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     if(actor.loot)contributorSinks.set(actor.id,actor.loot);
   }
 
-  function recordHealing(source,sourcePoint,amount,time){
-    if(!sourcePoint||!amount||safe(sourcePoint))return;
+  function recordHealing(source,sourcePoint,amount,time,recipient=source){
+    if(!sourcePoint||!(amount>0)||safe(sourcePoint))return;
     for(const mob of active){
-      if(!mob.hp||mob.ai.returning||mob.rank==='boss'&&!mob.active)continue;
-      const point=positionAt(mob,time);
-      if(mob.contributions&&distance(mob.home,sourcePoint)<=monsterArenaRadius)recordContribution(mob,source,'healing',amount);
-      if(distance(point,sourcePoint)<=mob.attrs.alert&&lineClear(layout,point,sourcePoint))recordThreat(mob,source,amount*.5,time);
+      if(!mob.hp||mob.ai.returning||!mob.active||!mob.ai.threatTable.has(actorId(recipient)))continue;
+      if(distance(mob.home,sourcePoint)>monsterArenaRadius)continue;
+      recordContribution(mob,source,'healing',amount);
+      mob.ai.addThreat(actorId(source),amount*aggroRules.healing,time);
     }
   }
 
   function aggroTarget(mob,hero,time){
     if(!mob.hp||mob.ai.returning)return null;
     return mob.ai.target(time,id=>id===playerId&&player.hp&&!safe(hero)&&distance(mob.home,hero)<=monsterArenaRadius
-      ?{point:hero}:allowedActor(mob,id,time))?.point??hero;
+      ?{id:playerId,point:hero,name:'你',unit:player}:allowedActor(mob,id,time))?.point??hero;
   }
 
   function counterMonster(mob,type,time) {
@@ -419,7 +413,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     if(!mob.poise){
       const at=positionAt(mob,time);
       mob.poiseBrokenUntil=time+(boss?poiseBreakMs:420);
-      if(boss||mob.cast?.bar!=='spell')mob.ai.interrupt(time);
+      mob.guardUntil=0;
+      if(mob.cast?.bar!=='red'&&(boss||mob.cast?.bar!=='spell'))mob.ai.interrupt(time);
       mob.ai.stopStep(at,time);
       notify(at,time,boss?'破防癱瘓！':'失衡','#ffe481');
     }
@@ -428,9 +423,9 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
 
   function controlBossPoise(mob,type,time,duration,poiseRate=0){
     if(!immovableMonster(mob))return false;
-    const talentBonus=role.id==='berserker'?talents.bossPoise(mob,{skillId:'control'}):0;
-    const bonus=(player.profile.gear?.bossPoise??0)+(universal().bossPoise??0)+talentBonus;
-    const changed=damageMonsterPoise(mob,bossControlPoise(duration,bonus)*(1+poiseRate),time);
+    const talentBonus=role.id==='berserker'||role.id==='archer'?talents.bossPoise(mob,{skillId:'control'}):0;
+    const bonus=(player.profile.gear?.bossPoise??0)+talentBonus;
+    const changed=damageMonsterPoise(mob,bossControlPoise(duration,bonus)*(1+poiseRate)*(1+(player.profile.guild?.poise??0)),time);
     if(changed)notify(positionAt(mob,time),time,'控制轉為削韌','#ffe481');
     return changed;
   }
@@ -447,15 +442,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   }
   const talents=createBattleTalents({player,roleAt:()=>role,rankAt:id=>loot?.skillProgress?.(role.id,id)?.rank??0,gauge:rage,regionalLeech,
     skills:()=>skills,units:()=>active,pointAt:positionAt,canHit:talentTarget,random,hit:hurt,show:showTalent,
-    hasShield:()=>hasReadiedShield(loot?.gear?.(role.id)),blinkBehind(at,vector,hero,time){
-      if(!skills.afflictions.can('move',time))return null;
-      const dest={x:Math.round(at.x-vector.x*1.2),y:Math.round(at.y-vector.y*1.2)};
-      const enter=(x,y)=>!safe({x,y})&&!gates.has(pointKey(x,y));
-      if(distance(dest,at)<.55||distance(dest,hero)<.2||!enter(dest.x,dest.y)||
-        !lineClear(layout,hero,dest,enter)||active.some(mob=>mob.hp&&distance(positionAt(mob,time),dest)<.52))return null;
-      skills.requestBlink(dest,time);
-      return dest;
-    },
+    hasShield:()=>hasReadiedShield(loot?.gear?.(role.id)),
   });
   function awaken(hero,time){
     if(!hero||!player.hp||safe(hero)||skills.rampageAt(time)||overloaded()||!rage.activate(time))return false;
@@ -489,6 +476,17 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     },
     onHeavy:(mob,time,actionStart)=>feedback.promote(mob,time,actionStart),
     onRelease:(effect,time)=>feedback.cast(effect,time),
+    ancientAlly:()=>ancientActor?.visible&&ancientActor.hp?{
+      player:ancientActor,position:ancientActor,companion:true,
+      onHeal:amount=>ancientField.write(ancientActor.heroId,{hp:Math.ceil(amount)}),
+    }:null,
+    onPurge(mob,time){
+      const removed=mob.skills?.dispelBuffs?.(time);
+      const open=removed||mob.guardUntil>time||mob.solarShield>0;
+      if(mob.guardUntil>time)mob.guardUntil=0;
+      if(mob.solarShield>0)mob.solarShield=0;
+      if(open)notify(positionAt(mob,time),time,'驅散增益','#fff0b6');
+    },
     onThreat:skillThreat,onControl:counterMonster,onBossControl:controlBossPoise,onStrainHit:(_hero,time)=>keepFighting(time),strainByRole,taoistBond,kumanBond,heroFacing,taoistFacing,alliesAt,
     onPractice:practiceHit,
     onSupportPractice:(id,hero,time)=>practiceHit(id,active.find(mob=>mob.hp&&mob.active&&grantsMastery(mob)&&
@@ -565,7 +563,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   function startCast(mob, kind, point, time, move) {
     move ??= { ...meleeMove(mob), name: mob.type?.melee ?? meleeNames[mob.family] };
     if(mob.damageType&&mob.damageType!=='hybrid')move={...move,elemental:mob.damageType==='magical',
-      bar:move.basic?null:mob.damageType==='magical'?'spell':'physical'};
+      bar:move.bar==='red'?'red':move.basic?null:mob.damageType==='magical'?'spell':'physical'};
     const origin = move.arena?{...mob.home}:{ x: mob.x, y: mob.y }, target = { x: point.x, y: point.y };
     mob.facing = mob.ai.direction(target,32);
     const bar=kind==='melee'?null:move.bar??(move.elemental||kind==='renew'?'spell':'physical');
@@ -574,12 +572,14 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     const pace=conditionSpeed(skills.status(mob,'attackSpeed',time))*ecologyHaste(mob);
     const speed=kind==='melee'?Math.max(haste,enrage):1;
     const recoverySpeed=bar==='spell'?1+(mob.attrs.castRecoverySpeed??0):speed===1?haste:speed;
-    const windup=move.windup/(speed*(move.basic||kind==='melee'?pace:ecologyHaste(mob))),recovery=move.recovery/(recoverySpeed*pace);
+    const windup=move.fixedWindup?move.windup:move.windup/(speed*(move.basic||kind==='melee'?pace:ecologyHaste(mob)));
+    const recovery=move.recovery/(recoverySpeed*pace);
     const range=distance(origin,target)||1;
-    const { x: dx, y: dy } = kind==='rangedShot'&&mob.damageType?{x:(target.x-origin.x)/range,y:(target.y-origin.y)/range}:facingVector(mob.facing);
+    const { x: dx, y: dy } = (move.aimed||kind==='rangedShot'&&mob.damageType)?{x:(target.x-origin.x)/range,y:(target.y-origin.y)/range}:facingVector(mob.facing);
     mob.ai.transition(bar?MonsterState.CASTING:MonsterState.ATTACK);
     mob.cast = { kind, move, bar, origin, target, dx, dy, starts: time,
-      hitAt: time + windup, ends: time + windup + recovery, mob, hit: false };
+      hitAt: time + windup+(kind==='ecologyCharge'?230:0), ends: time + windup + recovery, mob, hit: false };
+    if(kind==='ecologyCharge')mob.cast.chargeAt=time+windup;
     if(move.shelter){
       const offsets=[[4,0],[-4,0],[0,4],[0,-4],[3,3],[-3,-3]];
       mob.cast.shelters=offsets.map(([x,y])=>({x:Math.round(origin.x+x),y:Math.round(origin.y+y)}))
@@ -605,7 +605,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
 
   function retimeStep(mob,time){
     const step=mob.step;
-    if(!step?.pace)return;
+    if(!step?.pace||step.charge)return;
     const pace=movementPace(mob,time);
     if(step.pace===pace)return;
     const point=positionAt(mob,time), remaining=distance(point,step);
@@ -771,25 +771,62 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       [...authored,{type:'slow',value:.22,duration:1800}]:authored;
   }
 
-  function supportMonsters(mob,nearby,time){
-    if(!mob.fieldEcology||mob.tier!==MonsterTier.NORMAL||mob.attrs.archetype!=='occult'||
-      mob.cast||time<(mob.supportReady??0)||skills.status(mob,'silence',time)||
-      skills.status(mob,'confusion',time)||skills.status(mob,'stagger',time))return;
+  function supportMonsters(mob,nearby,time,occupied,foe){
+    const specialist=mob.ecologyBrain==='support_summoner';
+    if((!specialist&&(!mob.fieldEcology||mob.ecologyBrain||mob.tier!==MonsterTier.NORMAL||mob.attrs.archetype!=='occult'))||
+      mob.cast||skills.status(mob,'silence',time)||skills.status(mob,'confusion',time)||skills.status(mob,'stagger',time))return;
+    if(specialist&&mob.supportReady===null)mob.supportReady=time+ecologyTimings.support;
+    if(time<(mob.supportReady??0))return;
     const origin=positionAt(mob,time);
     let peer=null;
     for(const candidate of nearby){
       if(candidate===mob||!candidate.hp||!candidate.fieldEcology||!candidate.active||candidate.ai.returning||
         candidate.hp>=candidate.attrs.hp*.9||peer&&candidate.hp/candidate.attrs.hp>=peer.hp/peer.attrs.hp)continue;
       const at=positionAt(candidate,time);
-      if(distance(origin,at)<=6&&lineClear(layout,origin,at))peer=candidate;
+      if(distance(origin,at)<=7&&lineClear(layout,origin,at))peer=candidate;
     }
-    if(!peer)return;
-    mob.supportReady=time+10000;
-    const healed=healMonster(peer,peer.attrs.hp*.075,time);
-    if(healed){
-      peer.supportGlowUntil=time+750;
-      notify(peer,time,'戰場支援 +'+healed,'#99edb9');
+    if(!peer){
+      if(specialist&&summonEcologyMinions(mob,time,occupied,foe))mob.supportReady=time+ecologyTimings.support;
+      return;
     }
+    mob.supportReady=time+(specialist?ecologyTimings.support:10000);
+    const healed=healMonster(peer,peer.attrs.hp*(specialist?.09:.075),time);
+    if(specialist){
+      peer.supportShield=Math.ceil(peer.attrs.hp*.08);peer.supportShieldUntil=time+3400;
+      mob.supportLink={peer,until:time+750};
+    }
+    peer.supportGlowUntil=time+750;
+    if(healed)notify(peer,time,'戰場支援 +'+healed,'#99edb9');
+  }
+
+  function summonEcologyMinions(mob,time,occupied,foe){
+    const nation=mob.myth?.nation??mob.type?.bossRotation?.country,realm=mythicRealms[nation];
+    if(!realm||[...reinforcements].some(unit=>unit.master===mob&&unit.hp))return false;
+    const sites=cultureSites(mob,occupied).sort((a,b)=>distance(mob,a)-distance(mob,b)).slice(0,2);
+    if(sites.length<2)return false;
+    const cell=realm.minion, design=realm.designs[cell],family=['beast','crawler','wisp'][(mob.myth?.kit??1)%3];
+    for(const [index,at] of sites.entries()){
+      const level=Math.max(1,mob.level-3),attrs=monsterAttributes(family,level,'normal');
+      attrs.hp=Math.max(8,Math.round(mob.attrs.hp*.12));
+      attrs.attack*=.48;attrs.focus*=.48;
+      const unit=load({...at,id:mob.id+'-bound-'+index,master:mob,ecologyExpires:time+12000,
+        bodySize:'tiny',rank:'normal',level,family,attrs,damageType:'physical',race:cell===2&&nation==='egypt_abyss'?'insect':'spirit',
+        name:'召喚・'+design.name,color:realm.color,myth:{kit:1,...mob.myth,...design,nation,cell,legacyArt:false},aggro:false},time);
+      unit.ai.addThreat(foe.id);reinforcements.add(unit);active.push(unit);
+      occupied.add(pointKey(at.x,at.y));
+    }
+    notify(mob,time,'喚出兩隻使魔','#99edb9');
+    return true;
+  }
+
+  function beginEcologyExplosion(mob,point,time){
+    const move=ecologyExplosion(mob);
+    if(!move||safe(point))return;
+    const hitAt=time+ecologyTimings.burst;
+    const cast={mob,kind:'ecologyBurst',move,bar:'physical',origin:point,target:point,dx:1,dy:0,
+      starts:time,hitAt,ends:hitAt+480,afterDeath:true,hit:false};
+    casts.push(cast);
+    hazards.push({...cast,next:hitAt,interval:ecologyTimings.burst+1,ends:hitAt});
   }
 
   function moltenHazard(mob,at,time,afterDeath){
@@ -928,7 +965,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       const afflictions=unit===player?skills.afflictions:actor.skills?.afflictions;
       if(!move.elemental){
         const chance=physicalHitChance({level:mob.level,accuracyBonus:attrs.accuracyBonus},unit,false,
-          {accuracy,evasion:(afflictions?.value('evasion',time)??0)-(unit===player?skills.buff('evasion',time):actor.skills?.buff('evasion',time)??0)});
+          {accuracy,evasion:(afflictions?.value('evasion',time)??0)-(unit===player?skills.buff('evasion',time)+talents.evasion(time):actor.skills?.buff('evasion',time)??0)});
         const roll=random();
         if(roll>=chance){
           if(unit===player){
@@ -948,14 +985,15 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       if(unit===player)hitPlayer(cast,time,point,amount,critical);
       else {
         const armor=move.elemental?unit.profile?.magicArmor:unit.profile?.armor;
+        const defenseAura=pet||actor.ancient?skills.companionAura(point,lastHero):0;
         const fracture=defensePenalty(type=>afflictions?.value(type,time)??0,move.elemental);
-        const reduction=defenseReduction(armor??0,mob.level,{fracture,armorBreak:move.elemental?0:attrs.armorBreak});
+        const reduction=defenseReduction((armor??0)*(1+defenseAura),mob.level,{fracture,armorBreak:move.elemental?0:attrs.armorBreak});
         const physical=move.elemental?1:1-(unit.profile?.physicalMitigation??0);
         const damage=Math.max(1,Math.round(amount*(pet?.72:1)*(1-reduction)*physical));
         const dealt=Math.min(damage,unit.hp);
         unit.hp-=dealt;
         monsterLeech(mob,dealt,time);
-        if(actor.ancient)ancientField.write(unit.heroId,{hp:-Math.ceil(dealt/unit.statMultiplier),loyalty:dealt>unit.maxHp*.22?-2:0});
+        if(actor.ancient)ancientField.write(unit.heroId,{hp:-Math.ceil(dealt),loyalty:dealt>unit.maxHp*.22?-2:0});
         else if(!pet)recordContribution(mob.master??mob,unit,'damageTaken',dealt);
         const hit={x:point.x,y:point.y,time,amount:damage,actualAmount:dealt,color:'#e5a48a',origin:cast.origin,height:55,critical};
         feedback.hit(unit,hit);
@@ -993,9 +1031,16 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
         if(actor.unit===player||actor.pet)skills.pullToward(actor.unit,actor.point,cast.origin,time,cast.move.pull);
       }
     }
+    if(cast.chargeAt!==undefined&&!cast.launched&&time>=cast.chargeAt){
+      cast.launched=true;releaseEcologyCharge(mob,cast,cast.chargeAt);
+    }
     if(!cast.hit&&time>=cast.hitAt){
       cast.hit=true;
       mob.ai.transition(MonsterState.ATTACK);
+      if(cast.move.reinforce){
+        const foe=mob.ai.target(time,id=>allowedActor(mob,id,time));
+        if(foe)summonEcologyMinions(mob,time,new Set(active.filter(unit=>unit.hp).map(unit=>pointKey(Math.round(unit.x),Math.round(unit.y)))),foe);
+      }
       if(cast.kind==='renew'){
         const healed=Math.min(mob.attrs.hp-mob.hp,Math.round(mob.attrs.hp*cast.move.factor*(1-skills.status(mob,'antiheal',time))));
         if(healed>0){mob.hp+=healed;notify(mob,time,'+'+healed+' HP','#a0ebba');}
@@ -1022,6 +1067,37 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     return false;
   }
 
+  function releaseEcologyCharge(mob,cast,time){
+    const occupied=active.filter(unit=>unit!==mob&&unit.hp&&distance(unit,cast.origin)<10);
+    const enter=(x,y)=>!safe({x,y})&&!gates.has(pointKey(x,y))&&distance({x,y},mob.home)<=monsterArenaRadius+1;
+    let end=null;
+    for(let reach=cast.move.size-.85;reach>=.8;reach-=.45){
+      const candidate={x:cast.origin.x+cast.dx*reach,y:cast.origin.y+cast.dy*reach};
+      if(!lineClear(layout,cast.origin,candidate,enter)||occupied.some(unit=>distance(positionAt(unit,time),candidate)<.68)||
+        lastHero&&distance(candidate,lastHero)<.9)continue;
+      end=candidate;break;
+    }
+    if(end){const length=distance(mob,end);mob.step={...end,starts:time,ends:time+230,distance:length,pace:1,action:'chase',lift:2,charge:true};}
+  }
+
+  function castFieldTechnique(mob,foe,time,tactic,canCast){
+    const range=distance(mob,foe);
+    for(const [slot,technique] of mob.fieldSkills.entries()){
+      if(technique.kind==='aid'||range>technique.range||time<(mob.techniqueReady?.[slot]??mob.ecologyReady)||
+        technique.elemental&&!canCast||!technique.elemental&&skills.status(mob,'disarm',time))continue;
+      const modeled=technique.kind==='charge'||technique.kind==='domain';
+      if(modeled&&tactic?.kind!==(technique.kind==='charge'?'ecologyCharge':'ecologyDomain'))continue;
+      if(!lineClear(layout,mob,foe))continue;
+      const kind=modeled?tactic.kind:technique.kind==='volley'?'ecologyVolley':'ecologySignature';
+      const move=modeled?{...tactic.move,name:technique.name}:{...technique,aimed:technique.shape==='line'};
+      if(move.projectile)move.size=Math.min(move.size,range+.35);
+      move.ecologyTelegraph=true;move.bar??=move.elemental?'spell':'physical';
+      const times=mob.techniqueReady??=([]);times[slot]=time+technique.cooldown;
+      startCast(mob,kind,foe,time,move);return true;
+    }
+    return false;
+  }
+
   function chooseMonsterMove(mob,foe,time,occupied){
     if(mob.poiseBrokenUntil>time||skills.status(mob,'stagger',time)||skills.status(mob,'petrify',time)||skills.status(mob,'fear',time))return;
     const canCast=!skills.status(mob,'silence',time)&&!skills.status(mob,'confusion',time)&&mob.mp>=mob.maxMp*.12;
@@ -1042,10 +1118,30 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     }
     if(mob.step||time<mob.nextAction)return;
     const gap=distance(mob,foe);
-    const cycle=mob.type?.moves;
+    if(mob.ecologyBrain){
+      const tactic=chooseEcologyAction(mob,foe,time,{visible:gap<=9.5&&lineClear(layout,mob,foe),canCast,
+        disarmed:Boolean(skills.status(mob,'disarm',time)),anchored:Boolean(skills.status(mob,'root',time))});
+      if(mob.fieldSkills&&castFieldTechnique(mob,foe,time,tactic,canCast))return;
+      if(tactic?.move&&(!mob.fieldSkills||tactic.kind==='rangedShot')){
+        if(tactic.cooldown)mob.ecologyReady=time+tactic.cooldown;
+        startCast(mob,tactic.kind,foe,time,tactic.move);return;
+      }
+      if(tactic?.guard){
+        mob.guardAim=tactic.guard;mob.guardUntil=time+ecologyTimings.guard;mob.ecologyReady=time+tactic.cooldown;
+        mob.facing=mob.ai.direction(foe);mob.nextAction=time+350;return;
+      }
+      if(tactic?.step&&stepToward(mob,tactic.step,time,occupied))return;
+    }
+    const rotation=mob.type?.bossRotation;
+    const ultimate=rotation&&mob.hp<=mob.attrs.hp*.42&&time>=(mob.ultimateReady??0)&&monsterMoves[rotation.ultimate];
+    if(ultimate&&gap<=ultimate.range&&lineClear(layout,mob,foe)){
+      mob.ultimateReady=time+19500;
+      startCast(mob,rotation.ultimate,foe,time,ultimate);return;
+    }
+    const cycle=rotation?.moves??mob.type?.moves;
     const encounter=mob.cultureEncounter;
-    const newMove=encounter&&mob.specialIndex%2===1?encounter.moves[Math.floor(mob.specialIndex/2)%encounter.moves.length]:null;
-    const special=profile?.primary?null:newMove?{base:newMove}:cycle?.[Math.floor(mob.specialIndex/(encounter?2:1))%cycle.length];
+    const newMove=!rotation&&encounter&&mob.specialIndex%2===1?encounter.moves[Math.floor(mob.specialIndex/2)%encounter.moves.length]:null;
+    const special=profile?.primary?null:newMove?{base:newMove}:cycle?.[Math.floor(mob.specialIndex/(encounter&&!rotation?2:1))%cycle.length];
     const kind=profile?.primary?.[mob.specialIndex%profile.primary.length]??special?.base??mob.type?.skill??
       (mob.attrs.archetype==='occult'?'pool':monsterFamilies[mob.family].skill);
     const base=monsterMoves[kind];
@@ -1064,10 +1160,10 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
         mob.hp<=mob.attrs.hp*.45&&gap<=monsterMoves.renew.range&&lineClear(layout,mob,foe)){
       mob.renewed=true;
       startCast(mob,'renew',foe,time,mob.trialMechanic==='renew'?{...monsterMoves.renew,factor:.32,name:'永生回復詠唱'}:monsterMoves.renew);
-    }else if(canCast&&visible&&time>=mob.nextSkill&&gap<=move.range&&move.windup+move.recovery<=roarSoon){
+    }else if(!mob.fieldSkills&&canCast&&visible&&time>=mob.nextSkill&&gap<=move.range&&move.windup+move.recovery<=roarSoon){
       startCast(mob,kind,foe,time,move);
     }else if(canShoot&&visible&&gap<=ranged.range){
-      startCast(mob,'rangedShot',foe,time,{...monsterMoves.rangedShot,...ranged,size:Math.min(ranged.range,gap+.45)});
+      startCast(mob,'rangedShot',foe,time,{...monsterMoves.rangedShot,...ranged,projectile:mob.myth?.projectile,size:Math.min(ranged.range,gap+.45)});
     }else if(mob.damageType!=='magical'&&!skills.status(mob,'disarm',time)&&visible&&gap<=melee.range&&melee.windup+melee.recovery<=roarSoon){
       startCast(mob,'melee',foe,time);
     }else if(gap>1)stepToward(mob,foe,time,occupied);
@@ -1084,7 +1180,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     const skillGuard=baseGuard&&shieldBlock&&!fixedGuard?Math.min(.9,baseGuard+profile.guardBonus):baseGuard;
     const ward=1-Math.max(itemGuard,skillGuard);
     const magic=move.elemental;
-    const reduction=defenseReduction(magic?profile.magicArmor:profile.armor,mob.level,
+    const reduction=defenseReduction((magic?profile.magicArmor:profile.armor)*skills.defenseMultiplier(time),mob.level,
       {fracture:defensePenalty(type=>skills.afflictions.value(type,time),magic),armorBreak:magic?0:mob.attrs.armorBreak});
     const resistance=(role.resistance??1)*(1-(profile.passives.resist??0))*
       (1+skills.afflictions.value('backlash',time)+skills.afflictions.value('exposed',time));
@@ -1097,7 +1193,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
 
   function forecastPlayerHit(cast,point,time){
     if(sandbox?.rules?.invincible||player.arrivalProtectedUntil>time||sheltered(point)||(!cast.mob.hp&&!cast.afterDeath)||cast.cancelled)return 0;
-    if(!cast.move.arena&&(player.immuneUntil>time||skills.buff('dodge',time)||!lineClear(layout,cast.origin,point)))return 0;
+    if(skills.buff('ninjaImmune',time))return 0;
+    if(skills.buff('archerImmune',time)||!cast.move.arena&&(player.immuneUntil>time||skills.buff('dodge',time)||!lineClear(layout,cast.origin,point)))return 0;
     if(cast.shelters?.some(at=>distance(at,point)<=cast.move.shelter)||!strikeCovers(cast,point,heroBodyRadius(role)))return 0;
     const critical=suppressedLevelGap(player.level,cast.mob)&&!cast.move.dot&&cast.mob.attrs.critical>0?
       cast.mob.attrs.criticalDamage:1;
@@ -1108,9 +1205,8 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
 
   function hitPlayer(cast,time,hero,power,critical){
     const {mob}=cast;
-    if(sheltered(hero)||mercyUntil>time||player.arrivalProtectedUntil>time)return;
-    if(mob.localRival)pvpUntil=time+6500;
-    if(skills.buff('jesterImmune',time)||!cast.move.arena&&skills.buff('dodge',time)){
+    if(sheltered(hero)||player.arrivalProtectedUntil>time)return;
+    if(skills.buff('archerImmune',time)||skills.buff('jesterImmune',time)||skills.buff('ninjaImmune',time)||!cast.move.arena&&skills.buff('dodge',time)){
       skills.dodgeContact(hero,cast.origin,time);
       talents.dodge(time,hero);
       if(player.profile.tomes?.dodgeMana)skills.restoreTomeMana(hero,time,player.profile.tomes.dodgeMana);
@@ -1140,9 +1236,10 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     if(mob.localRival)damage=mitigateMythicPvp(player,player.profile.gear,time,damage);
     keepFighting(time);
     if(skillGuard>itemGuard)skills.guardContact(hero,cast.origin,time,Math.max(2,Math.round(adjusted*(1-itemGuard)*resistance))-damage);
-    damage=talents.incoming(mob,damage,time,hero,!cast.move.elemental,cast.kind==='melee');
-    if(!damage){skills.knightContact(hero,attacker,time,true);telemetry?.incoming(time,0,Math.round(power),player.hp);return;}
-    skills.knightContact(hero,attacker,time,Boolean(skillGuard||itemGuard));
+    let blocked=false;
+    damage=talents.incoming(mob,damage,time,hero,!cast.move.elemental,cast.kind==='melee',false,()=>{blocked=true;});
+    skills.knightContact(hero,attacker,time,blocked||Boolean(!cast.move.elemental&&(skillGuard||itemGuard)));
+    if(!damage){telemetry?.incoming(time,0,Math.round(power),player.hp);return;}
     const before=player.hp;
     const source={...deathSource(mob),nemesis:wilderness?nemesisCandidate(region.id,mob):null};
     const shielded=Boolean(skills.shieldAt(time));
@@ -1194,6 +1291,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
         notify(hero,time,'失衡','#ffda91');
       }
     }
+    if(player.hp&&taken&&cast.move.knockback)skills.displace(hero,cast.origin,time,cast.move.knockback);
     if(player.hp&&windingUp&&!skills.casting)message+='，施法被打斷。';
     if((time<player.staggerUntil||!skills.afflictions.can('melee',time))&&pendingStrike&&time<pendingStrike.strike.releaseAt){
       recentHeroStrike.ends=time;pendingStrike=null;player.attackLockedUntil=Math.max(time,player.staggerUntil);
@@ -1397,11 +1495,26 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       ancientActor.ready=time+1080;
       ancientActor.castAt=time;ancientActor.special=special;
       ancientActor.heading=[ancientTarget.x-ancientActor.x,ancientTarget.y-ancientActor.y];
-      if(special){ancientActor.skillReady=time+4600;notify({...ancientTarget},time,spec.skill,'#ffe2a2');}
-      const power=Math.round((9+level*3.6+(saved?.medal??0)*4+(saved?.armament?.power??0))*(special?spec.power:1)*ancientActor.statMultiplier);
+      if(special){
+        ancientActor.skillReady=time+4600;notify({...ancientTarget},time,spec.skill,'#ffe2a2');
+        if(spec.role==='knight')ancientTarget.ai.taunt(ancientActor.id,time,1800);
+      }
+      const power=Math.round((9+level*3.6+(saved?.medal??0)*4+(saved?.armament?.power??0))*(special?spec.power:1));
       hurt(ancientTarget,power,time,'#efc873',{sourceUnit:ancientActor,origin:ancientActor,ancient:true,
         resolved:true,magic:spec.range>4,strikeType:special?'holy':'blade'});
       if(!ancientTarget.hp)ancientField.write(ancientActor.heroId,{xp:Math.max(3,ancientTarget.level),merit:1,loyalty:1});
+    }
+    for(const actor of actors.values())if(actor.rival&&!actor.unit.engaged&&time>=(actor.unit.skirmishAt??0)){
+      const rival=actor.unit, target=active.find(unit=>unit.hp>1&&!unit.master&&!unit.localRival&&!unit.trainingDummy&&
+        unit.threatTarget?.id===rival.id&&distance(unit,rival)<=2.4&&lineClear(layout,rival,unit));
+      if(target){
+        rival.skirmishAt=time+1500;
+        hurt(target,Math.min(target.hp-1,Math.max(1,Math.round(rival.attrs.attack*.52))),time,'#d7b6a0',
+          {sourceUnit:rival,origin:rival,resolved:true,magic:false});
+      }
+    }
+    for(const unit of reinforcements)if(unit.ecologyExpires!==undefined&&(!unit.master.hp||unit.ecologyExpires<=time)){
+      unit.hp=0;unit.ai.cancelCast(time);reinforcements.delete(unit);
     }
     const local = active.filter(mob => distance(mob,hero)<30||mob.active||mob.ai.returning||mob.step);
     const occupied=new Set(local.filter(mob=>mob.hp).flatMap(mob=>
@@ -1430,9 +1543,10 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       if(distance(mob,mob.home)>monsterArenaRadius){beginReturn(mob,time);continue;}
       if(!mob.active&&mob.rank!=='boss'&&mob.aggro!==false){
         const intruder=[...actors.values()].find(actor=>allowedActor(mob,actor.id,time)&&
-          distance(mob,actor.point)<=Math.max(mob.attrs.alert,mob.rangedAttack?.range??0)&&lineClear(layout,mob,actor.point));
+          (actor.id!==playerId||!skills.buff('ninjaStealth',time))&&
+          distance(mob,actor.point)<=Math.max(mob.attrs.alert,mob.rangedAttack?.range??0,mob.ecologyBrain==='ranged_sniper'?9:mob.ecologyBrain==='aoe_caster'?8.5:mob.ecologyBrain==='charger'?7:0)&&lineClear(layout,mob,actor.point));
         if(intruder){
-          mob.ai.addThreat(intruder.id);
+          mob.ai.addThreat(intruder.id,0,time);
           rally(mob,intruder.id,time);
         }
       }
@@ -1463,9 +1577,10 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       }
       updateBossPhase(mob,time,occupied);
       updateCultureEncounter(mob,foe.point,time,occupied);
-      supportMonsters(mob,local,time);
+      supportMonsters(mob,local,time,occupied,foe);
       retimeStep(mob,time);
-      if(!resolveMonsterCast(mob,time)&&mob.hp&&foe.unit.hp)chooseMonsterMove(mob,foe.point,time,occupied);
+      if(!resolveMonsterCast(mob,time)&&mob.hp&&foe.unit.hp&&
+        (foe.id!==playerId||immovableMonster(mob)||!skills.buff('ninjaStealth',time)))chooseMonsterMove(mob,foe.point,time,occupied);
     }
     updateHazards(time);
     if(!player.hp)rage.clear();
@@ -1481,7 +1596,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     return active.reduce((best, mob) => mob.hp && !mob.ai.returning && distance(mob, hero) < (best ? distance(best, hero) : range) ? mob : best, null);
   }
 
-  const attackRange=()=>isCloseCombat(role)?1.42:role.range+(role.range>=5?player.profile.tomes?.range??0:0);
+  const attackRange=()=>isCloseCombat(role)?1.42:role.range+(role.range>=5?player.profile.tomes?.range??0:0)+skills.rangedReach();
 
   function canAttackFrom(hero, mob) {
     return allowHostileTarget(mob) && !mob.ai.returning && !safe(hero) && !safe(mob) && distance(hero, mob) <= attackRange()+monsterBodyRadius(mob) && lineClear(layout, hero, mob);
@@ -1529,7 +1644,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     if (!player.hp || time < player.staggerUntil || time < player.attackReady || skills.casting || time < (skills.motion?.lock ?? 0)) return null;
     if(!skills.afflictions.can('melee',time)){message='受到控制，暫時無法普攻。';return null;}
     if (safe(hero)) { message = '這裡是安全區，請到野外迎戰。'; return null; }
-    const mob = requested ?? (selected?.hp && distance(selected, hero) <= 12 ? selected : nearest(hero, Math.max(9, attackRange()+2.2)));
+    const mob = requested ?? (selected?.hp && distance(selected, hero) <= Math.max(12,attackRange()+1) ? selected : nearest(hero, Math.max(9, attackRange()+2.2)));
     if (!mob) { message = '附近沒有可攻擊的怪物。'; return null; }
     selected = mob;
     const struck = positionAt(mob, time);
@@ -1540,6 +1655,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     keepFighting(time);
     const base=attackRate(player.profile), talent=talents.offense(time);
     const rate=(attackRate(player.profile,skills.speedStages(time))+skills.buff('haste',time))*
+      (1+skills.buff('chakraSpeed',time)+skills.buff('chakraFlow',time)+skills.buff('alchemyHaste',time)+skills.buff('seraphHaste',time)+skills.buff('knightTempo',time))*
       (1+talent.attack)*(1+(regionalBoon(time)?.speed??0))*conditionSpeed(skills.afflictions.value('attackSpeed',time));
     const haste=rate-base;
     recentHeroStrike=buildBasicStrike(role,player.profile,hero,struck,time,haste,basicSequence++%basicChainLength(role.id),role.id==='alchemist'&&rage.active(time));
@@ -1557,44 +1673,46 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     if(!pendingStrike||time<(pendingStrike.nextHit??pendingStrike.strike.hitAt))return;
     const {mob,strike,nextHit,pylon}=pendingStrike;
     if(pylon){pendingStrike=null;if(player.hp)regionalCombat.discharge(mob,time,true);return;}
-    const shieldFollow=Boolean(strike.followHit&&nextHit);
-    pendingStrike=strike.followHit&&!shieldFollow?{mob,strike,nextHit:strike.followHit}:null;
+    const followup=Boolean(strike.followHit&&nextHit);
+    pendingStrike=strike.followHit&&!followup?{mob,strike,nextHit:strike.followHit}:null;
     if(!mob.hp||!player.hp||overloaded())return;
     const position=positionAt(mob,time);
-    const allowed=attackRange()+(strike.flight?.9:.36)+monsterBodyRadius(mob);
+    const allowed=(strike.automail?automailRange:attackRange())+(strike.flight?.9:.36)+monsterBodyRadius(mob);
+    const attackName=strike.automail?'機械鎧・鋼刃連斬':role.attack;
     if(safe(position)||distance(strike.origin,position)>allowed||!lineClear(layout,strike.origin,position)){
-      message=role.attack+'未命中。';
+      message=attackName+'未命中。';
       return;
     }
     const physical=player.profile.attackType!=='magic'||role.id==='alchemist';
     const accuracy=skills.afflictions.value('accuracy',time),evasion=skills.status(mob,'evasion',time);
-    if((physical||accuracy||suppressedLevelGap(player.level,mob))&&
-      random()>=heroHitChance(player.profile,mob,physical,role.distance==='近距離',{accuracy,evasion})){
+    if(!(role.id==='knight'&&skills.knightBound(mob,time))&&(physical||accuracy||suppressedLevelGap(player.level,mob))&&
+      random()>=heroHitChance(player.profile,mob,physical,strike.automail||role.distance==='近距離',{accuracy,evasion})){
       notify(position,time,'未命中','#d0d1c9');
-      message=role.attack+'未命中。';
+      message=attackName+'未命中。';
       return;
     }
     const power=(1+skills.buff('power',time))*(1-skills.afflictions.value('weaken',time))*lowHealthMultiplier(role,player)-1;
-    const magicDamage=player.profile.attackType==='magic';
+    const magicDamage=player.profile.attackType==='magic'&&!strike.automail;
     const defense=magicDamage?(mob.attrs.magicArmor??mob.attrs.armor):mob.attrs.armor;
     const defenseFactor=1-mythicDefenseBypass(player.profile.gear,mob,monsterTier(mob)!==MonsterTier.NORMAL);
-    const critDamage=skills.buff('critDamage',time)+talents.targetCritical(mob);
-    const {loss:base,critical,magic}=basicDamage(player.profile,defense,{crit:skills.buff('crit',time)+talents.offense(time).critical+regionalCrit(),throwing:role.id==='alchemist',
+    const critDamage=skills.buff('critDamage',time)+talents.targetCritical(mob)+(talents.rangedCritical(strike.origin,position)?.35:0);
+    const {loss:base,critical,magic}=basicDamage(player.profile,defense,{crit:skills.buff('crit',time)+talents.offense(time).critical+regionalCrit()+skills.magicFieldCrit(lastHero??strike.origin,time)+talents.spellTargetCritical(mob,time),throwing:role.id==='alchemist',
+      physical:strike.automail,basePower:strike.automail?player.profile.thrownPower??player.profile.physicalPower??player.profile.power:player.profile.power,
       fracture:defensePenalty(type=>skills.status(mob,type,time),magicDamage),exposed:skills.status(mob,'exposed',time),power,random,target:mob,defenseFactor,critDamage});
     const bonus=tomeDamageBonus(player.profile.tomes,{basic:true,
       marked:Boolean(skills.status(mob,'exposed',time)||skills.status(mob,'fracture',time)),
       distance:distance(strike.origin,position),hpRatio:player.hp/player.maxHp});
-    const precision=talents.rangedCritical(strike.origin,position)&&critical?
-      1+.35/(player.profile.physicalCriticalDamage??player.profile.criticalDamage??1.55):1;
-    const shieldWeight=strike.followHit?(shieldFollow?.61:.39):1;
-    const loss=Math.round(base*precision*bonus*(1+(player.profile.gear?.basicDamage??0)+(player.profile.passives?.basicDamage??0))*(role.id==='mage'?monsterFrostWeakness(mob):1)*shieldWeight);
+    const hitWeight=strike.automail?.5:strike.followHit?(followup?.61:.39):1;
+    const automailBonus=strike.automail?1+(player.profile.passives?.automailDamage??0):1;
+    const loss=Math.round(base*bonus*(1+(player.profile.gear?.basicDamage??0)+(player.profile.passives?.basicDamage??0))*hitWeight*automailBonus);
     const color=critical?'#fff2a2':role.color;
-    const critFactor=critical?attackCritMultiplier(player.profile,magic&&role.id!=='alchemist')+universalWeakness(player.profile,mob).damage+critDamage:1;
+    const critFactor=critical?attackCritMultiplier(player.profile,magic&&role.id!=='alchemist')+critDamage:1;
     const earned=hurt(mob,loss,time,color,{basic:true,critical,critFactor,stealth:strike.stealth,magic,origin:strike.origin,
-      strikeType:shieldFollow?'blade':strike.strikeType,basicCombo:strike.side,role:role.id,
+      strikeType:followup&&!strike.automail?'blade':strike.strikeType,basicCombo:strike.side,role:role.id,
+      alchemyCast:role.id==='alchemist'?strike:null,archerCast:role.id==='archer'?strike:null,ranged:role.id==='archer',index:strike.automail?Number(followup):undefined,total:strike.automail?2:undefined,
       actionStart:strike.time,actor:!strike.flight,heavy:basicChainLength(role.id)===3&&strike.side===2});
-    if(!earned)message=mob.hp?role.attack+(critical?'爆擊 ':'命中 ')+mob.name+'，造成 '+loss+' 傷害':
-      role.attack+'擊倒 '+mob.name;
+    if(!earned)message=mob.hp?attackName+(critical?'爆擊 ':'命中 ')+mob.name+'，造成 '+loss+' 傷害':
+      attackName+'擊倒 '+mob.name;
   }
 
   function yieldBasicAttack(time){
@@ -1606,10 +1724,18 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
   function hurt(mob, loss, time, color, effect={}) {
     if(!mob.hp||mob.ai.returning||(!effect.rampage&&!allowHostileTarget(mob)))return;
     if(effect.rampage&&(safe(positionAt(mob,time))||!lastHero||safe(lastHero)))return;
-    if(effect.ancient&&(!ancientCanFight(mob)||ancientActor?.waiting))return;
+    if(effect.ancient&&!ancientCanFight(mob))return;
     if(mob.localRival&&(sheltered(lastHero)||sheltered(positionAt(mob,time))))return;
     if(!mob.treasureBeast&&distance(positionAt(mob,time),mob.home)>monsterArenaRadius){beginReturn(mob,time);return;}
     const struck=positionAt(mob,time),hitPoint={x:struck.x,y:struck.y};
+    if(effect.sourceUnit&&(effect.ancient||skills.summons.includes(effect.sourceUnit))&&!effect.condition){
+      const unit=effect.sourceUnit,blessing=activeCompanionBoon(unit,time);
+      loss*=(1+skills.companionAura(unit,lastHero))*(1+(blessing?.power??0));
+      if(blessing?.crit&&!effect.critical&&random()<blessing.crit){
+        loss*=1.55;
+        effect={...effect,critical:true,critFactor:1.55};
+      }
+    }
     if(!effect.rampage&&!effect.regionalEffect)({effect,loss}=talents.beforeHit(mob,loss,effect,hitPoint,time,lastHero));
     if(effect.condition){
       const racial=conditionRaceMultiplier(mob,effect.condition);
@@ -1643,11 +1769,10 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       (!effect.magic||mob.race&&!effect.skillId)){
       const gear=loot?.gear?.(role.id), material=weaponMonsterBonus(gear,role.id,region,mob);
       const arrowBonus=weaponMonsterBonus(gear,role.id,region,mob,true);
-      const silver=arrowBonus>material&&role.id==='archer'&&loot?.spendSilverArrow?.();
+      const silver=arrowBonus>material&&role.id==='archer'&&effect.ranged!==false&&loot?.spendSilverArrow?.();
       loss=Math.round(loss*(1+(silver?arrowBonus:material)));
     }
     if(mob.localRival&&!externalHit&&!effect.proc){
-      pvpUntil=time+6500;
       loss*=1+pvpRetaliation(gearBonus,player,time);
       loss+=(player.profile.power+player.profile.spellPower)*.5*(gearBonus?.pvpTrueDamage??0)/(effect.total??1);
     }
@@ -1657,7 +1782,6 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       else if(!effect.condition&&(effect.basic||(effect.total>1&&effect.skillId?.startsWith('samurai-atk-'))))
         loss*=1+(gearBonus?.samuraiComboDamage??0);
     }
-    if(mob.rank==='boss'&&!externalHit&&!effect.sourceUnit)loss*=1+(universal().bossDamage??0);
     if(fieldHit)loss=limitSameLevelBurst(loss,mob,player.level,effect.basic);
     if(!externalHit&&!effect.sourceUnit&&!effect.tomeReflection){
       if(rage.active(time)&&!derived)loss*=1+rageDamageBonus(role.id);
@@ -1671,7 +1795,12 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     if(effect.critical&&!derived&&gearBonus?.conditionCriticalDamage&&skills.supportMarks(mob,time).length)
       loss*=1+gearBonus.conditionCriticalDamage/Math.max(1,effect.critFactor??1);
     if(!derived&&mob.rank==='boss'&&mob.poiseBrokenUntil>time)loss*=poiseBreakDamage;
+    if(!derived&&!externalHit)loss*=1+(player.profile.guild?.damage??0);
     loss=guardedDamage(mob,loss,effect,hitPoint,time);
+    if(!effect.condition&&mob.supportShieldUntil>time&&mob.supportShield>0){
+      const absorbed=Math.min(loss,mob.supportShield);mob.supportShield-=absorbed;loss-=absorbed;
+      if(loss<=0){notify(hitPoint,time,'護盾吸收','#99edb9');return;}
+    }
     const damageScale=suppressedDamage(suppression);
     const finalScale=derived?Math.min(1,damageScale/(effect.inheritedDamageScale??1)):damageScale;
     loss=effect.execute&&!suppression?mob.hp:Math.max(1,Math.round(loss*finalScale));
@@ -1697,11 +1826,11 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       skills.restoreTomeMana(lastHero,time,Math.ceil(skills.maxMp*gearBonus.dotRestore));
     }
     const heavy=effect.heavy||effect.critical||effect.strikeType==='hammer'||effect.strikeType==='earth';
-    const bossBonus=talents.bossPoise(mob,effect)+(mob.rank==='boss'&&!externalHit?(universal().bossPoise??0):0);
+    const bossBonus=talents.bossPoise(mob,effect);
     if(mob.hp&&mob.poise>0&&(heavy||effect.armorBreak||bossBonus||effect.bonusPoise||effect.poiseRate)){
       const poiseLoss=(heavy?22:0)+(effect.armorBreak?30:0)+(effect.bonusPoise??0)+Math.min(38,Math.floor(actualAmount*.10));
       const boss=mob.rank==='boss';
-      damageMonsterPoise(mob,poiseLoss*(1+(boss?gearBonus?.bossPoise??0:0)+bossBonus)*(1+(effect.poiseRate??0)),time);
+      damageMonsterPoise(mob,poiseLoss*(1+(boss?gearBonus?.bossPoise??0:0)+bossBonus)*(1+(effect.poiseRate??0))*(1+(externalHit?0:player.profile.guild?.poise??0)),time);
     }
     mob.lastHit = time;
     const pveDrain=advanced?gearBonus?.bossLifeSteal??0:0;
@@ -1763,10 +1892,11 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       }
       if(mob.affix==='molten'){
         clearBossEffects(mob,time);
-        moltenHazard(mob,hitPoint,time,true);
+        if(mob.ecologyBrain!=='exploder')moltenHazard(mob,hitPoint,time,true);
       }
       if(mob.escortBandit)return false;
       if(mob.behavior||mob.cultureEncounter)clearBossEffects(mob,time);
+      beginEcologyExplosion(mob,hitPoint,time);
       if (mob.rank === 'boss') {
         const defeated=mob.coreSlot?registry?.defeatCore(mob.coreSlot,mob.home):mob.rovingId?
           registry?.defeatRoving(mob.rovingId,region.id,mob.seed,mob.home):registry?.defeat(region.id,mob.seed,mob.home);
@@ -1778,11 +1908,6 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
         if(mob.ecologyElite)zoneManager?.defeatElite(mob.ecologyElite,loot?.now?.()??Date.now(),wait);
       }
       if(sandbox)return false;
-      const restore=universal().killRestore;
-      if(restore&&lastHero&&!externalHit&&!mob.trainingDummy){
-        skills.recoverTomeHealth(lastHero,time,Math.ceil(player.maxHp*restore));
-        skills.restoreTomeMana(lastHero,time,Math.ceil(skills.maxMp*restore));
-      }
       const blessed=loot?.recordAdventureKill?.(mob,region)??false;
       loot?.drop(mob,region.id,hitPoint,role.id,0,player.level,(from,to)=>
         !gates.has(pointKey(to.x,to.y))&&canStep(layout,from.x,from.y,to.x,to.y),blessed,region,(anomaly()?.loot??1)*(mob.affix?1.5:1));
@@ -1791,7 +1916,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
         const receipt=region.id+'-'+mob.id+'-'+(mob.coreSlot?.generation??0)+'-'+mob.seed;
         worldSettlement=mob.contributions.ranking().map(row=>{
           const sink=row.id===participantId?loot:contributorSinks.get(row.id);
-          const result=sink?.awardWorldChest?.(receipt,row.chest,mob.level);
+          const result=sink?.awardWorldChest?.(receipt,row.chest,mob.level,{guildCredit:true});
           return {...row,receipt,level:mob.level,delivered:result?.status==='success'||result?.status==='already'};
         });
         onWorldSettlement(mob,worldSettlement);
@@ -1805,7 +1930,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
         mob.nemesis=false;
         notify(hitPoint,time,'復仇雪恥！經驗 ×2 · 強化粉末 ×'+revenge.dust,'#ff9b8c');
       }
-      const earned=progression.award(role,mob,blessed,(1+localXp)*(1+(anomaly()?.xp??0))*(revenge?.status==='success'?2:1)-1);
+      const earned=progression.award(role,mob,blessed,(1+localXp)*(1+(anomaly()?.xp??0))*(1+(player.profile.guild?.xp??0))*(revenge?.status==='success'?2:1)-1);
       tryTreasure(mob,time);
       if(earned.levels){
         refreshProfile('level');
@@ -1826,6 +1951,12 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
 
   return {
     player, targets: population.targets, casts, hazards, impacts, feedback, skills, update,forecastPlayerHit,
+    threatView(mob){
+      const target=mob?.threatTarget;
+      if(!target)return null;
+      const mine=mob.ai.threatTable.get(playerId)??0;
+      return {name:target.name??'旅人',ratio:mine/Math.max(1,target.value),locked:target.id===playerId,taunted:target.taunted};
+    },
     protectArrival(time){
       player.arrivalProtectedUntil=time+2000;
       player.immuneUntil=Math.max(player.immuneUntil,player.arrivalProtectedUntil);
@@ -1843,7 +1974,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     },
     talentEvents,awaken,rageView:time=>rage.view(time,role.id),battleTempo(time){
       const tempo=talents.offense(time);
-      return {...tempo,move:tempo.move+(time<pvpUntil?(universal().pvpSpeed??0):0)+(regionalBoon(time)?.speed??0)};
+      return {...tempo,move:tempo.move+(regionalBoon(time)?.speed??0)+skills.buff('speed',time)+skills.buff('chakraSpeed',time)+skills.buff('chakraFlow',time)+skills.buff('alchemyHaste',time)+skills.buff('seraphHaste',time)+skills.buff('knightTempo',time)};
     },
     inCombat(time,point){
       return time<recoveryAfter||(skills.motion?.lock??0)>time||recentHeroStrike?.ends>time||
@@ -1924,16 +2055,11 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
     },
     stand,
     get units(){return active;},
-    villageEntryLock(hero,red){
-      if(safe(hero))return null;
-      const pursuing=mob=>mob?.hp&&mob.active&&!mob.trainingDummy&&!mob.ai.returning&&distance(mob.home,hero)<=monsterArenaRadius;
-      if(active.some(mob=>pursuing(mob)&&immovableMonster(mob))||
-        Object.values(bossActors).some(mob=>pursuing(mob)&&immovableMonster(mob)))return 'boss';
-      if(red&&active.some(mob=>pursuing(mob)&&mob.ai.threat.has(playerId)))return 'red';
-      return null;
-    },
     fallenMonsters(time){
-      while(fallen.length&&time-fallen[0].deathAt>=monsterDeathMs)fallen.shift();
+      for(let i=fallen.length-1;i>=0;i--){
+        const lifetime=fallen[i].ecologyBrain==='exploder'?ecologyTimings.burst+120:monsterDeathMs;
+        if(time-fallen[i].deathAt>=lifetime)fallen.splice(i,1);
+      }
       return fallen;
     },
     get loadedChunks(){return chunks.size;},
@@ -1958,10 +2084,10 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       if(!actor||actor.unit!==source||actor.pet||source===player||!source.hp||!active.includes(mob)||!Number.isFinite(loss)||loss<=0)return;
       return hurt(mob,loss,time,effect.color??'#e8c49d',{...effect,origin:actor.point,sourceUnit:source,resolved:true});
     },
-    allyHealed(source,amount,time){
+    allyHealed(source,amount,time,recipient=player){
       const actor=actors.get(actorId(source));
       if(actor?.unit===source&&source!==player&&!actor.pet&&source.hp&&Number.isFinite(amount)&&amount>0)
-        recordHealing(source,actor.point,amount,time);
+        recordHealing(source,actor.point,amount,time,recipient);
     },
     get bossTarget() { return bossActors.small?.hp ? bossActors.small.approach : null; },
     get bossEngaged() { return !!bossActors.small?.active; },
@@ -2001,6 +2127,20 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       player.attackLockedUntil=0;
     },
     refreshStats() {refreshProfile('stats');},
+    wildlifeAt(time){return [...entry,...Object.values(bossActors).filter(Boolean)].filter(mob=>mob.hp||mob.respawn&&mob.respawn<=time);},
+    enterFromBorder(previous,at,time){
+      const state=previous.player;
+      refreshProfile('stats');
+      for(const key of ['poiseLoad','poiseShields','staggerUntil','damageSerial','immuneUntil','arrivalProtectedUntil',
+        'wardUntil','wardReduction','rollReady','attackReady','attackLockedUntil','prayerReady','supplyReady','supplyDuration','potions'])player[key]=state[key];
+      player.hp=Math.min(player.maxHp,state.hp);player.resting=false;
+      feedback.inheritCamera(previous.feedback);
+      rage.effects=()=>({rageGain:player.profile.passives?.rageGain??0});
+      skills.enterFromTravel(previous.skills.travelState(),time);
+      selected=null;previousChunk='';recoveryAfter=recoveryUpdated=time;
+      recentHeroStrike=pendingStrike=latestContact=null;
+      syncBoss(time);refresh(at,time);
+    },
     pray(hero, time) {
       if(skills.rampageAt(time))return false;
       if(overloaded()){message='背包超重，無法施放技能。';return false;}
@@ -2072,7 +2212,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       } else if (item.effect === 'regeneration') {
         if (player.hp === player.maxHp || regeneration) return false;
         regeneration = { start: time, duration: item.effectData.seconds * 1000,
-          total: Math.ceil(player.maxHp * item.effectData.ratio * potionResearch(player.profile.research) * (1+(player.profile.universalPassives?.potion??0))), healed: 0 };
+          total: Math.ceil(player.maxHp * item.effectData.ratio * potionResearch(player.profile.research)), healed: 0 };
       } else {
         return false;
       }
@@ -2084,7 +2224,7 @@ export function createCombat(region, layout, now = 0, registry = null, loot = nu
       if (!player.hp || !player.potions || player.hp === player.maxHp || time<player.supplyReady) return;
       player.potions--;
       const before=player.hp;
-      player.hp = Math.min(player.maxHp, player.hp + Math.ceil(player.maxHp * .45 * potionResearch(player.profile.research) * (1+(player.profile.universalPassives?.potion??0)) * (1-skills.afflictions.value('antiheal',time))));
+      player.hp = Math.min(player.maxHp, player.hp + Math.ceil(player.maxHp * .45 * potionResearch(player.profile.research) * (1-skills.afflictions.value('antiheal',time))));
       player.supplyReady=time+Math.round(supplyReuseMs*(1-player.profile.supplyHaste));
       message = '喝下藥水，恢復生命。';
       skillThreat('heal',lastHero,time,player.hp-before);

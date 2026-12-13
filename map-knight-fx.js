@@ -94,6 +94,42 @@ export function paintKnightCast(c,e,profile,line,project,now,reduced){
       }
     }
     c.restore();
+  }else if(flavor==='silverThrow'){
+    const hit=e.points?.length?e.points:[e.target??e.origin];
+    const travel=Math.max(120,e.flight??0), returning=220+(hit.length-1)*60;
+    const route=[e.origin,...hit,e.origin];
+    const cursor=line.elapsed<travel?unit(line.elapsed/travel):1+unit((line.elapsed-travel)/returning)*hit.length;
+    const segment=Math.min(route.length-2,Math.floor(cursor));
+    const [a,b]=route.slice(segment,segment+2).map(p=>project(p.x,p.y));
+    const t=cursor-segment,x=a[0]+(b[0]-a[0])*t,y=a[1]+(b[1]-a[1])*t-23;
+    const trail=[[x-(b[0]-a[0])*.24,y-(b[1]-a[1])*.24],[x,y]];
+    c.save();c.globalAlpha*=1-unit((line.elapsed-travel-returning)/80);
+    drawPath(c,trail,null,'#427faec8',6);drawPath(c,trail,null,wallBlue,1.7);
+    c.translate(x,y);c.rotate(line.elapsed/49);
+    const rim=[[-10,-10],[10,-10],[13,-5],[11,9],[0,16],[-11,9],[-13,-5],[-10,-10]];
+    drawPath(c,rim,'#152535',wallSilver,1.7);hex(c,0,0,6,null,wallBlue,1.2);
+    c.restore();
+  }else if(flavor==='ironRush'){
+    const t=unit(line.elapsed/430);
+    c.save();c.globalAlpha*=1-t;
+    wall(c,ox+Math.cos(heading)*t*34,oy+Math.sin(heading)*t*34,heading,t,true);
+    c.restore();
+  }else if(flavor==='silverCross'||flavor==='silverStorm'){
+    const pulses=e.pulses?.length?e.pulses:[{at:now-line.elapsed,index:0,targets:[]}];
+    for(const pulse of pulses.slice(reduced?-1:-3)){
+      const t=unit((now-pulse.at)/300);
+      if(now<pulse.at||t>=1)continue;
+      const storm=flavor==='silverStorm', at=storm?e.origin:pulse.targets[0]??e.target??e.origin;
+      const [x,y]=project(at.x,at.y);
+      c.save();c.translate(x,y-13);c.rotate(storm?heading+pulse.index*.9:heading+(pulse.index?.63:-.57));
+      c.scale(1,storm?.46:.76);c.globalAlpha*=1-t;
+      for(let i=0;i<(reduced?1:2);i++){
+        const radius=(storm?34:24)+t*28+i*6;
+        c.beginPath();c.arc(0,0,radius,-1.4,storm?4.1:1.4);
+        c.strokeStyle=i?wallSilver:pulse.index%2?'#f98b98':wallBlue;c.lineWidth=i?1.3:4.5;c.stroke();
+      }
+      c.restore();
+    }
   }else if(flavor==='shieldQuake'){
     const at=e.shieldImpact??e.origin,[x,y]=project(at.x,at.y),t=unit(line.elapsed/530);
     c.save();c.globalAlpha*=1-t;
@@ -114,7 +150,7 @@ export function paintKnightCast(c,e,profile,line,project,now,reduced){
 export function paintKnightFieldEffects(c,state,effects,subjects,project,hero,facing,now,reduced,fangActive=false){
   const [hx,hy]=project(hero.x,hero.y);
   const heading=(facing??8)*tau/64;
-  const field=state.find(entry=>entry.id==='knight-cast-2'||entry.type==='lifeShield');
+  const field=state.find(entry=>entry.id==='knight-sup-1'||entry.id==='knight-sup-7'||entry.type==='lifeShield');
   if(field){
     const d=state.find(entry=>entry.type==='lifeShield')?.direction;
     const phase=reduced?0:(1+Math.sin(now/135))*.5;
@@ -142,7 +178,7 @@ export function paintKnightFieldEffects(c,state,effects,subjects,project,hero,fa
     c.restore();
   }
   for(const subject of subjects){
-    if(!subject.entries.some(([type,entry])=>type==='root'&&entry.skillId==='knight-cast-3'))continue;
+    if(!subject.entries.some(([type,entry])=>type==='root'&&entry.skillId==='knight-atk-2'))continue;
     const [x,y]=project(subject.x,subject.y);
     c.save();c.translate(x,y);c.scale(1,.53);
     hex(c,0,0,16,'#201027a8','#be78eb',1.25);

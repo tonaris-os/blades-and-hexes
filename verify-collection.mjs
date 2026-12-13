@@ -13,8 +13,6 @@ import { getHeroRole } from './map-hero-roles.js';
 import { createHeroProgression,heroProfile,heroXpAt,statLayoutVersion,xpCurveVersion } from './map-hero-progression.js';
 import { starterSkillsFor } from './map-hero-skills.js';
 import { PlayerTradeSystem,referencePrice,tradeCategory,tradeKey,tradeRestriction } from './map-player-trade.js';
-import { applyVillageNetwork,cleanVillageNetwork,villageCommodities } from './map-village-network.js';
-import { createVillage } from './map-village-rts.js';
 
 const {NORMAL,ELITE,MAP_BOSS,REGION_BOSS,WORLD_BOSS}=MonsterTier;
 assert.equal(collectionGroups.length,22);
@@ -58,14 +56,12 @@ const role=getHeroRole('knight'),levelKey='xuanchao-role-progress-v1-knight';
 const ranged=getHeroRole('mage');
 const all=Object.keys(monsterTrophies);
 const trophyStack=(id,quantity=1)=>({id,quantity,level:1,rarity:monsterTrophies[id].rarity});
-slot.storage.setItem(lootKey,JSON.stringify({wallet:5000,bagCapacity:100,bag:all.map(id=>trophyStack(id,2)),
-  universalPassives:{ranks:{god_hunter:1},presets:{hunt:[],boss:[]}}}));
+slot.storage.setItem(lootKey,JSON.stringify({wallet:5000,bagCapacity:100,bag:all.map(id=>trophyStack(id,2))}));
 alt.storage.setItem(lootKey,JSON.stringify({wallet:5000,bag:[]}));
 const altLoot=createLootStore(alt.storage,{accountVault:alt});
 const loot=createLootStore(slot.storage,{accountVault:slot});
 const growth=createHeroProgression(slot.storage,undefined,undefined,{collectionFor:()=>loot.collection});
 assert.equal(loot.collection.levelCap,60);
-assert.equal(loot.equipUniversalPassive('hunt',4,'god_hunter').status,'invalid');
 failAccount=true;
 assert.equal(loot.registerCollection('collection_kappa').status,'storage');
 assert.equal(loot.countItem('collection_kappa'),2);
@@ -77,7 +73,6 @@ assert.equal(loot.countItem('collection_kappa'),1);
 assert.equal(tradeCategory(trophyStack('collection_kappa')),'collection');
 assert.ok(referencePrice(trophyStack('collection_kappa'))>0);
 assert.equal(tradeRestriction(trophyStack('collection_kappa')),null);
-assert.ok(villageCommodities.includes('collection_kappa'));
 const sellerMarket=new PlayerTradeSystem(loot),buyerMarket=new PlayerTradeSystem(altLoot);
 const listed=sellerMarket.list(tradeKey(trophyStack('collection_kappa')),1,400);
 assert.equal(listed.status,'success');
@@ -85,18 +80,6 @@ assert.equal(buyerMarket.buy(listed.listing.id).status,'success');
 assert.equal(altLoot.countItem('collection_kappa'),1);
 assert.equal(altLoot.registerCollection('collection_kappa').status,'known');
 assert.equal(altLoot.countItem('collection_kappa'),1);
-const now=Date.UTC(2027,1,1,8),network=cleanVillageNetwork();
-const actor=(id,bag)=>{
-  const village=createVillage(now,()=>.4);
-  village.buildings.push({kind:'market',id:++village.seq,work:0,hp:500});
-  return {id,name:id,wallet:1000,bag,bagCapacity:25,village};
-};
-const seller=actor('seller',[trophyStack('collection_yamata')]),buyer=actor('buyer',[]);
-const participants=new Map([[seller.id,seller],[buyer.id,buyer]]);
-assert.equal(applyVillageNetwork(network,participants,seller.id,{kind:'list',item:'collection_yamata',count:1,price:500},now).status,'success');
-assert.equal(applyVillageNetwork(network,participants,buyer.id,{kind:'buy',id:network.listings[0].id,count:1},now).status,'success');
-assert.deepEqual(buyer.bag,[trophyStack('collection_yamata')]);
-assert.equal(seller.wallet,1500);
 const other=heroProfile(ranged,undefined,{},()=>0,null,undefined,0,{},false,saves.collectionStatus());
 const plain=heroProfile(ranged);
 assert.ok(other.accuracyBonus>plain.accuracyBonus||other.criticalDamage>plain.criticalDamage||other.armorBreak>plain.armorBreak||
@@ -107,14 +90,25 @@ const collect=reward=>{
     if(!loot.collection.ids.includes(id))assert.equal(loot.registerCollection(id).status,'success',id);
   }
 };
-collect('mastery');collect('bag');collect('passive');
+collect('mastery');collect('bag');
+const obsidian=collectionGroups.find(group=>group.id==='america-2');
+assert.equal(obsidian.reward,'criticalDamage');
+const expectedCrit=obsidian.ids.reduce((total,id)=>total+(monsterTrophies[id].stat==='criticalDamage'?monsterTrophies[id].amount:0),.12);
+assert.ok(Math.abs(collectionBenefits(obsidian.ids).stats.criticalDamage-expectedCrit)<1e-9);
+assert.ok(!collectionBenefits(obsidian.ids.slice(1)).completed.includes(obsidian.id));
+collect('criticalDamage');
+for(const testedRole of [role,ranged]){
+  const collection=saves.collectionStatus();
+  const expected=collection.stats.criticalDamage;
+  const benefited=heroProfile(testedRole,undefined,{},()=>0,null,undefined,0,{},false,collection);
+  const regular=heroProfile(testedRole);
+  assert.ok(Math.abs(benefited.criticalDamage-regular.criticalDamage-expected)<1e-9);
+  assert.ok(Math.abs(benefited.physicalCriticalDamage-regular.physicalCriticalDamage-expected)<1e-9);
+}
 assert.equal(loot.bagSlots.limit,105);
 assert.equal(altLoot.refreshCollection(),true);
 assert.equal(altLoot.bagSlots.limit,30);
 assert.equal(createLootStore(saves.open(2).storage,{accountVault:saves.open(2)}).bagSlots.limit,30);
-assert.equal(loot.equipUniversalPassive('hunt',4,'god_hunter').status,'success');
-assert.equal(loot.universalPassiveEffects('hunt').bossDamage,.08);
-assert.equal(loot.universalPassiveEffects('boss').bossDamage,undefined);
 const skill=starterSkillsFor(role)[0];
 assert.equal(loot.addPractice(role.id,new Map([[skill.id,20]])),23);
 
@@ -138,4 +132,4 @@ await second.import(code,1);
 assert.equal(second.account().collectionIds.length,loot.collection.ids.length);
 assert.equal(second.inspect(1).data.level,70);
 assert.equal(second.inspect(1).data.bagCapacity,105);
-console.log('77 trophies across 200 maps, 22 sets, exact rates, atomic registration, shared stats, bag expansion, five slots, +15% mastery, both markets, and signed Lv.70 save verified.');
+console.log('77 trophies across 200 maps, 22 sets, exact rates, atomic registration, shared stats, bag expansion, +12% critical damage, +15% mastery, player auction, and signed Lv.70 save verified.');

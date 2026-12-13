@@ -4,17 +4,17 @@ import { skillBookTier } from './map-hero-skills.js';
 const impactLooks={
   'greatsword-atk-1':'crystal','greatsword-atk-4':'steel','greatsword-atk-5':'crystal','greatsword-atk-7':'crystal',
   'samurai-atk-5':'steel','samurai-atk-6':'steel','samurai-atk-7':'ember',
-  'knight-cast-3':'shadow','knight-cast-5':'steel','knight-cast-8':'ember',
+  'knight-atk-1':'steel','knight-atk-2':'shadow','knight-atk-3':'steel','knight-atk-5':'steel','knight-atk-7':'ember',
   'berserker-atk-2':'ember','berserker-atk-4':'frost','berserker-atk-5':'steel','berserker-atk-7':'ember',
-  'ninja-cast-2':'fireStar','ninja-cast-3':'shadow','ninja-cast-4':'shadow','ninja-cast-5':'shadow','ninja-cast-7':'shadow','ninja-cast-10':'shadow',
-  'archer-cast-3':'arrowRain','archer-cast-6':'wind',
+  'ninja-atk-1':'thunder','ninja-atk-2':'fireStar','ninja-atk-3':'wind','ninja-atk-4':'shadow','ninja-atk-5':'shadow','ninja-atk-6':'poison','ninja-atk-7':'ember',
+  'archer-atk-1':'steel','archer-atk-2':'ember','archer-atk-4':'wind','archer-atk-5':'steel','archer-atk-6':'frost','archer-atk-7':'arrowRain',
   'taoist-cast-1':'thunder','taoist-cast-4':'talisman','taoist-cast-5':'talisman','taoist-cast-6':'talisman','taoist-cast-8':'trigram',
   'hexer-cast-1':'boneSeal','hexer-cast-2':'poison','hexer-cast-4':'soulVortex','hexer-cast-6':'poison',
-  'alchemist-cast-1':'acid','alchemist-cast-4':'crystal','alchemist-cast-6':'crystal',
-  'mage-cast-1':'frost','mage-cast-2':'ember','mage-cast-4':'frost','mage-cast-5':'frost','mage-cast-6':'arcLance',
-  'priest-cast-2':'holySeal','priest-cast-4':'holySeal',
+  'alchemist-atk-1':'steel','alchemist-atk-2':'fireStar','alchemist-atk-3':'steel','alchemist-atk-4':'acid','alchemist-atk-5':'crystal','alchemist-atk-6':'shadow','alchemist-atk-7':'thunder',
+  'mage-atk-1':'arcLance','mage-atk-2':'frost','mage-atk-3':'thunder','mage-atk-4':'ember','mage-atk-7':'ember',
+  'priest-atk-1':'holySeal','priest-atk-2':'holySeal','priest-atk-3':'arcLance','priest-atk-5':'holySeal','priest-atk-7':'holySeal',
 };
-const ultimateStops={'greatsword-atk-7':54,'samurai-atk-5':52,'samurai-atk-7':46,'mage-cast-1':56,'taoist-cast-1':54,'berserker-atk-7':58};
+const ultimateStops={'greatsword-atk-7':54,'samurai-atk-5':52,'samurai-atk-7':46,'mage-atk-7':56,'taoist-cast-1':54,'berserker-atk-7':58};
 const elementalTones={
   fire:'#FF4500', lightning:'#00E5FF', frost:'#53AAFF', holy:'#FFC96A',
   talisman:'#FFB54D', shadow:'#B026FF', poison:'#79DB48',
@@ -22,7 +22,7 @@ const elementalTones={
 export function energyTone(profile){
   if(!profile)return null;
   const {role,body,flavor,ground}=profile;
-  if(role==='jester'||role==='greatsword'||role==='samurai'||role==='berserker'||role==='knight'&&['silverWall','lifeWall','shadowBind','shieldQuake','fang'].includes(flavor))return profile.tint;
+  if(role==='priest'||role==='archer'||role==='alchemist'||role==='ninja'||role==='mage'||role==='jester'||role==='greatsword'||role==='samurai'||role==='berserker'||role==='knight')return profile.tint;
   const type=body==='storm'||body==='lightning'||['shock','thunderWard','returnHammer','titan'].includes(flavor)?'lightning':
     body==='ice'||body==='blizzard'||ground==='ice'||flavor==='frost'||body==='dual'?'frost':
     body==='meteor'||['fire','fireBottle','fireSword','blast','fallingStar','redCrystal','dualSlam','eighteen','fallingBlade'].includes(flavor)||
@@ -40,48 +40,24 @@ function contactLook(role,id,body,flavor){
     echoes:flavor==='iai'?6:flavor==='eight'?6:body==='dash'||body==='ghost'?5:body==='blink'||body==='decoy'?4:0};
 }
 
-const groups={
-  knight:[
-    ['shieldThrow','ring','#ffe07c','boomerang','金盾橢圓往返與金帶拖尾'],['dome','hex','#abe5ff','silverWall','立體銀藍塔盾力場與反擊六角波'],
-    ['chains','hex','#b285e7','shadowBind','黑紫影刺與聖金鎖鏈定身'],['shout','ring','#ff9a65','taunt','多圈戰吼與紅色仇恨標記'],
-    ['slam','hex','#b8eaff','shieldQuake','銀藍盾震與帶印記的紅銀重牙'],['dash','star','#ffe598','shieldDash','持盾前衝與金色殘影'],
-    ['dome','hex','#a8ddff','lifeWall','銀藍六角板式護盾'],['blade','fault','#fc4453','fang','黑紅鋸齒巨型狂牙斬波'],
-    ['shout','ring','#e8d38e','horn','號角擴音波與灰色虛弱箭頭'],['column','rosette','#ffe4a1','medic','金色急救光柱與上升十字'],
+const knightProfiles={
+  atk:[
+    ['shieldThrow','ring','#abe5ff','silverThrow','旋轉黑銀塔盾與折返彈道'],
+    ['chains','hex','#b285e7','shadowBind','黑紫影刺與聖金鎖鏈定身'],
+    ['slam','hex','#b8eaff','shieldQuake','六角盾震與印記重牙'],
+    ['dash','star','#b8eaff','ironRush','低身盾衝與鋼鐵殘影'],
+    ['blade','star','#e4f5ff','silverCross','銀色盾推與紅銀十字長劍斬'],
+    ['blade','ring','#a8ddff','silverStorm','三波交錯的銀藍劍盾風暴'],
+    ['blade','fault','#fc4453','fang','黑紅鋸齒巨型狂牙斬波'],
   ],
-  ninja:[
-    ['blink','smoke','#b49fff','shadowRush','低姿化影閃進與暗紫十字'],['kunai','ring','#ff8853','fire','火光手裏劍扇面及爆火'],
-    ['decoy','smoke','#d5ccf8','wood','白煙、木替身與暗紫輪廓'],['ghost','ring','#b684f4','assassin','急速刺影與暗紫十字斬'],
-    ['blink','smoke','#c18cf3','backstab','閃身交錯與背側紫色刃痕'],['kunai','ring','#a9ef98','shock','密集毒針扇面'],
-    ['smoke','smoke','#b9a6d6','retreat','後撤煙幕與半透明遁形','stealth'],['kunai','ring','#9add88','venom','毒鏢飛行與暗綠毒光'],
-    ['rage','smoke','#b4d8ff','wind','風遁氣流繞身','wind'],['ghost','ring','#d195ff','moon','三段月色影刃及落點十字'],
-  ],
-  archer:[
-    ['arrow','ring','#bcf892','spiral','青金螺旋穿甲流光箭'],['net','net','#8ff5ad','snare','落地展開翠綠能量網'],
-    ['rain','ring','#aaff99','falling','綠色預警與俯降箭雨'],['arrow','ring','#ffae63','blast','爆裂箭與橘色落點火星'],
-    ['arrow','ring','#a9ffc1','swift','三支短間隔追風連矢'],['arrow','ring','#d5f58c','mark','高亮獵標穿心箭'],
-    ['blink','wind','#94e8c6','archerStep','後撤風軌與弓手殘光'],['arrow','ice','#a6ecff','frost','冰磷箭與青藍霜尾'],
-    ['orbit','wind','#daff9c','focus','弓弦聚焦與腳下風環','wind'],['orbit','wind','#94f5c9','haste','疾射風帶與環繞加速光','wind'],
-  ],
-  alchemist:[
-    ['flask','pool','#a8f36b','acid','拋弧綠酸瓶、玻璃與冒泡酸池'],['spires','stone','#d2d5b2','petrify','三段岩脊與石化碎礦'],
-    ['bubbles','hex','#9bf8cd','membrane','綠色護膜及細泡','membrane'],['flask','fault','#ff8063','redCrystal','赤紅晶瓶及連環爆裂'],
-    ['flask','pool','#ff9953','fireBottle','赤紅火瓶拋物線與液火池'],['crystal','hex','#ce9cfa','purpleCrystal','紫晶連鎖頂起並爆碎'],
-    ['bubbles','ring','#83d8ff','speed','仰飲藍劑及加速氣泡','bubbles'],['flask','pool','#be8be9','sticky','紫瓶液絲與冒泡黏滯池'],
-    ['rage','hex','#ffd08e','catalysis','琥珀鍊成回路與催化火星'],['bubbles','ring','#a7f6a0','mend','回生氣泡與上升治療微光'],
-  ],
-  mage:[
-    ['blizzard','ice','#99e7ff','snow','幾何冰陣、暴雪飛降及冰晶破碎'],['meteor','fault','#ff885b','fallingStar','紅色預警陣與三顆拖焰隕石'],
-    ['lightning','hex','#b0caff','chain','最多五個實際命中點的折線跳雷'],['ring','ice','#a7eeff','freeze','藍色冰陣與向外擴展冰環'],
-    ['ice','ice','#a0f4ff','icicle','直線穿刺冰錐與霜星拖尾'],['lightning','hex','#a2ddff','lance','直線蒼雷槍'],
-    ['orbit','hex','#91daff','returnMana','向法杖及身體匯聚的藍色星屑'],['dual','ice','#d8b4ff','duplex','冰藍與熔紅法陣及兩段元素星爆'],
-    ['ward','hex','#84cfff','honeyArcane','亮藍六邊蜂巢魔力屏障','arcane'],['orbit','hex','#aaccff','elementAttune','元素專注的星芒環及雙色光點','arcane'],
-  ],
-  priest:[
-    ['column','rosette','#fff0b7','cure','金色治癒柱、羽毛與十字'],['column','rosette','#fff3c2','exorcism','花窗聖域與亡靈金火'],
-    ['ward','rosette','#ffdf94','veil','金色聖幕與受擊光紋','holy'],['column','star','#fff7ca','judgment','粗白金審判柱與照地十字'],
-    ['spear','star','#fff8d8','holySpear','純白聖矛與穿透光線'],['column','rosette','#ffe69b','ruling','金白花窗裁定與聖火'],
-    ['column','rosette','#fff0ac','prayer','數次溫暖光脈及飄落羽毛'],['orbit','rosette','#ffdc81','encourage','聖言金光與祝福十字','holy'],
-    ['column','water','#fff8d7','cleanse','金光恢復與淨化白波'],['bell','star','#ffe499','morning','半透明晨鐘與金色音波'],
+  sup:[
+    ['dome','hex','#abe5ff','silverWall','銀藍塔盾力場與反擊六角波'],
+    ['dome','hex','#a8ddff','lifeWall','銀藍六角板式護盾'],
+    ['shout','ring','#ff9a65','taunt','戰吼與紅色仇恨標記'],
+    ['shout','ring','#e8d38e','horn','號角音波與虛弱箭頭'],
+    ['column','rosette','#ffe4a1','medic','金色急救光柱與十字星'],
+    ['orbit','wind','#b8eaff','shieldStep','銀白戰步與淡藍護踝流光','wind'],
+    ['dome','hex','#9cceff','silverWall','展開鋼鐵六角聖域'],
   ],
 };
 
@@ -114,9 +90,9 @@ const basics={
   hexer:['skull','rune','#c47de8','curse','暗紫頭骨怨靈飛霧'],
   berserker:['blade','fault','#ff9c4d','sweep','左斧橫掃、右斧斜劈、金紅交叉重斬'],
   ninja:['blade','smoke','#ba7fe8','thrust','反手連刺與紫黑火花'],
-  archer:['arrow','wind','#96ffb2','aim','翠綠風壓流光箭'],
+  archer:['arrow','wind','#a0dbff','aim','弓弦投影藍白劍矢和赤金螺旋軌跡'],
   alchemist:['flask','pool','#9ff2b0','throw','旋轉拋物瓶、彩液及玻璃'],
-  mage:['ice','ice','#adf2ff','thrust','星屑銳冰晶和命中冰霧'],
+  mage:['beam','hex','#d8f1ff','aim','白金天藍瞬發魔力束'],
   priest:['orb','rosette','#fff2cf','prayer','乳白金色聖球與十字星光'],
 };
 
@@ -196,17 +172,115 @@ const jesterProfiles={
     ['cardWheel','ring','#e4a6ff','cardWard','旋轉撲克護盾','cards'],
   ],
 };
+const mageProfiles={
+  atk:[
+    ['beam','hex','#e4f5ff','astralBeam','白金貫穿光束'],
+    ['blizzard','ice','#9ce4ff','snow','三波定身暴風雪'],
+    ['lightning','hex','#f2d171','chain','黑金連鎖跳雷'],
+    ['orbit','fault','#f17a68','astralLava','深紅業火柱'],
+    ['orbit','hex','#c3a1fb','astralGravity','收束重力星環'],
+    ['orb','hex','#a9dcff','astralVolley','六面法陣與複合飛彈'],
+    ['meteor','hex','#b5d1ff','fallingStar','三重法陣與三顆隕星'],
+  ],
+  sup:[
+    ['ward','hex','#b4e6ff','astralWall','六角晶體防禦結界','astralWall'],
+    ['orbit','hex','#ffe4a0','astralField','奧術超載星軌','arcane'],
+    ['orbit','hex','#a5dcff','astralField','法力湧泉星屑'],
+    ['orbit','wind','#b7d8ff','astralField','輕盈星步','wind'],
+    ['ring','ice','#a5e9ff','freeze','極寒定身冰環'],
+    ['ward','hex','#d0edff','astralWall','奧術吸收護盾','astralWall'],
+    ['orbit','hex','#fff0bc','astralField','固定位置的魔力共鳴陣'],
+  ],
+};
+const ninjaProfiles={
+  atk:[
+    ['dash','fault','#b4ebff','chakraLance','掌心藍白雷切與交錯電弧'],
+    ['fireArc','ring','#ff8e58','chakraFireball','火遁焰尾、火球爆震'],
+    ['kunai','wind','#b8fff2','chakraShuriken','四刃風暴手裏劍'],
+    ['blink','star','#ffd781','chakraBlink','術式金光與背側雙弧'],
+    ['ghost','smoke','#d0a0ff','chakraClones','四面影分身交錯連斬'],
+    ['kunai','ring','#a4ef8d','chakraNeedles','三波翠綠千本雨'],
+    ['dash','fault','#fc666e','chakraTiger','猩紅猛虎與紫黑火柱'],
+  ],
+  sup:[
+    ['decoy','smoke','#b4ebff','chakraDecoy','木樁替身與白煙'],
+    ['rage','wind','#7af5b1','chakraGate','開門疾風氣浪','wind'],
+    ['ward','star','#ff7376','chakraEye','紅色勾玉輪廓'],
+    ['column','water','#a6ffe0','chakraRenew','青白查克拉回流'],
+    ['smoke','smoke','#d0a0ff','chakraMist','暗紫潛行煙幕','stealth'],
+    ['ghost','ring','#ebc486','chakraHounds','四方忍犬與束縛陣'],
+    ['ward','hex','#d0a0ff','chakraArmor','紫金查克拉骨架護盾'],
+  ],
+};
+const alchemistProfiles={
+  atk:[
+    ['spires','stone','#8cddff','alchemySpire','拍掌與按地後逐段鍊成三道岩柱'],
+    ['column','hex','#ff9762','alchemyFire','響指引爆橘紅螺旋火柱'],
+    ['blade','ring','#d2ecff','alchemyBlade','機械鎧雙刃近身斬'],
+    ['flask','pool','#90f6a7','alchemyAcid','王水飛瓶與綠色酸蝕鍊成陣'],
+    ['flask','hex','#8cddff','alchemyCannon','龍首石砲三連發'],
+    ['ward','pool','#bd93ea','alchemyTar','紫黑泥沼與拘束刻線'],
+    ['column','hex','#fa6380','alchemyNova','賢者之石四段紅藍雙色雷暴'],
+  ],
+  sup:[
+    ['ward','hex','#8cddff','alchemyCarbon','碳纖維護甲石片','membrane'],
+    ['rage','hex','#fa6380','alchemyCatalyst','紅藍等價交換法陣','membrane'],
+    ['bubbles','ring','#90f6a7','alchemyTonic','藥劑加速光紋','bubbles'],
+    ['spires','hex','#8cddff','alchemyWall','拍掌按地後升起鋼鐵牆','membrane'],
+    ['column','hex','#aaffdc','alchemyRenew','再生靈藥與淨化刻線'],
+    ['column','hex','#8cddff','alchemyCircuit','手心電弧與回魔鍊成環'],
+    ['ward','hex','#bbd9fa','alchemyArmor','機械鎧保護法陣','membrane'],
+  ],
+};
+
+const archerProfiles={
+  atk:[
+    ['arrow','ring','#91d9ff','projectionSpiral','藍白螺旋大劍貫穿直線'],
+    ['arrow','ring','#f9777f','projectionHound','沿兩道赤紅曲線追蹤的劍矢'],
+    ['arrow','wind','#ffca8d','projectionMeteor','五發接續投影的流星劍矢'],
+    ['net','net','#91d9ff','projectionNet','落地展開青藍交錯束縛網'],
+    ['blade','star','#ffca8d','projectionTwin','黑白雙刀三連與後躍退場'],
+    ['ice','ice','#91d9ff','projectionFrost','穿透劍矢與擴散冰晶'],
+    ['rain','star','#ffca8d','projectionRain','七波名劍轟炸與燃燒齒輪'],
+  ],
+  sup:[
+    ['blink','wind','#91d9ff','projectionEscape','後躍與青藍空間殘光'],
+    ['orbit','ring','#ffca8d','projectionSight','鷹眼集中金線'],
+    ['orbit','wind','#91d9ff','projectionWind','疾風加速藍光','wind'],
+    ['ward','rosette','#f0a4fc','projectionPetals','七重粉紫花瓣盾','projectionPetals'],
+    ['column','ring','#9bf8cf','projectionRenew','甘露治療和淨化光環'],
+    ['orbit','star','#ffca8d','projectionSnipe','金色魔弓鎖定環','wind'],
+    ['orbit','wind','#91d9ff','projectionFootwork','淡藍幻影與免控環','wind'],
+  ],
+};
+
+const priestProfiles={
+  atk:[
+    ['column','rosette','#fff0ae','seraphJudgment','垂直落下的白金晨星柱'],
+    ['column','rosette','#fff0ae','seraphConsecrate','三節蓮瓣發光的灼燒聖域'],
+    ['spear','star','#b9e9ff','seraphLance','纏繞冰白螺旋的穿透聖槍'],
+    ['column','rosette','#fff0ae','seraphPulse','花窗鎏金脈衝'],
+    ['bell','star','#fff0ae','seraphBell','黃金鐘擺及擴散音波'],
+    ['arrow','star','#b9e9ff','seraphFeathers','七道白金發光羽刃'],
+    ['column','rosette','#fff0ae','seraphFinal','四道太陽聖光柱及審判星芒'],
+  ],
+  sup:[
+    ['column','rosette','#d8ffce','seraphHeal','金綠色團體沐浴與淨化光點'],
+    ['ward','hex','#b9e9ff','seraphShield','白金十字盾及藍色外框','seraphShield'],
+    ['orbit','rosette','#fff0ae','seraphPrayer','祈禱聖典及金色祝福','holy'],
+    ['column','rosette','#d8ffce','seraphSpring','流動的翠金生命之泉','holy'],
+    ['column','rosette','#b9e9ff','seraphPurify','淨化星環與銀藍回魔光'],
+    ['orbit','wind','#b9e9ff','seraphStride','羽步移動的白金光環','wind'],
+    ['ward','hex','#fff0ae','seraphMiracle','免死刻印及白金結界','seraphShield'],
+  ],
+};
+
 const entries=Object.freeze(Object.fromEntries([
-  ...[['samurai',samuraiProfiles],['greatsword',greatswordProfiles],['berserker',berserkerProfiles],['jester',jesterProfiles]].flatMap(([role,profiles])=>
+  ...[['samurai',samuraiProfiles],['greatsword',greatswordProfiles],['berserker',berserkerProfiles],['jester',jesterProfiles],['mage',mageProfiles],['ninja',ninjaProfiles],['alchemist',alchemistProfiles],['archer',archerProfiles],['priest',priestProfiles],['knight',knightProfiles]].flatMap(([role,profiles])=>
     Object.entries(profiles).flatMap(([kind,list])=>list.map(([body,ground,tint,flavor,label,persist],index)=>{
       const id=role+'-'+kind+'-'+(index+1);
       return [id,Object.freeze({id,role,body,ground,tint,flavor,glow:label,label,persist,clip:castMotionOf(role,{id}),...contactLook(role,id,body,flavor)})];
     }))),
-  ...Object.entries(groups).flatMap(([role,list])=>list.map(([body,ground,tint,flavor,label,persist],index)=>{
-    const id=role+'-cast-'+(index+1);
-    return [id,Object.freeze({id,role,body,ground,glow:label,tint,flavor,clip:castMotionOf(role,{id}),persist,label,
-      ...contactLook(role,id,body,flavor)})];
-  })),
   ...Object.entries(legacy).flatMap(([role,list])=>list.map((body,index)=>{
     const id=role+'-cast-'+(index+1);
     return [id,Object.freeze({id,role,body,ground:legacyGround[body],glow:legacyBody[body]+'發光粒子',tint:legacyColors[body],

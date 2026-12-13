@@ -1,3 +1,4 @@
+import { fieldTechniques,locomotionType } from './map-monster-ai.js';
 import { zoneRandom } from './map-core-zones.js';
 import { ZoneSpawnRegistry } from './map-zone-spawn-registry.js';
 import { MonsterTier } from './map-monster-tiers.js';
@@ -89,28 +90,36 @@ function corePopulation(region,layout){
       !occupied.has(coord(x,y))&&distance(point,spawn)>3&&region.portals.every(portal=>distance(point,portal)>6)&&
       !(core.boss&&distance(point,region.landmarks[0])<11);
   };
+  const oldWidth=region.legacyWidth??width;
   const groups=Array.from({length:26},(_,index)=>({
-    x:Math.floor(10+(index%7)*(width-20)/6),
+    x:Math.floor(10+(index%7)*(oldWidth-20)/6),
     y:spawn.y+[-15,-6,7,19][Math.floor(index/7)],
   }));
+  for(const gate of Object.values(region.borders??{})){
+    const dx=gate.direction==='east'?-12:gate.direction==='west'?12:0;
+    const dy=gate.direction==='south'?-12:gate.direction==='north'?12:0;
+    groups.push({x:gate.x+dx+dy*.75,y:gate.y+dy+dx*.75});
+  }
   groups.unshift(...ecology.elites.map((_,index)=>({x:spawn.x-9-index*5,y:spawn.y+(index?-13:12)})));
   function place(point,species,index,member,elite){
     const {x,y}=point;
     occupied.add(coord(x,y));
     seen.add(species.id);
     const spread=maximum-minimum;
-    const level=elite?species.level:Math.min(maximum,minimum+Math.floor(x/(width-1)*spread*.91)+Number(member===2));
+    const level=elite?species.level:Math.min(maximum,minimum+Math.floor(Math.min(1,x/(oldWidth-1))*spread*.91)+Number(member===2));
     const rank=elite?'elite':'normal',attrs=monsterAttributes(species.family,level,rank,{
       ...species,mapNumber:region.number,armorScale:core.dress==='lava'&&species.archetype==='bulwark'?1.35:1,
     });
     if(core.dress==='bamboo'&&species.damageType==='physical')attrs.alert=Math.min(attrs.alert,3.4);
     const group='ecology-'+index,id=elite?species.id:species.id+'-'+group+'-'+member;
-    mobs.push({...species,x,y,id,speciesId:species.id,level,mapNumber:region.number,rank,
+    const mob={...species,x,y,id,speciesId:species.id,level,mapNumber:region.number,rank,
       tier:elite?MonsterTier.ELITE:MonsterTier.NORMAL,attrs,group,
       frostWeakness:core.dress==='lava'?1.27:undefined,hue:species.visual?.hue,
       fieldEcology:true,ecologyElite:elite?id:null,
       type:elite?{moves:[{base:species.move,name:species.attack,bar:species.damageType==='magical'?'spell':'physical'},
-        ...(species.damageType==='hybrid'?[{base:'pool',name:species.element+'系咒陣',bar:'spell'}]:[])]}:null});
+        ...(species.damageType==='hybrid'?[{base:'pool',name:species.element+'系咒陣',bar:'spell'}]:[])]}:null};
+    mob.locomotionType=locomotionType(mob);mob.fieldSkills=fieldTechniques(mob);
+    mobs.push(mob);
     if(member===0&&(elite||index%5===0))targets.push({x,y,label:elite?species.name+' · 精英':species.name+'棲地'});
   }
   for(const [index,anchor] of groups.entries()){

@@ -1,3 +1,4 @@
+import { worldBlockFor } from './map-world-regions.js';
 import { drawSurfaceCrop,offscreenSurface } from './map-render-viewport.js';
 import { monsterTier,MonsterTier } from './map-monster-tiers.js';
 import { paintTierMarker } from './map-tier-markers.js';
@@ -39,6 +40,14 @@ export function updateMiniMapLevel(readout,region,danger){
   readout.title=levels?'建議等級：Lv.'+levels[0]+' ～ Lv.'+levels[1]+' · '+label:label;
 }
 
+export function paintWorldBorder(banner,region){
+  const kingdom=worldBlockFor(region.number);
+  if(!kingdom)return;
+  banner.style.setProperty('--border-ink',kingdom.color);
+  banner.textContent='【踏入：'+kingdom.title+'・'+region.name+'】';
+  banner.hidden=false;
+}
+
 export function mountMiniMapNavigation(root,cancel){
   const text=root.querySelector('[role=status]');
   let previousDetail,previousDestination;
@@ -68,7 +77,7 @@ export function radarCamera(canvas,region,center,overview){
 const radarTerrain=new WeakMap();
 function paintRadarTile(c,layout,localLayout,x,y,px,py,sx,sy){
   const cell=layout.getCell(x,y);
-  const flags=layout===localLayout&&cell.flags!==undefined?cell.flags:localLayout.getFlags?.(x,y)??0;
+  const flags=cell.flags??localLayout.getFlags?.(x,y)??0;
   c.beginPath();c.moveTo(px-sx-.4,py);c.lineTo(px,py-sy-.2);c.lineTo(px+sx+.4,py);c.lineTo(px,py+sy+.2);c.closePath();
   c.fillStyle=palette[cell.bridge?'timber':cell.terrain]??'#454e3d';c.fill();
   if(flags&ZoneFlag.SAFE_ZONE||flags&ZoneFlag.PVP_BOSS_ZONE||cell.blocked){
@@ -111,7 +120,11 @@ export function paintRadar(c,{region,layout,localLayout=layout,hero,units=[],all
   const lowY=overview?0:Math.floor(hero.y)-20,highY=overview?region.height-1:Math.floor(hero.y)+20;
   const sx=iso.halfWidth*size,sy=iso.halfHeight*size;
   c.fillStyle='#182321';c.fillRect(0,0,w,h);
-  if(background?.ready){
+  const nearOpenBorder=!overview&&layout!==localLayout&&Object.values(region.borders??{}).some(edge=>{
+    const distance=edge.direction==='east'||edge.direction==='west'?hero.x-edge.x:hero.y-edge.y;
+    return Math.abs(distance)<=22;
+  });
+  if(background?.ready&&!nearOpenBorder){
     const [ox,oy]=iso.worldToScreen(0,0,camera);
     drawSurfaceCrop(c,{...background,density:3/iso.halfWidth},ox,oy,w,h);
   }else for(let y=lowY;y<=highY;y+=size)for(let x=lowX;x<=highX;x+=size){
@@ -124,7 +137,13 @@ export function paintRadar(c,{region,layout,localLayout=layout,hero,units=[],all
     if(x<0||x>w||y<0||y>h)return;
     c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill();
   }
-  for(const portal of region.portals)marker(portal,'#ffd58a',3);
+  for(const portal of region.portals){
+    if(portal.mode!=='boundary'){marker(portal,'#ffd58a',3);continue;}
+    const [x,y]=iso.worldToScreen(portal.x,portal.y,camera);
+    const vertical=portal.direction==='north'||portal.direction==='south';
+    c.strokeStyle='#aeead3';c.lineWidth=2;c.beginPath();
+    c.moveTo(x-5,y+(vertical?2:-2));c.lineTo(x+5,y+(vertical?-2:2));c.stroke();
+  }
   for(const facility of localLayout.facilities??[])marker(facility.anchor,facility.kind==='airship'?'#cab4ff':'#78e4ff',3.3);
   if(localLayout.station)marker(localLayout.station.post,'#e7a86d',3);
   for(const npc of localLayout.npcs??[])marker(npc,'#93f19a',2.4);

@@ -112,7 +112,7 @@ for(const slot of [1,2]){
   await saves.import(Buffer.from(JSON.stringify(data)).toString('base64'),slot);
 }
 const seller=saves.open(1),buyer=saves.open(2);
-const openBag=session=>createLootStore(session.storage,{now:clock,random:()=>typeof roll==='function'?roll():roll,accountVault:session,gearLevelAt:()=>54,
+const openBag=session=>createLootStore(session.storage,{now:clock,random:()=>typeof roll==='function'?roll():roll,accountVault:session,smithContextAt:()=>true,researchContextAt:()=>true,gearLevelAt:()=>54,
   researchAt:()=>researchEffects(session.research.accountResearchLevels),tomeContextAt:()=>({safe:true,level:54})});
 const bag=openBag(seller);
 const progression=createHeroProgression(seller.storage,undefined,undefined,{

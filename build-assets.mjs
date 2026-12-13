@@ -1,3 +1,4 @@
+import { mythicAtlasFiles } from './map-monster-myth-art.js';
 import { heroAtlasFiles } from './map-hero-art.js';
 import { monsterSpriteKeys } from './map-monster-sheets.js';
 
@@ -11,6 +12,8 @@ export const assetFiles = [
   ['capital-keep', './capital-keep.webp', 'webp'], ['capital-market', './capital-market.webp', 'webp'],
   ['town-npc', './town-npcs.webp', 'webp'],
   ['hero', './world-heroes.webp', 'webp'],
+  ['hero-alchemist-transmute', './world-alchemist-transmute.webp', 'webp'],
+  ['hero-archer-projection', './world-archer-projection.webp', 'webp'],
   ...Object.entries(heroAtlasFiles).map(([id,path])=>['hero-'+id,path,'webp']),
   ['pixel-battle', './world-pixel-battle.webp', 'webp'],
   ['summon', './world-summoned-jiangshi.webp', 'webp'],
@@ -19,12 +22,10 @@ export const assetFiles = [
   ['backlash-taoist', './world-backlash-jiangshi-king.webp', 'webp'],
   ['backlash-hexer', './world-backlash-krasue.webp', 'webp'],
   ['town-worker', './town-workers.webp', 'webp'],
-  ['village-ground', './village-ground-art.webp', 'webp'],
-  ['village-structures', './village-structures-art.webp', 'webp'],
-  ['village-field', './village-field-art.webp', 'webp'],
-  ['village-units', './village-units-art.webp', 'webp'],
+  ['town-props', './village-field-art.webp', 'webp'],
   ['loot', './loot-icons-shop.webp', 'webp'],
   ['scene', './world-scene-atlas.webp', 'webp'], ['item-relic', './item-relic-atlas.webp', 'webp'],
+  ...Object.entries(mythicAtlasFiles).map(([id,path])=>['monster-myth-'+id,path,'webp']),
   ['monster-painted', './world-monster-painted.webp', 'webp'],
   ['rage-relics', './world-rage-relics.webp', 'webp'],
   ['rage-spirits', './world-rage-spirits.webp', 'webp'],

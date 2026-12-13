@@ -1,3 +1,5 @@
+import { academyOnly,academyGate,academyAdvanced,passivesFor } from './map-hero-skills.js';
+import { academyCost,passiveResearchLevel } from './map-academy.js';
 import { visibleInterval } from './map-runtime-clock.js';
 import { ResearchDomains,ResearchTechRegistry,researchValue,researchQuote,researchQueueCapacity,researchMaxLevel,researchHourglass } from './map-research.js';
 import { lootItems } from './map-loot-catalog.js';
@@ -25,10 +27,16 @@ function effectText(tech,rank){
   return '+'+(tech.format==='flat'?number(raw):Number((raw*100).toFixed(2))+'%');
 }
 
-export function mountResearchLab({loot,available,read,onChanged,onOpen}){
+export function mountResearchLab({loot,available,read,onChanged,onOpen,roleAt,levelAt}){
   const dialog=get('research-lab'),tabs=get('research-tabs'),cards=get('research-techs');
   const queue=get('research-queue'),summary=get('research-queue-label'),status=get('research-status');
-  let domain=ResearchDomains[0].id,snapshot,stamp='',timer;
+  let domain=ResearchDomains[0].id,page='technology',snapshot,stamp='',timer;
+  const pages=get('research-pages'),passives=get('research-passives');
+  for(const button of pages.children)button.addEventListener('click',()=>{
+    page=button.dataset.researchPage;
+    status.textContent='';
+    render(true);
+  });
   const timerFields=new Map();
   tabs.replaceChildren(...ResearchDomains.map(entry=>{
     const button=create('button',entry.name);
@@ -40,15 +48,50 @@ export function mountResearchLab({loot,available,read,onChanged,onOpen}){
     if(!available())return;
     const result=loot.researchTransaction(action,id,method,level);
     const tech=ResearchTechRegistry[id];
-    const messages={queue:'研究佇列已滿。',busy:'這項科技已在研究中。',funds:'潮紋幣不足。',materials:'研究材料不足。',
+    const messages={academy:'請在安全城鎮開啟萬國研究所。',queue:'研究佇列已滿。',busy:'這項科技已在研究中。',funds:'潮紋幣不足。',materials:'研究材料不足。',
       stale:'這項研究已更新，請重新確認。',storage:'帳號存檔無法更新。請重新開啟角色後再試。',max:'此科技已達最高等級。'};
     status.textContent=result.status==='success'?(action==='start'?'「'+tech.name+'」已加入佇列。':'「'+tech.name+'」研究完成。'):
       messages[result.status]??'研究目前無法更新。';
     if(result.status==='success')onChanged();
     render(true);
   }
+  function renderPassives(){
+    const role=roleAt(),level=levelAt();
+    passives.replaceChildren(...passivesFor(role).map(skill=>{
+      const card=create('article'), rank=loot.skillProgress(role.id,skill.id).rank;
+      card.dataset.passiveResearch=skill.id;
+      card.append(create('h3',skill.name+' · Lv.'+rank),create('p',skill.description));
+      if(!academyOnly(role,skill.id))return card;
+      const required=passiveResearchLevel(academyGate(skill.id));
+      const cost=academyCost(rank+1,academyAdvanced(skill.id),skill.id);
+      const gold=(rank+1)*(academyAdvanced(skill.id)?500:100);
+      if(!cost){card.append(create('p','已達 Lv.5'));return card;}
+      const materials=Object.entries(cost);
+      const needs=create('ul');
+      needs.append(create('li','角色 Lv.'+required),create('li',number(gold)+' 潮紋幣'));
+      for(const [id,count] of materials){
+        const owned=loot.countItem(id),line=create('li',lootItems[id].name+' '+owned+' / '+count);
+        line.dataset.missing=String(owned<count);needs.append(line);
+      }
+      const button=create('button',rank?'研究 Lv.'+(rank+1):'學習被動');
+      button.type='button';button.dataset.startPassive=skill.id;
+      button.disabled=level<required||loot.wallet<gold||materials.some(([id,count])=>loot.countItem(id)<count);
+      button.addEventListener('click',()=>{
+        const result=loot.researchPassive(role.id,skill.id);
+        status.textContent=result.status==='success'?'已研究 '+skill.name+' Lv.'+result.rank+'。':
+          ({level:'角色等級不足。',materials:'研究材料不足。',funds:'潮紋幣不足。',academy:'請在安全城鎮開啟萬國研究所。'})[result.status]??'研究未完成。';
+        if(result.status==='success')onChanged();
+        render(true);
+      });
+      card.append(needs,button);return card;
+    }));
+  }
   function render(force=false){
     if(!dialog.open)return;
+    const passive=page==='passive';
+    get('research-technology').hidden=passive;passives.hidden=!passive;
+    for(const button of pages.children)button.setAttribute('aria-pressed',String(button.dataset.researchPage===page));
+    if(passive){if(force)renderPassives();return;}
     snapshot=read();
     if(!snapshot){
       status.textContent='此試玩入口需要帳號角色欄位才能研究。';return;
@@ -108,6 +151,7 @@ export function mountResearchLab({loot,available,read,onChanged,onOpen}){
   }
   function open(techId){
     if(!available()||dialog.open)return false;
+    page=techId==='passive'?'passive':'technology';
     if(ResearchTechRegistry[techId])domain=ResearchTechRegistry[techId].domain;
     onOpen();status.textContent='';stamp='';
     dialog.showModal();render(true);timer=visibleInterval(render,1000);return true;

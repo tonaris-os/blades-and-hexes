@@ -134,8 +134,9 @@ export function mountPlayerTrade({loot,roleAt,prepare,onChange,sound}){
       function quote(){
         amount=quantity.valueAsNumber;price=value.value;
         const sale=total(),valid=Number.isSafeInteger(sale)&&sale>0&&sale<=maxListingPrice&&quantity.validity.valid&&value.validity.valid;
-        const fee=valid?listingFee(sale):0;
-        summary.textContent='市場參考均價 '+fmt(average)+' 枚／件'+(valid?' · 總價 '+fmt(sale)+' 枚 · 手續費 '+fmt(fee)+' 枚':' · 手續費 5%（進位至整枚）');
+        const rate=loot.guildEffects?.auction??.05;
+        const fee=valid?listingFee(sale,rate):0;
+        summary.textContent='市場參考均價 '+fmt(average)+' 枚／件'+(valid?' · 總價 '+fmt(sale)+' 枚 · 手續費 '+fmt(fee)+' 枚':' · 手續費 '+rate*100+'%（進位至整枚）');
         submit.disabled=!valid||fee>loot.wallet;
       }
       controls.append(label('數量',quantity),label('計價方式',mode),label('金額',value));

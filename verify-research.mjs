@@ -35,7 +35,7 @@ const storage=memory(),manager=new SaveManager(storage,{now:()=>wall});
 await manager.import(imported('knight','赤霧'),1);
 await manager.import(imported('mage','望潮'),2);
 const slotOne=manager.open(1);
-const lootOne=createLootStore(slotOne.storage,{accountVault:slotOne,now:()=>wall});
+const lootOne=createLootStore(slotOne.storage,{accountVault:slotOne,researchContextAt:()=>true,now:()=>wall});
 const quote=researchQuote('temper',1),before=lootOne.wallet;
 assert.equal(lootOne.researchTransaction('start','temper').status,'success');
 assert.equal(lootOne.wallet,before-quote.coins);
@@ -47,7 +47,7 @@ assert.equal(slotOne.research.activeResearchQueue[0].readyAt,wall+quote.duration
 
 wall+=quote.durationMs;
 const reopened=new SaveManager(storage,{now:()=>wall}),other=reopened.open(2);
-const lootTwo=createLootStore(other.storage,{accountVault:other,now:()=>wall,researchAt:()=>researchEffects(other.research.accountResearchLevels)});
+const lootTwo=createLootStore(other.storage,{accountVault:other,researchContextAt:()=>true,now:()=>wall,researchAt:()=>researchEffects(other.research.accountResearchLevels)});
 assert.equal(other.research.activeResearchQueue.length,0);
 assert.equal(other.research.accountResearchLevels.temper,1);
 assert.equal(lootTwo.wallet,20000);
@@ -113,7 +113,7 @@ assert.ok(rollLoot(enemy,()=>0,'core-bamboo','knight').some(item=>item.id==='res
 {
   const local=memory(), lab=new SaveManager(local,{now:()=>wall});
   await lab.import(imported('knight','石岸'),1);
-  const slot=lab.open(1),bag=createLootStore(slot.storage,{accountVault:slot,now:()=>wall});
+  const slot=lab.open(1),bag=createLootStore(slot.storage,{accountVault:slot,researchContextAt:()=>true,now:()=>wall});
   const initial=bag.wallet, native=local.setItem;
   local.setItem=(key,value)=>{if(key==='xuanchao-account-v1')throw Error('disk');native(key,value);};
   assert.equal(bag.researchTransaction('start','temper').status,'storage');
@@ -121,7 +121,7 @@ assert.ok(rollLoot(enemy,()=>0,'core-bamboo','knight').some(item=>item.id==='res
   local.setItem=native;
   assert.equal(slot.research.activeResearchQueue.length,0);
   local.setItem('xuanchao-account-v1',JSON.stringify({...lab.account(),accountResearchLevels:{meridian:10}}));
-  const withTome=createLootStore(slot.storage,{accountVault:slot,now:()=>wall,tomeContextAt:()=>({level:1,safe:true}),
+  const withTome=createLootStore(slot.storage,{accountVault:slot,researchContextAt:()=>true,now:()=>wall,tomeContextAt:()=>({level:1,safe:true}),
     researchAt:()=>researchEffects(slot.research.accountResearchLevels)});
   assert.equal(withTome.learnTome('tyr').status,'success');
   assert.equal(withTome.equipTome(4,'tyr').status,'success');

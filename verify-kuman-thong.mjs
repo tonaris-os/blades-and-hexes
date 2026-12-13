@@ -6,7 +6,6 @@ import {createHeroSkills} from './map-hero-skill-combat.js';
 import {createKumanBond} from './map-kuman-thong.js';
 import {createLootStore} from './map-loot.js';
 import {SaveManager} from './map-save.js';
-import {createVillage} from './map-village-rts.js';
 import {VFXManager,vfxCapacity} from './map-vfx-manager.js';
 import {productionBrowser,seedCombatSlot} from './qa-production-browser.mjs';
 
@@ -125,19 +124,13 @@ const bookData=new Map();
 const saves=new SaveManager({getItem:key=>bookData.get(key)??null,setItem:(key,value)=>bookData.set(key,value),removeItem:key=>bookData.delete(key)});
 saves.create(1,'hexer','降頭師測試');
 const session=saves.open(1);
-const village=createVillage(Date.now(),()=>.08);
-village.age=1;
-village.buildings[0].level=2;
-village.buildings.push({id:village.seq++,kind:'academy',x:82,y:80,level:1,hp:100,work:0});
 const materials=[{id:'academy_rune',rarity:'common',level:1,quantity:2},{id:'academy_boss',rarity:'rare',level:1,quantity:1}];
 session.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:1000,bag:materials}));
-assert.equal(session.commitVillageFinance(village).status,'success');
-let loot=createLootStore(session.storage,{accountVault:session,roleAt:()=>role.id});
-assert.equal(loot.researchVillagePassive(role.id,kumanPassive.id).status,'academyLevel');
-village.buildings.at(-1).level=2;
-assert.equal(session.commitVillageFinance(village).status,'success');
-loot=createLootStore(session.storage,{accountVault:session,roleAt:()=>role.id});
-assert.deepEqual(loot.researchVillagePassive(role.id,kumanPassive.id),{status:'success',rank:1});
+let passiveLevel=9;
+const loot=createLootStore(session.storage,{accountVault:session,roleAt:()=>role.id,researchContextAt:()=>true,gearLevelAt:()=>passiveLevel});
+assert.equal(loot.researchPassive(role.id,kumanPassive.id).status,'level');
+passiveLevel=10;
+assert.deepEqual(loot.researchPassive(role.id,kumanPassive.id),{status:'success',rank:1});
 assert.equal(saves.inspect(1).data.learnedSkills[kumanPassive.id].rank,1);
 assert.equal(loot.wallet,900);
 
@@ -147,7 +140,7 @@ normal.sync([],[hit],[],100,null,false);
 lowPower.sync([],[hit],[],100,null,true);
 assert.ok(normal.particles.size>lowPower.particles.size&&lowPower.particles.size>0);
 assert.ok(normal.particles.size<=vfxCapacity.particles);
-console.log('Kuman Thong Lv.2 research, five-second timer, three-slot triangle, refresh, defeat/expiry, sanctuary transfer, spell range, rank damage, and pooled particles verified.');
+console.log('Kuman Thong Lv.10 town research, five-second timer, three-slot triangle, refresh, defeat/expiry, sanctuary transfer, spell range, rank damage, and pooled particles verified.');
 
 if(process.argv.includes('--browser')){
  const {browser,page,assets,origin,errors}=await productionBrowser({
@@ -177,7 +170,7 @@ if(process.argv.includes('--browser')){
    await page.locator('[data-skill-category=passive]').tap();
    const passive=page.locator('[data-skill-id="hexer-passive-9"]');
    assert.equal(await passive.getAttribute('data-learned'),'true');
-   assert.match(await passive.textContent(),/研究院 Lv\.2.*每 5 秒.*古曼童/);
+   assert.match(await passive.textContent(),/角色 Lv\.10.*每 5 秒.*古曼童/);
    assert.equal(await passive.locator('[data-assign-skill]').count(),0);
    const paint=await page.evaluate(async assets=>{
      const {loadKumanArt,paintKuman,paintKumanProjectile}=await import(assets+'map-kuman-thong-art.js');

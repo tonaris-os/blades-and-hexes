@@ -1,5 +1,5 @@
 import { MonsterTier } from './map-monster-tiers.js';
-import { capitalId,explorationLevels,explorationName,worldBlocks,worldMapCount,worldMapId } from './map-world-regions.js';
+import { capitalId,explorationLevels,explorationName,legacyContentBlocks,worldMapCount,worldMapId } from './map-world-regions.js';
 import { ZoneSpawnRegistry,pantheonWorldBosses } from './map-zone-spawn-registry.js';
 import { forgeCores } from './map-equipment-system.js';
 import { universalTomes } from './map-universal-tomes.js';
@@ -253,7 +253,7 @@ const chronicles=[
 
 const blockTitles=['百鬼夜行錄','冥霧沉船與諸神黃昏','黑曜火山與焚天太陽神殿','萬神終焉遠征'];
 export const campaignChapters=chronicles.map(([title,journal],index)=>{
-  const block=worldBlocks[Math.floor(index/5)];
+  const block=legacyContentBlocks[Math.floor(index/5)];
   return {number:index+1,title,land:block.lands[index%5],blockId:block.id,arc:blockTitles[Math.floor(index/5)],
     first:index*10+1,last:(index+1)*10,journal:journal.trim().split('\n')};
 });
@@ -269,7 +269,7 @@ const transport={
   151:['airship','煉金秘術飛船'],
 };
 const guides={
-  16:{label:'領地建設引導',event:'village',route:{zone:worldMapId(1),npcId:'territory-guard'}},
+  16:{label:'造訪萬國研究所',event:'researchVisit',route:{zone:'core-harbor',npcId:'researcher'}},
   106:{label:'裝備安定值引導',event:'enchant',route:{zone:capitalId,npcId:'smith'}},
   149:{label:'檢查強化裝備',event:'enchant',route:{zone:capitalId,npcId:'smith'}},
 };
@@ -290,8 +290,8 @@ function expeditionXp(number){
 
 export const numberedCampaign=Array.from({length:worldMapCount},(_,index)=>{
   const number=index+1, zone=worldMapId(number), chapter=campaignChapters[Math.floor(index/10)];
-  const block=worldBlocks[Math.floor(index/50)], offset=index%10, band=Math.floor((index%50)/10);
-  const area=ZoneSpawnRegistry[zone], [minimum,level]=explorationLevels(number,block);
+  const offset=index%10;
+  const area=ZoneSpawnRegistry[zone], [minimum,level]=explorationLevels(number);
   const steps=[];
   if(transport[number])steps.push(voyage(zone,...transport[number]));
   if(area.campaignBoss)steps.push(attack(zone,MAP_BOSS,area[MAP_BOSS]));
@@ -310,5 +310,5 @@ export const numberedCampaign=Array.from({length:worldMapCount},(_,index)=>{
     gold:(25+8*level)*bossBonus,items};
   if(number===worldMapCount)reward.title='萬神終焉遠征者';
   return {id:'campaign-'+String(number).padStart(3,'0'),number,zone,chapter:chapter.number,group:'main',
-    title:explorationName(number,block,band,offset),story:chapter.journal[offset],steps,reward,guide:guides[number],recommendedLevel:minimum};
+    title:explorationName(number),story:chapter.journal[offset],steps,reward,guide:guides[number],recommendedLevel:minimum};
 });

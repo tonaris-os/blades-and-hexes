@@ -25,7 +25,7 @@ export const classBooks=Object.fromEntries(skillRoles.flatMap(role=>roleSkills(r
   const bookTier=skillBookTier(role,s);
   const item=Object.freeze({id,role,skillId:s.id,name:getHeroRole(role).name+'秘傳：'+s.name,kind:'manual',icon:22,level:1,
     rarity:passive?'rare':'epic',color:s.color,mark:passive?'被':'技',bookTier,
-    description:s.innate?'舊版秘傳。道士創角時已習得這項被動，無需使用技能書。':passive?'舊版秘傳。此被動現於自己的村莊研究院學習，消耗各地怪物掉落的研究素材。':
+    description:s.innate?'舊版秘傳。道士創角時已習得這項被動，無需使用技能書。':passive?'舊版秘傳。此被動可於萬國研究所學習，消耗各地怪物掉落的研究素材。':
       '限'+getHeroRole(role).name+'。首次使用領悟「'+s.name+'」Lv.1。Lv.1～4 再使用可增加 '+duplicateBookPractice+' 熟練度，Lv.6～10 突破時消耗同名書。'});
   return [id,item];
 })));
@@ -79,7 +79,7 @@ export function scaleCast(skill,rank){
   const rate=1+(rank-1)*.06;
   const scaleDot=dot=>({...dot,factor:(dot.factor??.1)*rate});
   const dot=Array.isArray(skill.dot)?skill.dot.map(scaleDot):skill.dot?scaleDot(skill.dot):undefined;
-  return {...skill,power:skill.power*rate,heal:skill.heal?skill.heal*(skill.fixedHeal?1:rate):undefined,renew:skill.renew?skill.renew*rate:undefined,
+  return {...skill,power:skill.power*rate,heal:skill.heal?skill.heal*(skill.fixedHeal?1:rate):undefined,renew:skill.renew?skill.renew*(skill.fixedHeal?1:rate):undefined,
     mana:skill.mana?skill.mana*(skill.fixedMana?1:rate):undefined,dot,
     cooldown:Math.round(skill.cooldown*(1-(rank-1)*.02)),rank};
 }

@@ -1,3 +1,5 @@
+import { worldBlockId,worldBlocks } from './map-world-regions.js';
+
 export const civilizations=Object.freeze({
   east:{group:'亞洲',name:'東亞妖怪與幽冥',lore:'群島的東方航路由水澤、山野和湘西傳說交會，百鬼會在古戰場中映出另一副身形。'},
   southeast:{group:'亞洲',name:'南洋蘭納與高棉',lore:'南洋使節在群島抄錄蘭納貝葉經。星門一道刻著高棉那伽的蛇影，與遠方的羽蛇圖案遙相呼應。'},
@@ -22,3 +24,43 @@ export const zoneCivilizations=Object.freeze({
   'core-lava':{name:'黑曜神話與火巨人鍛爐',cultures:['mexica','greek','norse','east']},
   'core-abyss':{name:'冥海諸神祭域',cultures:['east','greek','algonquian','egypt','norse']},
 });
+
+export const reputationRanks=Object.freeze([
+  {name:'中立',threshold:0,fare:0,forge:0,drop:0},
+  {name:'友善',threshold:100,fare:.05,forge:.04,drop:.03},
+  {name:'尊敬',threshold:400,fare:.10,forge:.08,drop:.06},
+  {name:'崇敬',threshold:1200,fare:.15,forge:.12,drop:.09},
+  {name:'傳奇',threshold:3000,fare:.20,forge:.16,drop:.12},
+]);
+const maximumReputation=1_000_000;
+const realmIds=new Set(worldBlocks.map(block=>block.id));
+export function cleanCivilizationReputation(raw){
+  return Object.fromEntries(worldBlocks.flatMap(({id})=>{
+    const points=raw?.[id];
+    return Number.isSafeInteger(points)&&points>0?[[id,Math.min(maximumReputation,points)]]:[];
+  }));
+}
+export function addCivilizationReputation(record,regionId,amount){
+  const id=worldBlockId(regionId);
+  if(!realmIds.has(id)||!Number.isSafeInteger(amount)||amount<=0)return record;
+  return {...record,[id]:Math.min(maximumReputation,(record[id]??0)+amount)};
+}
+export function civilizationStanding(record,id){
+  const points=record?.[id]??0;
+  const rank=reputationRanks.findLast(row=>points>=row.threshold)??reputationRanks[0];
+  return {...rank,points,next:reputationRanks.find(row=>row.threshold>points)?.threshold??null};
+}
+export const civilizationKillReputation={NORMAL:1,ELITE:5,MAP_BOSS:25,REGION_BOSS:70,WORLD_BOSS:150};
+
+export function civilizationForgeRealm(recipe){
+  if(!recipe)return null;
+  const tier=recipe.item.setTier;
+  if(tier===3)return ['weapon','offhand'].includes(recipe.item.slot)?'lanna':'nordic';
+  return ({1:'fuso',2:'huaxia',4:'greco_roman',5:'mesoamerica',6:'egypt_abyss'})[tier]??null;
+}
+
+export function civilizationForgeQuote(recipe,record){
+  if(!recipe)return null;
+  const nation=civilizationForgeRealm(recipe),standing=civilizationStanding(record,nation);
+  return {...recipe,nation,discount:standing.forge,fee:Math.max(1,Math.ceil(recipe.fee*(1-standing.forge)-1e-9))};
+}

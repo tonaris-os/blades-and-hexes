@@ -1,12 +1,7 @@
 const tables={
-  knight:['throw','guard','pull','rally','leap','run','guard','sweep','rally','brace'],
   taoist:['invoke','seal','invoke','throw','seal','sweep','invoke','seal','brace','chant'],
   hexer:['curse','offer','curse','invoke','curse','offer','brace','curse','offer','chant'],
   mage:['invoke','sky','thrust','seal','thrust','invoke','chant','sky','brace','charge'],
-  priest:['prayer','invoke','brace','sky','thrust','seal','prayer','rally','prayer','invoke'],
-  alchemist:['throw','seal','brace','throw','throw','seal','drink','throw','charge','drink'],
-  archer:['aim','aim','sky','aim','flurry','aim','backstep','aim','charge','flurry'],
-  ninja:['blink','throw','seal','blink','blink','leap','backstep','thrust','charge','flurry'],
 };
 export const castChoreography=Object.freeze(Object.fromEntries(Object.entries(tables).map(([role,clips])=>[role,Object.freeze(clips)])));
 
@@ -50,6 +45,18 @@ export function meleeCastPose(motion,time){
 
 export function castMotionOf(role,skill){
   const slot=Number(skill?.id?.split('-').at(-1))-1;
+  if(skill?.id?.startsWith('knight-atk-'))return ['throw','pull','leap','run','sweep','sweep','sweep'][slot];
+  if(skill?.id?.startsWith('knight-sup-'))return ['guard','guard','rally','rally','brace','run','brace'][slot];
+  if(skill?.id?.startsWith('priest-atk-'))return ['sky','seal','thrust','invoke','seal','invoke','sky'][slot];
+  if(skill?.id?.startsWith('priest-sup-'))return ['prayer','brace','rally','prayer','prayer','invoke','brace'][slot];
+  if(skill?.id?.startsWith('archer-atk-'))return ['aim','aim','aim','aim','sweep','aim','sky'][slot];
+  if(skill?.id?.startsWith('archer-sup-'))return ['backstep','charge','aim','guard','invoke','aim','backstep'][slot];
+  if(skill?.id?.startsWith('alchemist-atk-'))return ['seal','invoke','run','throw','seal','seal','seal'][slot];
+  if(skill?.id?.startsWith('alchemist-sup-'))return ['brace','charge','drink','seal','drink','invoke','brace'][slot];
+  if(skill?.id?.startsWith('ninja-atk-'))return ['run','invoke','throw','blink','flurry','throw','run'][slot];
+  if(skill?.id?.startsWith('ninja-sup-'))return ['backstep','charge','seal','invoke','seal','prayer','guard'][slot];
+  if(skill?.id?.startsWith('mage-atk-'))return ['aim','sky','invoke','seal','invoke','flurry','sky'][slot];
+  if(skill?.id?.startsWith('mage-sup-'))return ['brace','charge','invoke','run','seal','guard','seal'][slot];
   if(skill?.id?.startsWith('jester-atk-'))return ['throw','pull','sweep','aim','leap','flurry','sky'][slot];
   if(skill?.id?.startsWith('jester-sup-'))return ['backstep','charge','blink','invoke','prayer','seal','brace'][slot];
   if(skill?.id?.startsWith('berserker-atk-'))return ['chop','sweep','run','leap','chop','flurry','leap'][slot];

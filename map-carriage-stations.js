@@ -51,7 +51,7 @@ export function walkableRoad(region,layout,start,end){
     const corridor=(x,y)=>permits(x,y)&&
       x>=Math.min(a.x,b.x)-3&&x<=Math.max(a.x,b.x)+3&&y>=Math.min(a.y,b.y)-2&&y<=Math.max(a.y,b.y)+2;
     const part=findPath(layout,a,b,corridor,1600);
-    if(!part)return null;
+    if(!part)return region.borders?findPath(layout,start,end,permits):null;
     path.push(...part);
   }
   return path;

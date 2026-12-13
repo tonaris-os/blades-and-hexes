@@ -13,17 +13,112 @@ import {getRegion} from './map-world.js';
 const save=new Map(),storage={getItem:key=>save.get(key),setItem:(key,data)=>save.set(key,data)};
 const gear=createSkillLoadouts(storage);
 const mage=getHeroRole('mage'), archer=getHeroRole('archer');
-const ice=skillsFor(mage)[0], fire=skillsFor(mage)[1], wizard=passivesFor(mage)[0];
+const ice=skillsFor(mage)[1], fire=skillsFor(mage)[6], wizard=passivesFor(mage)[0];
 for(const role of heroRoles) {
-  assert.equal(skillsFor(role).length,['samurai','greatsword','berserker','jester'].includes(role.id)?14:role.id==='taoist'?9:10);
-  assert.equal(passivesFor(role).length,['samurai','greatsword','berserker','jester'].includes(role.id)?7:['taoist','hexer'].includes(role.id)?9:8);
+  assert.equal(skillsFor(role).length,['samurai','greatsword','berserker','jester','mage','ninja','alchemist','archer','priest','knight'].includes(role.id)?14:role.id==='taoist'?9:10);
+  assert.equal(passivesFor(role).length,['samurai','greatsword','berserker','jester','mage','ninja','alchemist','archer','priest','knight'].includes(role.id)?7:['taoist','hexer'].includes(role.id)?9:8);
   assert.ok(skillsFor(role).some(item=>item.category==='support'));
   assert.equal(gear.get(role).length,7);
   assert.deepEqual(gear.get(role).filter(Boolean),starterSkillsFor(role));
   assert.deepEqual(starterSkillsFor(role).map(skill=>skill.category),['attack','support']);
   assert.equal(gear.get(role).filter(skill=>skill===null).length,5);
 }
-assert.equal(Object.keys(classBooks).length,229);
+assert.equal(Object.keys(classBooks).length,247);
+
+{
+  const role=getHeroRole('priest'),legacy='priest-cast-4',current='priest-atk-1',support='priest-sup-1';
+  const book={...bookForSkill(current),id:'skillbook_'+legacy,quantity:2};
+  const saveData=normalizeLootSave({training:{priest:{
+    [legacy]:{rank:7,practice:550},'priest-cast-1':{rank:3,practice:210},
+    'priest-passive-1':{rank:2},'priest-passive-6':{rank:4},
+  }},bag:[book],warehouse:[book]});
+  assert.deepEqual(saveData.training.priest[current],{rank:7,practice:550});
+  assert.equal(saveData.training.priest['priest-pas-1'].rank,4);
+  assert.ok([saveData.bag,saveData.warehouse].every(items=>items[0].id==='skillbook_'+current&&items[0].quantity===2));
+  save.set('xuanchao-skill-loadout-v1-priest',JSON.stringify({active:'hunt',bars:{hunt:[legacy]},support:{hunt:['priest-cast-1']}}));
+  const bars=createSkillLoadouts(storage,(_role,id)=>Boolean(saveData.training.priest[id]?.rank));
+  assert.equal(bars.get(role)[0].id,current);
+  assert.equal(bars.support(role)[0].id,support);
+  assert.deepEqual(normalizeLootSave(saveData).training,saveData.training);
+}
+
+
+{
+  const legacy='archer-cast-4',current='archer-atk-7',tactic='archer-sup-1';
+  const original={...bookForSkill(current),id:'skillbook_'+legacy,quantity:3};
+  const migrated=normalizeLootSave({training:{archer:{
+    [legacy]:{rank:5,practice:125},'archer-cast-3':{rank:7,practice:460},
+    'archer-cast-7':{rank:2},'archer-passive-8':{rank:4},
+  }},bag:[original],warehouse:[original]});
+  assert.deepEqual(migrated.training.archer[current],{rank:7,practice:460});
+  assert.equal(migrated.training.archer['archer-pas-5'].rank,4);
+  assert.ok([migrated.bag,migrated.warehouse].every(items=>items[0].id==='skillbook_'+current&&items[0].quantity===3));
+  save.set('xuanchao-skill-loadout-v1-archer',JSON.stringify({
+    active:'hunt',bars:{hunt:[legacy,'archer-cast-3']},support:{hunt:['archer-cast-7']},
+  }));
+  const restored=createSkillLoadouts(storage,(_role,id)=>Boolean(migrated.training.archer[id]?.rank));
+  assert.deepEqual(restored.get(archer).filter(Boolean).map(skill=>skill.id),[current]);
+  assert.equal(restored.support(archer)[0].id,tactic);
+  assert.deepEqual(normalizeLootSave(migrated).training,migrated.training);
+}
+
+
+{
+  const role=getHeroRole('alchemist'),legacy='alchemist-cast-1',current='alchemist-atk-4';
+  const priorBook={...bookForSkill(current),id:'skillbook_'+legacy,quantity:3};
+  const retained=normalizeLootSave({training:{alchemist:{
+    [legacy]:{rank:7,practice:450},'alchemist-cast-5':{rank:2,practice:50},
+    'alchemist-cast-3':{rank:2},'alchemist-passive-8':{rank:4},
+  }},bag:[priorBook],warehouse:[priorBook]});
+  assert.deepEqual(retained.training.alchemist[current],{rank:7,practice:450});
+  assert.equal(retained.training.alchemist['alchemist-pas-6'].rank,4);
+  assert.ok([retained.bag,retained.warehouse].every(items=>items[0].id==='skillbook_'+current&&items[0].quantity===3));
+  save.set('xuanchao-skill-loadout-v1-alchemist',JSON.stringify({
+    active:'hunt',bars:{hunt:[legacy,'alchemist-cast-5']},support:{hunt:['alchemist-cast-3']},
+  }));
+  const loadouts=createSkillLoadouts(storage,(_role,id)=>Boolean(retained.training.alchemist[id]?.rank));
+  assert.deepEqual(loadouts.get(role).filter(Boolean).map(skill=>skill.id),[current]);
+  assert.equal(loadouts.support(role)[0].id,'alchemist-sup-1');
+  assert.deepEqual(normalizeLootSave(retained).training,retained.training);
+}
+
+
+{
+  const role=getHeroRole('ninja'),legacy='ninja-cast-5',current='ninja-atk-1',support='ninja-sup-1';
+  const priorBook={...bookForSkill(current),id:'skillbook_'+legacy,quantity:4};
+  const normalized=normalizeLootSave({training:{ninja:{
+    [legacy]:{rank:7,practice:550},'ninja-cast-1':{rank:3,practice:990},'ninja-cast-3':{rank:3},
+    'ninja-passive-6':{rank:4},
+  }},bag:[priorBook],warehouse:[priorBook]});
+  assert.deepEqual(normalized.training.ninja[current],{rank:7,practice:550});
+  assert.equal(normalized.training.ninja['ninja-pas-5'].rank,4);
+  assert.ok([normalized.bag,normalized.warehouse].every(items=>items[0].id==='skillbook_'+current&&items[0].quantity===4));
+  save.set('xuanchao-skill-loadout-v1-ninja',JSON.stringify({active:'hunt',bars:{hunt:[legacy,'ninja-cast-1']},support:{hunt:['ninja-cast-3']}}));
+  const loadouts=createSkillLoadouts(storage,(_role,id)=>Boolean(normalized.training.ninja[id]?.rank));
+  assert.deepEqual(loadouts.get(role).filter(Boolean).map(skill=>skill.id),[current]);
+  assert.equal(loadouts.support(role)[0].id,support);
+}
+
+
+
+{
+  const barKey='xuanchao-skill-loadout-v1-mage';
+  const legacy='mage-cast-6',current='mage-atk-1',tactic='mage-sup-1';
+  const inventory={...bookForSkill(current),id:'skillbook_'+legacy,quantity:3};
+  const saved=normalizeLootSave({training:{mage:{
+    [legacy]:{rank:6,practice:950},[current]:{rank:2,practice:0},'mage-passive-1':{rank:4},'mage-cast-9':{rank:2},
+  }},bag:[inventory],warehouse:[inventory]});
+  assert.deepEqual(saved.training.mage[current],{rank:6,practice:950});
+  assert.equal(saved.training.mage['mage-pas-1'].rank,4);
+  assert.equal(saved.bag[0].id,'skillbook_'+current);
+  assert.equal(saved.warehouse[0].quantity,3);
+  save.set(barKey,JSON.stringify({active:'hunt',bars:{hunt:['mage-cast-5',legacy]},tactical:{hunt:'mage-cast-9'}}));
+  const loaded=createSkillLoadouts(storage,(_role,id)=>Boolean(saved.training.mage[id]?.rank));
+  assert.equal(loaded.get(mage)[0].id,current);
+  assert.equal(loaded.get(mage).filter(item=>item?.id===current).length,1);
+  assert.equal(loaded.tactical(mage).id,tactic);
+  assert.deepEqual(normalizeLootSave(saved).training,saved.training);
+}
 
 const sam=getHeroRole('samurai'), legacyBarKey='xuanchao-skill-loadout-v1-samurai';
 save.set(legacyBarKey,JSON.stringify({active:'hunt',
@@ -221,5 +316,5 @@ assert.ok(battle.castSkill(6,origin,6200).spec);
 for(let time=6210;time<8200;time+=40)battle.update(time,origin);
 assert.equal(target.hp,0);
 assert.equal(practiceLoot.skillProgress('mage',startingAttack.id).practice,3);
-console.log('12 loadouts; 229 class skills; 30 stat manuals; rank 10; live mastery before death and no duplicate kill credit; cooldown survives swapping.');
+console.log('12 loadouts; 247 class skills; 30 stat manuals; rank 10; live mastery before death and no duplicate kill credit; cooldown survives swapping.');
 

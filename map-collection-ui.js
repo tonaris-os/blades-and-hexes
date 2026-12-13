@@ -63,7 +63,6 @@ export function mountCollectionBook({loot,zoneAt,mapName,navigate,onRegister,bef
     if(!stats.childElementCount)stats.append(node('li','登錄信物後會顯示全帳號永久加成。'));
     if(loot.collection.mastery)stats.append(node('li',collectionRewardLabels.mastery));
     if(loot.collection.bagBonus)stats.append(node('li',collectionRewardLabels.bag));
-    if(loot.collection.passiveSlots>4)stats.append(node('li',collectionRewardLabels.passive));
     const keyword=search.value.trim().toLocaleLowerCase('zh-TW');
     const panels=collectionGroups.flatMap(group=>{
       const available=group.ids.filter(id=>{

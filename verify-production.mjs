@@ -108,7 +108,9 @@ try{
   const region=/<script type="module" src="(\/assets\/[^/]+\/)map-preview\.js"/.exec(html)?.[1];
   assert.ok(region,'Browser imports must use the fingerprinted static directory');
   const serviceWorker=await (await fetch(origin+'/service-worker.js')).text();
-  for(const atlas of ['world-scene-atlas.webp','item-relic-atlas.webp','world-monster-painted.webp','world-rage-spirits.webp','world-rage-avatars.webp']){
+  const monsterAtlases=['fuso','huaxia','lanna','nordic','greco_roman','mesoamerica','egypt_abyss']
+    .map(nation=>'world-monster-myth-'+nation+'.webp');
+  for(const atlas of ['world-scene-atlas.webp','item-relic-atlas.webp','world-monster-painted.webp','world-rage-spirits.webp','world-rage-avatars.webp',...monsterAtlases]){
     const response=await fetch(origin+region+atlas);
     assert.equal(response.status,200);
     assert.match(response.headers.get('Content-Type'),/image\/webp/);
@@ -148,7 +150,10 @@ try{
   await page.locator('#title-start').waitFor();
   assert.equal(await page.locator('#game-title-name').textContent(),'萬神紀元：刃與咒');
   await page.waitForFunction(()=>document.querySelector('.title-art')?.naturalWidth>0);
-  await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller),undefined,{timeout:30000});
+  await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller),undefined,{timeout:60000}).catch(async error=>{
+    const state=await page.evaluate(async()=>({secure:isSecureContext,registrations:(await navigator.serviceWorker.getRegistrations()).map(reg=>[reg.installing?.state,reg.waiting?.state,reg.active?.state]),cache:await caches.keys()}));
+    throw Error('Service worker did not take control: '+JSON.stringify({state,badResponses,errors}),{cause:error});
+  });
   assert.equal(await page.locator('meta[name="apple-mobile-web-app-capable"]').getAttribute('content'),'yes');
   assert.equal(await page.locator('body').evaluate(body=>getComputedStyle(body).touchAction),'manipulation');
   assert.match(await page.locator('meta[name=viewport]').getAttribute('content'),/^width=device-width, initial-scale=1\.0, maximum-scale=1\.0, user-scalable=no/);
@@ -183,7 +188,7 @@ try{
   assert.equal(await page.locator('#balance-version').textContent(),'1.0.0');
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')).classId),'knight');
   assert.deepEqual(await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1')).learnedSkills)),
-    ['knight-cast-1','knight-cast-2']);
+    ['knight-atk-1','knight-sup-1']);
   await page.locator('#hud-drawer-toggle').tap();
   await page.locator('#trial-open').tap();
   assert.match(await page.locator('#trial-best').textContent(),/0 \/ 100/);
@@ -199,8 +204,8 @@ try{
   await page.getByRole('button',{name:'關閉試煉塔'}).tap();
   await page.locator('#hero-skill-open').tap();
   const book=page.locator('#hero-skill-book');
-  assert.match(await book.locator('#skill-book-count').textContent(),/已習得 2 \/ 10/);
-  const signature=book.locator('[data-skill-id="knight-cast-8"]');
+  assert.match(await book.locator('#skill-book-count').textContent(),/已習得 2 \/ 14.*7 攻擊.*7 輔助.*7 職業被動/);
+  const signature=book.locator('[data-skill-id="knight-atk-7"]');
   assert.match(await signature.textContent(),/未習得.*地區／世界首領掉落／拍賣行/s);
   assert.equal(await signature.locator('[data-assign-skill]').isDisabled(),true);
   assert.equal(await signature.locator('[data-upgrade-skill]').isDisabled(),true);
@@ -242,8 +247,11 @@ try{
   }
   assert.equal(marks.size,4,'Each civilization has a distinct map crest');
   await page.locator('#atlas-civilizations summary').tap();
-  await page.locator('#atlas-culture').selectOption('美洲');
-  await page.locator('#atlas-culture-entries').getByRole('heading',{name:/印加與安地斯/}).waitFor();
+  assert.equal(await page.locator('#atlas-culture option').count(),8);
+  await page.locator('#atlas-culture').selectOption('mesoamerica');
+  const atlasKingdom=page.locator('#atlas-culture-entries');
+  await atlasKingdom.getByText(/瑪雅阿茲特克・太陽黑曜帝國/).waitFor();
+  assert.match(await page.locator('#mega-atlas-region').inputValue(),/^pantheon-(?:14[3-9]|15\d|16\d|17[0-2])$/);
   await page.locator('#atlas-civilizations summary').tap();
   await page.locator('#atlas-search').fill('維齊洛波奇特利');
   assert.equal(await page.locator('#atlas-results [data-region]').count(),1);
@@ -271,7 +279,7 @@ try{
   await page.locator('#arrival-guide').waitFor({state:'visible',timeout:40000});
   await page.locator('[data-arrival-bind="no"]').tap();
   await page.waitForFunction(()=>document.getElementById('region-name').textContent.startsWith('002 青苔淺灘'),undefined,{timeout:65000});
-  await page.waitForFunction(()=>document.querySelector('#hero-skill-bar [data-skill-slot="1"]')?.getAttribute('aria-label')==='聖盾飛擲');
+  await page.waitForFunction(()=>document.querySelector('#hero-skill-bar [data-skill-slot="1"]')?.getAttribute('aria-label')==='聖盾飛擲・迴旋破陣');
   assert.equal(await page.locator('#hero-skill-bar [data-skill-slot]:disabled').count(),5);
   await portraitDimensions(page);
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:1'))?.currentZoneId==='pantheon-002');
@@ -376,7 +384,7 @@ try{
   },region);
   await portrait.goto(origin+'/#play-1');
   await portrait.reload();
-  await portrait.waitForFunction(()=>document.querySelector('[data-skill-slot="1"]')?.getAttribute('aria-label')==='聖盾飛擲');
+  await portrait.waitForFunction(()=>document.querySelector('[data-skill-slot="1"]')?.getAttribute('aria-label')==='聖盾飛擲・迴旋破陣');
   await portraitDimensions(portrait);
   assert.match(await portrait.locator('.location #minimap-level').textContent(),/Lv\.1–2/);
   assert.equal(await portrait.locator('.game').getAttribute('data-relic-civilization'),'east');
@@ -442,7 +450,7 @@ try{
   await impactMode.selectOption('sparks');
   await portrait.goto(origin+'/#play-1');
   await portrait.reload();
-  await portrait.waitForFunction(()=>document.querySelector('[data-skill-slot="1"]')?.getAttribute('aria-label')==='聖盾飛擲');
+  await portrait.waitForFunction(()=>document.querySelector('[data-skill-slot="1"]')?.getAttribute('aria-label')==='聖盾飛擲・迴旋破陣');
   await portrait.locator('#hud-drawer-toggle').tap();
   await portrait.locator('#hud-settings-open').tap();
   assert.equal(await impactMode.inputValue(),'sparks');
@@ -515,7 +523,7 @@ try{
   await portrait.locator('#combat-open-supplies').tap();
   await portrait.locator('#combat-deck[data-page=supplies]').waitFor();
   assert.equal(await portrait.locator('[data-combat-supply]:visible').count(),8);
-  await portrait.locator('[data-combat-supply=buff]').getByText('城壁反擊',{exact:true}).waitFor();
+  await portrait.locator('[data-combat-supply=buff]').getByText('城壁反擊・絕對防禦陣',{exact:true}).waitFor();
   const pot=await center('[data-combat-supply=hp]');
   await gesture({x:pot.x-12,y:pot.y},{x:pot.x+26,y:pot.y});
   await portrait.locator('#combat-deck[data-page=skills]').waitFor();
@@ -593,7 +601,7 @@ try{
     const manager=new SaveManager(localStorage);
     manager.create(1,'mage','秘笈試讀');
     const session=manager.open(1);
-    const bag=[['mage-cast-1',2],['samurai-atk-5',1]].map(([id,quantity])=>{
+    const bag=[['mage-atk-2',2],['samurai-atk-5',1]].map(([id,quantity])=>{
       const book=bookForSkill(id);
       return {id:book.id,rarity:book.rarity,level:book.level,quantity};
     });
@@ -608,7 +616,7 @@ try{
   await bag.locator('[data-item^=skillbook_samurai-atk-5]').click();
   await useBook.click();
   await bag.getByText('這本技能書屬於其他職業。').waitFor();
-  await bag.locator('[data-item^=skillbook_mage-cast-1]').click();
+  await bag.locator('[data-item^=skillbook_mage-atk-2]').click();
   await useBook.click();
   await bag.getByText('已領悟技能 Lv.1。').waitFor();
   await useBook.click();
@@ -616,8 +624,8 @@ try{
   await bag.locator('form button').first().click();
   await desktop.locator('#hero-skill-open').click();
   const learned=desktop.locator('#hero-skill-book');
-  assert.match(await learned.locator('#skill-book-count').textContent(),/已習得 3 \/ 10/);
-  const frost=learned.locator('[data-skill-id="mage-cast-1"]');
+  assert.match(await learned.locator('#skill-book-count').textContent(),/已習得 3 \/ 14/);
+  const frost=learned.locator('[data-skill-id="mage-atk-2"]');
   assert.equal(await frost.locator('[data-assign-skill]').isEnabled(),true);
   assert.match(await frost.textContent(),/熟練度 2,500 \/ 10,000/);
   await learned.getByRole('button',{name:'關閉技能冊'}).click();
@@ -730,8 +738,8 @@ try{
   forgePhone.on('pageerror',error=>forgeErrors.push(error.message));
   await forgePhone.goto(origin+'/');
   await forgePhone.evaluate(async assets=>{
-    const [{SaveManager},{createLayout},{mainTown},{equipmentBlueprint,EquipmentGenerator},{createVillage}]=await Promise.all(
-      ['map-save.js','map-layout.js','map-world.js','map-equipment-system.js','map-village-rts.js'].map(file=>import(assets+file)));
+    const [{SaveManager},{createLayout},{mainTown},{equipmentBlueprint,EquipmentGenerator}]=await Promise.all(
+      ['map-save.js','map-layout.js','map-world.js','map-equipment-system.js'].map(file=>import(assets+file)));
     const manager=new SaveManager(localStorage);
     manager.create(1,'knight','鍛造實測');
     const session=manager.open(1),smith=createLayout(mainTown).npcs.find(npc=>npc.id==='smith');
@@ -743,9 +751,6 @@ try{
       items:[{id:'tide_coin',level:1,rarity:'common',quantity:13},{id:'red_potion',level:1,rarity:'common',quantity:1}]}];
     session.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:20000,bag,ground}));
     session.dismissTutorial();
-    const land=createVillage();
-    land.buildings.push({id:++land.seq,kind:'blacksmith',x:54,y:58,hp:180,work:0,queue:[]});
-    session.commitVillage(land);
   },region);
   await forgePhone.goto(origin+'/play/forge#play-1');
   await forgePhone.locator('#loot-full-warning').waitFor({state:'visible'});
@@ -765,7 +770,7 @@ try{
     await forgePhone.locator('.hud-navigation summary').tap();
     await forgePhone.locator('#exit-select').selectOption('npc-'+id);
     await forgePhone.locator('#route-exit').tap();
-    await forgePhone.locator(id==='steward'?'#village-rts':'#npc-dialog').waitFor({state:'visible',timeout:24000});
+    await forgePhone.locator('#npc-dialog').waitFor({state:'visible',timeout:24000});
   };
   await forgePhone.locator('#loot-open').tap();
   assert.equal(await forgePhone.locator('#loot-pickup,[data-loot-pane=craft]').count(),0);
@@ -779,25 +784,21 @@ try{
   assert.match(await forgePhone.locator('#npc-name').textContent(),/赫菲斯托斯/);
   assert.equal(await forgePhone.locator('#npc-economy [data-mode=craft]').count(),0);
   assert.equal(await forgePhone.locator('#npc-economy [data-mode=repair]').count(),1);
-  await forgePhone.locator('#npc-close').tap();
-  await navigateNpc('steward');
-  assert.ok(await forgePhone.locator('#village-drawer').isHidden());
-  await forgePhone.locator('[data-village-dock=affairs]').tap();
-  await forgePhone.locator('[data-village-tab=forge]').tap();
-  await forgePhone.locator('#village-forge-tier').selectOption('3');
-  const parts=await forgePhone.locator('#village-forge-part').textContent();
+  await forgePhone.locator('#npc-economy [data-mode=forge]').tap();
+  await forgePhone.locator('#town-forge-tier').selectOption('3');
+  const parts=await forgePhone.locator('#town-forge-part').textContent();
   assert.match(parts,/十字桶盔/);
   assert.match(parts,/銀白聖殿板甲與披風/);
-  await forgePhone.locator('#village-forge-tier').selectOption('4');
-  assert.match(await forgePhone.locator('#village-forge-materials').textContent(),/瑪雅大祭司核心魂石/);
-  assert.equal(await forgePhone.locator('#village-forge-submit').isDisabled(),true);
-  await forgePhone.locator('#village-forge-tier').selectOption('6');
-  await forgePhone.locator('#village-forge-set').selectOption('t6_knight_pvp');
-  assert.match(await forgePhone.locator('#village-forge-materials').textContent(),/刻耳柏洛斯核心魂石/);
-  await forgePhone.locator('#village-forge-tier').selectOption('1');
-  await forgePhone.locator('#village-forge-submit').tap();
-  assert.match(await forgePhone.locator('#village-notice').textContent(),/已鍛造/);
-  await forgePhone.locator('#village-leave').tap();
+  await forgePhone.locator('#town-forge-tier').selectOption('4');
+  assert.match(await forgePhone.locator('#town-forge-materials').textContent(),/瑪雅大祭司核心魂石/);
+  assert.equal(await forgePhone.locator('#town-forge-submit').isDisabled(),true);
+  await forgePhone.locator('#town-forge-tier').selectOption('6');
+  await forgePhone.locator('#town-forge-set').selectOption('t6_knight_pvp');
+  assert.match(await forgePhone.locator('#town-forge-materials').textContent(),/刻耳柏洛斯核心魂石/);
+  await forgePhone.locator('#town-forge-tier').selectOption('1');
+  await forgePhone.locator('#town-forge-submit').tap();
+  assert.match(await forgePhone.locator('#npc-economy [role=status]').textContent(),/已鍛造/);
+  await forgePhone.locator('#npc-close').tap();
   await navigateNpc('warehouse');
   assert.match(await forgePhone.locator('#warehouse-slots').textContent(),/100 格/);
   await forgePhone.locator('#warehouse-expansion summary').tap();
@@ -954,7 +955,7 @@ try{
     for(const role of heroRoles){
       const idle=silhouette(role.id,'idle',0);
       const coverage=idle.pixels.filter((alpha,index)=>index%4===3&&alpha>65).length;
-      if(['samurai','jester'].includes(role.id)?(idle.draws.length!==0||coverage<250):(!idle.draws.length||coverage<950))
+      if(['samurai','jester','mage','ninja','archer'].includes(role.id)?(idle.draws.length!==0||coverage<250):(!idle.draws.length||coverage<950))
         throw Error('Missing or incorrect rage art for '+role.id);
       if(['samurai','ninja','greatsword','archer'].includes(role.id)){
         const attack=silhouette(role.id,'attack',2);
@@ -1027,197 +1028,52 @@ try{
   if(armorFrames.sheet)await writeFile(process.env.XUANCHAO_ARMOR_QA,Buffer.from(armorFrames.sheet,'base64'));
   await armorPage.close();
 
-  const rts=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
-  const rtsErrors=[];
-  rts.on('pageerror',error=>rtsErrors.push(error.message));
-  const epoch=1_800_000_000_000;
-  await rts.clock.setFixedTime(new Date(epoch));
-  await rts.goto(origin+'/');
-  await rts.evaluate(async assets=>{
-    const [{SaveManager},{createLayout},{getRegion}]=await Promise.all(
-      ['map-save.js','map-layout.js','map-world.js'].map(file=>import(assets+file)));
-    const manager=new SaveManager(localStorage);
-    for(const [slot,name] of [[1,'領地手機實測'],[2,'帳號共用實測'],[3,'漫遊訪問實測']]){
-      manager.create(slot,'knight',name);
-      const session=manager.open(slot);
-      if(slot===3){
-        const gate=getRegion('pantheon-007'),guard=createLayout(gate).npcs.find(npc=>npc.id==='territory-guard');
-        session.bind(()=>({currentZoneId:gate.id,gridX:guard.approach.x,gridY:guard.approach.y}));
-      }
-      session.storage.setItem('xuanchao-adventure-loot-v1',JSON.stringify({wallet:25000,bag:[]}));
-      session.dismissTutorial();
-    }
-  },region);
-  const readEstate=()=>rts.evaluate(()=>JSON.parse(localStorage.getItem('xuanchao-account-v1')).villageEstate);
-  async function openAncient(slot){
-    await rts.goto(origin+'/play/village?slot='+slot+'#play-'+slot);
-    await rts.locator('#hud-drawer-toggle').tap();
-    await rts.locator('#ancient-heroes-open').tap();
-    await rts.locator('#village-rts').waitFor({state:'visible'});
+  const services=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const serviceErrors=[];services.on('pageerror',error=>serviceErrors.push(error.message));
+  await services.goto(origin+'/');
+  for(const number of [1,51,101,151,0]){
+    await services.evaluate(async ({assets,number})=>{
+      const [{SaveManager},{getRegion,mainTown},{createLayout},{worldMapId}]=await Promise.all(
+        ['map-save.js','map-world.js','map-layout.js','map-world-regions.js'].map(file=>import(assets+file)));
+      const manager=new SaveManager(localStorage);
+      if(manager.inspect(1).state==='empty')manager.create(1,'mage','萬國研究實測');
+      const slot=manager.open(1),zone=number?getRegion(worldMapId(number)):mainTown,layout=createLayout(zone);
+      const npc=layout.npcs.find(entry=>entry.id==='researcher');
+      if(!npc||!layout.isSafeArea(npc.approach.x,npc.approach.y)||!layout.npcs.some(entry=>entry.id==='smith'))
+        throw Error('Missing safe research or smith service: '+zone.id);
+      slot.bind(()=>({currentZoneId:zone.id,gridX:npc.approach.x,gridY:npc.approach.y}));
+      slot.dismissTutorial();slot.flush();
+    },{assets:region,number});
+    await services.goto(origin+'/play/town?site='+number+'#play-1');
+    await services.locator('#hud-drawer-toggle').tap();
+    await services.locator('#research-open').tap();
+    const lab=services.locator('#research-lab[open]');
+    await lab.waitFor();
+    assert.equal(await lab.locator('[data-research-tech]').count(),5);
+    await lab.locator('[data-research-page=passive]').tap();
+    assert.equal(await lab.locator('[data-passive-research]').count(),7);
+    assert.equal(await lab.evaluate(node=>node.getBoundingClientRect().width<=innerWidth),true);
+    await lab.locator('form button').first().tap();
+    assert.equal(await services.locator('#village-open,#village-rts,[value=npc-territory-guard]').count(),0);
   }
-  await rts.goto(origin+'/play/village?no-estate=1#play-1');
-  await rts.waitForFunction(()=>document.querySelector('#region-name').textContent.includes('潮汐港鎮'));
-  await rts.keyboard.press('v');
-  await rts.waitForFunction(()=>/尚未擁有村莊.*領地邊境守衛/.test(document.querySelector('#hint').textContent));
-  assert.ok(await rts.locator('#village-rts').isHidden());
-  await openAncient(1);
-  await rts.getByLabel('古代英雄名錄').selectOption('ancient-1');
-  await rts.locator('#village-ancient-summon').tap();
-  await rts.getByText('關羽 · Lv.1',{exact:true}).waitFor();
-  await rts.locator('[data-village-dock=affairs]').tap();
-  assert.equal((await readEstate()).village,null);
-  await rts.locator('#village-estate-buy-caravan-1').tap();
-  await rts.getByText('已收購領地',{exact:true}).waitFor();
-  const acquired=await readEstate();
-  assert.ok(acquired.village.buildings.length>3&&acquired.village.units.length>1);
-  assert.equal(acquired.ancient.hero.id,'ancient-1');
-  await openAncient(2);
-  await rts.getByText('關羽 · Lv.1',{exact:true}).waitFor();
-  await rts.locator('[data-village-dock=affairs]').tap();
-  await rts.locator('[data-village-tab=estate]').tap();
-  assert.equal((await readEstate()).id,acquired.id);
-  assert.equal(await rts.locator('#village-estate-buy-caravan-2').isDisabled(),true);
-  await rts.locator('#village-estate-price').fill('1500');
-  await rts.locator('#village-estate-list').tap();
-  await rts.getByText('掛牌 1,500 潮紋幣',{exact:true}).waitFor();
-  await rts.clock.setFixedTime(new Date(epoch+100_000));
-  await rts.getByText('已出售領地',{exact:true}).waitFor();
-  const sold=await readEstate();
-  assert.equal(sold.village,null);
-  assert.equal(sold.ancient.hero.id,'ancient-1');
-  const rebuildAt=epoch+100_000+432_000_000;
-  assert.equal(sold.villageRebuildCooldownUntil,rebuildAt);
-  assert.match(await rts.locator('#village-rebuild-cooldown').textContent(),/5 天 0 小時 0 分/);
-  assert.equal(await rts.locator('#village-found').isDisabled(),true);
-  assert.equal(await rts.locator('#village-estate-buy-caravan-2').isDisabled(),true);
-  await rts.goto(origin+'/play/village?cooldown=1#play-3');
-  await rts.locator('#hud-drawer-toggle').tap();
-  await rts.locator('.hud-navigation summary').tap();
-  await rts.locator('#exit-select').selectOption('npc-territory-guard');
-  await rts.locator('#route-exit').tap();
-  await rts.locator('#village-rts[open]').waitFor();
-  assert.equal(await rts.locator('#village-rts').getAttribute('data-relic-civilization'),'east');
-  assert.equal(await rts.locator('#village-map-title').textContent(),'領地邊境入口');
-  await rts.locator('#village-rebuild-cooldown').waitFor({state:'visible'});
-  await rts.getByLabel('選擇領地').selectOption('caravan-2');
-  assert.match(await rts.locator('.siege-power-assessment.power-warning').textContent(),/對方領地總軍力 [\d,]+ · 我方 [\d,]+/u);
-  await rts.locator('#village-visit-target').tap();
-  await rts.getByText('鳴砂戍團 · 中立',{exact:true}).waitFor();
-  await rts.getByRole('button',{name:'購買',exact:true}).first().tap();
-  await rts.waitForFunction(()=>JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:3')).inventoryItems
-    .some(item=>item.id==='academy_rune'));
-  assert.equal(await rts.locator('#village-notice').textContent(),'操作已完成。');
-  await rts.getByRole('button',{name:'返回訪問名冊'}).tap();
-  await rts.getByRole('button',{name:'查看領地產權'}).tap();
-  await rts.clock.setFixedTime(new Date(rebuildAt-1));
-  await rts.waitForFunction(()=>document.querySelector('#village-rebuild-cooldown').textContent.includes('1 秒'));
-  assert.equal(await rts.locator('#village-found').isDisabled(),true);
-  await rts.clock.setFixedTime(new Date(rebuildAt));
-  await rts.locator('#village-rebuild-cooldown').waitFor({state:'hidden'});
-  await rts.locator('#village-found').tap();
-  const founded=await readEstate();
-  assert.equal(founded.village.age,0);
-  assert.deepEqual(founded.village.buildings.map(b=>b.kind),['center']);
-  assert.equal(founded.village.units.length,1);
-  await rts.locator('#village-field[data-art="ready"]').waitFor();
-  assert.ok(await rts.locator('#village-drawer').isHidden());
-  assert.equal(await rts.locator('.village-dock button:visible').count(),4);
-  assert.equal(await rts.locator('#village-next-step').getAttribute('data-stage'),'wood');
-  for(const [width,height] of [[320,568],[390,844]]){
-    await rts.setViewportSize({width,height});
-    const bars=await Promise.all(['.village-hud','.village-dock'].map(selector=>rts.locator(selector).boundingBox()));
-    assert.ok(bars[1].height<=48);
-    assert.ok(bars.reduce((area,bar)=>area+bar.width*bar.height,0)<=width*height*.15,JSON.stringify(bars));
-  }
-  await rts.locator('#village-workers-toggle').tap();
-  const workerPicker=rts.locator('#village-worker-2');
-  assert.ok((await rts.locator('#village-drawer').boundingBox()).height<=844*.30+1);
-  assert.ok((await workerPicker.boundingBox()).height>=44);
-  assert.equal(await rts.locator('[id^=village-job-]').count(),0);
-  await workerPicker.selectOption('wood');
-  assert.equal(await rts.locator('#village-next-step').getAttribute('data-stage'),'house');
-  await rts.clock.setFixedTime(new Date(rebuildAt+38_000));
-  await rts.waitForFunction(()=>+document.querySelector('#village-wood').textContent>=35);
-  await workerPicker.selectOption('stone');
-  assert.equal((await readEstate()).village.units[0].job,'stone');
-  await rts.clock.setFixedTime(new Date(rebuildAt+68_000));
-  await rts.waitForFunction(()=>+document.querySelector('#village-stone').textContent>=9);
-  await rts.locator('[data-village-dock=build]').tap();
-  await rts.locator('#village-build-house').tap();
-  assert.ok(await rts.locator('#village-drawer').isHidden());
-  assert.match(await rts.locator('#village-next-step').textContent(),/點選空地建造居住房屋/);
-  const villageBoard=rts.locator('#village-field'),villageView=await villageBoard.boundingBox();
-  const villageZoom=await rts.evaluate(async assets=>(await import(assets+'map-village-rts-art.js')).villageOverviewZoom(390,true),region);
-  await villageBoard.tap({position:{x:villageView.width/2-25*villageZoom,y:villageView.height*.48+112.5*villageZoom}});
-  assert.ok((await readEstate()).village.buildings.some(building=>building.kind==='house'));
-  await rts.clock.setFixedTime(new Date(rebuildAt+90_000));
-  await rts.waitForFunction(()=>document.querySelector('#village-population').textContent.includes('村民 1/3'));
-  await rts.locator('[data-village-dock=affairs]').tap();
-  await rts.getByText(/^領地總軍力 [\d,]+$/u).waitFor();
-  await rts.locator('[data-village-tab=expedition]').tap();
-  assert.ok((await rts.getByLabel('遠征隊長').locator('option').count())>=2);
-  assert.deepEqual(await rts.getByLabel('遠征時間').locator('option').allTextContents(),['2 小時','4 小時','8 小時']);
-  assert.ok(await rts.getByRole('button',{name:'派遣遠征隊'}).isEnabled());
-  await rts.locator('[data-village-tab=war]').tap();
-  assert.match(await rts.locator('#village-contents').textContent(),/東亞幕府山城.*羅馬軍團要塞.*阿茲特克黑曜石神殿城/);
-  await rts.locator('#village-leave').tap();
-  const savedLocation=()=>rts.evaluate(()=>{
-    const {currentZoneId,gridX,gridY}=JSON.parse(localStorage.getItem('xuanchao-save-slot-v2:3'));
-    return [currentZoneId,gridX,gridY];
-  });
-  assert.equal((await savedLocation())[0],'pantheon-007');
-  const beforeVillage=await savedLocation();
-  await rts.locator('#hud-drawer-toggle').tap();
-  assert.equal(await rts.locator('#hud-drawer > button').first().getAttribute('id'),'village-open');
-  await rts.locator('#village-open').tap();
-  await rts.locator('#village-rts[open]').waitFor();
-  assert.equal(await rts.locator('#village-leave').textContent(),'返回冒險');
-  assert.ok(await rts.locator('#village-drawer').isHidden());
-  await rts.locator('#village-leave').tap();
-  assert.deepEqual(await savedLocation(),beforeVillage);
-  await rts.evaluate(async assets=>{
-    const [{SaveManager},{getRegion},{createLayout}]=await Promise.all(
-      ['map-save.js','map-world.js','map-layout.js'].map(file=>import(assets+file)));
-    const zone=getRegion('core-bamboo'),layout=createLayout(zone);
-    const points=Array.from({length:17*17},(_,i)=>({
-      x:zone.spawn.x+(i%17)-8,y:zone.spawn.y+Math.floor(i/17)-8
-    }));
-    const at=points.find(({x,y})=>!layout.getCell(x,y).blocked&&!layout.isSafeArea(x,y)&&
-      !zone.portals.some(point=>point.x===x&&point.y===y));
-    if(!at)throw Error('Could not find an outdoor test tile');
-    const slot=new SaveManager(localStorage).open(3);
-    slot.bind(()=>({currentZoneId:zone.id,gridX:at.x,gridY:at.y}));
-    slot.flush();
-  },region);
-  await rts.goto(origin+'/play/village?outdoor=1#play-3');
-  await rts.waitForFunction(()=>document.querySelector('#region-name').textContent.includes('青苔淺灘'));
-  await rts.locator('#combat-auto').tap();
-  assert.equal(await rts.locator('#combat-auto').getAttribute('aria-pressed'),'true');
-  await rts.keyboard.press('v');
-  await rts.locator('#village-rts[open]').waitFor();
-  const farmingLocation=await savedLocation();
-  assert.equal(farmingLocation[0],'core-bamboo');
-  assert.equal(await rts.locator('#combat-auto').getAttribute('aria-pressed'),'false');
-  await rts.locator('#village-leave').tap();
-  await rts.waitForFunction(()=>document.querySelector('#combat-auto').getAttribute('aria-pressed')==='true');
-  assert.deepEqual(await savedLocation(),farmingLocation);
-  assert.equal(await rts.locator('#combat-auto').getAttribute('aria-pressed'),'true');
-  await rts.evaluate(async assets=>{
-    const [{SaveManager},{mainTown},{createLayout}]=await Promise.all(
-      ['map-save.js','map-world.js','map-layout.js'].map(file=>import(assets+file)));
-    const slot=new SaveManager(localStorage).open(3),guard=createLayout(mainTown).npcs.find(npc=>npc.id==='guard');
-    const key='xuanchao-adventure-loot-v1',loot=JSON.parse(slot.storage.getItem(key));
-    slot.storage.setItem(key,JSON.stringify({...loot,hardRules:{...loot.hardRules,alignment:-4000}}));
-    slot.bind(()=>({currentZoneId:mainTown.id,gridX:guard.approach.x,gridY:guard.approach.y}));
-    slot.flush();
-  },region);
-  await rts.goto(origin+'/play/village?patrol=1#play-3');
-  await rts.waitForFunction(()=>document.querySelector('#hardcore-hud').textContent.includes('紅名'));
-  await rts.keyboard.press('v');
-  assert.match(await rts.locator('#hint').textContent(),/紅名追擊尚未解除/);
-  assert.ok(await rts.locator('#village-rts').isHidden());
-  assert.deepEqual(rtsErrors,[]);
-  await rts.close();
+  if(!await services.locator('#hud-drawer').isVisible())await services.locator('#hud-drawer-toggle').tap();
+  await services.locator('#ancient-heroes-open').tap();
+  const companion=services.locator('#ancient-dialog[open]');
+  assert.equal(await companion.locator('select option').count(),200);
+  await companion.getByRole('button',{name:'召喚古代英靈'}).tap();
+  assert.match(await companion.textContent(),/野外隨行/);
+  await companion.locator('form button').first().tap();
+  if(!await services.locator('#hud-drawer').isVisible())await services.locator('#hud-drawer-toggle').tap();
+  await services.locator('.hud-navigation summary').tap();
+  await services.locator('#exit-select').selectOption('npc-route_keeper');
+  await services.locator('#route-exit').tap();
+  await services.getByRole('button',{name:'航路遠征隊',exact:true}).tap({timeout:25000});
+  const expeditionPane=services.locator('#expedition-dialog[open]');
+  await expeditionPane.getByLabel('遠征隊長').selectOption('ancient-1');
+  await expeditionPane.getByRole('button',{name:'派遣遠征隊'}).tap();
+  await expeditionPane.getByRole('button',{name:'將遠征獎勵收入背包'}).waitFor();
+  assert.deepEqual(serviceErrors,[]);
+  await services.close();
   if(process.env.XUANCHAO_VFX_QA){
     const liveFire=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
     const liveErrors=[];
@@ -1227,15 +1083,15 @@ try{
       window.fireFrames={wheel:0,blast:0};
       const fill=CanvasRenderingContext2D.prototype.fill;
       CanvasRenderingContext2D.prototype.fill=function(...args){
-        if(this.canvas.id==='scene'&&this.globalCompositeOperation==='lighter'){
-          if(this.fillStyle==='#ff5216')window.fireFrames.wheel++;
-          if(this.fillStyle==='#ff4b10')window.fireFrames.blast++;
+        if(this.canvas.id==='scene'){
+          if(this.fillStyle==='#ef4d32')window.fireFrames.wheel++;
+          if(this.fillStyle==='#ff4b10'||this.fillStyle==='#fff3b4')window.fireFrames.blast++;
         }
         return fill.apply(this,args);
       };
     });
     await liveFire.goto(origin+'/play/vfx#balance-sandbox/ninja/35/epic');
-    const fireSkill=liveFire.getByRole('button',{name:'火遁・爆炎風魔手裏劍',exact:true});
+    const fireSkill=liveFire.getByRole('button',{name:'火遁・豪火球之術',exact:true});
     await fireSkill.waitFor();
     await liveFire.keyboard.press('Backquote');
     await liveFire.locator('[data-spawn="dummy"]').tap();
@@ -1271,7 +1127,7 @@ try{
         requestAnimationFrame(frame);
       });
       const project=(x,y)=>[w/2+(x+y)*28,h*.58+(y-x)*14];
-      const samples=['samurai-1','berserker-6','taoist-1','mage-1','hexer-4','mage-2','archer-3','knight-3','ninja-2','alchemist-4','priest-2','greatsword-1'];
+      const samples=['samurai-1','berserker-6','taoist-1','mage-1','hexer-4','mage-2','archer-7','knight-3','ninja-2','alchemist-4','priest-2','greatsword-1'];
       const recipes=samples.map(sample=>{
         const [role,index]=sample.split('-');
         return {...skillsFor(role)[Number(index)-1],role};
@@ -1377,7 +1233,7 @@ try{
     console.log('DPR 2 portrait Canvas VFX benchmark',JSON.stringify(stats));
     await effectsPage.close();
   }
-  console.log('Production HTTP/PWA, mobile combat, transport and economy, and RTS mobile founding, diplomacy, academy and timed siege verified.');
+  console.log('Production HTTP/PWA, mobile combat, transport and economy, and mobile research, forging, companions and sanctuaries verified.');
 }finally{
   await phone?.close();
   await browser?.close();

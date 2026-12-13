@@ -44,7 +44,7 @@ export function mountHeroStats({ current, progress, onSpend, beforeOpen, resourc
   const powerTotal=byId('hero-power-total'), powerBreakdown=byId('hero-power-breakdown');
   const advice=byId('hero-power-advice'), powerRows=new Map();
   for(const [id,name] of Object.entries({attributes:'等級、六維與門檻',combat:'攻防、生存與戰鬥屬性',
-    equipment:'穿戴裝備、強化與變身',skills:'主動技能與村莊被動',knowledge:'典籍收錄與帳號研究'})){
+    equipment:'穿戴裝備、強化與變身',skills:'主動技能與職業被動',knowledge:'典籍收錄與帳號研究'})){
     if(!powerBreakdown)break;
     const row=document.createElement('div'), title=document.createElement('dt'), value=document.createElement('dd');
     title.textContent=name;row.append(title,value);powerBreakdown.append(row);powerRows.set(id,value);

@@ -1,16 +1,18 @@
+import { addCivilizationReputation,civilizationForgeQuote,civilizationKillReputation,civilizationStanding,cleanCivilizationReputation } from './map-civilizations.js';
+import { cleanGuild,creditGuildPoints,guildDay,guildEffects,guildExchange,guildKillPoints,guildOrders,guildPromotion,guildRankAtLeast,recordGuildKill } from './map-adventurer-guild.js';
 import { cleanRegionalClaims,regionalDay } from './map-region-events.js';
 import { advanceHandover,claimHandover,cleanHandoverEvents,handoverPowerTier,handoverTitles,handoverView,legendaryChoiceBox } from './map-handover-events.js';
 import { researchHourglass,ResearchQueueManager } from './map-research.js';
 import { baseBagSlots,maxBagSlots,baseWarehouseSlots,maxWarehouseSlots,cleanCapacity,storageExpansion } from './map-storage-capacity.js';
-import { MonsterTierConfig,monsterTier,tierConfig } from './map-monster-tiers.js';
+import { MonsterTier,MonsterTierConfig,monsterTier,tierConfig } from './map-monster-tiers.js';
 import { currencyId, consumablePool, familyMaterial, isBossManuscript,lootItems, materialRarityWeights, rarityInfo,rareDropStyle,lootDropCue,occupiedLootSlots,roomForLoot,canBulkDepositMaterial } from './map-loot-catalog.js';
 
 import { LootTableRegistry,baseCoinFactors,classBookDropPool,forgeLootPool,rollClassBook,rollEquipmentDrops,
   rollForgingMaterials,rollTomeDrop,rollCollectionTrophy } from './map-loot-table-registry.js';
 export { LootTableRegistry };
 import { enchantGlow,repairCost } from './map-equipment-rules.js';
-import { EquipmentGenerator,equipmentBlueprint,equipmentSet,eligibleVillageForge,equipmentItems,equipmentBonus,equipStatus,EquipmentRarity,
-  forgeTierRequirements,legacyEquipment,normalizeEquipmentStack,normalizeLegacyArmor,validEquipped } from './map-equipment-system.js';
+import { EquipmentGenerator,equipmentBlueprint,equipmentSet,equipmentItems,equipmentBonus,equipStatus,EquipmentRarity,
+  equipmentTiers,legacyEquipment,normalizeEquipmentStack,normalizeLegacyArmor,validEquipped } from './map-equipment-system.js';
 import { awakenGear,bagWeight,bulkGear,changeEquipmentPreset,cleanEquipmentPresets,encumbrance,equipGear,equippedIds,exchangeMaterials,inheritGear,itemWeight,marketDraft,monsterIngredient,registerLootWeights,spendItems,grantItem,scatterDrop,strengthen,salvagePowder } from './map-economy.js';
 import { autoReturnLoadRatio,potionFamily } from './map-auto-combat.js';
 import { getHeroRole } from './map-hero-roles.js';
@@ -24,7 +26,7 @@ import { statResetRules } from './map-hero-progression.js';
 import { bookmarkKey, bookmarkLimit, bookmarkName, cleanBookmarks, isBookmarkPoint } from './map-bookmarks.js';
 
 import { cleanTomeLibrary,getTome,tomeSlotsFor,tomeUpgradeCosts } from './map-universal-tomes.js';
-import { cleanUniversalPassives,universalPassiveById,universalPassiveEffects,rollUniversalPassive } from './map-universal-passives.js';
+import { mergeRetiredBookPowder,retiredBookReplacement } from './map-retired-books.js';
 
 import { collectionBenefits,monsterTrophies,trophyForMonster } from './map-collection-system.js';
 import { cleanStations,stationId } from './map-carriage-stations.js';
@@ -32,15 +34,14 @@ import { cleanNpcProgress,harborQuest,isEquipmentSmith,marketOffers,fieldEventSc
 import { cleanTradeMarket,receiveTradeItem,soulbound } from './map-player-trade.js';
 import { cleanHardRules, cleanAlignment, deathConsequence, incrementAchievement, monsterAlignment,
   offlineRewards, pantheonPrayer, penitence, replenishVitality, vitalityBonus, vitalityCap } from './map-dev08.js';
-import { pvpLootBonus,worldBlockId,worldBlocks } from './map-world-regions.js';
+import { canonicalWorldRegionId,pvpLootBonus,legacyWorldBlockId,legacyContentBlocks,worldBlockId,worldBossMapId } from './map-world-regions.js';
 import { cleanTrialTower,trialDate,trialFloors,trialReward,trialSweepReward } from './map-trial-tower.js';
 import { cleanNemesis,nemesisCandidate,nemesisDust } from './map-monster-nemesis.js';
 import { cleanHuntZones,cleanZoneKills,huntBlockBonus,huntZoneBonus,treasureRewards,validHuntZone,wildHuntZone } from './map-wilderness-hunt.js';
 import { expeditionReward } from './map-expedition.js';
 import { hasteStages } from './map-hero-movement.js';
-import { academyCost,academyDrop,militaryBlueprintDrop } from './map-village-economy.js';
+import { academyCost,academyDrop,passiveResearchLevel } from './map-academy.js';
 import { academyOnly,academyGate,academyAdvanced } from './map-hero-skills.js';
-import { hasVillageBuilding } from './map-village-rts.js';
 import { advanceQuestEvent,cleanQuestState,completedCampaignQuest,questCommand,questRows,questTitles } from './map-quest-system.js';
 
 export const lootRankNames=Object.fromEntries(Object.values(MonsterTierConfig).map(row=>[row.loot,row.label]));
@@ -187,10 +188,10 @@ function pityMaterial(items,rule){
     (lootItems[item.id]?.kind==='material'||item.id==='boss_seal'));
 }
 
-export function rollLoot(mob,random=Math.random,regionId="",roleId,luck=0,pity=null,research=0,blessed=false,regionData=null,materialYield=0,passives={}) {
+export function rollLoot(mob,random=Math.random,regionId="",roleId,luck=0,pity=null,research=0,blessed=false,regionData=null,materialYield=0,bonuses={}) {
   const blessing=blessed?1+vitalityBonus:1;
   const riskBonus=regionData?.core?.zone==='PVP_BOSS_ZONE'?1+pvpLootBonus:1;
-  const huntMultiplier=(1+(passives.huntOdds??0))*(passives.regionalOdds??1);
+  const huntMultiplier=(1+(bonuses.huntOdds??0))*(bonuses.regionalOdds??1)*(1+(bonuses.guild?.drop??0))*(1+(bonuses.reputationDrop??0));
   const dropMultiplier=(1+Math.min(.25,Math.max(0,luck)))*(1+research)*blessing*riskBonus*huntMultiplier;
   const tier = lootRank(mob);
   const boss=!['normal','elite'].includes(tier);
@@ -202,7 +203,7 @@ export function rollLoot(mob,random=Math.random,regionId="",roleId,luck=0,pity=n
   if(random()<Math.min(1,table.coin*huntMultiplier)){
     const [low,high]=baseCoinFactors, [min,max]=table.coinFactor;
     const base=level*(low+(high-low)*random());
-    const total=Math.round(base*(min+(min===max?0:(max-min)*random()))*(1+research)*(1+(passives.coinGain??0))*(1+(passives.collectionCoin??0)));
+    const total=Math.round(base*(min+(min===max?0:(max-min)*random()))*(1+research)*(1+(bonuses.collectionCoin??0)));
     const piles=Math.min(total,table.piles), each=Math.floor(total/piles);
     for(let pile=0;pile<piles;pile++)result.push({id:currencyId,rarity:'common',quantity:each+Number(pile<total%piles),level:1});
   }
@@ -212,11 +213,7 @@ export function rollLoot(mob,random=Math.random,regionId="",roleId,luck=0,pity=n
     : undefined;
   const entry = (item, quantity) => ({ id: item.id, rarity: item.rarity, quantity, level: item.level });
   if (random()<Math.min(1,table.material*dropMultiplier)||pity?.force) {
-    const bonus=passives.rareOdds??0;
-    const rare=materialRarities.slice(2).reduce((a,b)=>a+b,0), extra=Math.min(10000-rare,Math.round(rare*bonus));
-    const common=materialRarities[0]+materialRarities[1];
-    const weights=materialRarities.map((value,i)=>i<2?value*(common-extra)/common:value*(rare+extra)/(rare||1));
-    let rarity = rolledRarity(weights, random);
+    let rarity = rolledRarity(materialRarities, random);
     if(pity&&!qualifies(rarity,pity.floor)&&(pity.force||random()<pity.bonus))rarity=pity.floor;
     const choice = random();
     const id = (tier === 'grand' || tier === 'world') && (rarity === 'epic' || rarity === 'legendary') && choice < .24
@@ -230,10 +227,10 @@ export function rollLoot(mob,random=Math.random,regionId="",roleId,luck=0,pity=n
     const count = quantity(bounds.consumable, random);
     result.push(item ? entry(item, count) : { id: pick(consumablePool, random), rarity: 'common', quantity: count, level: 1 });
   }
-  const classBook=rollClassBook(tier,level,random,dropMultiplier*(1+(passives.rareOdds??0)));
+  const classBook=rollClassBook(tier,level,random,dropMultiplier);
   if(classBook)result.push(classBook);
-  result.push(...rollEquipmentDrops(tier,level,roleId,mob.type?.worldOrder,random,dropMultiplier,regionId));
-  const tome=rollTomeDrop(tier,level,random,huntMultiplier*(1+(passives.rareOdds??0)));
+  result.push(...rollEquipmentDrops(tier,level,roleId,mob.type?.worldOrder,random,dropMultiplier,regionId,bonuses.guild?.shards));
+  const tome=rollTomeDrop(tier,level,random,huntMultiplier);
   if(tome)result.push(tome);
   const hourglassRate={normal:.002,elite:.012,small:.045,grand:.10,world:.25}[tier];
   if(random()<hourglassRate*(1+research)*huntMultiplier)result.push({id:researchHourglass,rarity:'rare',level:1,quantity:1});
@@ -245,12 +242,8 @@ export function rollLoot(mob,random=Math.random,regionId="",roleId,luck=0,pity=n
     result.push({id:random()<.5?'return_scroll':'blink_scroll',rarity:'common',level:1,quantity:1});
   if(boss&&level>=16&&random()<.025*dropMultiplier)
     result.push({id:'expedition_pass',rarity:'common',level:1,quantity:1});
-  const universal=rollUniversalPassive(tier,random,dropMultiplier*(1+(passives.rareOdds??0)));
-  if(universal)result.push(universal);
   const academy=academyDrop(regionId,tier,random,dropMultiplier);
   if(academy)result.push(academy);
-  const military=militaryBlueprintDrop(regionId,tier,random,dropMultiplier);
-  if(military)result.push(military);
   const forged=rollForgingMaterials(regionId,tier,level,random,dropMultiplier).map(item=>
     item.rarity==='common'&&materialYield&&random()<materialYield?{...item,quantity:item.quantity*2}:item);
   const trophy=rollCollectionTrophy(mob,regionId,tier,level,random,huntMultiplier);
@@ -298,7 +291,12 @@ export function normalizeLootSave(saved, now=Date.now(),levelAt=()=>Infinity,col
   const visitedGear=new Set(),visitedUuids=new Set();
   function cleanItems(items){
     if(!Array.isArray(items))return [];
-    return items.map(currentSkillItem).filter(validItem).flatMap(item=>{
+    let compensation=0;
+    const normalizedItems=items.map(currentSkillItem).filter(item=>{
+      const powder=retiredBookReplacement(item);
+      if(powder)compensation=Math.min(maxCoinBalance,compensation+powder.quantity);
+      return !powder&&validItem(item);
+    }).flatMap(item=>{
       const {id,rarity,level,quantity,uid}=item;
       if(!uid)return [{id,rarity,level,quantity}];
       if(visitedGear.has(uid))return [];
@@ -307,6 +305,7 @@ export function normalizeLootSave(saved, now=Date.now(),levelAt=()=>Infinity,col
       visitedGear.add(uid);visitedUuids.add(normalized.uuid);
       return [normalized];
     });
+    return mergeRetiredBookPowder(normalizedItems,compensation);
   }
   const bag = cleanItems(normalizeLegacyArmor(Array.isArray(saved?.bag)?saved.bag:[],saved?.equipped)).filter(item=>item.id!==currencyId);
   const warehouse = cleanItems(saved?.warehouse).filter(item=>item.id!==currencyId);
@@ -314,7 +313,7 @@ export function normalizeLootSave(saved, now=Date.now(),levelAt=()=>Infinity,col
   const ground = Array.isArray(saved?.ground) ? saved.ground.filter(drop => drop &&
     typeof drop.id === 'string' && typeof drop.region === 'string' &&
     [drop.x, drop.y, drop.fellAt].every(Number.isFinite) && drop.fellAt + disappearMs > now &&
-    Array.isArray(drop.items)).map(drop => ({ ...drop, items: cleanItems(drop.items) })).filter(drop => drop.items.length) : [];
+    Array.isArray(drop.items)).map(drop => ({ ...drop, region:canonicalWorldRegionId(drop.region), items: cleanItems(drop.items) })).filter(drop => drop.items.length) : [];
   const equipped=validEquipped(saved?.equipped,bag,levelAt);
   const library=cleanTomeLibrary(saved?.unlockedTomes,saved?.equippedTomeSlots,Infinity,saved?.equippedTomeSlots?.length>4);
   const bounties=Object.fromEntries(Object.entries(saved?.bounties??{}).filter(([tier,count])=>
@@ -325,9 +324,12 @@ export function normalizeLootSave(saved, now=Date.now(),levelAt=()=>Infinity,col
   hardRules.onlineHuntKills=saneHuntCount(saved?.hardRules?.onlineHuntKills,3_600);
   hardRules.swiftUntil=Math.max(0,Math.min(now+405_000,Number(saved?.hardRules?.swiftUntil)||0));
   hardRules.braveUntil=Math.max(0,Math.min(now+405_000,Number(saved?.hardRules?.braveUntil)||0));
+  const guild=cleanGuild(saved?.guild,now);
+  const guildBagBonus=guildEffects(guild.rank).bag??0;
   const collectionBagBonus=saved?.collectionBagBonus===true||collection.bagBonus>0;
   const bagCapacity=Math.min(maxBagSlots,cleanCapacity(saved?.bagCapacity,baseBagSlots,maxBagSlots)+
-    (saved?.collectionBagBonus!==true?(collection.bagBonus??0):0));
+    (saved?.collectionBagBonus!==true?(collection.bagBonus??0):0)+(guild.bagGranted?0:guildBagBonus));
+  if(guildBagBonus)guild.bagGranted=true;
   const inventory=settleTomeCopies(bag,library.unlockedTomes);
   if(occupiedLootSlots(inventory)>bagCapacity){
     const worn=equippedIds(equipped),held=inventory.filter(item=>worn.has(item.uid));
@@ -340,8 +342,8 @@ export function normalizeLootSave(saved, now=Date.now(),levelAt=()=>Infinity,col
     }
     inventory.splice(0,inventory.length,...carry);
   }
-  return { ...library,nemesis:cleanNemesis(saved?.nemesis),regionalClaims:cleanRegionalClaims(saved?.regionalClaims,now),handoverEvents:cleanHandoverEvents(saved?.handoverEvents,now),trialTower:cleanTrialTower(saved?.trialTower),zoneKills:cleanZoneKills(saved?.zoneKills),
-    zoneHuntClaims:cleanHuntZones(saved?.zoneHuntClaims),universalPassives:cleanUniversalPassives(saved?.universalPassives),universalMercyUntil:Number.isFinite(saved?.universalMercyUntil)?Math.max(0,Math.min(now+120000,saved.universalMercyUntil)):0,hardRules,bounties,questState:saved?.questState??null,worldReceipts:Array.isArray(saved?.worldReceipts)?saved.worldReceipts.filter(validWorldReceipt).slice(-128):[],
+  return { ...library,guild,civilizationReputation:cleanCivilizationReputation(saved?.civilizationReputation),nemesis:cleanNemesis(saved?.nemesis),regionalClaims:cleanRegionalClaims(saved?.regionalClaims,now),handoverEvents:cleanHandoverEvents(saved?.handoverEvents,now),trialTower:cleanTrialTower(saved?.trialTower),zoneKills:cleanZoneKills(saved?.zoneKills),
+    zoneHuntClaims:cleanHuntZones(saved?.zoneHuntClaims),hardRules,bounties,questState:saved?.questState??null,worldReceipts:Array.isArray(saved?.worldReceipts)?saved.worldReceipts.filter(validWorldReceipt).slice(-128):[],
     unlockedStations:cleanStations(saved?.unlockedStations),
     escortReceipts:Array.isArray(saved?.escortReceipts)?saved.escortReceipts.filter(validEscortId).slice(-48):[],npcProgress:cleanNpcProgress(saved?.npcProgress,now),wallet: Number.isSafeInteger(saved?.wallet) && saved.wallet >= 0 ? saved.wallet : 0,
     filters:cleanFilters(saved?.filters),bag:inventory,bagCapacity,collectionBagBonus,warehouse,migrationWarehouse,ground,
@@ -379,7 +381,7 @@ function storeMaterials(inventory,warehouse,limit){
   return {bag,moved,groups,remaining};
 }
 
-export function createLootStore(storage, { now = Date.now, random = Math.random, storageKey = bagKey, initialWallet = 0, initialBag = [], roleAt=()=>null, capacityAt=()=>Infinity, gearLevelAt=()=>1, canApplyEquipmentPreset=()=>true, accountVault=null, onRareDrop=()=>{},onDropSound=()=>{},onGuideEvent=()=>{},questPickup=()=>false,universalPresetAt=()=>'hunt',researchAt=()=>({}),huntingAt=()=>false,tomeContextAt=()=>({level:1,safe:false}),forgeContextAt=()=>false,smithContextAt=()=>false,questContextAt=()=>null,combatPowerAt=()=>0 } = {}) {
+export function createLootStore(storage, { now = Date.now, random = Math.random, storageKey = bagKey, initialWallet = 0, initialBag = [], roleAt=()=>null, capacityAt=()=>Infinity, gearLevelAt=()=>1, canApplyEquipmentPreset=()=>true, accountVault=null, onRareDrop=()=>{},onDropSound=()=>{},onGuideEvent=()=>{},questPickup=()=>false,researchAt=()=>({}),huntingAt=()=>false,tomeContextAt=()=>({level:1,safe:false}),researchContextAt=()=>false,smithContextAt=()=>false,guildContextAt=()=>false,questContextAt=()=>null,combatPowerAt=()=>0 } = {}) {
   let collection=collectionBenefits(accountVault?.collection?.ids),huntingUnlocks=cleanHuntZones(accountVault?.huntingMilestones?.zones);
   function fetch() {
     try {
@@ -408,7 +410,6 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
   }
 
   const slotLimit=()=>state.bagCapacity;
-  const equippedUniversalEffects=(preset=universalPresetAt())=>universalPassiveEffects(state.universalPassives,preset,collection.passiveSlots);
   const fitsBag=next=>occupiedLootSlots(next.bag)<=(next.bagCapacity??slotLimit());
   function commit(next,shared=null,write=null) {
     next={...next,questState:latestQuest(next),bag:settleTomeCopies(next.bag,next.unlockedTomes)};
@@ -476,7 +477,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
   function questContext(draft){
     const context=questContextAt();
     if(!context)return null;
-    return {...context,bag:draft.bag,bagSlots:draft.bagCapacity,buildings:context.village?.buildings??[],
+    return {...context,bag:draft.bag,bagSlots:draft.bagCapacity,
       learned:draft.training[context.role]??{},count:id=>draft.bag.reduce((sum,item)=>sum+(item.id===id?item.quantity:0),0)};
   }
   function questEvent(draft,event){
@@ -510,7 +511,97 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
     });
   }
 
+  const guildContext=(draft,power=combatPowerAt())=>{
+    const quests=latestQuest(draft), marks=quests?.main?.marks??{};
+    const completedMap=(quests?.campaign?.next??1)-1;
+    const alignment=draft.hardRules.alignment;
+    const verifiedBosses=[[12,'awakening/4'],[50,'homestead/8'],[100,'crossing/5'],[150,'sun/4'],[200,'pantheon/1']]
+      .flatMap(([map,id])=>marks[id]>0?[map]:[]);
+    const worldCollection=draft.guild.rank==='SS'&&completedMap>=200&&alignment>=0?
+      accountVault?.collection?.ids??collection.ids:[];
+    return {tower:draft.trialTower.highestFloor,completedMap,worldReceipts:draft.worldReceipts,
+      verifiedBosses,collection:worldCollection,alignment,power};
+  };
+  const commissionRewards=(reward,rank)=>{
+    const factor=1+(guildEffects(rank).board??0),scale=value=>Math.round(value*factor);
+    return {...reward,gold:scale(reward.gold),...(reward.xp===undefined?{}:{xp:scale(reward.xp)}),
+      items:Object.fromEntries(Object.entries(reward.items).map(([id,count])=>[id,scale(count)]))};
+  };
   return {
+    civilizationStanding(id){return civilizationStanding(state.civilizationReputation,id);},
+    forgeQuote(id,tier){return civilizationForgeQuote(equipmentBlueprint(id,tier),state.civilizationReputation);},
+    get guild(){return cleanGuild(state.guild,now());},
+    get guildEffects(){return guildEffects(state.guild.rank);},
+    get guildTracked(){return state.guild.board.day===guildDay(now())?state.guild.board.tracked:null;},
+    guildView(includePromotion=true){
+      const guild=cleanGuild(state.guild,now());
+      const orders=guildOrders(guild,id=>this.countItem(id)).map(order=>({...order,reward:commissionRewards(order.reward,guild.rank)}));
+      return {guild,promotion:includePromotion?guildPromotion(guild,guildContext(state)):null,orders};
+    },
+    promoteGuild(){
+      if(!guildContextAt())return {status:'guild'};
+      return changeMarket(draft=>{
+        const result=guildPromotion(draft.guild,guildContext(draft));
+        if(!result?.ready||result.next.hidden)return {status:'locked'};
+        draft.guild={...draft.guild,rank:result.next.id};
+        if(result.next.bag&&!draft.guild.bagGranted){
+          draft.bagCapacity=Math.min(maxBagSlots,draft.bagCapacity+result.next.bag);
+          draft.guild.bagGranted=true;
+        }
+        return {status:'success',rank:result.next.id};
+      });
+    },
+    awakenGuild(power){
+      if(!['S','SS'].includes(state.guild.rank))return null;
+      const context=guildContext(state,power);
+      if(!guildPromotion(state.guild,context)?.ready)return null;
+      return changeMarket(draft=>{
+        let promoted=false;
+        for(let next=guildPromotion(draft.guild,guildContext(draft,power));next?.next.hidden&&next.ready;
+          next=guildPromotion(draft.guild,guildContext(draft,power))){
+          draft.guild={...draft.guild,rank:next.next.id,unlockedHidden:[...draft.guild.unlockedHidden,next.next.id]};
+          promoted=true;
+        }
+        return promoted?{status:'success',rank:draft.guild.rank}:{status:'locked'};
+      });
+    },
+    guildOrder(action,id,day){
+      if(action!=='track'&&!guildContextAt())return {status:'guild'};
+      return changeMarket(draft=>{
+        const guild=cleanGuild(draft.guild,now()),board=guild.board;
+        if(day!==board.day)return {status:'expired'};
+        const order=guildOrders(guild,id=>draft.bag.reduce((sum,item)=>sum+(item.id===id?item.quantity:0),0)).find(row=>row.id===id);
+        if(!order||order.claimed)return {status:'locked'};
+        if(action==='accept'&&!order.accepted)board.orders[id]={rank:order.rank,count:0,claimed:false};
+        else if(action==='track'&&order.accepted)board.tracked=id;
+        else if(action==='claim'&&order.ready){
+          if(order.item&&!spendItems(draft.bag,key=>key===order.item,order.count))return {status:'materials'};
+          const reward=commissionRewards(order.reward,guild.rank);
+          const status=grantFeatureReward(draft,reward,{overflow:true});
+          if(status!=='success')return {status};
+          board.orders[id].claimed=true;
+          if(board.tracked===id)board.tracked=null;
+          draft.guild=creditGuildPoints(guild,order.points);
+          draft.civilizationReputation=addCivilizationReputation(draft.civilizationReputation,order.zone,Math.ceil(order.points/2));
+          return {status:'success',reward,points:order.points};
+        }else return {status:'locked'};
+        draft.guild=guild;
+        return {status:'success'};
+      });
+    },
+    redeemGuild(id){
+      if(!guildContextAt())return {status:'guild'};
+      const offer=guildExchange.find(row=>row.id===id);
+      if(!offer)return {status:'invalid'};
+      return changeMarket(draft=>{
+        const guild=draft.guild;
+        if(!guildRankAtLeast(guild.rank,offer.rank))return {status:'locked'};
+        if(guild.points-guild.spent<offer.cost)return {status:'funds'};
+        const status=grantFeatureReward(draft,{gold:0,items:offer.items},{overflow:true});
+        if(status==='success')draft.guild={...guild,spent:guild.spent+offer.cost};
+        return {status};
+      });
+    },
     get wallet() { return state.wallet; },
     quests(group){
       const context=questContext(state);
@@ -525,7 +616,6 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       return commit(next);
     },
     questAction(action,key,expectedPeriod){
-      let territory;
       return changeMarket(draft=>{
         const context=questContext(draft);
         if(!context)return {status:'invalid'};
@@ -535,25 +625,24 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         const result=questCommand(current,action,key,context);
         if(result.status!=='success')return result;
         draft.questState=result.state;
-        if(action!=='claim')return {status:'success'};
-        const {reward,steps}=result.quest;
+        if(action!=='claim'){
+          if(action==='track'&&draft.guild.board.tracked)draft.guild={...draft.guild,board:{...draft.guild.board,tracked:null}};
+          return {status:'success'};
+        }
+        const {steps}=result.quest,commission=group==='daily'||group==='weekly';
+        const reward=commission?commissionRewards(result.quest.reward,draft.guild.rank):result.quest.reward;
+        if(commission)draft.guild=creditGuildPoints(draft.guild,group==='daily'?30:150);
         if(group==='daily')draft.handoverEvents=advanceHandover(draft.handoverEvents,'daily',now());
         for(const step of steps){
           if(step.event==='material'&&!spendItems(draft.bag,id=>id===step.match.item,step.count))return {status:'materials'};
         }
         if(draft.wallet>maxCoinBalance-reward.gold)return {status:'capacity'};
-        if(reward.food){
-          if(!context.village)return {status:'village'};
-          territory=structuredClone(context.village);
-          territory.resources.food=Math.min(1e9,territory.resources.food+reward.food);
-          for(const unit of territory.units)if(unit.kind!=='villager'&&unit.hp>0)unit.loyalty=Math.min(100,(unit.loyalty??70)+reward.loyalty);
-        }
         for(const [id,count] of Object.entries(reward.items))grantItem(draft.bag,id,count);
         if(bagWeight(draft.bag)>Math.max(capacityAt(),bagWeight(state.bag))+1e-9)return {status:'weight'};
         draft.wallet+=reward.gold;
         draft.npcProgress={...draft.npcProgress,xp:Math.min(maxCoinBalance,draft.npcProgress.xp+reward.xp)};
         return {status:'success',reward};
-      },(next)=>territory?accountVault.commitQuestVillage(next,territory):storage.setItem(storageKey,JSON.stringify(next)));
+      });
     },
     openQuestPowderCache(key){
       return changeMarket(draft=>{
@@ -602,6 +691,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
     get bagSlots(){return {used:occupiedLootSlots(state.bag),limit:slotLimit()};},
     researchTransaction(action,id,method,expectedLevel){
       if(!accountVault?.commitResearch)return {status:'storage'};
+      if(!researchContextAt())return {status:'academy'};
       try{
         const stored=canSync?fetch():null;
         if(stored)state=stored;
@@ -649,7 +739,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
     },
     get load(){
       const used=bagWeight(state.bag),limit=capacityAt();
-      return {used,limit,state:encumbrance(used,limit,equippedUniversalEffects().slowThreshold??.50)};
+      return {used,limit,state:encumbrance(used,limit)};
     },
     get filters(){return {...state.filters,salvage:state.filters.salvage??'off'};},
     setFilters(next){return changeMarket(draft=>{draft.filters=cleanFilters({...draft.filters,...next});return {status:'success'};});},
@@ -698,7 +788,8 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         return result;
       }):{status:'invalid'};},
     awaken(uid,expected){
-      if(!eligibleVillageForge(forgeContextAt()&&accountVault?.villageForgeState?.(),{forge:forgeTierRequirements[5]}))return {status:'forge'};
+      if(!accountVault||!smithContextAt())return {status:'forge'};
+      if(gearLevelAt(accountVault.data.classId)<equipmentTiers[5].requiredLevel)return {status:'level'};
       return changeMarket(draft=>equipmentItems[draft.bag.find(stack=>stack.uid===uid)?.id]?.setId?{status:'invalid'}:awakenGear(draft,uid,expected,random,roleAt()));
     },
     repairGear(uid,npc){
@@ -809,17 +900,15 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       const training={...state.training,[roleId]:{...state.training[roleId],[id]:record}};
       return commit({...state,bag,training})?(duplicate?'trained':'success'):'storage';
     },
-    researchVillagePassive(roleId,id){
-      if(accountVault?.data.classId!==roleId||!academyOnly(roleId,id)||
-        !hasVillageBuilding(accountVault.data.villageRTS,'academy'))return {status:'academy'};
-      const building=accountVault.data.villageRTS.buildings.find(b=>b.kind==='academy'&&b.hp>0&&b.work<=0);
-      if((building?.level??1)<academyGate(id))return {status:'academyLevel'};
+    researchPassive(roleId,id){
+      if(accountVault?.data.classId!==roleId||!academyOnly(roleId,id)||!researchContextAt())return {status:'academy'};
+      if(gearLevelAt(roleId)<passiveResearchLevel(academyGate(id)))return {status:'level'};
       return changeMarket(draft=>{
         const progress=masteryState(roleId,id,draft.training[roleId]?.[id]);
         const cost=academyCost(progress.rank+1,academyAdvanced(id),id);
         const gold=(progress.rank+1)*(academyAdvanced(id)?500:100);
-        if(draft.wallet<gold)return {status:'funds'};
         if(!cost)return {status:'max'};
+        if(draft.wallet<gold)return {status:'funds'};
         for(const [material,count] of Object.entries(cost))
           if(!spendItems(draft.bag,key=>key===material,count))return {status:'materials'};
         draft.wallet-=gold;
@@ -931,8 +1020,21 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         if(!Number.isInteger(floor)||floor>trialFloors||floor<1||floor>draft.trialTower.highestFloor+1)return {status:'invalid'};
         if(floor<=draft.trialTower.highestFloor)return {status:'already'};
         const reward=trialReward(floor),status=grantFeatureReward(draft,reward,{overflow:true});
-        if(status==='success')draft.trialTower={...draft.trialTower,highestFloor:floor};
+        if(status==='success'){
+          draft.trialTower={...draft.trialTower,highestFloor:floor};
+          draft.guild=creditGuildPoints(draft.guild,20);
+          questEvent(draft,{type:'trial',floor});
+          draft.handoverEvents=advanceHandover(draft.handoverEvents,'trial',now());
+        }
         return {status,reward};
+      });
+    },
+    recordTrialReplay(floor){
+      return changeMarket(draft=>{
+        if(!Number.isInteger(floor)||floor<1||floor>draft.trialTower.highestFloor)return {status:'invalid'};
+        questEvent(draft,{type:'trial',floor});
+        draft.handoverEvents=advanceHandover(draft.handoverEvents,'trial',now());
+        return {status:'success'};
       });
     },
     sweepTrialTower(){
@@ -980,7 +1082,9 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       changeMarket(draft=>{
         const count=draft.bounties[tier];
         const progressed=zone&&questEvent(draft,event);
-        if(count===undefined||count>=quota)return {status:progressed?'success':'stale'};
+        const guildCredit=zone&&guildKillPoints[tier]&&tier!==MonsterTier.WORLD_BOSS&&!mob.trainingDummy&&!mob.master&&!mob.regionEvent;
+        if(guildCredit)draft.guild=recordGuildKill(cleanGuild(draft.guild,now()),event);
+        if(count===undefined||count>=quota)return {status:progressed||guildCredit?'success':'stale'};
         draft.bounties={...draft.bounties,[tier]:count+1};return {status:'success'};
       });
     },
@@ -997,14 +1101,22 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         return {status:'success',gold:bountyGold,xp:bountyXp};
       });
     },
-    awardWorldChest(receipt,id,level){
+    awardWorldChest(receipt,id,level,{guildCredit=false}={}){
       if(!validWorldReceipt(receipt)||!Object.hasOwn(worldCacheLoot,id)||!Number.isInteger(level)||level<1||level>70)return {status:'invalid'};
       return changeMarket(draft=>{
         if(draft.worldReceipts.includes(receipt))return {status:'already'};
+        const count=1+(guildEffects(draft.guild.rank).chests??0);
         const stack=draft.bag.find(item=>item.id===id&&item.level===level);
-        if(stack)stack.quantity++;
-        else draft.bag.push({id,rarity:'legendary',level,quantity:1});
-        grantItem(draft.bag,'mythic_shard',id==='world_cache_gold'?3:id==='world_cache_silver'?2:1);
+        const space=roomForLoot(draft.bag,{id},stack,draft.bagCapacity),carried=Math.min(count,space);
+        if(carried&&stack)stack.quantity+=carried;
+        else if(carried)draft.bag.push({id,rarity:'legendary',level,quantity:carried});
+        if(carried<count)draft.migrationWarehouse=[...draft.migrationWarehouse,{id,rarity:'legendary',level,quantity:count-carried}];
+        const shards=id==='world_cache_gold'?3:id==='world_cache_silver'?2:1;
+        grantFeatureReward(draft,{gold:0,items:{mythic_shard:shards}},{overflow:true});
+        if(guildCredit){
+          draft.guild={...creditGuildPoints(draft.guild,200),world:true};
+          draft.civilizationReputation=addCivilizationReputation(draft.civilizationReputation,worldBossMapId,civilizationKillReputation.WORLD_BOSS);
+        }
         draft.worldReceipts=[...draft.worldReceipts.slice(-127),receipt];
         return {status:'success'};
       });
@@ -1078,23 +1190,6 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
     openVillageCache(role,id='village_siege_cache'){
       return lootItems[id]?.effect==='village_cache'?openEquipmentCache(role,'rare',id):{status:'invalid'};
     },
-    claimVillageReward(id){
-      const reward=accountVault?.data.villageRTS?.rewards.find(row=>row.id===id);
-      if(!reward||!accountVault.commitVillageReward)return {status:'invalid'};
-      return changeMarket(draft=>{
-        grantItem(draft.bag,reward.site==='defense'?'village_defense_cache':'village_siege_cache',1);
-        grantItem(draft.bag,'enchant_dust',6);
-        return {status:'success'};
-      },next=>accountVault.commitVillageReward(next,id));
-    },
-    claimVillageHunt(){
-      const stash=accountVault?.data.villageRTS?.huntLoot;
-      if(!stash||!Object.keys(stash).length||!accountVault.commitVillageHunt)return {status:'invalid'};
-      return changeMarket(draft=>{
-        for(const [id,quantity] of Object.entries(stash))grantItem(draft.bag,id,quantity);
-        return {status:'success'};
-      },next=>accountVault.commitVillageHunt(next,stash));
-    },
     reforgeGear(uid,locked){
       return changeMarket(draft=>{
         const stack=draft.bag.find(item=>item.uid===uid);
@@ -1117,35 +1212,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         return {status:'success'};
       });
     },
-    canChangeUniversalPassives(){return canApplyEquipmentPreset();},
-    get universalPassives(){return cleanUniversalPassives(state.universalPassives,collection.passiveSlots);},
-    universalPassiveEffects(preset=universalPresetAt()){return equippedUniversalEffects(preset);},
-    consumeUniversalMercy(stamp){
-      if(!Number.isFinite(stamp)||stamp<(state.universalMercyUntil??0))return false;
-      return changeMarket(draft=>{if(stamp<(draft.universalMercyUntil??0))return {status:'cooldown'};draft.universalMercyUntil=stamp+120000;return {status:'success'};}).status==='success';
-    },
-    upgradeUniversalPassive(id){
-      if(!canApplyEquipmentPreset())return {status:'combat'};
-      if(!Object.hasOwn(universalPassiveById,id))return {status:'invalid'};
-      const item=universalPassiveById[id];
-      return changeMarket(draft=>{
-        const next=cleanUniversalPassives(draft.universalPassives),rank=next.ranks[id]??0;
-        if(rank>=5)return {status:'max'};
-        if(!spendItems(draft.bag,key=>key===item.book,1))return {status:'missing'};
-        next.ranks[id]=rank+1;draft.universalPassives=next;return {status:'success',rank:rank+1};
-      });
-    },
-    equipUniversalPassive(preset,slot,id){
-      if(!canApplyEquipmentPreset())return {status:'combat'};
-      if(!['hunt','boss'].includes(preset)||!Number.isInteger(slot)||slot<0||slot>=collection.passiveSlots)return {status:'invalid'};
-      return changeMarket(draft=>{
-        const next=cleanUniversalPassives(draft.universalPassives,collection.passiveSlots);
-        if(id!==null&&!Object.hasOwn(next.ranks,id))return {status:'missing'};
-        const slots=next.presets[preset],prior=slots.indexOf(id);
-        if(id!==null&&prior>=0)slots[prior]=slots[slot];
-        slots[slot]=id;draft.universalPassives=next;return {status:'success'};
-      });
-    },
+    canChangeSkillPreset(){return canApplyEquipmentPreset();},
     get tomeLibrary(){return cleanTomeLibrary(state.unlockedTomes,state.equippedTomeSlots,Infinity,Boolean(researchAt().extraTome));},
     get tomeRequirements(){return tomeSlotsFor(Boolean(researchAt().extraTome));},
     learnTome(id){
@@ -1243,7 +1310,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       });
     },
     forgeSilverWeapon(roleId){
-      if(!eligibleVillageForge(forgeContextAt()&&accountVault?.villageForgeState?.(),{forge:forgeTierRequirements[0]}))return {status:'forge'};
+      if(!getHeroRole(roleId)||accountVault&&accountVault.data.classId!==roleId||!smithContextAt())return {status:'forge'};
       return changeMarket(draft=>{
         const uid=draft.equipped[roleId]?.weapon;
         const item=uid&&draft.bag.find(stack=>stack.uid===uid);
@@ -1271,7 +1338,7 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         if(!stack||lootItems[stack.id]?.effect!=='swiftness')return {status:'invalid'};
         if(stack.id==='brave_draught'&&role?.distance!=='近距離'||stack.id==='ranger_biscuit'&&role?.id!=='archer')return {status:'role'};
         const field=stack.id==='swift_draught'?'swiftUntil':'braveUntil';
-        draft.hardRules={...draft.hardRules,[field]:now()+Math.round(300_000*(1+(universalPassiveEffects(draft.universalPassives,universalPresetAt(),collection.passiveSlots).potion??0)))};
+        draft.hardRules={...draft.hardRules,[field]:now()+300_000};
         stack.quantity--;
         return {status:'success'};
       });
@@ -1286,7 +1353,10 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       const next=incrementAchievement({...aligned,vitality:Math.max(0,aligned.vitality-1),alignment,
         onlineHuntKills:Math.min(3600,aligned.onlineHuntKills+Number(huntingAt()))},'kills');
       const hardRules=mob.rank==='boss'?incrementAchievement(next,'bosses'):next;
-      if(wildHuntZone(region)&&!mob.treasureBeast&&!mob.trainingDummy&&!mob.localRival&&!mob.master){
+      if(wildHuntZone(region)&&!mob.treasureBeast&&!mob.trainingDummy&&!mob.localRival&&!mob.master&&!mob.regionEvent){
+        const tier=monsterTier(mob);
+        const civilizationReputation=tier===MonsterTier.WORLD_BOSS?state.civilizationReputation:
+          addCivilizationReputation(state.civilizationReputation,region.id,civilizationKillReputation[tier]);
         const id=region.id, kills=Math.min(1_000_000,(state.zoneKills[id]??0)+1);
         const zoneKills={...state.zoneKills,[id]:kills};
         const type=monsterTier(mob)==='ELITE'?'elite':'kill';
@@ -1294,13 +1364,13 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         if(kills===2000&&accountVault&&!huntingUnlocks.includes(id)){
           try{
             const unlock=accountVault.huntingMilestones, zones=cleanHuntZones([...unlock.zones,id]);
-            if(commit({...state,zoneKills,hardRules,handoverEvents},null,next=>accountVault.commitHuntingMilestone(next,zones,unlock.revision))){
+            if(commit({...state,zoneKills,hardRules,handoverEvents,civilizationReputation},null,next=>accountVault.commitHuntingMilestone(next,zones,unlock.revision))){
               huntingUnlocks=zones;return blessed;
             }
           }catch{ /* Retain the pending milestone until the next kill. */ }
           zoneKills[id]=1999;
         }
-        state={...state,zoneKills,hardRules,handoverEvents};
+        state={...state,zoneKills,hardRules,handoverEvents,civilizationReputation};
       }else state={...state,hardRules};
       save();
       return blessed;
@@ -1399,9 +1469,9 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
         mob.regionEvent==='book'?[row(currencyId,12+level),row('enchant_dust',2),row('tome_page_swift_art',1)]:null;
       const items=(rewards??(mob.treasureBeast?treasureRewards(random,region):
         rollLoot(mob,random,region,roleId,luck,pity,research.loot??0,blessed,regionData,research.materialYield,
-          {...equippedUniversalEffects(),collectionCoin:collection.stats.coin,huntOdds:huntZoneBonus(state.zoneKills,region),regionalOdds}))).map(item=>
+          {collectionCoin:collection.stats.coin,huntOdds:huntZoneBonus(state.zoneKills,region),regionalOdds,guild:guildEffects(state.guild.rank),reputationDrop:civilizationStanding(state.civilizationReputation,worldBlockId(region)).drop}))).map(item=>
         equipmentItems[item.id]?EquipmentGenerator.generate(item.id,item.level,item.rarity,{random,role:roleId,
-          civilizationBlock:worldBlockId(region),civilizationChance:mob.rank==='boss'?.65:monsterTier(mob)==='ELITE'?.3:0}):item);
+          civilizationBlock:legacyWorldBlockId(region),civilizationChance:mob.rank==='boss'?.65:monsterTier(mob)==='ELITE'?.3:0}):item);
       const pityCounters={...state.pity};
       if(key){
         if(pityMaterial(items,rule))delete pityCounters[key];
@@ -1479,23 +1549,23 @@ export function createLootStore(storage, { now = Date.now, random = Math.random,
       }
       return {items:collected,flights,full};
     },
-    forgeEquipment(id,tier,{townSmith=false}={}){
-      const recipe=equipmentBlueprint(id,tier);
+    forgeEquipment(id,tier){
+      const recipe=this.forgeQuote(id,tier);
       if(!recipe||!accountVault)return {status:'invalid'};
       const role=accountVault.data.classId;
       if(equipStatus(recipe.item,{},role,Infinity)!=='success')return {status:'class'};
-      if(townSmith){
-        if(role!=='samurai'||!recipe.item.weaponKind||!smithContextAt())return {status:'forge'};
-      }else if(!forgeContextAt())return {status:'forge'};
-      if((!townSmith||tier>2)&&!eligibleVillageForge(accountVault.villageForgeState?.(),recipe))return {status:'forge'};
+      if(!smithContextAt())return {status:'forge'};
+      if(gearLevelAt(role)<recipe.requiredLevel)return {status:'level'};
       return changeMarket(draft=>{
-        if(draft.wallet<recipe.fee)return {status:'funds'};
+        const quote=civilizationForgeQuote(equipmentBlueprint(id,tier),draft.civilizationReputation);
+        if(draft.wallet<quote.fee)return {status:'funds'};
         for(const material of recipe.materials)
           if(!spendItems(draft.bag,id=>id===material.id,material.count))return {status:'materials'};
         const gear=EquipmentGenerator.generate(id,recipe.requiredLevel,recipe.rarity,{random,role:accountVault.data.classId,forge:true,
-          civilizationBlock:worldBlocks[Math.min(3,tier-3)]?.id,civilizationChance:1});
+          civilizationBlock:legacyContentBlocks[Math.min(3,tier-3)]?.id,civilizationChance:1});
         if(!gear)return {status:'invalid'};
-        draft.bag.push(gear);draft.wallet-=recipe.fee;
+        draft.bag.push(gear);draft.wallet-=quote.fee;
+        questEvent(draft,{type:'forge',tier});
         if(tier===6&&gear.rarity==='mythic')questEvent(draft,{type:'mythic'});
         if(bagWeight(draft.bag)>Math.max(capacityAt(),bagWeight(state.bag))+1e-9)return {status:'weight'};
         return {status:'success',gear};

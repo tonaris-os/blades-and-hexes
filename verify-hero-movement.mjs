@@ -77,18 +77,19 @@ near(hasteBonus(loot.hasteStages()),.32);
 now+=300_000;
 near(progression.profile(knight).moveSpeed,normal.moveSpeed);
 
-for(const [roleId,name,stage] of [['alchemist','腎上腺素・狂熱藥劑',hasteStages.first]]){
+{
+  const roleId='alchemist',name='腎上腺素・鍊金狂熱藥劑';
   const role=getHeroRole(roleId),spec=skillsFor(role).find(item=>item.name===name);
   const profile=heroProfile(role), player={hp:profile.maxHp,maxHp:profile.maxHp,profile,level:1,staggerUntil:0};
   const hero={x:10,y:10};
   const skills=createHeroSkills({player,roleAt:()=>role,selectedAt:()=>null,unitsAt:()=>[],positionAt:unit=>unit,rankAt:()=>1,
     safe:()=>false,clear:()=>true,hurt(){},notify(){},loadoutAt:()=>[spec]});
   assert.ok(skills.cast(0,hero,0).spec,name);
-  assert.equal(skills.speedStages(0),0);
+  assert.equal(skills.buff('alchemyHaste',0),0);
   skills.update(skills.motion.releaseAt+1,hero);
-  assert.equal(skills.speedStages(skills.motion.releaseAt+1),stage);
+  assert.equal(skills.buff('alchemyHaste',skills.motion.releaseAt+1),.24);
   for(let t=1000;t<=10_000;t+=500)skills.update(t,hero);
-  assert.equal(skills.speedStages(10_000),0);
+  assert.equal(skills.buff('alchemyHaste',10_000),0);
 }
 
 const step={progress:0,length:1,sampledAt:0};

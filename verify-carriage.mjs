@@ -29,12 +29,12 @@ assert.equal(transportNavigation(harbor,america,getRegion,{level:24}),null);
 assert.equal(transportNavigation(harbor,america,getRegion,{level:24,pass:true}).kind,'airship');
 assert.equal(transportNavigation(harbor,east,getRegion,red),null);
 assert.ok(routeThroughPortals(harbor,east,getRegion).every(leg=>leg.gate.mode==='landbridge'));
-assert.equal(transportNavigation(east,worldMapId(8),getRegion,qualified,[worldMapId(10)]).kind,'carriage');
-assert.equal(transportNavigation(east,worldMapId(8),getRegion,qualified,[]),null);
+assert.equal(transportNavigation(east,worldMapId(12),getRegion,qualified,[worldMapId(10)]).kind,'carriage');
+assert.equal(transportNavigation(east,worldMapId(12),getRegion,qualified,[]),null);
 const pilot=(from,to,{traveler=qualified,wallet=500,known=[],failed=new Set()}={})=>
   planAutoNavigation(from,to,getRegion,{wallet,known,failed,rule:ride=>boardingRule(ride.kind,ride.to,traveler)});
 assert.equal(pilot(harbor,worldMapId(12)).ride?.kind,'ship');
-assert.equal(pilot(east,worldMapId(9),{known:[worldMapId(10)]}).ride?.to,worldMapId(10));
+assert.equal(pilot(east,worldMapId(20),{known:[worldMapId(20)]}).ride?.to,worldMapId(20));
 assert.equal(pilot(east,worldMapId(9)).gate?.to,worldMapId(2));
 assert.equal(pilot(harbor,east,{traveler:red}).gate?.mode,'landbridge');
 assert.equal(pilot(harbor,east,{wallet:49}).gate?.mode,'landbridge');

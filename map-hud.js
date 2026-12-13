@@ -4,9 +4,9 @@ const chromeGlyphs = {
   map:'M4 7L12 4L20 7L28 4V24L20 28L12 25L4 28ZM12 4V25M20 7V28',
   gear:'M13 4H19L20 8L24 9L27 7L30 12L27 15V18L30 21L27 26L23 24L20 25L19 29H13L12 25L8 24L5 26L2 21L5 18V15L2 12L5 7L9 9L12 8ZM16 11A5 5 0 1 1 15.99 11Z',
   auction:'M6 25H26M11 28H21M16 6V25M7 10H25M7 10L3 20H11ZM25 10L21 20H29Z',
-  village:'M4 27V8H7V12H10V8H13V16H19V8H22V12H25V8H28V27ZM12 27V23A4 4 0 0 1 20 23V27M8 17V20M24 17V20',
   bag:'M7 12Q7 7 12 7H20Q25 7 25 12L27 26Q27 29 24 29H8Q5 29 5 26ZM11 7V5Q11 3 13 3H19Q21 3 21 5V7M6 17H26M13 15H19V21H13Z',
   equipment:'M11 6L5 9L3 15L7 17L10 14V27H22V14L25 17L29 15L27 9L21 6L16 9ZM10 19H22M12 22H20M11 6L16 13L21 6',
+  guild:'M5 6L16 3L27 6L25 17L16 29L7 17ZM16 8L19 14L25 15L20 19L21 25L16 22L11 25L12 19L7 15L13 14Z',
   tome:'M6 7L23 4L27 7V26L10 29L5 25V10ZM10 9V25M14 11L22 9M18 11V21M14 17L22 15M12 26L27 23',
   book:'M4 5Q11 4 16 8Q21 4 28 5V25Q21 24 16 28Q11 24 4 25ZM16 8V28M8 11Q11 11 13 13M8 16Q11 16 13 18M19 13Q21 11 24 11',
   stats:'M5 27V18H10V27ZM14 27V12H19V27ZM23 27V5H28V27Z',
@@ -39,6 +39,7 @@ export function installHudGlyphs() {
 export function mountPlayerHud(paintPortrait) {
   const get=id=>document.getElementById(id);
   const portrait=get('hero-hud-portrait'), badge=get('hero-hud-level');
+  const guildBadge=get('hero-guild-badge');
   const polymorphBadge=get('hero-polymorph-status');
   const cpBadge=get('hero-hud-cp'), toast=get('combat-power-toast');
   const format=new Intl.NumberFormat('zh-TW');
@@ -47,6 +48,13 @@ export function mountPlayerHud(paintPortrait) {
   const mp=get('combat-mana'), mpBar=get('combat-mana-bar'), effects=get('hero-hud-effects');
   let key, roleId, power, toastTimer;
   return (role,profile,life=profile.maxHp,mana=profile.maxMp,condition='')=>{
+    const rank=profile.guild?.rank;
+    if(guildBadge&&guildBadge.dataset.guildRank!==rank){
+      guildBadge.hidden=!rank;
+      guildBadge.textContent=rank?'['+rank+']':'';
+      guildBadge.dataset.guildRank=rank??'';
+      guildBadge.title=rank?'冒險者公會 '+rank+' 級':'';
+    }
     const shape=life>0?profile.polymorph?.route:undefined;
     const nextPower=profile.combatPower?.total;
     if(cpBadge&&Number.isFinite(nextPower)&&(power!==nextPower||roleId!==role.id)){

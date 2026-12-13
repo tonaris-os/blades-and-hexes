@@ -1,3 +1,4 @@
+import { passiveResearchLevel } from './map-academy.js';
 import { academyOnly,academyGate,academyAdvanced,passivesFor,skillsFor } from './map-hero-skills.js';
 import { conditions as conditionDefinitions,describeCondition,skillCombo,skillCosts,skillConditions,skillLuckyCondition } from './map-skill-conditions.js';
 import { counterDescription, counterFor } from './map-hero-afflictions.js';
@@ -8,7 +9,6 @@ import { mountSkillPreview } from './map-skill-preview.js';
 import { castMotionOf } from './map-hero-cast-motion.js';
 import { actionTiming,skillManaCost } from './map-combat-mechanics.js';
 import { bookForSkill,bookSources } from './map-skill-mastery.js';
-import { universalPassives,universalPassiveById } from './map-universal-passives.js';
 
 const byId=id=>document.getElementById(id);
 const num=new Intl.NumberFormat('zh-TW');
@@ -44,17 +44,8 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
   }
   const previewPanel=byId('skill-preview'), preview=mountSkillPreview(previewPanel,{impactMode,lowPower});
   dialog.addEventListener('close',preview.stop);
-  let slot=0,passiveSlot=0,category='attack',slotPage='primary';
+  let slot=0,category='attack',slotPage='primary';
   const slotLabel=slot=>slot>=supportSkillStart?'第 2 頁第 '+(slot-supportSkillStart+1)+' 格':'快捷格 '+(slot+1);
-
-  function universalRow(item,role){
-    const state=loot.universalPassives,rank=state.ranks[item.id]??0,preset=loadouts.preset(role),equipped=state.presets[preset].indexOf(item.id);
-    const line=make('li'),text=make('div'),actions=make('div');line.dataset.universalPassive=item.id;
-    text.append(make('strong',item.name),make('span',rank?'　Lv.'+rank:'　未習得'),make('p',item.description),make('small','首領限定技能書 '+loot.countItem(item.book)+' 本 · 每次消耗 1 本'));
-    const upgrade=make('button',rank?'升級':'學習');upgrade.type='button';upgrade.dataset.universalUpgrade=item.id;upgrade.disabled=rank===5||loot.countItem(item.book)<1;
-    const equip=make('button',equipped>=0?'卸下第 '+(equipped+1)+' 格':'裝到第 '+(passiveSlot+1)+' 格');equip.type='button';equip.dataset.universalEquip=item.id;equip.disabled=!rank;
-    actions.className='skill-book-actions';actions.append(upgrade,equip);line.append(iconFor({id:item.id,color:'#d4b76d',icon:'tome'}),text,actions);return line;
-  }
 
   function skillRow(item,role,bar){
     const progress=loot.skillProgress(role.id,item.id);
@@ -67,7 +58,7 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
     const availableBooks=loot.bookCount(item.id);
     const book=bookForSkill(item.id), source=bookSources[book?.bookTier];
     const academy=academyOnly(role,item.id);
-    const progressText=item.innate?'初始習得 · 自動生效':maxed?'已滿級':academy?(academyAdvanced(item.id)?'進階':'基礎')+'被動 · 研究院 Lv.'+academyGate(item.id)+' 解鎖 · '+(item.companion?'古文明符文石與地圖首領研究印記':academyAdvanced(item.id)?'精英、地圖與區域首領素材':'一般怪物素材')+'及潮紋幣':[
+    const progressText=item.innate?'初始習得 · 自動生效':maxed?'已滿級':academy?(academyAdvanced(item.id)?'進階':'基礎')+'被動 · 萬國研究所 · 角色 Lv.'+passiveResearchLevel(academyGate(item.id))+' 解鎖 · '+(item.companion?'古文明符文石與地圖首領研究印記':academyAdvanced(item.id)?'精英、地圖與區域首領素材':'一般怪物素材')+'及潮紋幣':[
       progress.practiceCost?'熟練度 '+num.format(progress.practice)+' / '+num.format(progress.practiceCost)+' · 技能命中 +1／+2':null,
       progress.books?'同名書 '+availableBooks+' / '+progress.books:null,
       !progress.rank&&source?source+'／拍賣行':null,
@@ -144,12 +135,10 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
       if(support)showSupportControls(bar);
       else showTacticalControls(role);
     }
-    slots.toggleAttribute('data-universal-slots',category==='passive');
-    slots.setAttribute('aria-label',category==='passive'?'通用被動格':support?'第 2 頁輔助快捷格':'第 1 頁戰鬥快捷格');
-    if(category==='passive'){
-      const choices=loot.universalPassives.presets[loadouts.preset(role)];
-      slots.replaceChildren(...choices.map((id,index)=>{const button=make('button',(index+1)+' · '+(universalPassiveById[id]?.name??'空白'));button.type='button';button.dataset.passiveSlot=String(index);button.setAttribute('aria-pressed',String(index===passiveSlot));return button;}));
-    }else slots.replaceChildren(...bar.map((item,index)=>{
+    slots.hidden=category==='passive';
+    slots.setAttribute('aria-label',support?'第 2 頁輔助快捷格':'第 1 頁戰鬥快捷格');
+    if(slots.hidden)slots.replaceChildren();
+    else slots.replaceChildren(...bar.map((item,index)=>{
       const targetSlot=offset+index;
       const button=make('button');button.type='button';button.dataset.configureSlot=String(targetSlot+1);
       button.setAttribute('aria-label',slotLabel(targetSlot)+' '+(item?.name??'空白'));
@@ -173,7 +162,6 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
       list.replaceChildren(...(innate.length?[heading('天生被動'),...innate.map(item=>skillRow(item,role,bar))]:[]),heading('基礎流派被動（1～4）'),...rows.filter(item=>!item.companion&&academyOnly(role,item.id)&&!academyAdvanced(item.id)).map(item=>skillRow(item,role,bar)),
         heading('進階奧義被動（5～8）'),...rows.filter(item=>!item.companion&&academyOnly(role,item.id)&&academyAdvanced(item.id)).map(item=>skillRow(item,role,bar)),
         ...(rows.some(item=>item.companion)?[heading('專屬召喚被動'),...rows.filter(item=>item.companion).map(item=>skillRow(item,role,bar))]:[]),
-        heading('通用被動 · 最多裝備 '+loot.collection.passiveSlots+' 個'),...universalPassives.map(item=>universalRow(item,role)),
         ...bookPassives.map(item=>skillRow(item,role,bar)));
     }else list.replaceChildren(...rows.map(item=>skillRow(item,role,bar)));
     const attacks=skillsFor(role).filter(skill=>skill.category==='attack').length;
@@ -243,16 +231,8 @@ export function mountSkillBook({current,profileFor=()=>null,loadouts,learned,loo
       previewPanel.scrollIntoView({block:'nearest'});
       return;
     }
-    if(button.dataset.universalUpgrade){
-      const result=loot.upgradeUniversalPassive(button.dataset.universalUpgrade);feedback.textContent=result.status==='success'?'已提升至 Lv.'+result.rank:result.status==='combat'?'戰鬥中無法學習或升級通用被動。':'無法學習或升級。';refresh();
-    }else if(button.dataset.passiveSlot!==undefined){
-      passiveSlot=Number(button.dataset.passiveSlot);feedback.textContent='已選通用被動第 '+(passiveSlot+1)+' 格。';
-    }else if(button.dataset.universalEquip){
-      const id=button.dataset.universalEquip,preset=loadouts.preset(current()),equipped=loot.universalPassives.presets[preset].indexOf(id);
-      const result=loot.equipUniversalPassive(preset,equipped>=0?equipped:passiveSlot,equipped>=0?null:id);
-      feedback.textContent=result.status==='success'?'通用被動已更新。':result.status==='combat'?'戰鬥中無法更換通用被動。':'無法更換通用被動。';refresh();
-    }else if(button.dataset.preset){
-      if(!loot.canChangeUniversalPassives()){feedback.textContent='戰鬥中無法切換預設。';show();return;}
+    if(button.dataset.preset){
+      if(!loot.canChangeSkillPreset()){feedback.textContent='戰鬥中無法切換預設。';show();return;}
       if(loadouts.setPreset(current(),button.dataset.preset)){
         feedback.textContent='已切換至 '+loadoutPresets[button.dataset.preset]+'。';refresh();
       }

@@ -1,3 +1,6 @@
+import { paintCodexLight, seraphLift } from './map-priest-fx.js';
+import { paintChakraEyes,paintChakraRun } from './map-ninja-fx.js';
+import { paintAstralMotes } from './map-mage-fx.js';
 import { additive,crescentRibbon,drawSprite,energyTail,lowPowerEffects } from './map-vfx-drawing.js';
 import { getHeroPaletteCel,paintHeroRim } from './map-hero-palette.js';
 import { paintSceneShadow } from './map-scene-sprites.js';
@@ -14,14 +17,14 @@ export const heroAtlasFiles=Object.freeze({
   greatsword:'./world-hero-greatsword.webp',samurai:'./world-hero-samurai.webp',
   knight:'./world-hero-knight.webp',taoist:'./world-hero-taoist.webp',
   hexer:'./world-hero-hexer.webp',alchemist:'./world-hero-alchemist.webp',
-  mage:'./world-hero-mage.webp',priest:'./world-hero-priest.webp',
+  mage:'./world-hero-mage.webp',priest:'./world-hero-priest-seraph.webp',
   archer:'./world-hero-archer.webp',berserker:'./world-hero-berserker.webp',
   ninja:'./world-hero-ninja.webp',jester:'./world-hero-jester.webp',
 });
 export const heroCelWidth=108, heroCelHeight=112, heroCelAnchor=99;
 const atlasRows=11;
 const atlases=new Map();
-let legacy, summoned, taoistJiangshi;
+let legacy, summoned, taoistJiangshi, alchemistTransmute, archerProjection;
 const fullTurn=Math.PI*2;
 export const heroDirections=64;
 
@@ -52,8 +55,15 @@ export async function loadHeroArt(source,roleCount){
     const source=document.body?.getAttribute('data-hero-'+id+'-art')??heroAtlasFiles[id];
     return [id,await decodeArt(source,8,atlasRows,heroCelWidth,heroCelHeight)];
   });
-  const [old,...loaded]=await Promise.all([decodeArt(source,6,roleCount,144,112),...entries]);
+  const alchemySource=document.body?.getAttribute('data-hero-alchemist-transmute-art')??'./world-alchemist-transmute.webp';
+  const archerSource=document.body?.getAttribute('data-hero-archer-projection-art')??'./world-archer-projection.webp';
+  const [old,alchemy,projection,...loaded]=await Promise.all([
+    decodeArt(source,6,roleCount,144,112),decodeArt(alchemySource,8,3,heroCelWidth,heroCelHeight),
+    decodeArt(archerSource,8,3,heroCelWidth,heroCelHeight),...entries,
+  ]);
   legacy=old;
+  alchemistTransmute=alchemy;
+  archerProjection=projection;
   for(const [id,image] of loaded)atlases.set(id,image);
 }
 
@@ -66,6 +76,35 @@ export async function loadTaoistJiangshiArt(source){
 }
 
 export const heroAtlas=role=>role?atlases.get(role.id??role):legacy;
+
+const alchemistPoseRows={clap:0,ground:1,blade:2};
+const groundTransmutations=new Set(['alchemySpire','alchemyCannon','alchemyTar','alchemyWall','alchemyNova']);
+export function alchemistActionPose(role,action,motion,time){
+  if(role.id!=='alchemist'||!motion)return;
+  if(action==='attack'&&motion.automail&&time>=motion.releaseAt)return 'blade';
+  if(action!=='skill')return;
+  const {style}=motion.spec;
+  if(style==='alchemyBlade')return time>=motion.releaseAt?'blade':undefined;
+  if(groundTransmutations.has(style))return time<motion.releaseAt?'clap':'ground';
+  if(style==='alchemyCircuit')return 'clap';
+}
+
+const archerPoseRows={drawnBlades:0,crossingBlades:1,backstep:2};
+export function archerActionPose(role,action,motion,time,backstep=false){
+  if(role.id!=='archer')return;
+  if(backstep)return 'backstep';
+  if(action!=='skill'||!motion)return;
+  if(motion.spec.style==='projectionTwin')return time<motion.releaseAt?'drawnBlades':'crossingBlades';
+  if(motion.spec.style==='projectionEscape'&&time>=motion.releaseAt)return 'backstep';
+}
+
+export function archerVolleyFrame(motion,time){
+  const spec=motion?.spec;
+  if(!['projectionHound','projectionMeteor'].includes(spec?.style))return;
+  const elapsed=time-motion.releaseAt, interval=motion.hitInterval??112;
+  if(elapsed<0||elapsed>=interval*spec.hits)return;
+  return elapsed%interval<interval*.57?4:3;
+}
 
 const cycles={idle:3,walk:6,attack:5,skill:6};
 const summonOffsets={idle:0,walk:3,attack:9,skill:14};
@@ -106,11 +145,11 @@ function paintTrail(ctx,sheet,source,size,facing,time,color,ninja){
 
 function paintNinjaMirages(ctx,sheet,source,size,time,reduced){
   const drift=reduced?0:Math.sin(time/206)*3;
-  for(const side of [-1,1]){
+  for(const side of reduced?[-1]:[-1,1]){
     ctx.save();
     ctx.translate(side*(29+drift)*size,side*3*size);
     ctx.globalAlpha*=.33;
-    ctx.filter='hue-rotate('+(side<0?145:223)+'deg) saturate(.74)';
+    if(!reduced)ctx.filter='hue-rotate('+(side<0?145:223)+'deg) saturate(.74)';
     ctx.drawImage(sheet,source.column*heroCelWidth,source.row*heroCelHeight,heroCelWidth,heroCelHeight,
       -heroCelWidth*size/2,-heroCelAnchor*size,heroCelWidth*size,heroCelHeight*size);
     ctx.filter='none';
@@ -127,11 +166,15 @@ function paintNinjaMirages(ctx,sheet,source,size,time,reduced){
 export function paintHero(ctx,role,x,y,{facing=8,action='idle',frame=0,scale=1,fallen=false,marker=true,shadow=true,
   pose,hit,emerge=1,gait,opacity=1,appearance,rage=null,rageStrength=1,rageFrame=frame,time=0,reduced=false,
   mythicEffects=true,mythicGround=true,rageEffects=true,legacySamurai=false,spiritBellAt,ancient=false,
-  detailEffects=true,releasePose,chargeStride,roulette}={}){
+  detailEffects=true,releasePose,chargeStride,roulette,alchemistPose,archerPose,castClip}={}){
   const taoistGuard=role.id==='taoist-jiangshi';
   const pet=taoistGuard||role.id==='jiangshi';
   const standard=!pet&&!legacySamurai;
-  const sheet=taoistGuard?taoistJiangshi:pet?summoned:legacySamurai?legacy:heroAtlas(role);
+  const alchemyRow=role.id==='alchemist'&&!fallen?alchemistPoseRows[alchemistPose]:undefined;
+  const transmuting=alchemyRow!==undefined&&alchemistTransmute;
+  const archerRow=role.id==='archer'&&!fallen?archerPoseRows[archerPose]:undefined;
+  const projecting=archerRow!==undefined&&archerProjection;
+  const sheet=projecting?archerProjection:transmuting?alchemistTransmute:taoistGuard?taoistJiangshi:pet?summoned:legacySamurai?legacy:heroAtlas(role);
   if(!sheet)return;
   const lowPower=lowPowerEffects(ctx);
   scale*=legacySamurai?1:heroBodyScale(taoistGuard?'taoist':role);
@@ -141,7 +184,8 @@ export function paintHero(ctx,role,x,y,{facing=8,action='idle',frame=0,scale=1,f
     const walk=chargeStride!=null?Math.floor(chargeStride*6)%6:gait?.walkFrame??(gait?.phase==null?frame:Math.floor(gait.phase/fullTurn*6));
     frame=walk;
   }else if(action==='skill'&&releasePose!=null)frame=releasePose;
-  const source=standard?heroSpriteFrame(facing,action,frame):pet?
+  const reading=role.id==='priest'&&action==='skill'&&['prayer','rally'].includes(castClip);
+  const source=reading?{column:gaitDirection(facing),row:9}:projecting?{column:gaitDirection(facing),row:archerRow}:transmuting?{column:gaitDirection(facing),row:alchemyRow}:standard?heroSpriteFrame(facing,action,frame):pet?
     {column:summonOffsets[action]+Math.min(cycles[action]-1,frame),row:Math.floor(facing/16),mirror:false}:
     {...legacyFrame(facing,action,frame),row:role.row};
   const width=standard?heroCelWidth:pet?104:144,height=standard?heroCelHeight:pet?96:112;
@@ -181,6 +225,7 @@ export function paintHero(ctx,role,x,y,{facing=8,action='idle',frame=0,scale=1,f
   const bob=fallen||mount?0:(gait?.bob??0)*scale*.48;
   ctx.translate((pose?.offsetX??0)+(hit?.x??0)+(mount?.riderX??0)*scale,
     mount?mount.riderY*scale:(pose?.offsetY??0)+(hit?.y??0)-bob);
+  if(intensity&&rageEffects&&role.id==='priest')ctx.translate(0,-seraphLift(time,reduced||lowPower)*scale*intensity);
   if(intensity&&rageEffects&&role.id==='mage')ctx.translate(0,-(3+(reduced?0:Math.sin(time/450)*1.5))*scale*intensity);
   ctx.globalAlpha*=opacity;
   if(source.mirror)ctx.scale(-1,1);
@@ -189,6 +234,7 @@ export function paintHero(ctx,role,x,y,{facing=8,action='idle',frame=0,scale=1,f
   if(ancient)paintAncientMantle(ctx,facing,size,time,reduced||lowPower);
   if(standard&&!lowPower&&!reduced&&action==='walk'&&(mythic&&mythicEffects||role.id==='ninja'&&detailEffects))
     paintTrail(ctx,sheet,source,size,facing,time,role.id==='ninja'?226:206,role.id==='ninja');
+  if(role.id==='ninja'&&action==='walk'&&detailEffects&&!reduced&&!lowPower)paintChakraRun(ctx,facing,time,size);
   const palette=standard?getHeroPaletteCel(sheet,role,source,appearance,
     mythicEffects?mythic:null,rageEffects&&intensity?rage:null):null;
   if(mythic&&mythicEffects)paintMythicAir(ctx,mythic,null,size,time,reduced||lowPower);
@@ -203,6 +249,9 @@ export function paintHero(ctx,role,x,y,{facing=8,action='idle',frame=0,scale=1,f
   const image=palette?.image??sheet;
   drawSprite(ctx,image,hit?.flash,palette?.image?0:source.column*width,palette?.image?0:source.row*height,width,height,
     -width*size/2,-anchor*size,width*size,height*size);
+  if(detailEffects&&!fallen&&role.id==='ninja'&&intensity&&rageEffects)paintChakraEyes(ctx,source.column,source.row,size,time,intensity);
+  if(detailEffects&&!fallen&&role.id==='priest'&&!reduced&&!lowPower)paintCodexLight(ctx,source.column,size,time,reading);
+  if(detailEffects&&!fallen&&role.id==='mage'&&!reduced&&!lowPower)paintAstralMotes(ctx,time,size);
   if(detailEffects&&!fallen&&role.id==='jester'){
     const side=source.column>=3&&source.column<=5?1:-1;
     const hover=(reduced||lowPower?0:Math.sin(time/370)*2);

@@ -1,4 +1,4 @@
-import { circle,crescentRibbon,path,TAU } from './map-vfx-drawing.js';
+import { circle,crescentRibbon,lowPowerEffects,path,TAU } from './map-vfx-drawing.js';
 
 export const samuraiScarlet='#f94b67';
 export const samuraiViolet='#963fb7';

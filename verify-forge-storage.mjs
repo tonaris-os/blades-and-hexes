@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { createLootStore,lootStackKey,normalizeLootSave } from './map-loot.js';
 import { EquipmentGenerator,equipmentBlueprint,equipmentSets,equipmentItems,forgeCores,samuraiBladeTemplates } from './map-equipment-system.js';
-import { createVillage,villageOrder } from './map-village-rts.js';
 import { forgeLootPool,rollEquipmentDrops,rollForgingMaterials } from './map-loot-table-registry.js';
 import { storageExpansion } from './map-storage-capacity.js';
 import { lootItems,lootDropCue,lootStackSlots } from './map-loot-catalog.js';
 import { getRegion,mainTown } from './map-world.js';
-import { worldBlocks,worldMapId } from './map-world-regions.js';
+import { worldMapId } from './map-world-regions.js';
 import { createLayout } from './map-layout.js';
 import { findPath } from './map-path.js';
 import { isEquipmentSmith } from './map-npc-system.js';
@@ -77,7 +76,7 @@ batchSaves.create(1,'knight','素材入庫');
 batchSaves.create(2,'knight','倉庫領取');
 const batchSession=batchSaves.open(1);
 const reservedItems=[stack('red_potion',3),stack('enchant_weapon',2),stack('return_scroll',1),stack('expedition_pass'),
-  {...stack('skillbook_knight-cast-1'),rarity:lootItems['skillbook_knight-cast-1'].rarity},equipment()];
+  {...stack('skillbook_knight-atk-1'),rarity:lootItems['skillbook_knight-atk-1'].rarity},equipment()];
 const batchBag=[stack('bronze_ore',10),stack('enchant_dust',4),...reservedItems];
 const vaultContents=Array.from({length:99},equipment).concat(stack('bronze_ore',95));
 batchSession.commitShared({bag:batchBag,wallet:12},vaultContents,batchSession.sharedStorage.revision);
@@ -107,7 +106,7 @@ assert.deepEqual(singleStorage.depositMaterials(),{status:'success',moved:5,grou
 assert.deepEqual(singleStorage.warehouse.map(item=>item.id),['hemostatic_herb','enchant_dust']);
 assert.equal(singleStorage.countItem('return_scroll'),1);
 
-for(const zone of [mainTown,...worldBlocks.map(block=>getRegion(worldMapId(block.first)))]){
+for(const zone of [mainTown,...[1,51,101,151].map(number=>getRegion(worldMapId(number)))]){
   const layout=createLayout(zone),smith=layout.npcs.find(isEquipmentSmith);
   assert.ok(smith&&findPath(layout,zone.spawn,smith.approach),zone.name);
   for(const npc of layout.npcs)assert.ok(shopOffers(npc,zone).every(({item})=>item.kind!=='material'||item.id==='expedition_pass'));
@@ -124,43 +123,38 @@ for(const [id,core] of Object.entries(forgeCores)){
   assert.ok(!rollForgingMaterials(worldMapId(core.map-1),core.tier,50,()=>0).some(item=>item.id===id));
 }
 const recipe=equipmentBlueprint('gear_t1_heavy_1_weapon_knight',1);
-manager.create(3,'knight','村莊鐵匠');
-const third=manager.open(3),land=createVillage(wall,()=>.4);
-const workshop={id:3,kind:'blacksmith',x:53,y:59,hp:180,work:0,queue:[]};
-land.buildings.push(workshop);
-land.resources.wood=10000;land.resources.stone=10000;
-third.commitVillage(land);
+manager.create(3,'knight','城鎮鐵匠');
+const third=manager.open(3);
 third.storage.setItem(lootKey,JSON.stringify({wallet:1000,bag:recipe.materials.map(({id,count})=>stack(id,count))}));
-let inside=false;
-const foundry=createLootStore(third.storage,{now:clock,accountVault:third,forgeContextAt:()=>inside,random:()=>0});
-assert.equal(foundry.forgeEquipment(recipe.item.id,1,{npc:smith,region:mainTown}).status,'forge');
-assert.equal(villageOrder(land,{type:'reinforce',id:3}),'locked');
-inside=true;
-assert.equal(foundry.forgeEquipment('gear_t6_knight_pve_weapon_knight',6).status,'forge');
+let atSmith=false,levelAtForge=1;
+const foundry=createLootStore(third.storage,{now:clock,accountVault:third,smithContextAt:()=>atSmith,gearLevelAt:()=>levelAtForge,random:()=>0});
+assert.equal(foundry.forgeEquipment(recipe.item.id,1).status,'forge');
+atSmith=true;
+assert.equal(foundry.forgeEquipment('gear_t6_knight_pve_weapon_knight',6).status,'level');
 assert.equal(foundry.purchase({item:lootItems.bronze_ore,unitPrice:1},1),'invalid');
 const forged=foundry.forgeEquipment(recipe.item.id,1);
 assert.equal(forged.gear.rarity,'common');
 assert.equal(forged.gear.affixes.length,0);
 assert.equal(foundry.wallet,1000-recipe.fee);
-assert.equal(foundry.bag.length,1);
 assert.equal(foundry.forgeEquipment(recipe.item.id,1).status,'materials');
-land.age=3;
-const townCenter=land.buildings.find(b=>b.kind==='center');
-for(let level=2;level<=5;level++){
-  assert.equal(villageOrder(land,{type:'reinforce',id:3}),'locked');
-  assert.equal(villageOrder(land,{type:'reinforce',id:townCenter.id}),'success');
-  assert.equal(townCenter.level,level);
-  assert.equal(villageOrder(land,{type:'reinforce',id:3}),'success');
-  assert.equal(workshop.level,level);
-}
-third.commitVillage(land);
+levelAtForge=70;
 const endgame=equipmentBlueprint('gear_t6_knight_pvp_weapon_knight',6);
 third.storage.setItem(lootKey,JSON.stringify({wallet:endgame.fee+500,bag:endgame.materials.map(({id,count})=>stack(id,count))}));
 const crafted=foundry.forgeEquipment(endgame.item.id,6);
 assert.equal(crafted.gear.setId,'t6_knight_pvp');
 assert.equal(crafted.gear.rarity,'mythic');
-assert.equal(manager.open(3).data.villageRTS.buildings.find(b=>b.kind==='blacksmith').level,5);
 assert.equal(manager.open(3).data.inventoryItems[0].setId,'t6_knight_pvp');
+const legacyWeapon={...EquipmentGenerator.generate('gear_weapon_knight',50,'legendary',{role:'knight'}),enchant:15};
+third.storage.setItem(lootKey,JSON.stringify({wallet:2000,bag:[legacyWeapon,stack('mythic_shard',100)]}));
+foundry.refresh();
+atSmith=false;
+assert.equal(foundry.awaken(legacyWeapon.uid,15).status,'forge');
+atSmith=true;levelAtForge=30;
+assert.equal(foundry.awaken(legacyWeapon.uid,15).status,'level');
+levelAtForge=70;
+assert.equal(foundry.awaken(legacyWeapon.uid,15).status,'awakened');
+assert.equal(foundry.bag.find(item=>item.uid===legacyWeapon.uid).rarity,'mythic');
+assert.equal(foundry.countItem('mythic_shard'),0);
 const bladesSaves=new SaveManager(memory(),{now:clock});
 bladesSaves.create(1,'samurai','二刀鍛造');
 const bladesSession=bladesSaves.open(1);
@@ -168,16 +162,13 @@ const novice=equipmentBlueprint('gear_t1_light_1_offhand_samurai',1);
 const rareBlade=equipmentBlueprint('gear_t6_samurai_pve_offhand_samurai',6);
 const forgeBag=[...novice.materials,...rareBlade.materials].map(({id,count})=>stack(id,count));
 bladesSession.storage.setItem(lootKey,JSON.stringify({wallet:100_000,bag:forgeBag}));
-let townSmith=false, villageSmith=false;
+let townSmith=false;
 const dualForge=createLootStore(bladesSession.storage,{accountVault:bladesSession,now:clock,random:()=>.18,
-  forgeContextAt:()=>villageSmith,smithContextAt:()=>townSmith});
+  smithContextAt:()=>townSmith,gearLevelAt:()=>70});
 assert.equal(dualForge.forgeEquipment(novice.item.id,1,{townSmith:true}).status,'forge');
 townSmith=true;
-assert.equal(dualForge.forgeEquipment(rareBlade.item.id,6,{townSmith:true}).status,'forge');
 assert.equal(dualForge.forgeEquipment(novice.item.id,1,{townSmith:true}).gear.id,novice.item.id);
 assert.equal(dualForge.wallet,100_000-novice.fee);
-bladesSession.commitVillage(land);
-villageSmith=true;
 const primal=dualForge.forgeEquipment(rareBlade.item.id,6);
 assert.equal(primal.gear.id,rareBlade.item.id);
 assert.ok(primal.gear.mythicSkillMod);

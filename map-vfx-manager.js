@@ -153,10 +153,10 @@ export class VFXManager {
     return time+2300;
   }
 
-  #contact(at,origin,time,kind,tint,mark,role){
+  #contact(at,origin,time,kind,tint,mark,role,areaRadius){
     const duration=longContacts[kind]??(mark?860:580);
     this.contacts.acquire({x:at.x,y:at.y,fromX:origin.x,fromY:origin.y,start:time,end:time+duration,
-      mark,kind,tint,role,radius:kind==='fireStar'?fireBlastRadius:kind==='frost'?64:
+      mark,kind,tint,role,radius:kind==='fireStar'?fireBlastRadius*(areaRadius??2.5)/2.5:kind==='frost'?64:
         largeContacts.has(kind)?51:kind==='healing'?43:36,seed:(time*.04+at.x+at.y)%TAU});
   }
 
@@ -193,6 +193,21 @@ export class VFXManager {
       this.burst(at,now,'#FFD078',2,{size:2.6,height:-25,gain:1.3,angle:angle+Math.PI});
       this.burst(at,now,'#373038',1,{shape:'smoke',size:10,height:-22,gain:.58,lit:false,angle:angle+Math.PI});
     });
+  }
+
+  #lastMonsterStep=new WeakMap();
+  monsterMovement(units,hero,now,lowPower=false){
+    let budget=lowPower?3:8;
+    for(const mob of units){
+      const step=mob.step;
+      if(!mob.hp||!step||Math.hypot(mob.x-hero.x,mob.y-hero.y)>12)continue;
+      const heavy=mob.locomotionType==='heavy',wing=mob.locomotionType==='flight';
+      if(!heavy&&!wing&&!step.charge||now<step.starts+(step.ends-step.starts)*.72||this.#lastMonsterStep.get(mob)===step)continue;
+      this.#lastMonsterStep.set(mob,step);
+      this.burst(step,now,heavy?'#b99b7a':mob.color??'#b4e0d7',lowPower?1:3,
+        {shape:heavy?'mote':'spark',size:heavy?3.2:2.1,height:wing?-18:0,gain:.55,lit:false});
+      if(--budget<=0)break;
+    }
   }
 
   sync(visuals,impacts,support,now,strike,lowPower=false){
@@ -315,7 +330,7 @@ export class VFXManager {
         }
         if((first||repeat)&&profile.impact&&!skyContact[style]){
           const mark=profile.impact==='frost'?'ice':profile.stop||['fireStar','thunder','ember'].includes(profile.impact)?'char':null;
-          this.#contact(point,e.origin,time,profile.impact,contactTone[profile.impact]??tone,mark,e.role);
+          this.#contact(profile.impact==='fireStar'?(e.aimTarget??point):point,e.origin,time,profile.impact,contactTone[profile.impact]??tone,mark,e.role,e.radius);
           const delayed=delayedCuts[profile.impact];
           if(delayed)this.burst(point,time+150,delayed,14,{size:3.4,height:-25,gain:1.75});
           if(profile.impact==='fireStar'){
@@ -679,11 +694,7 @@ export class VFXManager {
     for(const entry of auras){
       const profile=ClassVFXRegistry.skill(entry.id);
       if(profile?.persist)paintClassSustain(c,entry,profile,x,y,facing,now);
-      if(entry.id==='mage-cast-10'){
-        const lowPower=lowPowerEffects(c), drift=lowPower||reduced?0:Math.sin(now/670)*3;
-        paintSpiritFamiliar(c,{born:entry.start,attackAt:-Infinity},x-24+drift,y-8,now,'familiar',
-          {lowPower,reduced});
-      }
+
     }
   }
 

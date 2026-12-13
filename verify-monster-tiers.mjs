@@ -175,7 +175,7 @@ function encounter(id){
   scene.go(boss.approach,186);
   assert.equal(boss.phase,2);
   assert.ok(boss.attrs.int>opening.int&&boss.attrs.spi>opening.spi);
-  game.allyHealed(healer,Math.floor(boss.attrs.hp*.36),190);
+  game.allyHealed(healer,Math.floor(boss.attrs.hp*.36),190,attacker);
   game.allyHit(attacker,boss,Math.floor(boss.attrs.hp*.39),220);
   scene.go(boss.approach,221);
   assert.equal(boss.phase,3);

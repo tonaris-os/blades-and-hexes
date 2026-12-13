@@ -1,3 +1,4 @@
+import { facingVector } from './map-monster-facing.js';
 import { rovingBossTemplates } from './map-grand-boss-templates.js';
 import { smallVariantFamilies } from './map-small-boss-templates.js';
 
@@ -54,3 +55,18 @@ export function monsterSpriteMotion(mob, time) {
   return { action: 'idle', phase: 0 };
 }
 
+
+const locomotionCadence={biped:1,quadruped:1.68,flight:1.25,crawl:1.42,heavy:.73};
+const clampPose=value=>Math.max(0,Math.min(1,value));
+export function monsterActionPose(mob,time,reduced=false){
+  const clip=monsterSpriteMotion(mob,time),style=mob.locomotionType??'biped';
+  const facing=(Math.round((mob.facing??0)/4)+8)%8;
+  const vector=facingVector(facing*4),front=(vector.y-vector.x)*.5;
+  const moving=clip.action==='walk'||clip.action==='chase';
+  const step=mob.step,travel=(mob.motionDistance??0)+(step?clampPose((time-step.starts)/Math.max(1,step.ends-step.starts))*(step.distance??1):0);
+  const beat=reduced?0:moving?travel*Math.PI*2*(locomotionCadence[style]??1):time*.004+facing*.67;
+  const weight=moving?Math.sin(beat):0,breath=Math.sin(beat*.8)*.025;
+  const cast=mob.cast,windUp=cast?clampPose((time-cast.starts)/Math.max(1,cast.hitAt-cast.starts)):0;
+  const release=cast&&time>=cast.hitAt?1-clampPose((time-cast.hitAt)/Math.min(240,Math.max(1,cast.ends-cast.hitAt))):0;
+  return {...clip,moving,style,facing,vector,front,beat,weight,breath,windUp,release};
+}

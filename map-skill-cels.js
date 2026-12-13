@@ -179,8 +179,6 @@ function mask(ctx,x,y,p,t,kind) {
 
 function inferLook(e) {
   if(e.id==='samurai-sup-1')return elements.water;
-  if(e.id==='ninja-cast-9')return elements.wind;
-  if(e.id==='mage-cast-8')return elements.ice;
   if(e.role==='knight')return roles.knight;
   if(e.role==='taoist')return e.style==='thunder'?['#764022','#eda746','#fff4c5']:roles.taoist;
   if(e.role==='samurai'&&['dragons','lion','waves','emberCoat'].includes(e.style))return roles.samurai;
@@ -203,11 +201,6 @@ export function paintSkillAnticipation(ctx,e,project,now,groundManaged=false) {
     if(!groundManaged)rune(ctx,x,y,13+q*15,p,-q*.6,'runes');
     flare(ctx,x,y-31,11+q*11,p[1]);
     for(let i=0;i<5;i++){const a=i*2.4+q*3;lozenge(ctx,x+Math.cos(a)*(17-q*9),y-33+Math.sin(a)*9,2.5+i%2,p[i%2+1]);}
-  }
-  if(e.style==='acid'&&e.id==='alchemist-cast-1'&&q>.31){
-    const v=clamp((q-.31)/.69), bx=mix(x,tx,v), by=mix(y-26,ty-5,v)-Math.sin(Math.PI*v)*31;
-    ctx.globalAlpha=.92;
-    projectile(ctx,bx,by,v*tau,p,'forgeBurst',v);
   }
   ctx.restore();
 }
@@ -239,7 +232,6 @@ export function paintClassSkill(ctx,e,project,now,currentHero,groundManaged=fals
         bladeArc(ctx,x,y,a,34+i%3*6,p,.88);
         for(let j=0;j<7;j++)lozenge(ctx,x+Math.sin(i+j)*17,y+(j-3)*5,2+j%3,p[j%2+1]);
       }else {
-        if(e.id==='mage-cast-8'){tracers(ctx,x-4,y+6,a,elements.fire,v,8);flare(ctx,x,y+3,15,elements.fire[1]);}
         projectile(ctx,x,y,a,p,style,v);
       }
     }
@@ -258,7 +250,7 @@ export function paintClassSkill(ctx,e,project,now,currentHero,groundManaged=fals
       chips(ctx,x,y-6,p,q,6);
       ctx.restore();
     }
-  }else if(e.id==='samurai-sup-1'||e.id==='ninja-cast-9'){
+  }else if(e.id==='samurai-sup-1'){
     const p0=e.id==='samurai-sup-1'?elements.water:elements.wind;
     for(let i=0;i<4;i++){
       const q=clamp(t*1.65-i*.08),r=12+q*33;

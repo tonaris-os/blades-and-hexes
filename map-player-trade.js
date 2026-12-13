@@ -1,3 +1,4 @@
+import { retiredBookReplacement } from './map-retired-books.js';
 import {currentSkillItem} from './map-skill-ids.js';
 import { isBossManuscript,lootItems,rarityInfo } from './map-loot-catalog.js';
 import { armorClasses,EquipmentGenerator,gearTemplate,legacyEquipment,normalizeEquipmentStack } from './map-equipment-system.js';
@@ -12,7 +13,7 @@ const balance=value=>value===0||positive(value);
 const stacks=(id,quantity)=>({id,quantity,level:lootItems[id].level??1,rarity:lootItems[id].rarity??'common'});
 export const tradeKey=item=>item.uid??item.id+'/'+item.rarity+'/'+item.level;
 export const maxListingPrice=1_000_000_000;
-export const listingFee=total=>Math.ceil(total/20);
+export const listingFee=(total,rate=.05)=>Math.ceil(total/(rate===.025?40:20));
 export const marketInterval=20_000;
 export const tradeCategories={weapon:'武器',armor:'防具',accessory:'飾品',scroll:'卷軸',tome:'心法',skillbook:'技能書／秘笈',
   potion:'藥水',material:'材料',supply:'耗材',collection:'收藏信物'};
@@ -56,14 +57,26 @@ function tradeItem(raw){
   return {id:raw.id,rarity:raw.rarity,level:raw.level,quantity:raw.quantity};
 }
 
+const validListing=(row,item)=>Boolean(item&&typeof row.id==='string'&&positive(row.total)&&row.total<=maxListingPrice&&
+  typeof row.seller==='string'&&typeof row.name==='string'&&balance(row.at));
+
+export function retiredAuctionBooks(raw){
+  if(!Array.isArray(raw?.offers))return [];
+  const recovered=new Set();
+  return raw.offers.flatMap(row=>{
+    const replacement=retiredBookReplacement(row?.item);
+    if(!replacement||row.sim||!validListing(row,tradeItem(replacement))||recovered.has(row.id))return [];
+    recovered.add(row.id);
+    return [row.item];
+  });
+}
 export function cleanTradeMarket(raw){
   const resolve=(rows,history=false)=>{
     if(!Array.isArray(rows))return [];
     const ids=new Set();
     return rows.flatMap(row=>{
-      const item=tradeItem(row?.item);
-      if(!item||typeof row.id!=='string'||ids.has(row.id)||!positive(row.total)||row.total>maxListingPrice||
-        typeof row.seller!=='string'||typeof row.name!=='string'||!balance(row.at))return [];
+      const item=tradeItem(history?(retiredBookReplacement(row?.item)??row?.item):row?.item);
+      if(!validListing(row,item)||ids.has(row.id))return [];
       if(history&&typeof row.buyer!=='string')return [];
       ids.add(row.id);
       return [{id:row.id,item,total:row.total,seller:row.seller,name:row.name,at:row.at,sim:row.sim===true,
@@ -72,7 +85,7 @@ export function cleanTradeMarket(raw){
   };
   const peer=raw?.peer;
   return {offers:resolve(raw?.offers),history:resolve(raw?.history,true),cycle:balance(raw?.cycle)?raw.cycle:-1,
-    peer:peer&&balance(peer.wallet)&&Array.isArray(peer.bag)?{wallet:peer.wallet,bag:peer.bag.map(tradeItem).filter(Boolean)}:
+    peer:peer&&balance(peer.wallet)&&Array.isArray(peer.bag)?{wallet:peer.wallet,bag:peer.bag.map(item=>tradeItem(retiredBookReplacement(item)??item)).filter(Boolean)}:
       {wallet:2400,bag:[stacks('enchant_armor',5),stacks('high_red_potion',8),stacks('high_blue_potion',8)]}};
 }
 
@@ -214,7 +227,7 @@ export class PlayerTradeSystem {
       if(problem)return result(problem);
       if(quantity>stack.quantity)return result('quantity');
       if(stack.uid&&[...market.offers.map(row=>row.item),...market.peer.bag].some(item=>item.uuid===stack.uuid))return result('duplicate');
-      const fee=listingFee(total);
+      const fee=listingFee(total,this.loot.guildEffects?.auction);
       if(draft.wallet<fee)return result('funds');
       const listing={id:identify(),item:{...stack,quantity},total,seller:owner,name,at:this.now(),sim:false};
       removeStack(draft.bag,stack,quantity);

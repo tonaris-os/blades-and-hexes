@@ -1,4 +1,4 @@
-import { capitalId,worldMapId,worldNumber } from './map-world-regions.js';
+import { capitalId,worldBlockId,worldMapId,worldNumber } from './map-world-regions.js';
 
 export const departureInterval=120_000;
 export const transportModes=Object.freeze({
@@ -61,6 +61,7 @@ export function boardingRule(kind,to,{alignment=0,level=1,pass=false}={}){
 }
 
 export function questBoardingRule(from,to,traveler){
+  if(worldNumber(from)!==null&&worldNumber(to)!==null&&worldBlockId(from)===worldBlockId(to))return '';
   const departure=transportDirection(from,to);
   if(!departure)return '';
   // A direct task transfer must pass both legs of a cross-civilization journey.

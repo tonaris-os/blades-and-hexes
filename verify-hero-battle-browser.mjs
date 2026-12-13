@@ -71,7 +71,7 @@ try{
   await page.goto(origin);
   const tests=[
     {role:'taoist',name:'召喚測試',slot:1,skill:'taoist-cast-4',cast:'天師鎮魔・三清斬邪符'},
-    {role:'mage',name:'冰晶測試',slot:2,skill:'mage-cast-5',cast:null,second:'mage-cast-10',spirit:'familiar'},
+    {role:'mage',name:'冰晶測試',slot:2,skill:'mage-atk-1',cast:'一般攻擊魔法・貫穿光束',second:'mage-sup-6'},
     {role:'hexer',name:'毒霧測試',slot:3,skill:'hexer-cast-2',cast:'五毒瘴氣・腐屍毒霧',second:'hexer-cast-7',spirit:'imp'},
     {role:'samurai',name:'居合測試',slot:4,skill:'samurai-atk-6',cast:'居合奧義・雙龍斷界'},
   ];
@@ -89,7 +89,7 @@ try{
       await page.waitForFunction(()=>Number(document.querySelector('[data-skill-slot="1"] .skill-time').textContent)>0);
     }else{
       const starter=await page.locator('[data-skill-slot="1"]').getAttribute('aria-label');
-      assert.equal(starter,'極寒冰槍・碎晶貫穿');
+      assert.equal(starter,'一般攻擊魔法・貫穿光束');
       await page.locator('#combat-attack').tap();
     }
     if(test.role==='taoist'){

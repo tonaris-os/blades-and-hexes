@@ -174,25 +174,14 @@ const blueprints=[
   [48000,{abyssal_dragon_bone:12,primordial_mithril:8,mythic_crystal:4,forge_gate_core:1,forge_pantheon_core:1}],
 ];
 export const forgeMaterialIds=Object.freeze([...new Set(blueprints.flatMap(([,materials])=>Object.keys(materials)))]);
-export const blacksmithAgeByLevel=[0,0,1,2,3,3];
-export function blacksmithUpgradeCost(level){
-  return level>=1&&level<5?{wood:level*95,stone:level*70}:null;
-}
-export const forgeTierRequirements=Object.freeze([
-  {age:0,level:1},{age:0,level:1},{age:1,level:2},{age:2,level:3},{age:3,level:4},{age:3,level:5},
-]);
 export function equipmentBlueprint(id,tier){
   const item=gearTemplate(id),rank=equipmentTiers[tier-1],blueprint=blueprints[tier-1];
   if(!item?.setId||item.setTier!==tier||!rank||!blueprint)return null;
   const [baseFee,items]=blueprint;
   const scale={weapon:1.25,body:1.15,neck:.85,ring1:.75}[item.slot]??1;
   const routeItems=item.route==='pvp'?{forge_gate_core:2,mythic_shard:22}:item.route==='pve'?{mythic_shard:18}:{};
-  return {item,rank,requiredLevel:item.requiredLevel,rarity:item.rarity,set:equipmentSet(item.setId),forge:forgeTierRequirements[tier-1],fee:Math.round(baseFee*scale),
+  return {item,rank,requiredLevel:item.requiredLevel,rarity:item.rarity,set:equipmentSet(item.setId),fee:Math.round(baseFee*scale),
     materials:Object.entries({...items,...routeItems}).map(([id,count])=>({id,count:id.startsWith('forge_')?count:Math.ceil(count*scale)}))};
-}
-export function eligibleVillageForge(village,recipe){
-  return Boolean(recipe&&village&&village.age>=recipe.forge.age&&village.buildings.some(
-    b=>b.kind==='blacksmith'&&b.hp>0&&!b.work&&(b.level??1)>=recipe.forge.level));
 }
 export function gearTemplate(id){return Object.hasOwn(EquipmentRegistry,id)?EquipmentRegistry[id]:null;}
 export function slotsFor(item){return item?.slots??(item?[item.slot]:[]);}

@@ -77,16 +77,16 @@ try{
     }
     return results;
   },assets);
-  assert.equal(outcome.length,135);
+  assert.equal(outcome.length,159);
   assert.deepEqual(outcome.filter(({result})=>!result||/無法|不足|沒有|尚未/u.test(result)),[]);
-  for(const id of ['mage-cast-3','archer-cast-3'])
+  for(const id of ['mage-atk-3','archer-atk-7'])
     assert.match(outcome.find(entry=>entry.id===id).result,/命中木樁 4／4/,id);
   assert.match(outcome.find(({id})=>id==='greatsword-atk-3').result,/直接命中 8 次.*命中木樁 2／4/);
   assert.match(outcome.find(({id})=>id==='greatsword-atk-7').result,/直接命中 9 次.*自身過載/);
   assert.match(outcome.find(({id})=>id==='samurai-atk-5').result,/直接命中 8 次.*命中木樁 1／4/);
   assert.match(outcome.find(({id})=>id==='samurai-sup-5').result,/淨化/);
-  assert.match(outcome.find(({id})=>id==='knight-cast-4').result,/嘲諷/);
-  assert.match(outcome.find(({id})=>id==='knight-cast-9').result,/虛弱/);
+  assert.match(outcome.find(({id})=>id==='knight-sup-3').result,/嘲諷/);
+  assert.match(outcome.find(({id})=>id==='knight-sup-4').result,/虛弱/);
   assert.deepEqual(errors,[]);
-  console.log('Production creation, eight headings, 12 signature previews, two starters, seven slots and 135 cast previews verified.');
+  console.log('Production creation, eight headings, 12 signature previews, two starters, seven slots and 159 cast previews verified.');
 }finally{await browser.close();}

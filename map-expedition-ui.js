@@ -1,4 +1,4 @@
-import { worldBlocks } from './map-world-regions.js';
+import { legacyContentBlocks } from './map-world-regions.js';
 import { expeditionHours } from './map-expedition.js';
 
 export function mountExpeditionPane(node,{session,loot,refresh}){
@@ -15,7 +15,7 @@ export function mountExpeditionPane(node,{session,loot,refresh}){
     });
     return el;
   };
-  node.append(item('h3','領地遠征隊'));
+  node.append(item('h3','航路遠征隊'));
   if(model.run){
     const run=model.run,remaining=Math.max(0,Math.ceil((run.readyAt-loot.now())/1000));
     const timer=item('time',''),estimate=()=>{
@@ -23,7 +23,7 @@ export function mountExpeditionPane(node,{session,loot,refresh}){
       timer.textContent=left?Math.floor(left/3600)+' 時 '+Math.floor(left%3600/60)+' 分 '+left%60+' 秒':'遠征完成';
       return left;
     };
-    node.append(item('p',run.name+' · '+worldBlocks.find(block=>block.id===run.block).name+' · '+run.hours+' 小時遠征'),timer);
+    node.append(item('p',run.name+' · '+legacyContentBlocks.find(block=>block.id===run.block).name+' · '+run.hours+' 小時遠征'),timer);
     const claim=button('將遠征獎勵收入背包',()=>loot.claimExpedition());claim.disabled=remaining>0;
     node.append(claim,status);
     if(remaining){

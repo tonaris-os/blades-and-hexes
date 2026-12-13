@@ -1,7 +1,7 @@
 import { additive,glow,path,TAU } from './map-vfx-drawing.js';
 import { paintSceneShadow,paintSceneSprite } from './map-scene-sprites.js';
 import { offscreenSurface } from './map-render-viewport.js';
-import { paintVillageSprite } from './map-village-art-assets.js';
+import { paintTownPropSprite } from './map-town-prop-art.js';
 
 const stroke=(c,points,color,width)=>path(c,points,color,width);
 const assets={
@@ -93,14 +93,14 @@ export function paintCoreProp(c,prop,x,y,seed,time,wind=true){
   if(prop==='core-harbor-rack'){paintHarborRack(c,x,y);return true;}
   if(prop==='core-harbor-cauldron'){
     paintSceneShadow(c,x,y,36);
-    paintVillageSprite(c,'brazier',x,y,49,{shade:'hue-rotate(65deg)'});
+    paintTownPropSprite(c,'brazier',x,y,49,{shade:'hue-rotate(65deg)'});
     additive(c,ctx=>glow(ctx,x,y-18,12,'#a4eeb0',.31));
     return true;
   }
   if(prop==='core-wisp')return true;
   if(prop==='shrub'){
     paintSceneShadow(c,x,y,25,.47);
-    return paintVillageSprite(c,'berries',x,y,36,{flip:Boolean(seed&1),shade:'saturate(.68)'});
+    return paintTownPropSprite(c,'berries',x,y,36,{flip:Boolean(seed&1),shade:'saturate(.68)'});
   }
   const frame=assets[prop];
   if(!frame)return false;

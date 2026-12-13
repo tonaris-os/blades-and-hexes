@@ -168,7 +168,7 @@ assert.deepEqual([6,7,10,15].map(n=>enchantGlow(n)?.tier??0),[0,1,2,3]);
   assert.equal(overloaded.store.load.state,'overloaded');
   for(const {game} of [heavy,free]){
     game.player.hp=20;
-    const cast=game.castSkill(4,pos,100);
+    const cast=game.castSkill(7,pos,100);
     assert.ok(cast.spec);
     for(let t=150;t<=1500;t+=50)game.update(t,pos);
   }

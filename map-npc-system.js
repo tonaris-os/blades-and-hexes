@@ -1,32 +1,18 @@
 import { findPath } from './map-path.js';
 import { booksByTier } from './map-skill-mastery.js';
 import { worldMapId } from './map-world-regions.js';
-import { territoryGateMap } from './map-village-economy.js';
-
-export function territorySentry(region,cell,existing){
-  if(!territoryGateMap(region.id))return null;
-  for(const [dx,dy] of [[3,2],[-3,2],[3,-2],[-3,-2],[2,3],[-2,3]]){
-    const x=region.spawn.x+dx,y=region.spawn.y+dy;
-    if(cell(x,y).blocked||existing.some(n=>n.x===x&&n.y===y))continue;
-    const approach={x,y:y+Math.sign(-dy)};
-    if(cell(approach.x,approach.y).blocked||existing.some(n=>n.x===approach.x&&n.y===approach.y))continue;
-    return {id:'territory-guard',name:'亞克・邊境守衛',title:'領地入口守衛',mark:'旗',x,y,approach,facing:16,
-      reply:'此處可訪問各方領地。向敵對領地宣戰，請在對方領地所屬地圖登記。'};
-  }
-  return null;
-}
 
 export const harborServices=Object.freeze({
   guard:{name:'米拉',title:'城鎮守衛',headLabel:'[城鎮守衛]',mark:'盾',reply:'中央廣場連接四條主路。工坊在西側，教堂在北側，南碼頭搭船，東高塔搭飛船。'},
-  smith:{name:'赫菲斯托斯・鋼心',title:'鐵匠',headLabel:'[鐵匠] 鋼心',culture:'greek',origin:'希臘鍛造神裔',mark:'⚒',reply:'我能強化、繼承、分解與修理裝備。鍛造新裝備請使用自己領地的村莊鐵匠舖。'},
+  smith:{name:'赫菲斯托斯・鋼心',title:'鐵匠',headLabel:'[鐵匠] 鋼心',culture:'greek',origin:'希臘鍛造神裔',mark:'⚒',reply:'我能鍛造 T1 至 T6 裝備，也受理鑄銀、神話覺醒、強化及修理。'},
   merchant:{name:'波卡洪塔斯・海風',title:'雜貨商',headLabel:'[雜貨] 海風',culture:'powhatan',origin:'波瓦坦草藥與貿易商',mark:'錢',reply:'出港前補好藥水與卷軸。我也有三本你的職業初階秘傳。'},
   healer:{name:'尼可・勒梅・星塵',title:'秘術煉金師',headLabel:'[煉金] 星塵',culture:'medieval',origin:'歐洲中世紀煉金術師',mark:'✦',reply:'我能重鑄裝備詞綴、調配藥水，也收換心法殘頁。'},
   warehouse:{name:'沈萬三・金庫',title:'倉庫管理員',headLabel:'[倉庫] 金庫',culture:'east',origin:'東方商幫掌櫃',mark:'箱',reply:'同一帳號的四個角色，都能在這裡存取共用倉庫。'},
   route_keeper:{name:'羽蛇祭司・魁札爾',title:'群島航路司',headLabel:'[航路] 魁札爾',culture:'mexica',origin:'中美洲航路守望者',mark:'航',reply:'南碼頭有東亞與歐洲航班。往黑曜火山或深淵前哨，請到東側高塔搭飛船。'},
-  researcher:{name:'奧古斯都・亞歷山大',title:'首席研究員',headLabel:'[研究] 奧古斯都',culture:'medieval',origin:'羅馬與亞歷山大圖書館學者',mark:'研',reply:'帶回群島各地的素材，替帳號角色解鎖永久研究成果。'},
+  guild:{name:'公會接待員・艾莉絲',title:'冒險者公會櫃檯',headLabel:'[公會] 艾莉絲',culture:'medieval',origin:'冒險者公會',mark:'盟',reply:'接取討伐委託、辦理執照晉升，或在這裡兌換功勳。'},
+  researcher:{name:'奧古斯都・亞歷山大',title:'首席研究員',headLabel:'[研究] 奧古斯都',culture:'medieval',origin:'羅馬與亞歷山大圖書館學者',mark:'研',reply:'萬國研究所提供帳號科技與職業被動研究。'},
   confessor:{name:'阿努比斯使者・瑪特',title:'萬國祭壇／贖罪祭司',headLabel:'[贖罪] 阿努比斯',culture:'egypt',origin:'古埃及秤心審判官',mark:'秤',reply:'萬國祭壇可祈禱補充活力。若你的正義為負，也可在此捐獻贖罪。'},
   auction:{name:'美第奇・金算盤',title:'拍賣行總管',headLabel:'[拍賣] 美第奇',culture:'medieval',origin:'文藝復興銀行家',mark:'秤',reply:'群島各地的貨在這裡買賣。寄售成功後，記得回來領款。'},
-  steward:{name:'伊莎貝爾・遠垣',title:'領地總管',headLabel:'[領地] 遠垣',culture:'medieval',origin:'萬國樞紐拓土官',mark:'旗',reply:'從城鎮中心與一名村民開始，開墾你的專屬領地。'},
   quest_board:{name:'萬國懸賞告示板',title:'遠征委任',headLabel:'[懸賞告示板]',culture:'medieval',origin:'潮汐港鎮',mark:'!',reply:'每天台北時間 08:00 換榜。'},
 });
 export const carterProfile={name:'成吉思・老車輪',title:'驛站車伕',headLabel:'[車伕] 老車輪',culture:'steppe',origin:'歐亞草原驛站使者',mark:'車'};
@@ -46,6 +32,27 @@ export function frontierBlacksmith(site){
   if(!profile)return null;
   const [name,culture]=profile, x=site.x+2,y=site.y+2;
   return {...harborServices.smith,id:'smith',zoneId:site.zoneId,x,y,name,headLabel:null,culture,origin:site.name,facing:16,approach:{x:x-1,y}};
+}
+export function frontierResearcher(site,cell,sanctuaryAt,services){
+  if(!frontierSmiths[site?.zoneId])return null;
+  for(const [dx,dy] of [[-2,2],[-3,1],[-2,0],[2,3],[-3,3]]){
+    const x=site.x+dx,y=site.y+dy,approach={x,y:y+1};
+    if([ {x,y},approach ].some(p=>cell(p.x,p.y).blocked||!sanctuaryAt(p.x,p.y)||
+      services.some(n=>n.x===p.x&&n.y===p.y)))continue;
+    return {...harborServices.researcher,id:'researcher',name:'萬國研究所・'+site.name+'研究員',
+      headLabel:'[研究] 萬國研究所',culture:frontierSmiths[site.zoneId][1],origin:site.name,x,y,approach,facing:16};
+  }
+  return null;
+}
+export function frontierGuild(site,cell,sanctuaryAt,services){
+  if(!frontierSmiths[site?.zoneId])return null;
+  const free=point=>sanctuaryAt(point.x,point.y)&&!cell(point.x,point.y).blocked&&
+    services.every(npc=>[npc,npc.approach].every(other=>!other||other.x!==point.x||other.y!==point.y));
+  for(const [dx,dy] of [[2,-1],[-2,-1],[3,1],[-3,1],[0,3],[2,3]]){
+    const x=site.x+dx,y=site.y+dy,approach={x:x-1,y};
+    if(free({x,y})&&free(approach))return {...harborServices.guild,id:'guild',x,y,approach,facing:16};
+  }
+  return null;
 }
 export const isEquipmentSmith=npc=>npc?.id==='smith';
 export function sanctuaryWarden(site){

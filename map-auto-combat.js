@@ -57,7 +57,7 @@ export const maintainedBuff=skill=>Boolean(skill?.buff?.duration||skill?.swiftSt
 export function autoRotation(loadout,{enabled=()=>true,ready=()=>true,hp,mp,fighting,castingLocked,restrained,canCleanse,
   activeBuff=()=>false,buffRemaining=id=>activeBuff(id)?Infinity:0,liveSummons,marked,role,bossFight=false,targetStatus=()=>false,burstScore=()=>0,knight}){
   const skills=loadout.slice(0,skillSlotCount);
-  const tauntReady=knight&&skills.some((skill,slot)=>skill?.id==='knight-cast-4'&&enabled(skill.id)&&ready(slot));
+  const tauntReady=knight&&skills.some((skill,slot)=>skill?.id==='knight-sup-3'&&enabled(skill.id)&&ready(slot));
   return skills.flatMap((skill,slot)=>{
     if(!skill||!enabled(skill.id)||!ready(slot))return [];
     const counter=counterFor(skill);
@@ -68,15 +68,18 @@ export function autoRotation(loadout,{enabled=()=>true,ready=()=>true,hp,mp,figh
     if(mp<.30&&skill.mana&&skill.mp===0)return [{slot,priority:140}];
     if(skill.heal&&counter?.cleanse==='all'&&canCleanse(counter.cleanse))return [{slot,priority:137}];
     if(fighting&&knight){
-      if(tauntReady&&knight.followTaunt&&skill.id==='knight-cast-4')return [{slot,priority:144}];
+      if(tauntReady&&knight.followTaunt&&skill.id==='knight-sup-3')return [{slot,priority:144}];
       if(skill.guardianBurst&&knight.marks===5)return [{slot,priority:143}];
-      if(tauntReady&&!knight.followTaunt&&knight.pullTargets>=2&&skill.id==='knight-cast-3')return [{slot,priority:141}];
-      if(skill.guardianBurst&&knight.gathering)return [];
+      if(tauntReady&&!knight.followTaunt&&knight.pullTargets>=2&&skill.id==='knight-atk-2')return [{slot,priority:141}];
+      if(skill.guardianBurst&&(knight.gathering||!bossFight&&knight.recentlyMarked))return [];
+      if(skill.guardianBurst&&bossFight&&knight.prepared&&knight.marks>=2)return [{slot,priority:140}];
+      if(bossFight&&skill.wallCounter&&!knight.prepared&&!activeBuff(skill.id))return [{slot,priority:140}];
     }
     if(maintainedBuff(skill)){
       if(fighting&&buffRemaining(skill.id)<=buffRefreshWindowMs)return [{slot,priority:139}];
       if(skill.kind==='self')return [];
     }
+    if(fighting&&skill.mageField&&!activeBuff(skill.id))return [{slot,priority:84}];
     if(fighting&&skill.power&&(!skill.markedBonus||marked)){
       const score=burstScore(slot);
       if(score>0)return [{slot,priority:120+Math.min(15,score)}];
@@ -121,6 +124,7 @@ export function combatAutoSlots(combat,loadout,role,now,target,fighting,enabled=
     liveSummons:skills.summons.filter(pet=>!pet.kuman&&pet.hp&&pet.expires>now).length,
     marked:target&&['poison','fracture','exposed'].some(status=>skills.status(target,status,now)),
     targetStatus:status=>Boolean(target&&skills.status(target,status,now)),role:role.id,
+    bossFight:role.id==='knight'&&target?.rank==='boss',
     knight:role.id==='knight'?skills.knightRotation?.(now,options.permit):null,...options,
   });
 }

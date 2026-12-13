@@ -39,7 +39,7 @@ try{
       board.fillStyle='#fae6c0';board.font='16px Microsoft JhengHei,sans-serif';
       board.fillText('刃與咒　十二職八方向圖集',15,26);
     }
-    const expected={greatsword:1.12,knight:1.12,berserker:1.12,samurai:1,taoist:1,priest:1};
+    const expected={greatsword:1.12,knight:1.12,berserker:1.12,samurai:1,taoist:1,priest:1.02,ninja:.92,alchemist:.93,archer:.95};
     const allSheets=new Set();
     const browserDraw=ctx.drawImage.bind(ctx);
     let trace=[];
@@ -53,6 +53,38 @@ try{
       trace=[];
       paintHero(ctx,role,78,106,{marker:false,shadow:false,reduced:true,detailEffects:false,...options});
       return ctx.canvas.toDataURL();
+    }
+    {
+      const role=roles.find(item=>item.id==='alchemist'), frames=new Set(), used=new Set();
+      for(const [row,alchemistPose] of ['clap','ground','blade'].entries()){
+        for(let direction=0;direction<8;direction++){
+          const facing=direction*8;
+          frames.add(paint(role,{action:'skill',facing,alchemistPose}));
+          const [draw]=trace;
+          const column=heroSpriteFrame(facing,'idle',0).column;
+          if(trace.length!==1||draw.image.naturalWidth!==864||draw.image.naturalHeight!==336||
+              draw.args[0]!==column*108||draw.args[1]!==row*112)
+            throw Error('Missing alchemist action '+alchemistPose+'/'+direction);
+          used.add(draw.image);
+        }
+      }
+      if(used.size!==1||frames.size!==24)throw Error('Expected 24 unique alchemist poses in the dedicated atlas');
+    }
+    {
+      const role=roles.find(item=>item.id==='archer'), frames=new Set(), used=new Set();
+      for(const [row,archerPose] of ['drawnBlades','crossingBlades','backstep'].entries()){
+        for(let direction=0;direction<8;direction++){
+          const facing=direction*8;
+          frames.add(paint(role,{action:'skill',facing,archerPose}));
+          const [draw]=trace;
+          const column=heroSpriteFrame(facing,'idle',0).column;
+          if(trace.length!==1||draw.image.naturalWidth!==864||draw.image.naturalHeight!==336||
+              draw.args[0]!==column*108||draw.args[1]!==row*112)
+            throw Error('Missing projection action '+archerPose+'/'+direction);
+          used.add(draw.image);
+        }
+      }
+      if(used.size!==1||frames.size!==24)throw Error('Expected 24 unique poses in the archer projection atlas');
     }
     const samples=[['idle',0],['walk',0],['walk',3],['attack',1],['attack',2],['skill',2],['skill',4]];
     let rendered=0,cells=0;

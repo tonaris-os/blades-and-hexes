@@ -209,7 +209,7 @@ export class CarriageSystem {
     const [lo,hi]=leg.region.core.levels;
     const level=Math.min(hi,Math.max(lo,heroLevel));
     ride.cart=this.escortVehicle(ride,level);
-    const raised=['europe','abyss'].includes(leg.region.block);
+    const raised=['europe','abyss'].includes(leg.region.legacyBlock??leg.region.block);
     const count=3+Math.floor(this.random()*3), sites=event.sites.slice(), specs=[];
     for(let i=0;i<count;i++){
       const point=sites.splice(Math.min(sites.length-1,Math.floor(this.random()*sites.length)),1)[0];

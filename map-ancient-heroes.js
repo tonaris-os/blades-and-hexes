@@ -1,9 +1,7 @@
-import { MonsterTier,monsterTier } from './map-monster-tiers.js';
 import { equipStatus,gearTemplate,itemEquipmentStats } from './map-equipment-system.js';
 
 // Myth and history share this roster. Combat identities are original game mechanics.
-export const ancientCanFight=mob=>Boolean(mob&&!mob.localRival&&!mob.escortBandit&&!mob.trainingDummy&&!mob.master&&
-  [MonsterTier.NORMAL,MonsterTier.ELITE].includes(monsterTier(mob)));
+export const ancientCanFight=mob=>Boolean(mob&&!mob.localRival&&!mob.escortBandit&&!mob.trainingDummy&&!mob.master);
 const civilizations=[
   ['亞洲','關羽、呂布、趙雲、白起、織田信長、宮本武藏、本多忠勝、李舜臣、成吉思汗、花木蘭、項羽、韓信、岳飛、諸葛亮、周瑜、孫策、張飛、黃忠、馬超、孫尚香、穆桂英、李靖、秦瓊、尉遲敬德、李廣、霍去病、衛青、班超、戚繼光、鄭成功、武田信玄、上杉謙信、真田幸村、立花誾千代、巴御前、源義經、弁慶、北條時宗、伊達政宗、服部半藏、金庾信、廣開土王、乙支文德、陳興道、徵側、徵貳、阮惠、蘇利耶跋摩二世、札木合、速不台'],
   ['歐洲與地中海','亞歷山大大帝、凱撒大帝、列奧尼達、阿基里斯、聖女貞德、亞瑟王、蘭斯洛特、漢尼拔、拉格納、赫拉克勒斯、奧德修斯、赫克托耳、珀爾修斯、忒修斯、阿塔蘭塔、俄耳甫斯、美狄亞、狄奧墨得斯、貝奧武夫、齊格弗里德、布倫希爾德、羅蘭、查理曼、查理・馬特、西庇阿、斯巴達克斯、布狄卡、維欽托利、阿提拉、貝利撒留、納爾塞斯、巴西爾二世、艾爾熙德、理查一世、威廉・華勒斯、羅伯特・布魯斯、諾曼第威廉、哈拉爾三世、埃吉爾、埃里克紅鬍子、列夫・艾瑞克森、阿爾弗雷德大帝、敖德薩的奧莉加、斯維亞托斯拉夫、亞歷山大・涅夫斯基、西吉斯蒙德三世、揚・傑式卡、馬加什一世、米洛什・奧比利奇、斯坎德培'],
@@ -65,7 +63,7 @@ export function cleanAncientState(input){
   const hero=ancientHero(row?.id)?{
     id:row.id,xp:bounded(row.xp,1e7),loyalty:bounded(row.loyalty,100,70),
     merit:bounded(row.merit,1e6),medal:bounded(row.medal,3),
-    duty:row.duty==='guard'?'guard':'follow',guardSize:bounded(row.guardSize,20,12),
+    duty:'follow',
   }:null;
   if(hero){
     hero.hp=bounded(row.hp,ancientMaxHp(hero),ancientMaxHp(hero));
@@ -90,9 +88,6 @@ export function ancientOrder(state,action,wallet,now){
     Object.assign(state,cleanAncientState({hero:{id:action.id}}));return {status:'success',coins:0};
   }
   if(!hero)return {status:'missing'};
-  if(action.kind==='duty'&&['follow','guard'].includes(action.duty)){
-    hero.duty=action.duty;hero.guardSize=bounded(action.guardSize,20,hero.guardSize);return {status:'success',coins:0};
-  }
   const medal=action.kind==='medal',cost=medal?90+hero.medal*80:action.kind==='gift'?85:0;
   if(!cost||medal&&(hero.medal>=3||hero.merit<6+hero.medal*5))return {status:'invalid'};
   if(wallet<cost)return {status:'funds'};

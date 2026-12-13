@@ -1,6 +1,6 @@
 import { MonsterTierConfig } from './map-monster-tiers.js';
 import { armorClasses,equipStatus,equipmentItems,forgeCores,legacyEquipment,lightWeaponTemplates,tierFor } from './map-equipment-system.js';
-import { worldBlocks,worldNumber } from './map-world-regions.js';
+import { legacyContentBlocks,worldNumber } from './map-world-regions.js';
 import { secretRarity,tomeDropRates,universalSecrets,universalTomes } from './map-universal-tomes.js';
 import { manualList } from './map-skill-manuals.js';
 import { booksByTier } from './map-skill-mastery.js';
@@ -31,7 +31,7 @@ export function forgeLootPool(regionId,tier,role,level=1){
   const equipment=['samurai','jester'].includes(role)&&weaponTier<=maxTier?
     lightWeaponTemplates(role,weaponTier).filter(item=>item.requiredLevel<=level).map(item=>item.id):[];
   if(map==null)return {materials:[],cores:[],equipment};
-  const block=worldBlocks[Math.floor((map-1)/50)];
+  const block=legacyContentBlocks[Math.floor((map-1)/50)];
   return {materials:block.id==='east'?[...block.resources,'basic_ore']:block.resources,equipment,
     cores:Object.entries(forgeCores).filter(([,core])=>core.map===map&&core.tier===tier)
       .map(([id])=>({id,rate:coreChance[tier]}))};
@@ -109,7 +109,7 @@ export function rollTomeDrop(tier,level,random,multiplier=1){
   return {...pick(pool[category<.55?0:category<.90?1:2],random())};
 }
 
-export function rollEquipmentDrops(tier,level,role,worldOrder,random,luck=1,regionId){
+export function rollEquipmentDrops(tier,level,role,worldOrder,random,luck=1,regionId,shardBonus=0){
   tier=MonsterTierConfig[tier]?.loot??tier;
   const row=LootTableRegistry.chance(tier,level), drops=[];
   const eligible=chance=>chance>0&&random()<Math.min(1,chance*luck);
@@ -139,7 +139,7 @@ export function rollEquipmentDrops(tier,level,role,worldOrder,random,luck=1,regi
   if(eligible(row.dust))drops.push(stack('enchant_dust',1+Math.floor(level/24)+(tier==='world'?3:tier==='grand'?2:tier==='small'?1:0)));
   if(eligible(row.protection))drops.push(stack('enchant_protection',tier==='world'?2:1));
   if((tier==='grand'||tier==='world')&&eligible(tier==='world'?.14:.06))drops.push(stack('enchant_ancient_ward'));
-  if(eligible(row.mythic))drops.push(stack('mythic_shard',amount(...row.fragments,random())+(tier==='world'?Math.max(0,(worldOrder??1)-1)*2:0)));
+  if(eligible(row.mythic*(1+shardBonus)))drops.push(stack('mythic_shard',amount(...row.fragments,random())+(tier==='world'?Math.max(0,(worldOrder??1)-1)*2:0)));
   return drops;
 }
 

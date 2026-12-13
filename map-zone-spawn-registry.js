@@ -1,6 +1,7 @@
+import { mythicEncounter } from './map-monster-myths.js';
 import { ecologyElement } from './map-monster-ecology.js';
 import { MonsterTier } from './map-monster-tiers.js';
-import { explorationLevels,firstCampaignBossMap,regularBossMap,worldBlocks,worldMapId,worldMapCount } from './map-world-regions.js';
+import { explorationLevels,firstCampaignBossMap,regularBossMap,legacyContentBlocks,worldMapId,worldMapCount } from './map-world-regions.js';
 
 const {MAP_BOSS,REGION_BOSS,WORLD_BOSS}=MonsterTier;
 function species(id,family,name,element,color,culture,extra={}){
@@ -107,13 +108,15 @@ function localSpecies(entry,map,location,habitat,index,elite=false){
   const [race,damageType,bodySize]=variant??speciesTraits[key];
   const collectionKey=entry[6]??key;
   const keepName=map===1&&!elite||map===3&&key==='tengu';
-  const name=keepName?root:location+'・'+root;
+  const myth=mythicEncounter(map,index,key,damageType);
+  const familiar=map===1&&['kappa','boar','jiangshi','frog','scout'].includes(key);
+  const name=keepName?root:location+'・'+myth.name+'（'+root+'）';
   const art=variant?({wisp:'lantern',sentinel:'gargoyle',crawler:'scarab',drake:'salamander'})[family]:
     key==='boar'?'beast':key==='jiangshi'?'jiangshi-original':key;
   const archetype=ecologyArchetypes[key]??(damageType==='magical'?'occult':bodySize==='large'?'bulwark':'skirmisher');
   const ranged=rangedSpecies[key]??(damageType==='magical'?element+'咒彈':null);
   return species(elite?'exp-elite-'+map+'-'+key:'exp-'+map+'-'+key,family,name,element,tone[element]??palettes.earth,culture,
-    {art,collectionKey,race,elementId:ecologyElement(element),damageType,bodySize,archetype,visual:visualFor(habitat,map,index),
+    {art,collectionKey,race,elementId:ecologyElement(element),damageType,bodySize,archetype,myth:familiar?{...myth,legacyArt:true}:myth,ecologyBrain:myth.brain,visual:visualFor(habitat,map,index),
       impactMaterial:race==='construct'?'mineral':undefined,
       rangedAttack:ranged?{name:ranged,elemental:damageType!=='physical',range:elite?7.25:6.25}:undefined,
       aggro:elite||!(map===1&&index!==2&&index!==6||['boar','frog','dart-frog','kappa'].includes(key))});
@@ -180,11 +183,11 @@ export const pantheonWorldBosses=Object.freeze([
 export const pantheonBossFor=generation=>pantheonWorldBosses[(Math.max(1,generation??1)-1)%pantheonWorldBosses.length];
 
 const registry={};
-for(const block of worldBlocks){
+for(const block of legacyContentBlocks){
   const pool=ecology[block.id];
   for(let offset=0;offset<50;offset++){
     const map=block.first+offset,id=worldMapId(map);
-    const [minimum,maximum]=explorationLevels(map,block);
+    const [minimum,maximum]=explorationLevels(map);
     const land=Math.floor(offset/10),location=block.lands[land]+block.sites[offset%10],habitat=block.biomes[land];
     const native=Array.from({length:pool.normal.length},(_,i)=>pool.normal[(offset+i)%pool.normal.length]);
     const kin=biomeKin[block.id].map(([key,family,name,element,trophy,race,damageType,bodySize])=>
@@ -210,6 +213,7 @@ for(const block of worldBlocks){
     }
     if(regionalLeaders[map])zone[REGION_BOSS]=expeditionLeader(...regionalLeaders[map]);
     for(const boss of [zone[MAP_BOSS],zone.localBoss,zone[REGION_BOSS]])if(boss)boss.mapNumber=map;
+    if(zone.localBoss)zone.localBoss.myth=mythicEncounter(map,2,null,zone.localBoss.damageType,{boss:true});
     if(map===worldMapCount)zone[WORLD_BOSS]=pantheonWorldBosses[0];
     registry[id]=zone;
   }

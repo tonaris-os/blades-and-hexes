@@ -1,3 +1,8 @@
+import { paintPriestCast, paintSeraphShield } from './map-priest-fx.js';
+import { paintArcherCast, paintProjectionPetals } from './map-archer-fx.js';
+import { paintAlchemyCast } from './map-alchemist-fx.js';
+import { paintNinjaCast } from './map-ninja-fx.js';
+import { paintAstralWall,paintMageCast } from './map-mage-fx.js';
 import { paintJesterWard } from './map-jester-fx.js';
 import { paintJesterCast } from './map-jester-fx.js';
 import { paintKnightCast } from './map-knight-fx.js';
@@ -387,8 +392,28 @@ export function paintClassGround(c,e,profile,project,now){
 }
 
 export function paintClassBody(c,e,profile,line,project,actor,now,lit,quality=2,actorOffset=0){
+  if(profile.role==='priest'&&e.style?.startsWith('seraph')){
+    if(!lit)paintPriestCast(c,e,line,project,now,quality,actor);
+    return;
+  }
+  if(profile.role==='archer'&&(e.style?.startsWith('projection')||e.fx==='projectionArrow')){
+    if(!lit)paintArcherCast(c,e,line,project,now,quality,actor);
+    return;
+  }
+  if(profile.role==='alchemist'&&(e.style?.startsWith('alchemy')||e.fx==='automail')){
+    if(!lit)paintAlchemyCast(c,e,line,project,now,quality);
+    return;
+  }
+  if(profile.role==='ninja'&&e.style?.startsWith('chakra')){
+    if(!lit)paintNinjaCast(c,e,line,project,now,quality);
+    return;
+  }
+  if(profile.role==='mage'&&(e.style?.startsWith('astral')||e.fx==='astralBeam'||e.style==='chainbolt')){
+    if(!lit)paintMageCast(c,e.fx==='astralBeam'?{...e,style:e.fx}:e,line,project,now,quality);
+    return;
+  }
   if(profile.role==='jester'){if(!lit)paintJesterCast(c,e,line,project,now,quality);return;}
-  if(['silverWall','lifeWall','shadowBind','shieldQuake','fang'].includes(profile.flavor)){
+  if(profile.role==='knight'&&['silverWall','lifeWall','shadowBind','shieldQuake','fang','silverThrow','ironRush','silverCross','silverStorm'].includes(profile.flavor)){
     if(!lit)paintKnightCast(c,e,profile,line,project,now,quality===0);
     return;
   }
@@ -762,7 +787,13 @@ export function paintClassSustain(c,entry,profile,x,y,facing,now){
   const kind=profile.persist;
   if(!kind)return;
   c.save();c.globalAlpha*=unit((entry.until-now)/210);
-  if(kind==='cards'){
+  if(kind==='seraphShield'){
+    paintSeraphShield(c,x,y,lowPowerEffects(c)?0:(1+Math.sin(now/440))*.13);
+  }else if(kind==='projectionPetals'){
+    paintProjectionPetals(c,x,y,lowPowerEffects(c)?0:(1+Math.sin(now/330))*.13);
+  }else if(kind==='astralWall'){
+    paintAstralWall(c,x,y,.68);
+  }else if(kind==='cards'){
     paintJesterWard(c,x,y,now);
   }else if(kind==='dome'){
     dome(c,x,y-3,49,profile.tint,now/410,false);

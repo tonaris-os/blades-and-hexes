@@ -16,18 +16,20 @@ export const bossConfirmRange=17;
 const travelSteps=[[-1,0],[0,-1],[1,0],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 
-export function bossDangerWindows(casts,hazards,now,{includeBasic=false}={}){
+export function bossDangerWindows(casts,hazards,now,{includeBasic=false,fieldOnly=false}={}){
   const until=now+3500, windows=[];
   const add=(cast,time)=>{if(time>=now&&time<=until)windows.push({cast,time});};
   for(const cast of casts){
-    if((!cast.bar&&!(includeBasic&&cast.kind==='melee'))||cast.cancelled||(!cast.afterDeath&&!bossAssistTarget(cast.mob)))continue;
+    const field=cast.move.ecologyTelegraph||cast.kind?.startsWith('ecology')&&cast.bar;
+    if((!cast.bar&&!(includeBasic&&cast.kind==='melee'))||cast.cancelled||fieldOnly&&!field||
+      !field&&!cast.afterDeath&&!bossAssistTarget(cast.mob))continue;
     if(cast.move.pulses){
       for(let i=cast.pulsesDone??0;i<cast.move.pulses;i++)
         add(monsterPulseStrike(cast,i),cast.hitAt+i*cast.move.pulseInterval);
     }else if(!cast.hit)add(cast,cast.hitAt);
   }
   for(const hazard of hazards){
-    if(!bossAssistTarget(hazard.mob)||!(hazard.interval>0))continue;
+    if(fieldOnly&&!hazard.move.ecologyTelegraph||!bossAssistTarget(hazard.mob)&&!hazard.move.ecologyTelegraph||!(hazard.interval>0))continue;
     for(let time=Math.max(hazard.next,now);time<=Math.min(hazard.ends,until);time+=hazard.interval){
       const cast=hazard.move.spread?{...hazard,move:{...hazard.move,size:spreadRadius(hazard,time)}}:hazard;
       add(cast,time);

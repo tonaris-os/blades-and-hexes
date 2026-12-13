@@ -14,7 +14,6 @@ const palettes={
 };
 export function elementLook(e){
   if(e.id==='samurai-sup-1')return 'water';
-  if(e.id==='ninja-cast-9')return 'wind';
   if(e.style==='ghost'&&e.role==='ninja')return 'shadow';
   if(['shuriken','smoke'].includes(e.style)&&e.role==='ninja')return e.style==='shuriken'?'wind':'shadow';
   if(e.style==='meteor'&&e.role==='mage'||e.style==='waves'&&e.role==='samurai'||e.id==='berserker-atk-7')return 'fire';
@@ -128,7 +127,7 @@ export function paintElementMotion(c,e,project,now,hero){
       halo(c,sx,sy,31,p[1],'70');
       flame(c,sx,sy,1.94,1.29,q);
     }
-  }else if(element==='water'||(element==='wind'&&e.id==='ninja-cast-9')){
+  }else if(element==='water'){
     for(let i=0;i<6;i++){
       const q=clip(t*1.8-i*.075),r=15+round(q)*43;
       const phase=t*1.64+i*.52;

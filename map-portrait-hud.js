@@ -15,12 +15,26 @@ export function deckGesture(dx,dy){
 const scoutStatNames={str:'力量',vit:'體質',agi:'敏捷',dex:'靈巧',int:'智力',spi:'精神'};
 const scoutNumber=new Intl.NumberFormat('zh-TW');
 const scoutPercent=new Intl.NumberFormat('zh-TW',{style:'percent',maximumFractionDigits:2});
-export function mountTargetBar(root,{drops=()=>[],navigate}={}){
+export function mountTargetBar(root,{drops=()=>[],navigate,threat=()=>null}={}){
   const button=root.querySelector('#combat-target-toggle');
   if(!button)return null;
   const hp=root.querySelector('#combat-target-hp'), name=root.querySelector('#combat-target-name');
   const warning=root.querySelector('#combat-level-warning'), broken=root.querySelector('#combat-poise-break');
   const traits=root.querySelector('#combat-target-traits');
+  const aggro=document.createElement('div'),aggroText=document.createElement('span'),aggroTrack=document.createElement('meter');
+  aggro.id='combat-target-threat';aggro.hidden=true;aggroTrack.min=0;aggroTrack.max=130;
+  aggroTrack.setAttribute('aria-label','玩家仇恨百分比');aggro.append(aggroText,aggroTrack);button.after(aggro);
+  function updateThreat(target){
+    const state=target&&monsterTier(target)!==MonsterTier.NORMAL?threat(target):null;
+    aggro.hidden=!state;
+    if(!state)return;
+    const percent=Math.round(state.ratio*100),danger=state.locked?'locked':state.ratio>=.85?'warning':'safe';
+    const caption=state.locked?'首領鎖定中':danger==='warning'?'OT 警戒':'安全';
+    const text=state.name+' · '+caption+' '+percent+'%'+(state.taunted?' · 嘲諷':'');
+    aggro.dataset.state=danger;
+    if(aggroText.textContent!==text)aggroText.textContent=text;
+    aggroTrack.value=Math.min(130,percent);
+  }
   const details=root.querySelector('#combat-target-details'), stats=root.querySelector('#combat-target-stats');
   const weakness=root.querySelector('#combat-scout-weakness'), list=root.querySelector('#combat-scout-drops');
   const attributes=root.querySelector('#combat-scout-attributes');
@@ -51,7 +65,7 @@ export function mountTargetBar(root,{drops=()=>[],navigate}={}){
         frost>1?'冰系傷害 +'+scoutPercent.format(frost-1)+'。':'',
         isUnholyMonster(current)?'適用銀質武器、神聖武器及驅魔增傷。':'',
         [MonsterTier.MAP_BOSS,MonsterTier.REGION_BOSS,MonsterTier.WORLD_BOSS].includes(monsterTier(current))?
-          '藍條可用暈眩或石化打斷，紫條須用沉默。':''].filter(Boolean).join(' ')||'未發現明顯屬性弱點。';
+          '藍條可用暈眩或石化打斷，紫條須用沉默，紅條請走位閃避。':''].filter(Boolean).join(' ')||'未發現明顯屬性弱點。';
     }
     if(lootFor!==current){
       lootFor=current;
@@ -107,7 +121,7 @@ export function mountTargetBar(root,{drops=()=>[],navigate}={}){
     if(broken){broken.hidden=!breakSeconds;broken.textContent=breakSeconds?'破韌 +35% · '+breakSeconds+' 秒':'';}
     const targetChanged=target!==current;
     if(targetChanged){current=target;paintedAttrs=null;lootFor=null;cancel();show(false);}
-    root.hidden=!target;
+    root.hidden=!target;updateThreat(target);
     if(route)route.hidden=!navigate||Boolean(target?.rampagePlayer);
     if(!target)return;
     const gap=suppressedLevelGap(heroLevel,target);
@@ -144,8 +158,8 @@ export function mountPortraitHud(game,{useSupply,modeChanged,paintSkill,changed}
   const supportGrid=byId('combat-support-grid'),openSupplies=byId('combat-open-supplies');
   const secondPage=supportGrid?'support':'supplies';
   const potions=game.querySelector('.combat-potions'), auto=byId('combat-auto');
-  const drawers=['village-open','trial-open','atlas-toggle','route-exit','adventure-guide-open','quest-open','handover-open','bounty-open','gear-open','collection-open','tome-open','bookmark-open',
-    'grand-roster','research-open','auction-open','ancient-heroes-open','hud-settings-open','combat-rest','local-rival','capital-overview','worker-roster'];
+  const drawers=['trial-open','atlas-toggle','route-exit','adventure-guide-open','quest-open','handover-open','bounty-open','gear-open','collection-open','tome-open','bookmark-open',
+    'grand-roster','guild-open','research-open','auction-open','ancient-heroes-open','hud-settings-open','combat-rest','local-rival','capital-overview','worker-roster'];
   if(!game.closest('.workspace').hidden)drawers.push('balance-version');
   const moves=drawers.flatMap(id=>{
     const element=byId(id);

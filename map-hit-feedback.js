@@ -18,7 +18,7 @@ const magnitudeAt=(event,now)=>event.strength*(1-unit((now-event.time)/shakeMs))
 
 export const impactLimits=Object.freeze({airborne:96,decals:120});
 const drawCaps=[28,54,impactLimits.airborne];
-const meleeStrikes=new Set(['blade','iai','shield','hammer','axe','twin','earth']);
+const meleeStrikes=new Set(['blade','iai','shield','hammer','axe','twin','earth','automail']);
 const rangedStyles=new Set(['boomerang','chains','holyNova','waves','hammerReturn','thunder','shuriken']);
 const powerStrikes=new Set(['greatsword-atk-5','greatsword-atk-7','samurai-atk-5','berserker-atk-4','berserker-atk-7']);
 const undeadElements=new Set(['亡靈','幽靈','冥']);
@@ -306,6 +306,8 @@ export class HitFeedback {
     const c=this.#actor;
     return !reduced&&c&&actionStart===c.actionStart&&now>=c.time&&now-c.time<c.stop?c.time:now;
   }
+
+  inheritCamera(previous){this.#shake=previous.#shake;}
 
   camera(now,reduced=false,scale=1){
     const event=this.#shake, dt=now-(event?.time??-Infinity);

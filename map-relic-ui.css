@@ -198,7 +198,7 @@
 /* Frames and meters use inner detail to keep the original HUD footprint. */
 .game :is(.hero-hud, .location, #encounter-hud, #quest-tracker, #new-player-guide, #return-channel,
   #carriage-hud, #hud-drawer, .hud-navigation .exits, #combat-events, #boss-announcement),
-:is(#combat-power-toast, #territory-beacon) {
+#combat-power-toast {
   background: var(--relic-glass);
   border-color: var(--relic-bronze);
   border-radius: 4px;
@@ -554,7 +554,7 @@ body .hero-xp-footer, body:has(.game[data-portrait]) .hero-xp-footer {
 .game :is(.hero-hud,.location,#quest-tracker,#new-player-guide,#combat-target,#encounter-hud,#return-channel,
   #carriage-hud,#hud-drawer,.hud-navigation .exits,#boss-announcement,#combat-events),
 .game[data-portrait] :is(.hero-hud,.location,#combat-target,#encounter-hud,#hud-drawer:not([hidden])),
-:is(#combat-power-toast,#territory-beacon) {
+#combat-power-toast {
   border-color: transparent;
   background: var(--glass-hud-tint) padding-box, var(--glass-edge) border-box;
   box-shadow: var(--glass-shadow);

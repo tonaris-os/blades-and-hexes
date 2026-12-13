@@ -1,3 +1,8 @@
+import { paintSeraphHalo, paintSeraphShield, paintSeraphWave, seraphLift } from './map-priest-fx.js';
+import { paintProjectedArsenal, paintProjectionDomain, paintProjectionEcho, paintProjectionPetals } from './map-archer-fx.js';
+import { paintTransmutationArc } from './map-alchemist-fx.js';
+import { paintChakraArmor,paintChakraSlash,paintNinjaEcho } from './map-ninja-fx.js';
+import { paintAstralCircles } from './map-mage-fx.js';
 import { paintJesterCarnival,paintJesterEcho } from './map-jester-art.js';
 import { additive,circle,crescentRibbon,diamond,energyTail,glow,ground,lowPowerEffects,path,TAU } from './map-vfx-drawing.js';
 import { paintBloodSakura,paintShuraSigil } from './map-samurai-art.js';
@@ -41,6 +46,7 @@ function sprite(ctx,name,x,y,width,height,{flip=false,rotation=0,alpha=1}={}){
 
 export function paintRageGround(ctx,form,x,y,time,reduced=false){
   if(!form)return;
+  if(form.sprite==='storm-bow'){paintProjectionDomain(ctx,x,y,time,reduced,form.strength??1);return;}
   if(form.sprite==='shura'){
     ctx.save();ctx.globalAlpha*=form.strength??1;paintShuraSigil(ctx,x,y,time,reduced);ctx.restore();
     return;
@@ -87,21 +93,6 @@ function paintHexRelics(ctx,x,y,time,reduced){
       c.restore();
     }
   });
-}
-
-function paintAlchemyOrbit(ctx,x,y,time,reduced){
-  additive(ctx,c=>ground(c,x,y-54,ring=>{
-    const spin=reduced?0:time/620;
-    for(let i=0;i<2;i++){
-      const radius=45+i*12;
-      circle(ring,0,0,radius,i?'#d6a85f':'#66ffd1',1.55,spin+i*1.8,spin+2.9+i*1.8);
-    }
-    for(let i=0;i<5;i++){
-      const angle=spin+i*TAU/5,px=Math.cos(angle)*53,py=Math.sin(angle)*48;
-      glow(ring,px,py,12,i%2?'#74ffc5':'#f9d779',.67);
-      circle(ring,px,py,4.5+(i%3),i%2?'#a7ffe6':'#ffe7a2',1.4);
-    }
-  }));
 }
 
 export function knightMountPose(facing,action,time,reduced=false){
@@ -194,6 +185,7 @@ export function paintRageAdornment(ctx,form,x,y,time,{facing=8,reduced=false,lay
   const armed=action==='attack'||action==='skill',side=flip?-1:1;
   const release=armed&&frame>=1&&frame<=4,sweep=release?Math.min(1,frame/4):0;
   ctx.save();ctx.globalAlpha*=intensity;
+  if(form.sprite==='wings')y-=seraphLift(time,reduced||lowPowerEffects(ctx))*scale*intensity;
   if(form.sprite==='dullahan'){
     mount??=knightMountPose(facing,action,time,reduced);
     ctx.translate(x,y);ctx.scale(scale,scale);x=0;y=0;
@@ -201,7 +193,7 @@ export function paintRageAdornment(ctx,form,x,y,time,{facing=8,reduced=false,lay
   if(layer==='back'){
     if(form.sprite==='carnival')paintJesterCarnival(ctx,x,y,time,reduced||lowPowerEffects(ctx));
     if(form.sprite==='shura')paintShuraAura(ctx,x,y,time,reduced);
-    if(form.sprite==='hannya')sprite(ctx,release?'hannya-flare':'hannya',x,y-84+pulse*3,88,92,{flip,alpha:.63+pulse*.09});
+    if(form.sprite==='hannya')paintChakraArmor(ctx,x,y,time,{reduced,full:true,alpha:.72});
     if(form.sprite==='dullahan'){
       sprite(ctx,'dullahan',x+side*7,y-88+pulse*3,152,135,{flip,alpha:.67});
       paintWarhorse(ctx,mount,false);
@@ -211,20 +203,44 @@ export function paintRageAdornment(ctx,form,x,y,time,{facing=8,reduced=false,lay
     }
     if(form.sprite==='hex-idol')sprite(ctx,'hex-idol',x,y-76+pulse*2,151,138,{flip,alpha:.68});
     if(form.sprite==='storm-bow'){
-      sprite(ctx,'wind-wings',x,y-67+pulse*2,161,119,{alpha:.67});
+      const angle=facing*TAU/64;
+      paintProjectedArsenal(ctx,x,y,time,angle,{phase:release?sweep:0,reduced});
     }
-    if(form.sprite==='truth-gate')sprite(ctx,'truth-gate',x,y-73+pulse*2,142,145,{flip,alpha:.66});
+    if(form.sprite==='truth-gate'){
+      const gateY=y-73+pulse*2;
+      sprite(ctx,'truth-gate',x,gateY,142,145,{flip,alpha:.72});
+      ctx.save();
+      ctx.globalAlpha*=.75;
+      path(ctx,[[x,gateY+31],[x,gateY+10],[x-3,gateY-7],[x,gateY-26]],'#dbbc9a',2);
+      for(const side of [-1,1]){
+        path(ctx,[[x,gateY+12],[x+side*10,gateY+8],[x+side*20,gateY-2],[x+side*27,gateY-17]],'#dbbc9a',1.2);
+        path(ctx,[[x+side*10,gateY+8],[x+side*16,gateY-13],[x+side*13,gateY-24]],'#dbbc9a',1.1);
+        path(ctx,[[x,gateY+21],[x+side*11,gateY+25],[x+side*21,gateY+27]],'#dbbc9a',1.2);
+      }
+      ctx.restore();
+    }
     if(form.sprite==='bear')sprite(ctx,'bear',x,y-52,116,100,{flip,alpha:.58+pulse*.04});
     if(form.sprite==='wings'){
-      sprite(ctx,'wings',x,y-75+pulse*3,116,80,{alpha:.47});
-      sprite(ctx,'wings',x,y-56+pulse*2,135,94,{alpha:.72});
-      sprite(ctx,'wings',x,y-38-pulse*2,102,84,{alpha:.56});
+      const bloom=release?1+sweep*.13:1;
+      sprite(ctx,'wings',x,y-75+pulse*3,116*bloom,80,{alpha:.52});
+      sprite(ctx,'wings',x,y-56+pulse*2,135*bloom,94,{alpha:.76});
+      sprite(ctx,'wings',x,y-38-pulse*2,102*bloom,84,{alpha:.62});
+      if(!reduced&&!lowPowerEffects(ctx))additive(ctx,layer=>{
+        for(const side of [-1,1])for(let i=0;i<3;i++){
+          const phase=(time/640+i*.29)%1;
+          const sx=x+side*(38+i*9+phase*14),sy=y-68+i*16-phase*22;
+          glow(layer,sx,sy,10+i*2,i===1?'#fff9d5':'#ffc977',(1-phase)*.52);
+          path(layer,[[sx,sy],[sx+side*5,sy-4],[sx+side*8,sy-14]],'#ffda8e',1.25);
+        }
+      });
     }
     if(form.sprite==='bagua')sprite(ctx,'bagua',x,y-53,104,104,{rotation:reduced?0:time/6500,alpha:.48});
-    if(form.sprite==='astrolabe')sprite(ctx,'astrolabe',x,y-75,103,103,{rotation:reduced?0:time/7000,alpha:.64});
+    if(form.sprite==='astrolabe')paintAstralCircles(ctx,x,y-73,time,reduced);
     additive(ctx,c=>glow(c,x,y-38,36,form.color,.12));
   }
   if(layer==='front'){
+    if(form.sprite==='wings')paintSeraphHalo(ctx,x,y,time,reduced);
+    if(form.sprite==='hannya'&&release)paintChakraSlash(ctx,x,y,facing,sweep,reduced);
     if(form.sprite==='shura'&&release){
       const angle=facing*TAU/64;
       paintShuraWaves(ctx,x+Math.cos(angle)*29,y-61+Math.sin(angle)*12,angle,sweep,reduced||lowPowerEffects(ctx));
@@ -247,14 +263,13 @@ export function paintRageAdornment(ctx,form,x,y,time,{facing=8,reduced=false,lay
       crescentRibbon(ctx,x+Math.cos(angle)*21,y-43,angle,57,1.87,'#e1faff',4,false,sweep);
     }
     if(form.sprite==='hex-idol')paintHexRelics(ctx,x,y,time,reduced);
-    if(form.sprite==='truth-gate')paintAlchemyOrbit(ctx,x,y,time,reduced);
-    if(form.sprite==='storm-bow'&&release&&!reduced)additive(ctx,c=>{
-      const px=x+side*(52+sweep*67),py=y-49-sweep*12,angle=flip?Math.PI+.18:-.18;
-      c.globalAlpha*=1-.55*sweep;
-      energyTail(c,px,py,angle,86,9,'#55f5bb',sweep);
-      diamond(c,px+side*4,py,5.6,'#defff3');
-      crescentRibbon(c,x+side*51,y-38,angle,32,1.77,'#9dffac',5,true,sweep);
-    });
+    if(form.sprite==='truth-gate'){
+      const phase=reduced?.35:(time%780)/780;
+      for(const side of reduced?[1]:[-1,1]){
+        const edge=x+side*(48+Math.sin(phase*TAU)*5);
+        paintTransmutationArc(ctx,edge,y-48,phase,'#f66b7f',reduced);
+      }
+    }
     additive(ctx,c=>{
       const count=reduced?0:lowPowerEffects(c)?2:7;
       for(let i=0;i<count;i++){
@@ -286,6 +301,24 @@ export function paintRageEvents(ctx,events,project,time,reduced=false){
       if(event.kind==='jesterEcho'){
         const target=event.mob?.hp?project(event.mob.x,event.mob.y):[x,y];
         paintJesterEcho(c,ox,oy,...target,age,event.flight);
+      }else if(event.kind==='seraphPulse'){
+        paintSeraphWave(c,x,y,t,reduced);
+      }else if(event.kind==='seraphWard'){
+        paintSeraphShield(c,x,y,t,reduced);
+      }else if(event.kind==='projectionEcho'){
+        const target=event.mob?.hp?project(event.mob.x,event.mob.y):[x,y];
+        paintProjectionEcho(c,ox,oy,...target,age,event.flight,reduced||lowPowerEffects(c));
+      }else if(event.kind==='projectionPetals'){
+        paintProjectionPetals(c,x,y,t,reduced||lowPowerEffects(c));
+      }else if(event.kind==='transmute'){
+        paintTransmutationArc(c,x,y,t,'#8cddff',reduced||lowPowerEffects(c));
+      }else if(event.kind==='ninjaEcho'){
+        paintNinjaEcho(c,x,y,event.time,t);
+      }else if(event.kind==='astral'){
+        const route=[[ox,oy-31],[ox+(x-ox)*.46,oy+(y-oy)*.46-52],[x,y-31]];
+        path(c,route,'#91bdff',2.8*(1-t)+.5);
+        path(c,route,'#fff0b7',.85);
+        diamond(c,x,y-32,4+3*t,'#fff9dc');
       }else if(event.kind==='inferno'){
         const travel=Math.min(1,age/210);
         paintShuraWaves(c,ox+(x-ox)*travel,oy+(y-oy)*travel-29,angle,t,reduced||lowPowerEffects(c));

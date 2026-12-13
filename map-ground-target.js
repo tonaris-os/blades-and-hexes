@@ -1,5 +1,6 @@
 const tau=Math.PI*2;
-export const groundTargetable=skill=>['pool','line','cone'].includes(skill?.kind);
+const aimShape=skill=>skill?.aimShape??skill?.kind;
+export const groundTargetable=skill=>['pool','line','cone'].includes(aimShape(skill));
 export function clampAim(origin,dest,range){
   const dx=dest.x-origin.x,dy=dest.y-origin.y,gap=Math.hypot(dx,dy);
   const fraction=Math.min(1,Math.max(0,range)/Math.max(.0001,gap));
@@ -10,16 +11,17 @@ export function paintGroundTarget(ctx,project,origin,target,skill){
   const length=skill.range, dx=target.x-origin.x,dy=target.y-origin.y;
   const gap=Math.hypot(dx,dy), ax=gap>.001?dx/gap:1,ay=gap>.001?dy/gap:0;
   const at=(along,side)=>({x:origin.x+ax*along-ay*side,y:origin.y+ay*along+ax*side});
+  const shape=aimShape(skill);
   let outline;
-  if(skill.kind==='pool'){
+  if(shape==='pool'){
     const radius=skill.radius??1;
     outline=Array.from({length:40},(_,i)=>{
       const a=i*tau/40;
       return {x:target.x+Math.cos(a)*radius,y:target.y+Math.sin(a)*radius};
     });
   }else{
-    const opening=skill.kind==='line'?skill.width??.4:.61;
-    const end=skill.kind==='line'?opening:opening+length*(skill.angle??.76);
+    const opening=shape==='line'?skill.width??.4:.61;
+    const end=shape==='line'?opening:opening+length*(skill.angle??.76);
     outline=[at(0,-opening),at(length,-end),at(length,end),at(0,opening)];
   }
   ctx.save();

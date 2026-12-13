@@ -1,4 +1,5 @@
-import { eliteAffixes } from './map-monster-ai.js';
+import { loadMythicMonsterArt,paintMythicMonster,paintGuardWall,paintMythicProjectile,paintMythicField,paintStoneFall,paintSpirits } from './map-monster-myth-art.js';
+import { eliteAffixes,ecologyTimings } from './map-monster-ai.js';
 import { ecologySize,monsterElements } from './map-monster-ecology.js';
 import { spreadRadius } from './map-combat.js';
 import { MonsterTier,monsterTier,tierConfig } from './map-monster-tiers.js';
@@ -10,7 +11,7 @@ import { attackAfflictions } from './map-hero-afflictions.js';
 import { conditions } from './map-skill-conditions.js';
 import { managedBasic } from './map-vfx-manager.js';
 import { additive,drawSprite,glow,groundScale,TAU,crescentRibbon,useAdditiveBlend } from './map-vfx-drawing.js';
-import { monsterDeathMs,monsterSpriteColumn, monsterSpriteMotion, spriteAnchor, spriteColumns, spriteDirections, spriteHeight, spriteWidth } from './map-monster-sheets.js';
+import { monsterDeathMs,monsterSpriteColumn, monsterSpriteMotion,monsterActionPose, spriteAnchor, spriteColumns, spriteDirections, spriteHeight, spriteWidth } from './map-monster-sheets.js';
 import { paintSceneShadow } from './map-scene-sprites.js';
 import { getPaintedMonsterFrame,hasPaintedMonster,loadPaintedMonsterArt,paintedAnchor,paintedCellSize } from './map-monster-raster.js';
 
@@ -39,7 +40,7 @@ export async function loadMonsterArt(sources,paintedSource) {
   for (const [key, url] of sources) sheetSources.set(key, url);
   await Promise.all([
     ...sources.filter(([key]) => !key.startsWith('boss')).map(([key]) => loadSheet(key)),
-    loadPaintedMonsterArt(paintedSource),
+    loadPaintedMonsterArt(paintedSource),loadMythicMonsterArt(),
   ]);
 }
 
@@ -119,27 +120,15 @@ function paintCastSigil(c,mob,x,y,size,time){
   c.restore();
 }
 
-function paintAsh(ctx,x,y,size,age,facing){
-  const t=(age-190)/(monsterDeathMs-190);
-  if(t<=0||t>=1)return;
-  ctx.save();ctx.globalAlpha=.68*(1-t);
-  for(let i=0;i<13;i++){
-    const scatter=Math.sin(i*17+facing), drift=Math.cos(i*3.17+facing), decay=(.5+(i%6)/8)*t;
-    const px=x+scatter*(9+22*t)*size,py=y+(drift*8-(i%5+8)*decay*3)*size;
-    ctx.fillStyle=i%3===0?'#5c5368':i%3===1?'#1f1829':'#3b2c46';
-    ctx.fillRect(Math.round(px),Math.round(py),(2+i%3)*(1-t)*size+1,Math.max(1,(2-t)*size));
-  }
-  ctx.restore();
-}
-
 function paintMonsterBody(ctx,mob,x,y,size,time,feedback,reduced){
+  if(paintMythicMonster(ctx,mob,x,y,size,time,feedback,reduced))return;
   const art=artOf(mob),painted=hasPaintedMonster(art),facing=((mob.facing??0)%spriteDirections+spriteDirections)%spriteDirections;
   const key=painted?(mob.type?.sheet??mob.family):(art??mob.type?.sheet??(mob.family==='drake'&&mob.rank==='boss'?'boss':mob.family));
   const robe=art==='jiangshi-original';
   const robber=mob.escortBandit&&mob.element!=='亡靈';
   const sheet=sheets.get(key);
   const sinceHit=time-(mob.lastHit??-Infinity),hold=mob.recoil?.hold??0;
-  const pose=monsterSpriteMotion(mob,feedback?.time??(sinceHit>=0&&sinceHit<hold?mob.lastHit:time));
+  const pose=monsterActionPose(mob,feedback?.time??(sinceHit>=0&&sinceHit<hold?mob.lastHit:time),reduced);
   const raster=painted?getPaintedMonsterFrame(art,pose):null;
   if(!raster&&!sheet&&!robe&&!robber){
     if(sheetSources.has(key)&&!pendingSheets.has(key))void loadSheet(key).catch(error=>console.error(error));
@@ -147,11 +136,26 @@ function paintMonsterBody(ctx,mob,x,y,size,time,feedback,reduced){
   }
   const flash=feedback?.flash??(sinceHit>=0&&sinceHit<50);
   const death=mob.deathAt==null?0:Math.max(0,time-mob.deathAt);
-  const fall=death?Math.min(1,death/285):0;
-  const fade=death>220?Math.max(0,(monsterDeathMs-death)/(monsterDeathMs-220)):1;
-  if(!reduced)paintAsh(ctx,x,y,size,death,facing);
+  const explosion=mob.ecologyBrain==='exploder'&&mob.deathAt!=null;
+  const stone=mob.race==='construct',spirit=mob.race==='spirit'||mob.race==='undead';
+  const fall=death&&!explosion&&!stone&&!spirit?Math.min(1,death/285):0;
+  const fade=death>220&&!explosion?Math.max(0,(monsterDeathMs-death)/(monsterDeathMs-220)):1;
   ctx.save();ctx.translate(x+(feedback?.x??0),y+(feedback?.y??0));ctx.imageSmoothingEnabled=false;
+  if(explosion){
+    const build=Math.min(1,death/1100),bulge=1+.32*build+Math.sin(death*.031)*.04*build;
+    ctx.scale(bulge,bulge);
+    ctx.fillStyle="#ff864256";ctx.beginPath();ctx.ellipse(0,-32*size,22*size*build,28*size*build,0,TAU);ctx.fill();
+  }else if(death){
+    const progress=Math.min(1,death/monsterDeathMs);
+    if(stone)paintStoneFall(ctx,73*size,progress,reduced);
+    if(spirit){paintSpirits(ctx,73*size,progress,reduced);ctx.translate(0,-progress*10*size);}
+  }
   ctx.globalAlpha*=fade*(mob.bossMechanic==='illusion'?.65:1);
+  if(!death&&!reduced){
+    const lift=pose.style==='flight'?2*Math.sin(pose.beat):pose.style==='quadruped'&&pose.moving?-Math.abs(pose.weight)*2:0;
+    ctx.translate((pose.vector.x+pose.vector.y)*pose.release*2*size,lift*size);
+    ctx.scale(1+pose.release*.045,1+pose.breath-pose.windUp*.025);
+  }
   if(mob.visual?.hue&&!reduced&&!flash&&raster)ctx.filter='hue-rotate('+mob.visual.hue+'deg)';
   if(fall>.04){
     const side=facing>=8&&facing<24?-1:1;
@@ -250,11 +254,19 @@ export function paintMonster(ctx, mob, x, y, time, selected, showOverlay = true,
   }
   const size=monsterDrawSize(mob);
   const death=mob.deathAt==null?0:time-mob.deathAt;
-  if(death>=monsterDeathMs)return;
+  if(death>=(mob.ecologyBrain==='exploder'?ecologyTimings.burst+120:monsterDeathMs))return;
   ctx.save();
   paintContactShadow(ctx,x,y,size,selected&&mob.hp>0,Math.max(0,1-death/monsterDeathMs));
   if(mob.hp>0){
+    const tracked=mob.threatTarget?.point;
+    if(tracked&&monsterTier(mob)!==MonsterTier.NORMAL){
+      const dx=tracked.x-mob.x,dy=tracked.y-mob.y;
+      const angle=Math.atan2((dy-dx)*.5,dx+dy);
+      ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.fillStyle='#ee666cba';
+      ctx.beginPath();ctx.moveTo(24*size,0);ctx.lineTo(13*size,-3.5*size);ctx.lineTo(15*size,0);ctx.lineTo(13*size,3.5*size);ctx.closePath();ctx.fill();ctx.restore();
+    }
     paintTierAura(ctx,mob,x,y,size,reduced?0:time);
+    if(mob.supportShield>0&&mob.supportShieldUntil>time){ctx.strokeStyle='#93e5b98c';ctx.lineWidth=1.3;ctx.beginPath();ctx.ellipse(x,y-24*size,24*size,28*size,0,0,TAU);ctx.stroke();}
     paintCastSigil(ctx,mob,x,y,size,reduced?mob.cast?.starts??time:time);
     if(mob.enraged||mob.frenzyAt)paintEnrage(ctx,x,y,size,time);
     if(mob.behavior&&mob.phase===2)additive(ctx,layer=>glow(layer,x,y-28*size,37*size,'#613caf',.22));
@@ -266,7 +278,15 @@ export function paintMonster(ctx, mob, x, y, time, selected, showOverlay = true,
   }
   if(mob.bossMechanic==='totem')paintObsidianTotem(ctx,x,y,lowPower);
   else paintMonsterBody(ctx,mob,x,y,size,time,feedback,reduced||lowPower);
-  if(mob.hp)paintEcologyGear(ctx,mob,x,y,size,time,reduced||lowPower);
+  if(mob.hp){
+    paintEcologyGear(ctx,mob,x,y,size,time,reduced||lowPower);
+    paintGuardWall(ctx,mob,x,y,size,time);
+  }
+  if(mob.hp&&mob.threatSwitchUntil>time){
+    ctx.font='bold 12px system-ui';ctx.textAlign='center';ctx.strokeStyle='#30161b';ctx.lineWidth=3;ctx.fillStyle='#ff7d83';
+    const top=y-monsterHeadHeight(mob)-17;
+    ctx.strokeText('！轉火',x,top);ctx.fillText('！轉火',x,top);
+  }
   if(mob.hp&&mob.rank==='boss'&&mob.poiseBrokenUntil>time){
     ctx.font='bold 10px system-ui';ctx.textAlign='center';ctx.strokeStyle='#21150d';ctx.lineWidth=3;ctx.fillStyle='#ffe394';
     const label='破韌 +35% · '+Math.ceil((mob.poiseBrokenUntil-time)/1000)+'s';
@@ -397,8 +417,9 @@ export function paintMonsterWarnings(ctx,casts,project,time,hazards=[],lowPower=
       const angle=Math.atan2(cast.dy,cast.dx)+(cast.pulsesDone/(cast.move.pulses-1)-.5)*1.6;
       cast={...cast,dx:Math.cos(angle),dy:Math.sin(angle)};
     }
-    const elapsed=pulsing?.78:(time-cast.starts)/(cast.hitAt-cast.starts);
-    const visible=cast.bar&&cast.mob.rank!=='normal';
+    const elapsed=pulsing?.78:(time-cast.starts)/((cast.chargeAt??cast.hitAt)-cast.starts);
+    const visible=Boolean(cast.bar&&(cast.mob.rank!=='normal'||cast.afterDeath||cast.kind.startsWith('ecology')));
+    if(cast.chargeAt!==undefined&&time>=cast.chargeAt)continue;
     const center=cast.move.shape==='pool'?cast.target:cast.origin;
     const outer=outline(cast);
     ctx.save();
@@ -422,6 +443,7 @@ export function paintMonsterWarnings(ctx,casts,project,time,hazards=[],lowPower=
       ctx.fillStyle='#f93535a1';ctx.fill();
       ctx.strokeStyle='#ff534bd4';ctx.lineWidth=1.3;ctx.stroke();
     }
+    paintMythicField(ctx,cast,project,elapsed,lowPower);
     for(const spot of cast.shelters??[]){
       const rim=Array.from({length:24},(_,i)=>({x:spot.x+Math.cos(i*TAU/24)*cast.move.shelter,
         y:spot.y+Math.sin(i*TAU/24)*cast.move.shelter}));
@@ -445,8 +467,8 @@ export function paintMonsterCastBar(ctx,mob,x,y,time) {
   ctx.lineWidth=3;ctx.strokeStyle='#170e20';ctx.fillStyle='#fff1dc';
   ctx.strokeText(cast.move.name,x,top-4,175);ctx.fillText(cast.move.name,x,top-4,175);
   ctx.fillStyle='#181423';ctx.fillRect(x-width/2-1,top-1,width+2,7);
-  ctx.fillStyle=cast.bar==='spell'?'#66388b':'#27436d';ctx.fillRect(x-width/2,top,width,5);
-  ctx.fillStyle=cast.bar==='spell'?'#d286ff':'#58caff';ctx.fillRect(x-width/2,top,width*progress,5);
+  ctx.fillStyle=cast.bar==='red'?'#7d2932':cast.bar==='spell'?'#66388b':'#27436d';ctx.fillRect(x-width/2,top,width,5);
+  ctx.fillStyle=cast.bar==='red'?'#ff7b6c':cast.bar==='spell'?'#d286ff':'#58caff';ctx.fillRect(x-width/2,top,width*progress,5);
   ctx.restore();
 }
 
@@ -628,10 +650,19 @@ import { paintHeroStrike } from './map-hero-fx.js';
 
 export function paintMonsterBursts(ctx, combat, project, time, drawNumbers=true) {
   ctx.save();
+  for(const unit of combat.units??[]){
+    const link=unit.supportLink;
+    if(!unit.hp||!link?.peer.hp||link.until<=time)continue;
+    const [x,y]=project(unit.x,unit.y),[tx,ty]=project(link.peer.x,link.peer.y);
+    ctx.beginPath();ctx.moveTo(x,y-28);ctx.quadraticCurveTo((x+tx)/2,Math.min(y,ty)-45,tx,ty-22);
+    ctx.strokeStyle='#9bffd2b8';ctx.lineWidth=2.4;ctx.stroke();
+    ctx.fillStyle='#e5ffca';ctx.fillRect(tx-2,ty-24,4,4);
+  }
   for (const cast of combat.casts) {
     if(cast.cancelled||time>=cast.ends)continue;
+    if(cast.move.projectile)paintMythicProjectile(ctx,cast,project,time);
     if(time<cast.hitAt){
-      if(cast.kind==='rangedShot'){
+      if(!cast.move.projectile&&cast.kind==='rangedShot'){
         const progress=(time-cast.starts)/(cast.hitAt-cast.starts);
         if(progress>.54){
           const t=(progress-.54)/.46;
@@ -673,6 +704,7 @@ export function paintMonsterBursts(ctx, combat, project, time, drawNumbers=true)
         crescentRibbon(layer,sx,sy-20*scale,Math.atan2(ey-sy,ex-sx),26*scale,Math.PI*.66,tint,5*scale,true,t);
       });
     }
+    if(cast.move.field)paintMythicField(ctx,cast,project,1-t,false);
     if (cast.mob.type && cast.kind !== 'melee') paintBossBurst(ctx, cast, project, t);
     ctx.fillStyle = cast.kind==='renew'?'#a0ebba':cast.move.color??cast.mob.color;
     ctx.strokeStyle = ctx.fillStyle;

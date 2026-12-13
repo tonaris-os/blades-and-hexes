@@ -7,12 +7,12 @@ const roles = [
   { id: 'knight', name: '騎士', distance: '近距離', range: 1.95, reach: '騎士長劍與符文塔盾', attack: '聖殿劍盾連擊', power: 24, cooldown: 475, fx: 'shield', color: '#f8d889', hp: 1.36, resistance: .78 },
   { id: 'taoist', name: '道士', distance: '中距離', range: 5.25, reach: '黃符與桃木劍', attack: '茅山・靈符飛射', power: 25, cooldown: 490, fx: 'talisman', color: '#ffd56a' },
   { id: 'hexer', name: '降頭師', distance: '遠距離', range: 8.25, reach: '頭骨與銅缽', attack: '巫毒・蝕魂咒彈', power: 28, cooldown: 605, fx: 'curse', color: '#eaa2ea' },
-  { id: 'alchemist', name: '煉金術士', distance: '中距離', range: 5.90, reach: '煉金藥瓶', attack: '煉金・強酸投擲瓶', power: 30, cooldown: 585, fx: 'flask', color: '#82eaba' },
-  { id: 'mage', name: '法師', distance: '遠距離', range: 8.85, reach: '元素法杖', attack: '奧術・冰霜魔彈', power: 31, cooldown: 590, fx: 'frost', color: '#9ee5ff', hp: .89 },
-  { id: 'priest', name: '祭司', distance: '遠距離', range: 8, reach: '太陽聖杖與白金聖典', attack: '聖光・懲戒光彈', power: 23, cooldown: 510, fx: 'sun', color: '#fff1ae', heal: true },
-  { id: 'archer', name: '弓箭手', distance: '遠距離', range: 9.7, reach: '長弓與箭袋', attack: '長弓・穿雲箭', power: 26, cooldown: 440, fx: 'arrow', color: '#f6df95', hp: .95 },
+  { id: 'alchemist', name: '鋼之鍊金術師', distance: '中距離', range: 5.90, reach: '機械鎧鋼刃與爆裂燒瓶', attack: '鍊金・爆裂試劑瓶', power: 30, cooldown: 585, fx: 'flask', color: '#82eaba' },
+  { id: 'mage', name: '法師', distance: '遠距離', range: 9.0, reach: '月牙紅寶石黃金法杖', attack: '一般攻擊魔法・貫穿光束', power: 31, cooldown: 590, fx: 'astralBeam', color: '#c8edff', hp: .89 },
+  { id: 'priest', name: '晨星審判官・白金聖座', distance: '遠距離', range: 8, reach: '黃金審判聖杖與白金聖典', attack: '聖光・懲戒光彈', power: 23, cooldown: 510, fx: 'sun', color: '#fff1ae', heal: true },
+  { id: 'archer', name: '無限劍制・投影魔弓使', distance: '遠距離', range: 9.7, reach: '漆黑長弓與投影劍矢', attack: '投影連射・破空劍矢', power: 26, cooldown: 440, fx: 'projectionArrow', color: '#a0dbff', hp: .95 },
   { id: 'berserker', name: '雙斧狂戰士', distance: '近距離', range: 2.1, reach: '左右雙戰斧', attack: '弒神・雙斧撕裂連斬', power: 39, cooldown: 665, fx: 'axes', color: '#ffad73', hp: 1.15 },
-  { id: 'ninja', name: '忍者', distance: '近距離', range: 1.8, reach: '雙短刃', attack: '伊賀流・苦無連斬', power: 21, cooldown: 325, fx: 'twin', color: '#d2caff', hp: .94 },
+  { id: 'ninja', name: '忍者', distance: '近距離', range: 1.8, reach: '雙苦無與術式卷軸', attack: '暗部體術・雙苦無', power: 21, cooldown: 325, fx: 'twin', color: '#d2caff', hp: .94 },
   { id: 'jester', name: '道化師', distance: '中遠距離', range: 6.8, reach: '魔術撲克與念氣輪盤', attack: '死神撲克・飛牌連擲', power: 31, cooldown: 480, fx: 'cards', color: '#f189e9' },
 ];
 // Each row has authored poses. These timings control the gait and how long an attack pose is held.
@@ -28,14 +28,14 @@ export const greatswordBladeBeats=Object.freeze(['sweep','rise','chop']);
 
 const strikes = {
   greatsword:[215,290,0],samurai:[125,180,0],knight:[160,195,0],taoist:[158,220,24],
-  hexer:[209,225,17],alchemist:[178,215,30],mage:[213,220,21],priest:[178,205,17],
+  hexer:[209,225,17],alchemist:[178,215,30],mage:[0,220,0],priest:[178,205,17],
   archer:[160,165,14],berserker:[233,290,0],ninja:[88,136,0],jester:[115,170,23],
 };
 
 const bodyScales=Object.freeze({
   greatsword:1.12, berserker:1.12, knight:1.12,
-  samurai:1, priest:1, taoist:1, hexer:.94,
-  ninja:.94, archer:.94, alchemist:.94, mage:.94, jester:.94,
+  samurai:1, priest:1.02, taoist:1, hexer:.94,
+  ninja:.92, archer:.95, alchemist:.93, mage:.94, jester:.94,
 });
 
 export const heroBodyScale=role=>bodyScales[role?.id??role]??1;

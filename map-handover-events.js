@@ -1,7 +1,7 @@
-import { villageDay } from './map-village-economy.js';
+import { adventureDay } from './map-academy.js';
 
 const dayMs=86_400_000;
-export const eventDay=now=>villageDay(now/1000);
+export const eventDay=now=>adventureDay(now/1000);
 export const legendaryChoiceBox='handover_legendary_choice';
 const nonnegative=(n,max=100)=>Number.isSafeInteger(n)?Math.max(0,Math.min(max,n)):0;
 const ids=(raw,allowed)=>allowed.filter(id=>Array.isArray(raw)&&raw.includes(id));
@@ -17,9 +17,9 @@ export const activityChests=[
 export const expeditionDays=[
   {id:1,goals:[goal('kill','野外擊殺',8),goal('daily','完成每日任務',1)],reward:reward(300,dust(6))},
   {id:2,goals:[goal('elite','擊殺精英',2),goal('enchant','成功強化',1)],reward:reward(600,dust(8))},
-  {id:3,goals:[goal('kill','野外擊殺',25),goal('harvest','村民資源入庫',25)],reward:reward(900,dust(10,{research_hourglass:1}))},
+  {id:3,goals:[goal('kill','野外擊殺',25),goal('trial','通關試煉塔',1)],reward:reward(900,dust(10,{research_hourglass:1}))},
   {id:4,goals:[goal('daily','完成每日任務',2),goal('elite','擊殺精英',4)],reward:reward(1200,dust(12,{quest_ward_fragment:1}))},
-  {id:5,goals:[goal('enchant','成功強化',3),goal('harvest','村民資源入庫',80)],reward:reward(1800,dust(18,{research_hourglass:1}))},
+  {id:5,goals:[goal('enchant','成功強化',3),goal('trial','通關試煉塔',2)],reward:reward(1800,dust(18,{research_hourglass:1}))},
   {id:6,goals:[goal('tower','試煉塔最高通關',10),goal('elite','擊殺精英',6)],reward:reward(2400,dust(24,{quest_ward_fragment:2}))},
   {id:7,goals:[goal('kill','野外擊殺',60),goal('power','達到戰力 CP',5000)],reward:reward(3500,{[legendaryChoiceBox]:1,mythic_shard:3})},
 ];
@@ -34,11 +34,11 @@ export function cleanHandoverEvents(raw,now){
   const day=eventDay(now);
   const startedAt=Number.isSafeInteger(raw?.startedAt)&&raw.startedAt>=0?Math.min(raw.startedAt,now):now;
   const active=raw?.daily?.at===day?raw.daily:null;
-  return {startedAt,daily:{at:day,points:nonnegative(active?.points),harvestRemainder:nonnegative(active?.harvestRemainder,4),
+  return {startedAt,daily:{at:day,points:nonnegative(active?.points),
     claimed:ids(active?.claimed,activityChests.map(row=>row.id))},
     celebration:{claimed:ids(raw?.celebration?.claimed,expeditionDays.map(row=>row.id)),days:expeditionDays.map((row,index)=>
       Object.fromEntries(row.goals.filter(step=>!dynamicGoals.has(step.id)).map(step=>
-        [step.id,nonnegative(raw?.celebration?.days?.[index]?.[step.id],step.count)])))},
+        [step.id,nonnegative(raw?.celebration?.days?.[index]?.[step.id]??(step.id==='trial'?Math.floor(nonnegative(raw?.celebration?.days?.[index]?.harvest)/(index===2?25:40)):0),step.count)])))},
     power:{reached:nonnegative(raw?.power?.reached,100000),claimed:ids(raw?.power?.claimed,powerIds)}};
 }
 
@@ -53,16 +53,10 @@ export function advanceHandover(raw,type,now,amount=1){
     next.power.reached=reached;
     return next;
   }
-  if(!['kill','daily','elite','enchant','harvest'].includes(type)||!Number.isSafeInteger(amount)||amount<=0)return raw;
+  if(!['kill','daily','elite','enchant','trial'].includes(type)||!Number.isSafeInteger(amount)||amount<=0)return raw;
   const daily=next.daily;
-  let points={daily:25,elite:5,enchant:10}[type]??0, progress=false;
-  if(type==='harvest'&&daily.points<100){
-    const harvest=daily.harvestRemainder+amount;
-    daily.harvestRemainder=harvest%5;
-    points=Math.floor(harvest/5);
-    progress=true;
-  }
-  if(points&&daily.points<100){daily.points=Math.min(100,daily.points+points* (type==='harvest'?1:amount));progress=true;}
+  let points={daily:25,elite:5,enchant:10,trial:10}[type]??0, progress=false;
+  if(points&&daily.points<100){daily.points=Math.min(100,daily.points+points*amount);progress=true;}
   for(const row of expeditionDays.slice(0,openDay(next,now))){
     if(next.celebration.claimed.includes(row.id))continue;
     const recorded=next.celebration.days[row.id-1];

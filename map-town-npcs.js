@@ -96,6 +96,7 @@ export function townNpcDialogue(npc, region) {
   switch (npc.id) {
     case 'guard': return region.capital ? '從廣場往外有四座城門。北門通往荒野，渡港門外有商街，沿路一直走就能到碼頭。' :
       '歡迎來到' + region.name + '。離開前可以先找嚮導問路。鎮外的道路和渡口都標在左下方。';
+    case 'guild': return harborServices.guild.reply;
     case 'researcher': return harborServices.researcher.reply;
     case 'merchant': return '這裡有旅途需要的草包、藥水，還有從' + region.area + '收來的獸材。';
     case 'smith': return '把裝備和強化卷軸交給我。強化前可以查看成功率與失敗風險。';

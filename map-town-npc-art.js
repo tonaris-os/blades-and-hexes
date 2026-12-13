@@ -14,10 +14,9 @@ const looks={
   teleporter:['taoist','#4a7d85','#233949','#9bd9d5'],
   guide:['archer','#7b6c52','#464239','#c6aa72'],
   carter:['greatsword','#a08661','#3c5043','#caa46b'],
+  guild:['priest','#d5ab68','#3e394f','#ffe1a1'],
   researcher:['mage','#716890','#314148','#e3ca90'],
   auction:['alchemist','#ac9362','#4f3d4d','#edd794'],
-  steward:['knight','#8e805b','#40584e','#f0cb8e'],
-  'territory-guard':['knight','#887a60','#3e514b','#e0c17c'],
   blackmarket:['ninja','#465470','#222837','#85b6b0'],
   scout:['greatsword','#916458','#3f4a4c','#b6aa84'],
   ship:['samurai','#456e74','#34454c','#d5b77f'],
@@ -61,12 +60,6 @@ export function paintTownNpc(ctx,npc,x,y,player,scale=1,now=0,onReady){
     paintSceneShadow(ctx,x,y,33*scale);
     paintSceneSprite(ctx,'signpost',x,y+3*scale,61*scale,66*scale);
     return;
-  }
-  if(npc.id==='territory-guard'){
-    ctx.save();ctx.translate(x-20*scale,y-5*scale);ctx.scale(scale,scale);
-    paintSceneSprite(ctx,'signpost',0,0,36,44);
-    ctx.fillStyle='#ead6a7';ctx.font='bold 8px sans-serif';ctx.textAlign='center';ctx.fillText('領地',0,-45);
-    ctx.restore();
   }
   const kind=npc.transport??npc.kind??npc.id, skin=Object.hasOwn(looks,kind)?kind:'guide';
   const aim=Math.hypot(player.x-npc.x,player.y-npc.y)<=4

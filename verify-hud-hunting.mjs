@@ -9,9 +9,9 @@ const storage={getItem:key=>legacy.get(key),setItem:(key,value)=>legacy.set(key,
 const prefs=loadHuntPreferences(storage);
 assert.equal(prefs.autoAttackBosses,true);
 prefs.setAutoAttackBosses(false);
-assert.equal(prefs.toggleSkill('mage-cast-5'),false);
-assert.equal(loadHuntPreferences(storage).enabled('mage-cast-5'),false);
-assert.equal(loadHuntPreferences(storage).enabled('mage-cast-9'),true);
+assert.equal(prefs.toggleSkill('mage-atk-1'),false);
+assert.equal(loadHuntPreferences(storage).enabled('mage-atk-1'),false);
+assert.equal(loadHuntPreferences(storage).enabled('mage-sup-1'),true);
 assert.equal(loadHuntPreferences(storage).autoAttackBosses,false);
 for(const tier of [MonsterTier.MAP_BOSS,MonsterTier.REGION_BOSS,MonsterTier.WORLD_BOSS]){
   assert.equal(autoHuntBoss({tier,rank:'boss',hp:1},false),false);

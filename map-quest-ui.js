@@ -12,18 +12,18 @@ const element=(tag,text)=>{
   return node;
 };
 const timeUntil=(at,group)=>taipei.format(at+(group==='weekly'?7:1)*86400000);
-const outcomes={board:'請前往港鎮告示板或領地城鎮中心接取。',place:'請到這張地圖接取奇遇。',expired:'委任已換榜，請查看本期目標。',
-  village:'先建立自己的領地，才能收取軍糧。',weight:'請整理負重後再領取。',capacity:'背包或潮紋幣已滿，獎勵仍可領取。',
+const outcomes={board:'請前往潮汐港鎮告示板接取。',place:'請到這張地圖接取奇遇。',expired:'委任已換榜，請查看本期目標。',
+  weight:'請整理負重後再領取。',capacity:'背包或潮紋幣已滿，獎勵仍可領取。',
   locked:'任務條件未完成或已領取。',storage:'目前無法儲存，獎勵未結算。',materials:'背包中的素材不足。'};
 
 export const guideScoutSpecies=ZoneSpawnRegistry['core-bamboo'].normal.find(species=>species.id.endsWith('-kappa')).id;
 export const smartGuideKey='xuanchao-smart-guide-v1';
 const handbookCards=[
-  ['怎麼變強？','打怪掉技能書。村莊研究院可學職業被動，村莊鐵匠舖可打造神話裝。','book'],
+  ['怎麼變強？','打怪掉技能書。萬國研究所可學職業被動，安全據點鐵匠可鍛造神話裝。','book'],
   ['怎麼賺錢與擴背包？','戰利品會自動入包。白綠裝可自動分解，存夠潮紋幣後每次最多擴充五格，也可在拍賣行出售別職業的技能書。','bag'],
   ['怎麼去其他古文明大陸？','同一板塊可搭馬車。跨海與跨空域時，從港口搭帆船或從飛船塔登船。','travel'],
   ['死亡會怎樣？','先找教堂神官綁定復活點。死亡會扣經驗，紅名還可能噴裝。','church'],
-  ['怎麼蓋村莊與帶古代英雄？','到河童渡口找入口守衛。最多派六名村民工作，善用鑄幣廠發薪，也能召喚一位帳號專屬古代英雄。','village'],
+  ['怎麼召喚古代英靈？','用工具列的隨身英靈召喚，或到潮汐港鎮航路司派遣遠征隊。','ancient'],
   ['怎麼自動打王與省電掛機？','點擊首領或用 AUTO 確認開戰，角色會嘗試避開預警並使用允許的保命技能與藥水。開始掛機後可切換省電模式。','boss'],
 ];
 
@@ -107,7 +107,7 @@ export function mountSmartGuide({storage,complete,objective,navigate,arrival}){
   }};
 }
 
-export function mountQuestJournal({enabled,loot,catalog,beforeOpen,navigate,locate,worldName,board,afterClaim}){
+export function mountQuestJournal({enabled,loot,catalog,beforeOpen,navigate,locate,worldName,board,afterClaim,guildEntry=()=>null,openGuild=()=>{}}){
   const dialog=get('quest-journal'), tracker=get('quest-tracker'), button=get('quest-open');
   if(!enabled||!dialog||!tracker||!button)return {open(){},refresh(){},entry(){return null;},notice(){},confirmBoss(){return false;},clearSpotlight(){}};
   const sections=dialog.querySelector('nav'), pane=get('quest-rows'), clock=get('quest-cycle'), message=get('quest-message');
@@ -121,6 +121,7 @@ export function mountQuestJournal({enabled,loot,catalog,beforeOpen,navigate,loca
   const totalMaps=numberedCampaign.length;
 
   function open(group=tab,key=null){
+    if(group==='guild'){openGuild();return;}
     if(!Object.hasOwn(questGroups,group))return;
     tab=group;puzzle=[];message.textContent='';previousModel='';reviewChapter=null;
     if(group==='main'&&key){
@@ -141,6 +142,7 @@ export function mountQuestJournal({enabled,loot,catalog,beforeOpen,navigate,loca
   button.hidden=false;button.addEventListener('click',()=>open('main'));
 
   function entry(key){
+    if(key.startsWith('guild/'))return guildEntry(key);
     const group=key.split('/')[0], model=loot.quests(group);
     const quest=model?.rows.find(row=>row.key===key&&row.accepted);
     return quest?{quest,period:model.current[group]?.at,step:quest.steps.find(row=>row.done<row.count)}:null;
@@ -184,13 +186,13 @@ export function mountQuestJournal({enabled,loot,catalog,beforeOpen,navigate,loca
   function rewards(reward){
     return [number.format(reward.xp)+' XP',number.format(reward.gold)+' 潮紋幣',
       ...Object.entries(reward.items).map(([id,count])=>(catalog[id]?.name??id)+' ×'+count),
-      ...(reward.food?['領地肉類 +'+reward.food,'駐軍忠誠 +'+reward.loyalty]:[]),...(reward.title?['稱號「'+reward.title+'」']:[])].join(' · ');
+      ...(reward.title?['稱號「'+reward.title+'」']:[])].join(' · ');
   }
   function render(model){
     const {rows,current,context}=model;
     for(const [key,control] of Object.entries(buttons))control.setAttribute('aria-pressed',String(key===tab));
     clock.textContent=tab==='daily'||tab==='weekly'?'台北時間 '+timeUntil(current[tab].at,tab)+' 重置'+
-      (tab==='daily'&&!context.board?' · 接取地點為港鎮告示板或領地城鎮中心':''):
+      (tab==='daily'&&!context.board?' · 接取地點為潮汐港鎮告示板':''):
       tab==='side'?'探索地圖以發現地方奇遇。':'遠征章節依序解鎖。';
     titles.hidden=!model.titles.length;titles.querySelector('p').textContent=model.titles.join('、');
     let display=rows;
@@ -318,12 +320,14 @@ export function mountQuestJournal({enabled,loot,catalog,beforeOpen,navigate,loca
     const group=main.current.tracked?.split('/')[0];
     const tracked=group==='main'?main:group?loot.quests(group):null;
     const selected=tracked?.rows.find(row=>row.key===main.current.tracked&&row.accepted);
-    const quest=selected??main.rows.find(row=>row.number&&row.accepted)??main.rows.find(row=>row.accepted);
+    const trackedGuild=loot.guildTracked;
+    const guild=trackedGuild?guildEntry('guild/'+trackedGuild):null;
+    const quest=guild?.quest??selected??main.rows.find(row=>row.number&&row.accepted)??main.rows.find(row=>row.accepted);
     const step=quest?.steps.find(row=>row.done<row.count);
     active=quest?{quest,step}:null;
     tracker.hidden=false;
     tracker.dataset.collapsed=String(collapsed);
-    const label=quest?'['+(quest.group==='main'?'主線':questGroups[quest.group])+'] '+
+    const label=quest?'['+(quest.group==='main'?'主線':quest.group==='guild'?'公會':questGroups[quest.group])+'] '+
       (quest.number?mapNumber(quest.number)+' ':'')+
       (step?describe(step)+' ('+step.done+'/'+step.count+')':'領取 '+quest.title):'任務日誌';
     if(trackerKey!==label){

@@ -165,8 +165,8 @@ const themes={
   hexer:'eye fog thorns altar jaw swarm veil siphon bowl droplets reaction knots mortar steam',
   alchemist:'droplets spikes facets burst fuse ladder steam surf reaction aid measures split rampart reticle',
   mage:'flurry meteors conduct orbitIce shard spear vortex halves prism compass tome well veins weave',
-  priest:'hands dawn dome scales spearHalo winged chant banner chalice bell mercy tome plate pulse',
-  archer:'plate lattice downpour charge volleys reticle steps spear bow trails compass knot needles reeds',
+  priest:'dawn pulse spearHalo scales bell winged chant hands dome banner chalice tome winged mercy',
+  archer:'spear reticle volleys lattice needles plate downpour steps reticle trails compass reeds bow knot',
   berserker:'double fallbolts burst helix shoulder stamp steam blood veins vortex weights anvil conduct deflect',
   ninja:'ghostTrail shuriken mask twinMoons blink needles veil eyeSlash wind veilMoon sheath trails fog cut',
 };

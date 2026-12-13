@@ -29,6 +29,8 @@ assert.equal(questBoardingRule('core-harbor','pantheon-181',{level:24,pass:true}
 assert.equal(questBoardingRule('core-harbor','pantheon-181',{level:25}),'');
 assert.equal(questBoardingRule('pantheon-052','pantheon-003',{alignment:-1,level:60,pass:true}),'red');
 assert.equal(questBoardingRule('core-bamboo','pantheon-003',{alignment:-1,level:1}),'');
+assert.equal(questBoardingRule('pantheon-049','core-crypt',{alignment:-1,level:21}),'');
+assert.equal(questBoardingRule('pantheon-099','core-lava',{level:24}),'');
 const sample={id:'demo',width:30,height:30,arrivals:[{x:9,y:9},{x:10,y:11},{x:2,y:2}],portals:[{x:10,y:12,to:'elsewhere'}],spawn:{x:14,y:14}};
 assert.deepEqual(nearestQuestLanding(sample,{getCell:(x,y)=>({blocked:x===9&&y===9})},{x:10,y:10},at=>at.y!==11),{x:10,y:12});
 {

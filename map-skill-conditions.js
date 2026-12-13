@@ -21,6 +21,7 @@ export const conditions = {
   burn:{name:'灼燒', detail:'每秒扣血', color:'#fda378', glyph:'flame', dot:true},
   antiheal:{name:'禁療', detail:'所受治療降低', color:'#ff9cba', glyph:'mend'},
   taunt:{name:'嘲諷', detail:'強制敵人維持仇恨', color:'#ffbe6a', glyph:'alert'},
+  manaCost:{name:'神蹟過載', detail:'施放技能的法力消耗提高', color:'#ffd0a6', glyph:'bolt'},
   backlash:{name:'過載', detail:'承傷提高', color:'#f4a397', glyph:'bolt'},
 };
 
@@ -35,7 +36,6 @@ const dot=(type,duration,factor)=>({type,duration,value:1,factor});
 
 // Slots are stable skill IDs. Existing status definitions remain the default.
 const additions = {
-  'knight-cast-1':[effect('disarm',1200)],
   'taoist-cast-1':[effect('weaken',4500,.17)],
   'taoist-cast-4':[effect('silence',1800)],
   'taoist-cast-5':[effect('root',1250),{type:'stagger',duration:0}],
@@ -43,25 +43,6 @@ const additions = {
   'hexer-cast-2':[effect('antiheal',6000,.45)],
   'hexer-cast-6':[effect('blind',4500,.26)],
   'hexer-cast-9':[effect('silence',1700)],
-  'mage-cast-2':[dot('burn',5000,.15)],
-  'mage-cast-3':[effect('silence',1550)],
-  'mage-cast-4':[effect('root',1750),{type:'stagger',duration:0}],
-  'priest-cast-2':[effect('weaken',5000,.20)],
-  'priest-cast-4':[effect('silence',1700)],
-  'priest-cast-5':[effect('antiheal',5000,.28)],
-  'alchemist-cast-1':[effect('fracture',6000,.25),{type:'exposed',duration:0}],
-  'alchemist-cast-2':[effect('petrify',1150)],
-  'alchemist-cast-8':[effect('root',1300),{type:'stagger',duration:0}],
-  'archer-cast-1':[effect('fracture',4500,.18)],
-  'archer-cast-2':[effect('root',1450),{type:'stagger',duration:0}],
-  'archer-cast-4':[effect('blind',3600,.23)],
-  'ninja-cast-1':[effect('blind',3500,.22)],
-  'ninja-cast-2':[effect('blind',4200,.30)],
-  'ninja-cast-4':[dot('bleed',4500,.16)],
-  'ninja-cast-8':[effect('antiheal',6500,.40)],
-};
-
-const costs = {
 };
 
 const styleByDot={poison:'poison',bleed:'bleed',burn:'emberCoat'};
@@ -90,9 +71,6 @@ export function skillConditions(skill) {
 }
 
 const luckyConditions={
-  'archer-cast-1':dot('bleed',3000,.10),
-  'alchemist-cast-2':dot('burn',3000,.10),
-  'ninja-cast-1':dot('poison',3000,.10),
 };
 
 export function skillLuckyCondition(skill){
@@ -103,11 +81,11 @@ export function skillLuckyCondition(skill){
 export function skillUsesRitual(role,skill){
   return Boolean(role==='hexer'&&(skill.power||skill.buff?.type==='guard')||
     role==='taoist'&&(skill.summon||skill.consume||skill.requiresSummon)||
-    role==='alchemist'&&(skill.throwable||skill.volatile));
+    role==='alchemist'&&skill.volatile);
 }
 export function skillCosts(skill){
   const authored=[...asEffects(skill.selfDebuff),...asEffects(skill.costEffects??skill.costEffect)];
-  return (authored.length?authored:asEffects(costs[skill.id])).flatMap(item=>{
+  return authored.flatMap(item=>{
     const type=conditionType(item.type), value=item.value??1;
     if(!Number.isFinite(value)||value<=0)return [];
     if(type==='strain'||type==='selfDamage')return [{...item,type,value}];
@@ -126,7 +104,7 @@ export function skillCombo(skill){
 
 export function describeCondition(entry) {
   if(entry.type==='strain')return '反噬值 +'+entry.value;
-  if(entry.type==='selfDamage')return '扣除自身最大生命 '+Math.round(entry.value*100)+'%';
+  if(entry.type==='selfDamage')return '扣除自身'+(entry.basis==='currentHp'?'當前':'最大')+'生命 '+Math.round(entry.value*100)+'%';
   const def=conditions[entry.type], seconds=entry.duration/1000;
   const amount=entry.value<1||entry.type==='antiheal'?' '+Math.round(entry.value*100)+'%':'';
   const stacking=entry.stackMode==='stack'?' · 最多 '+(entry.maxStacks??3)+' 層':entry.stackMode==='independent'?' · 獨立計時':'';

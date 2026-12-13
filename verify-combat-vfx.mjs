@@ -18,7 +18,7 @@ import { paintKnightCast,paintKnightFieldEffects } from './map-knight-fx.js';
 assert.deepEqual(new Set(Object.keys(skillVFX).filter(id=>id!=='taoist-cast-2')),new Set(heroRoles.flatMap(role=>skillsFor(role).map(skill=>skill.id))));
 for(const role of heroRoles){
   const profiles=[ClassVFXRegistry.basic(role.id),...skillsFor(role).map(skill=>ClassVFXRegistry.skill(skill.id))];
-  assert.equal(profiles.length,['samurai','greatsword','berserker','jester'].includes(role.id)?15:role.id==='taoist'?10:11);
+  assert.equal(profiles.length,['samurai','greatsword','berserker','jester','mage','ninja','alchemist','archer','priest','knight'].includes(role.id)?15:role.id==='taoist'?10:11);
   for(const profile of profiles)assert.ok(profile.ground&&profile.body&&profile.glow&&profile.clip);
 }
 {
@@ -27,18 +27,19 @@ for(const role of heroRoles){
   const c={globalAlpha:1,save(){},restore(){},beginPath(){},closePath(){},clip(){},translate(){},rotate(){},scale(){},transform(){},ellipse(){},
     moveTo(x,y){assert.ok(Number.isFinite(x)&&Number.isFinite(y));},
     lineTo(x,y){assert.ok(Number.isFinite(x)&&Number.isFinite(y));},fill(){calls.push(this.fillStyle);},stroke(){calls.push(this.strokeStyle);},
+    arc(x,y,r){assert.ok(Number.isFinite(x+y+r)&&r>0);},
     createRadialGradient(){assert.fail('Knight low-power effects should use flat colors');}};
   const hit={x:3,y:1};
   const effect={origin:hero,target:hit,direction:{x:1,y:0},points:[hit],flight:210,guardianSpent:5,shieldImpact:{x:1.9,y:0}};
-  for(const slot of [3,5,8]){
+  for(const slot of [1,2,3,4,5,6,7]){
     calls.length=0;
-    paintKnightCast(c,effect,ClassVFXRegistry.skill('knight-cast-'+slot),{elapsed:95},project,195,true);
+    paintKnightCast(c,effect,ClassVFXRegistry.skill('knight-atk-'+slot),{elapsed:95},project,195,true);
     assert.ok(calls.length>0);
   }
   calls.length=0;
-  paintKnightFieldEffects(c,[{id:'knight-cast-2'},{type:'knightDeadline'}],
+  paintKnightFieldEffects(c,[{id:'knight-sup-1'},{type:'knightDeadline'}],
     [{type:'knightRipple',at:hero,direction:{x:1,y:0},time:100,until:630,counter:true}],
-    [{...hit,entries:[['root',{skillId:'knight-cast-3'}]]}],project,hero,8,200,true);
+    [{...hit,entries:[['root',{skillId:'knight-atk-2'}]]}],project,hero,8,200,true);
   for(const color of ['#effbff','#ff483d','#be78eb'])assert.ok(calls.includes(color),color);
 }
 const runner=new ActionTimelineRunner(), emitted=[];
@@ -233,7 +234,7 @@ function getRole(id){return heroRoles.find(role=>role.id===id);}
 const echo=(role,id)=>({origin:action.origin,target:center,releaseAt:180,visualDestination:center,spec:{id,advance:2}});
 highlights.emitAfterimages(echo(samurai,'samurai-atk-6'),250,{role:samurai,facing:8});
 assert.equal(highlights.afterimages.size,6);
-highlights.emitAfterimages({...echo(knight,'knight-cast-6'),visualBlocked:true},250,{role:knight,facing:8});
+highlights.emitAfterimages({...echo(knight,'knight-atk-4'),visualBlocked:true},250,{role:knight,facing:8});
 assert.equal(highlights.afterimages.size,6);
 for(let i=0;i<15;i++)highlights.burst(center,350,'#bbcff5',75);
 assert.equal(highlights.particles.size,vfxCapacity.particles);
@@ -244,9 +245,9 @@ highlights.sync([],[],[],3000);
 assert.equal(highlights.particles.size+highlights.contacts.size+highlights.afterimages.size,0);
 assert.equal(highlights.renderQuality(2,1),2);
 
-const fireball=ClassVFXRegistry.skill('ninja-cast-2');
+const fireball=ClassVFXRegistry.skill('ninja-atk-2');
 const wheel={id:fireball.id,role:'ninja',starts:50,release:180,flight:104,ends:1100,hitInterval:110,
-  origin:{x:1,y:1},aimTarget:center,pulses:[{at:284,index:0,targets:[center]}]};
+  origin:{x:1,y:1},aimTarget:center,radius:2.8,pulses:[{at:284,index:0,targets:[center]}]};
 const fireFx=new VFXManager();
 fireFx.sync([wheel],[],[],219);
 const flyingKinds=new Set();
@@ -269,8 +270,8 @@ let blast;
 fireFx.contacts.each(284,contact=>{blast=contact;});
 assert.equal(blast.kind,'fireStar');
 assert.equal(blast.mark,'char');
-assert.ok(Math.abs(blast.radius/(isoTilemap.halfWidth*Math.SQRT2)*2-2.5)<1e-9);
-assert.equal(blast.radius,fireBlastRadius);
+assert.ok(Math.abs(blast.radius/(isoTilemap.halfWidth*Math.SQRT2)*2-2.8)<1e-9);
+assert.ok(Math.abs(blast.radius-fireBlastRadius*2.8/2.5)<1e-9);
 assert.ok(fieldLight(284,[wheel]).length>=1);
 const fireCamera=new HitFeedback();
 fireCamera.hit(mob,{...impact,skillId:fireball.id});
@@ -282,7 +283,7 @@ lightning.paintLightningFlash(viewportFlash,390,844,100);
 lightning.paintLightningFlash(viewportFlash,390,844,106,true);
 lightning.paintLightningFlash(viewportFlash,390,844,176);
 assert.deepEqual(flashes,[{area:[0,0,390,844],blend:'screen'}]);
-const falling={...wheel,id:'mage-cast-2',role:'mage',flight:0,pulses:[]};
+const falling={...wheel,id:'mage-atk-7',role:'mage',flight:0,pulses:[]};
 const sky=new VFXManager();
 sky.sync([falling],[],[],401);
 assert.equal(sky.contacts.size,3,'Meteor columns occur at all three ground strikes even without an enemy');
@@ -297,6 +298,6 @@ assert.ok(animator.sample(270,test,project).offsetX<1);
 const quick={...test,clip:'draw'};
 assert.deepEqual(animator.sample(100,quick,project),{offsetX:5,offsetY:0});
 assert.equal(animator.sample(280,quick,project),null);
-console.log('135 skills and 12 basic profiles, moving ground light, 2.5-tile fire blast, 5px impact shake, lightning flash and 400 combat particles verified.');
+console.log('159 skills and 12 basic profiles, moving ground light, 2.8-tile fire blast, 5px impact shake, lightning flash and 400 combat particles verified.');
 console.log('35° melee spray, 8–18/25–35 drops per burst, material palettes, boss bracing, display modes and 96/120 resident caps verified.');
 

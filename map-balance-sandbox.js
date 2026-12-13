@@ -35,10 +35,10 @@ const buildBooks={
 // Reproducible solo test builds retain one attack, a role-defining mechanic and available recovery.
 const skillChoices={
   jester:['atk-1','atk-2','atk-3','atk-4','atk-5','atk-6','sup-2'],
-  greatsword:['atk-1','atk-2','atk-4','atk-5','atk-6','atk-7','sup-2'],samurai:['atk-1','atk-2','atk-4','atk-5','atk-6','sup-2','sup-5'],knight:[0,1,2,4,5,7,9],
-  berserker:['atk-1','atk-3','atk-4','atk-5','atk-6','atk-7','sup-2'],ninja:[0,1,2,3,4,7,9],archer:[0,1,2,3,4,5,8],
-  taoist:[0,2,3,4,5,7,9],hexer:[0,1,2,3,6,7,9],alchemist:[0,1,2,3,4,7,9],
-  mage:[0,1,2,4,6,7,8],priest:[0,1,2,3,4,7,8],
+  greatsword:['atk-1','atk-2','atk-4','atk-5','atk-6','atk-7','sup-2'],samurai:['atk-1','atk-2','atk-4','atk-5','atk-6','sup-2','sup-5'],knight:['atk-1','sup-1','atk-5','atk-3','atk-6','atk-7','sup-5'],
+  berserker:['atk-1','atk-3','atk-4','atk-5','atk-6','atk-7','sup-2'],ninja:['atk-1','atk-2','atk-3','atk-4','atk-5','atk-7','sup-4'],archer:['atk-1','atk-2','atk-3','atk-4','atk-5','atk-6','atk-7'],
+  taoist:[0,2,3,4,5,7,9],hexer:[0,1,2,3,6,7,9],alchemist:['atk-1','atk-2','atk-3','atk-4','atk-5','atk-7','sup-6'],
+  mage:['atk-1','atk-2','atk-3','atk-6','atk-7','sup-1','sup-3'],priest:['atk-1','atk-2','atk-3','atk-4','atk-6','atk-7','sup-5'],
 };
 const buildPriority={
   jester:['dex','agi','int','vit'],

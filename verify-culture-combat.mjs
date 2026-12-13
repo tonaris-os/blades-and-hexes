@@ -11,7 +11,7 @@ assert.equal(heroRoles.length,12);
 for(const role of heroRoles){
   assert.ok(ClassVFXRegistry.basic(role.id)?.clip);
   const skills=skillsFor(role);
-  const expected=['samurai','greatsword','berserker','jester'].includes(role.id)?['atk','sup'].flatMap(tag=>Array.from({length:7},(_,i)=>tag+'-'+(i+1))):
+  const expected=['samurai','greatsword','berserker','jester','mage','ninja','alchemist','archer','priest','knight'].includes(role.id)?['atk','sup'].flatMap(tag=>Array.from({length:7},(_,i)=>tag+'-'+(i+1))):
     Array.from({length:10},(_,i)=>i+1).filter(index=>role.id!=='taoist'||index!==2).map(index=>'cast-'+index);
   assert.equal(skills.length,expected.length);
   assert.equal(new Set(skills.map(skill=>skill.name)).size,expected.length);
@@ -140,7 +140,7 @@ const iai=execute('samurai',5,{low:true});
 assert.equal(iai.dummy.hp,0);
 assert.ok(iai.steps[0].x>iai.dummy.x);
 assert.equal(execute('samurai',5,{wall:true}).steps.length,0);
-const charge=execute('knight',5);
+const charge=execute('knight',3);
 assert.ok(charge.steps[0].x>charge.dummy.x&&charge.steps[0].mode==='run');
 assert.equal(charge.hits.length,1);
-console.log('Verified 121 cast IDs and VFX profiles, seven melee actions and seven tactical arts, root/wall/escape handling, eight-step orbit, iai execution and shield charge.');
+console.log('Verified 159 cast IDs and VFX profiles, seven melee actions and seven tactical arts, root/wall/escape handling, eight-step orbit, iai execution and shield charge.');

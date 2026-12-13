@@ -4,7 +4,7 @@ import { placeTownPeople } from './map-town-npcs.js';
 import { zoneCivilizations } from './map-civilizations.js';
 import { transportFacilities,transportInfrastructure } from './map-transport-layout.js';
 import { insideSanctuary,sanctuarySite } from './map-sanctuary.js';
-import { frontierBlacksmith,sanctuaryWarden,territorySentry } from './map-npc-system.js';
+import { frontierBlacksmith,frontierGuild,frontierResearcher,sanctuaryWarden } from './map-npc-system.js';
 
 export const coreZoneIds=['core-harbor','core-bamboo','core-crypt','core-lava','core-abyss'];
 export const mainTownId=coreZoneIds[0];
@@ -12,9 +12,9 @@ export const mainTownId=coreZoneIds[0];
 export const harborDistricts=[
   {name:'中央噴泉廣場',at:[0,0],posts:{guard:[1,-7],merchant:[-6,0],warehouse:[6,0],quest_board:[-1,7]}},
   {name:'西側鍛造與煉金工坊',at:[-11,-6],posts:{smith:[-11,-11],healer:[-15,-2]}},
-  {name:'北側萬國聖殿與學術區',at:[10,-15],posts:{researcher:[3,-17],auction:[20,-24],confessor:[17,-16]},
+  {name:'北側萬國聖殿與學術區',at:[10,-15],posts:{researcher:[3,-17],guild:[-6,-19],auction:[20,-24],confessor:[17,-16]},
     facilities:['sanctuary-priest']},
-  {name:'南碼頭、東高塔與驛站',at:[-2,13],posts:{route_keeper:[3,18],steward:[14,11]},
+  {name:'南碼頭、東高塔與驛站',at:[-2,13],posts:{route_keeper:[3,18]},
     facilities:['transport-ship','transport-airship','carter']},
 ];
 const harborHomes=Object.assign({},...harborDistricts.map(district=>district.posts));
@@ -60,7 +60,7 @@ const border=Object.freeze({terrain:'water',height:0,blocked:true,solid:true,pro
 const oval=(x,y,cx,cy,rx,ry)=>((x-cx)/rx)**2+((y-cy)/ry)**2;
 const inside=(...args)=>oval(...args)<1;
 
-export function createCoreLayout(region){
+export function createCoreLayout(region,openBorder=null){
   const {width,height,spawn,seed,core}=region, map=core.dress, mid=spawn.x;
   const safe=map==='harbor',biome=core.biome;
   const fordX=map==='crypt'?mid-9:mid+15;
@@ -83,6 +83,8 @@ export function createCoreLayout(region){
     const dx=x-mid,dy=y-mid,n=zoneRandom(x,y,seed);
     const road=onRoad(x,y), landmark=region.landmarks[0];
     let terrain=core.terrain,prop=null,blocked=false,bridge=null,shallow=false;
+    const opening=openBorder?.(x,y);
+    if(opening)return {...opening,flags:tileFlags(opening,core.zone)};
     if(x<1||y<1||x>=width-1||y>=height-1)return border;
     if(sanctuaryAt(x,y)){
       const building=x===sanctuary.building.x&&y===sanctuary.building.y;
@@ -198,15 +200,17 @@ export function createCoreLayout(region){
   if(sanctuary)services.push(sanctuaryWarden(sanctuary));
   const smith=frontierBlacksmith(sanctuary);
   if(smith)services.push(smith);
+  const researcher=frontierResearcher(sanctuary,raw,sanctuaryAt,services);
+  if(researcher)services.push(researcher);
+  const guild=frontierGuild(sanctuary,raw,sanctuaryAt,services);
+  if(guild)services.push(guild);
   const station=makeCarriageStation(region,raw,services);
   if(station)services.push(station.carter);
   const {npcs,workers}=safe?placeTownPeople(region,raw,(x,y)=>onRoad(x,y)||raw(x,y).bridge||
     sanctuaryAt(x,y)||atCarriageCamp(station,x,y),{homes:harborHomes,reserved:services}):{npcs:[],workers:[]};
   npcs.push(...services);
-  const territory=territorySentry(region,raw,npcs);
-  if(territory)npcs.push(territory);
   for(const npc of [...npcs,...workers])layoutNpcs.set(key(npc.x,npc.y),npc);
-  const isSafeArea=(x,y)=>safe||Boolean(sanctuaryAt(x,y))||Boolean(territory&&Math.hypot(x-territory.x,y-territory.y)<2.25)||
+  const isSafeArea=(x,y)=>safe||Boolean(sanctuaryAt(x,y))||
     atCarriageCamp(station,x,y)||facilities.some(({kind,anchor})=>
     kind!=='smuggler'&&Math.abs(anchor.x-x)<=3&&Math.abs(anchor.y-y)<=2);
   const flagsAt=(cell,x,y)=>tileFlags(cell,core.zone,isSafeArea(x,y));

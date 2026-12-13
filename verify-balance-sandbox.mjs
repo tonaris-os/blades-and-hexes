@@ -58,7 +58,9 @@ const rest=createCombat(region,layout,0,null,null,mage,{profile:()=>build.profil
   initialMp:0,sandbox:{targets,rules:{},telemetry:reserves},
 });
 rest.update(0,region.spawn);
-assert.ok(rest.castSkill(4,region.spawn,0).spec);
+const meditate=build.loadout.findIndex(skill=>skill.id==='mage-sup-3');
+assert.ok(meditate>=0);
+assert.ok(rest.castSkill(meditate,region.spawn,0).spec);
 for(let time=25;time<=1200;time+=25)rest.update(time,region.spawn);
 assert.equal(reserves.manaSkills,1);
 assert.ok(reserves.manaRestored>0);

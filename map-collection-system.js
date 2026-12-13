@@ -1,5 +1,5 @@
 import { MonsterTier } from './map-monster-tiers.js';
-import { worldBlocks,worldMapId,worldMapCount,worldNumber } from './map-world-regions.js';
+import { legacyContentBlocks,worldMapId,worldMapCount,worldNumber } from './map-world-regions.js';
 import { ZoneSpawnRegistry,pantheonWorldBosses } from './map-zone-spawn-registry.js';
 
 const {NORMAL,ELITE,MAP_BOSS,REGION_BOSS,WORLD_BOSS}=MonsterTier;
@@ -58,9 +58,9 @@ function add(group,species,tier,zone,name){
 }
 const regional=addGroup('regional-pantheon','四域霸主聖印','cap65');
 const world=addGroup('world-pantheon','三大世界神明印記','cap70');
-for(const block of worldBlocks){
+for(const block of legacyContentBlocks){
   const chapter=titles[block.id].map((title,i)=>addGroup(block.id+'-'+i,title,
-    block.id==='east'&&i===0?'mastery':block.id==='europe'&&i===0?'bag':block.id==='america'&&i===2?'passive':null));
+    block.id==='east'&&i===0?'mastery':block.id==='europe'&&i===0?'bag':block.id==='america'&&i===2?'criticalDamage':null));
   const seenNormal=new Map();
   for(let offset=0;offset<50;offset++){
     const zone=worldMapId(block.first+offset),spawn=ZoneSpawnRegistry[zone];
@@ -99,15 +99,16 @@ export const trophyItems=Object.freeze(Object.fromEntries(Object.values(monsterT
 export function cleanCollection(raw){
   return Array.isArray(raw)?[...new Set(raw.filter(id=>typeof id==='string'&&Object.hasOwn(monsterTrophies,id)))].sort():[];
 }
-export const collectionRewardLabels={mastery:'技能熟練度獲取 +15%',bag:'全帳號角色背包免費擴充 +5 格',passive:'解鎖第 5 格共用被動',
+export const collectionRewardLabels={mastery:'技能熟練度獲取 +15%',bag:'全帳號角色背包免費擴充 +5 格',criticalDamage:'全帳號物理與法術暴擊傷害 +12%',
   cap65:'神格破界 · 等級上限 Lv.65',cap70:'神格破界 · 集齊四域霸主後，等級上限 Lv.70'};
 export function collectionBenefits(raw){
   const ids=cleanCollection(raw),owned=new Set(ids),stats={};
   for(const id of ids){const {stat,amount}=monsterTrophies[id];stats[stat]=(stats[stat]??0)+amount;}
   const completed=collectionGroups.filter(group=>group.ids.every(id=>owned.has(id)));
   const rewards=new Set(completed.map(group=>group.reward));
+  if(rewards.has('criticalDamage'))stats.criticalDamage=(stats.criticalDamage??0)+.12;
   return {ids,stats,completed:completed.map(group=>group.id),mastery:rewards.has('mastery')?.15:0,
-    bagBonus:rewards.has('bag')?5:0,passiveSlots:rewards.has('passive')?5:4,
+    bagBonus:rewards.has('bag')?5:0,
     levelCap:rewards.has('cap65')?(rewards.has('cap70')?70:65):60};
 }
 export function trophyForMonster(mob,zone){

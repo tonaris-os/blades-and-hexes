@@ -1,6 +1,6 @@
 import { meleeCastPose } from './map-hero-cast-motion.js';
 import { basicChainLength,demoStrikeRange } from './map-action-timeline-runner.js';
-import { heroHeadingOf, heroActionFrame,heroMotionFrame, paintHero } from './map-hero-art.js';
+import { alchemistActionPose, archerActionPose, archerVolleyFrame, heroHeadingOf, heroActionFrame,heroMotionFrame, paintHero } from './map-hero-art.js';
 import { paintTaoistJiangshi } from './map-taoist-jiangshi-art.js';
 import { paintKuman } from './map-kuman-thong-art.js';
 import { setLowPowerEffects } from './map-vfx-drawing.js';
@@ -135,7 +135,7 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
     const strikes=isBasic?Array.from({length:basicChainLength(role.id)},(_,side)=>
       buildBasicStrike(role,basicProfile,hero,monster,begin+side*760,0,side)):[];
     const contacts=strikes.flatMap(strike=>strike.followHit?
-      [{strike,at:strike.hitAt,weight:.39},{strike,at:strike.followHit,weight:.61,follow:true}]:[{strike,at:strike.hitAt,weight:1}]);
+      [{strike,at:strike.hitAt,weight:strike.automail?.5:.39},{strike,at:strike.followHit,weight:strike.automail?.5:.61,follow:true}]:[{strike,at:strike.hitAt,weight:1}]);
     const duration=isBasic?strikes.at(-1).ends-begin+850:Math.min(8000,Math.max(1450,engine.visuals.at(-1).ends-begin+900,
       dotSpan?dotSpan+cast.spec.windup+850:0,skillCosts(skill).length?(cast.spec.hits??1)*(engine.motion?.hitInterval??112)+cast.spec.windup+1800:0));
     let shake={x:0,y:0};
@@ -156,16 +156,16 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
         for(const dummy of dummies)if(dummy.recoverAt&&time>=dummy.recoverAt){dummy.hp=dummy.maxHp;dummy.recoverAt=0;}
         const move=engine.takeMove(time);
         if(move){
-          if(move.mode==='run')travel={from:{...hero},to:move,at:time,duration:move.duration??Math.max(115,Math.hypot(move.x-hero.x,move.y-hero.y)*50)};
+          if(move.mode==='run'||move.mode==='projectionBackstep')travel={from:{...hero},to:move,at:time,duration:move.duration??Math.max(115,Math.hypot(move.x-hero.x,move.y-hero.y)*(move.mode==='projectionBackstep'?85:50))};
           else Object.assign(hero,{x:move.x,y:move.y});
         }
         const contact=contacts[nextBasic];
         if(contact&&time>=contact.at){
           const due=contact.strike;
           nextBasic++;
-          const {loss,critical,magic}=basicDamage(basicProfile,monster.attrs.armor,{random:()=>due.side===1?.03:.9});
+          const {loss,critical,magic}=basicDamage(basicProfile,monster.attrs.armor,{physical:due.automail,random:()=>due.side===1?.03:.9});
           recordHit(monster,Math.max(1,Math.round(loss*contact.weight)),time,critical?'#fff2a2':role.color,{critical,magic,origin:hero,
-            strikeType:contact.follow?'blade':due.strikeType,basicCombo:due.side,role:role.id,actionStart:due.time,actor:!due.flight,
+            strikeType:contact.follow&&!due.automail?'blade':due.strikeType,index:due.automail?Number(Boolean(contact.follow)):undefined,total:due.hits,basicCombo:due.side,role:role.id,actionStart:due.time,actor:!due.flight,
             heavy:role.id==='samurai'&&due.side===2});
         }
         if(!challenged&&time>=challengeAt){
@@ -225,19 +225,21 @@ export function mountSkillPreview(panel,{manual=false,drawFloor,impactMode=()=> 
       const action=motion&&time<motion.lock?'skill':strike&&time<strike.ends?'attack':'idle';
       let pose=action==='attack'?animator.sampleBasic(poseTime,strike,project,reduced.matches):
         animator.sample(poseTime,action==='skill'?motion:null,project,action==='idle'&&auras.some(e=>e.style==='dome'),reduced.matches);
-      const opacity=auras.some(entry=>entry.id==='ninja-cast-7')?.66:1;
+      const opacity=auras.some(entry=>entry.type==='ninjaStealth')?.66:1;
       const active=action==='skill'?motion:action==='attack'?strike:null;
       const crystalPose=meleeCastPose(action==='skill'?motion:null,poseTime);
       if(crystalPose?.lift&&!reduced.matches)pose={...pose,offsetY:(pose.offsetY??0)-crystalPose.lift};
       const spriteFrame=active?heroMotionFrame(action,poseTime-active.time,(active.lock??active.ends)-active.time):0;
       paintHero(ctx,role,...project(hero.x,hero.y),{facing:heroHeadingOf(monster.x-hero.x,monster.y-hero.y,direction),scale:.94,marker:false,action,pose,frame:spriteFrame,opacity,time,reduced:reduced.matches,bladeBeat:crystalPose?.beat??active?.bladeBeat,castClip:active?.clip,
-        releasePose:crystalPose?.frame??(active?heroActionFrame(poseTime,active.time,active.releaseAt,active.lock??active.ends):undefined)});
+        alchemistPose:alchemistActionPose(role,action,active,poseTime),
+        archerPose:archerActionPose(role,action,active,poseTime,travel?.to.mode==='projectionBackstep'),
+        releasePose:crystalPose?.frame??archerVolleyFrame(active,poseTime)??(active?heroActionFrame(poseTime,active.time,active.releaseAt,active.lock??active.ends):undefined)});
       for(const dummy of byDepth)if(dummy.y-dummy.x>=heroDepth)drawDummy(dummy);
       vfx.paintSustained(ctx,auras,...project(hero.x,hero.y),direction,time,{reduced:reduced.matches});
       vfx.paintLights(ctx,true);
       paintSkillEffects(ctx,engine.visuals,project,time,hero,true);
       if(role.id==='knight'){
-        const fangActive=motion?.spec.id==='knight-cast-8'&&time<motion.lock;
+        const fangActive=motion?.spec.id==='knight-atk-7'&&time<motion.lock;
         paintKnightFieldEffects(ctx,auras,engine.supportEffects,subjects,project,hero,direction,time,reduced.matches,fangActive);
       }
       paintPhysicalHits(ctx,secondaryImpacts,project,time,feedback.impactMode);

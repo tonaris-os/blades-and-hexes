@@ -15,13 +15,13 @@ const details={
   samurai:['漂泊列島的劍客，以一瞬拔刀決勝。','敏捷提升攻速與暴擊，靈巧延長彈反判定時間。',2],
   knight:['守護潮汐港鎮航路的重盾騎士。','體質提供 1.3 倍生命成長，每滿 30 點增加一層霸體護盾。精神強化守護光環。',2],
   berserker:['礁岸狼裔的雙斧鬥士，以火鏈聚敵、近身劈斬，並在低血量時提高攻速與暴擊。','力量提升近戰攻擊，體質提供 1.3 倍生命成長，每滿 30 點增加一層霸體護盾。',7],
-  ninja:['隱於港都暗巷的斥候，以雙刃與忍術突襲。','敏捷提升攻速與閃避，智力額外強化忍術。',4],
-  archer:['熟悉海風的列島獵手，擅長遠距截擊。','靈巧轉為遠程攻擊與命中，同時增加暴擊傷害。',3],
+  ninja:['木葉暗部的查克拉忍豪，擅長突刺、瞬移與影分身。','敏捷提升攻速與閃避，智力額外強化忍術。',6],
+  archer:['由魔弓投影名劍，在遠距貫穿敵陣，並以雙刀反擊近身敵人。','靈巧轉為遠程攻擊與命中，同時增加暴擊傷害。',3],
   taoist:['踏罡執符的驅魔行者，能召喚清裝殭屍協戰。','天生被動每 '+taoistSummon.summonInterval/1000+' 秒自動召喚一隻殭屍，安全區內也能召喚，最多 '+taoistSummon.capacity+' 隻，各承襲 '+Math.round(taoistSummon.inheritance*100)+'% 六圍，並在身後排成兩列跳躍前進。',1],
   hexer:['以頭骨刻印、用銅缽聚怨的秘術師。','精神提高詛咒命中與抗反噬上限，智力增加蠱毒持續傷害。',1],
-  alchemist:['在碼頭工坊製備藥劑與投擲瓶的工匠。','靈巧轉為投擲攻擊並縮短藥劑冷卻；智力增加酸液和燃燒的持續傷害。',4],
-  mage:['研習風暴與寒潮的學院施法者。','智力轉為元素傷害與法力，靈巧每滿 30 點額外縮短 10% 前搖。',2],
-  priest:['奔走於列島的祈禱者，以聖光治癒與驅魔。','精神每點額外增加 0.8% 治療量，並提升回魔與異常狀態抗性。',4],
+  alchemist:['以右臂機械鎧、爆裂試劑與無陣鍊成駕馭戰場。','靈巧強化投瓶，智力強化鍊成術及持續傷害。',6],
+  mage:['以白金星象法陣駕馭元素的精靈大魔法使。','智力轉為元素傷害與法力，靈巧每滿 30 點額外縮短 10% 前搖。',2],
+  priest:['白金聖座以太陽聖杖行使晨星審判，以聖典庇護隊友。','精神每點額外增加 0.8% 治療量，並提升回魔與異常狀態抗性。',4],
 };
 const groups=[
   ['前鋒',['greatsword','samurai','knight','berserker','ninja']],
@@ -222,8 +222,10 @@ export function mountSaveLobby(manager,errorMessage=''){
           paintHeroPortrait(icon,hero);
           const meta=document.createElement('span');meta.className='slot-meta';
           title.textContent=character.characterName;
+          const guild=document.createElement('small');guild.className='slot-guild-badge';
+          guild.dataset.guildRank=character.guild.rank;guild.textContent='['+character.guild.rank+']';
           subtitle.textContent='Lv.'+character.level+' '+hero.name+'｜'+getRegion(character.currentZoneId).name;
-          meta.append(icon,subtitle);
+          meta.append(icon,subtitle,guild);
           const id=document.createElement('span');id.className='slot-character-id';
           id.textContent='角色 ID '+character.characterId;
           select.append(art,title,meta,id);
@@ -273,7 +275,7 @@ export function mountSaveLobby(manager,errorMessage=''){
 
   function representative(hero){
     const list=skillsFor(hero);
-    const signature={greatsword:'atk-7',samurai:'atk-5',berserker:'atk-7',jester:'atk-4'}[hero.id]??'cast-'+details[hero.id][2];
+    const signature={greatsword:'atk-7',samurai:'atk-5',berserker:'atk-7',jester:'atk-4',mage:'atk-7',ninja:'atk-7',alchemist:'atk-7',archer:'atk-7',priest:'atk-7',knight:'atk-7'}[hero.id]??'cast-'+details[hero.id][2];
     return list.find(skill=>skill.id===hero.id+'-'+signature)??list[0];
   }
 

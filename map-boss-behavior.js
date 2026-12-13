@@ -1,3 +1,4 @@
+import { worldBlockFor } from './map-world-regions.js';
 import { monsterArenaRadius } from './map-monster-ai.js';
 
 export const BossBehaviorProfile=Object.freeze({
@@ -81,4 +82,34 @@ export function cultureBossEncounter(block,mapNumber){
   if(!pair)return null;
   const turn=Math.floor(mapNumber/5)%2;
   return {block,moves:[pair[turn],pair[1-turn]]};
+}
+
+const rite=(name,field,color,extra={})=>({name,field,color,shape:'pool',range:7,size:2.6,
+  windup:1370,recovery:670,factor:1.22,elemental:true,bar:'spell',...extra});
+const decree=(name,field,color,extra={})=>({name,field,color,shape:'ring',range:7.5,size:7.5,inner:2,
+  windup:2120,recovery:1050,factor:1.75,elemental:true,bar:'red',...extra});
+export const kingdomBossMoves=Object.freeze({
+  tenguSquall:rite('天狗・暴風羽刃陣','fusoThunder','#b2e4ed',{shape:'cone',angle:.7,range:6.8,size:7.1,pulses:3,pulseInterval:180,factor:.52,recovery:850}),
+  fusoMoon:decree('百鬼夜行・月下妖刃','fusoThunder','#f57176'),
+  qinArrows:rite('秦陵軍陣・萬箭齊發','qinSigil','#e3c18c',{shape:'cone',angle:.64,size:8,elemental:false,projectile:'javelin',pulses:3,pulseInterval:180,factor:.53,recovery:780}),
+  bronzeChariots:decree('青銅戰車・破陣衝鋒','qinSigil','#e0ac6e',{shape:'line',width:1.7,range:8,size:9,knockback:1.3,elemental:false}),
+  nagaVenom:rite('娜迦祭儀・五毒蠱池','venomPool','#a9df6c',{zone:{duration:3600,interval:900,factor:.28}}),
+  angkorQuake:decree('吳哥石衛・地藏崩裂','venomPool','#badd8a',{elemental:false}),
+  nordicVolley:rite('霜嗥・冰晶裂谷','frostRift','#a9e0ff',{shape:'line',width:.9,size:8,projectile:'frostArrow'}),
+  nordicWinter:decree('世界樹・長冬冰環','frostRift','#82dffe',{afflictions:[{type:'slow',value:.32,duration:3500}]}),
+  gorgonGlare:rite('美杜莎・石化凝視','gorgonEye','#dfa6ea',{shape:'cone',angle:.53,size:7.5,afflictions:[{type:'petrify',duration:1150}]}),
+  romanVolley:decree('墮落軍團・青銅矛雨','gorgonEye','#f6cb8a',{shape:'pool',size:3.7,inner:0,projectile:'javelin'}),
+  sunObsidian:rite('羽蛇祭儀・黑曜日輪','solarVent','#ffaf69',{afflictions:[{type:'burn',factor:.2,duration:4500}]}),
+  obsidianSun:decree('焚天太陽・黑曜火瀑','solarVent','#ff8f56',{zone:{duration:3200,interval:960,factor:.31}}),
+  anubisSpear:rite('胡狼冥衛・骨槍審斷','abyssInk','#a4dfd1',{shape:'line',size:8,width:.9,projectile:'boneSpear'}),
+  anubisVerdict:decree('阿努比斯・冥界死神審判','abyssInk','#c4a1ed',{reinforce:true}),
+});
+const royalRites={fuso:['tenguSquall','fusoMoon'],huaxia:['qinArrows','bronzeChariots'],lanna:['nagaVenom','angkorQuake'],
+  nordic:['nordicVolley','nordicWinter'],greco_roman:['gorgonGlare','romanVolley'],
+  mesoamerica:['sunObsidian','obsidianSun'],egypt_abyss:['anubisSpear','anubisVerdict']};
+export function kingdomBossRotation(mapNumber,moves){
+  const country=worldBlockFor(mapNumber)?.id,pair=royalRites[country];
+  if(!pair||!moves?.length)return null;
+  const [signature,ultimate]=pair;
+  return {country,moves:[...moves.slice(0,2),{base:signature}],ultimate};
 }

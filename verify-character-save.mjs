@@ -31,7 +31,7 @@ assert.equal(new Set(ids).size,4);
 assert.throws(()=>saves.create(5,'taoist','南渡'),/1～4/);
 assert.throws(()=>saves.create(2,'taoist','南渡'),/已有/);
 const one=saves.open(1), two=saves.open(2);
-assert.deepEqual(Object.keys(one.data.learnedSkills),['knight-cast-1','knight-cast-2']);
+assert.deepEqual(Object.keys(one.data.learnedSkills),['knight-atk-1','knight-sup-1']);
 assert.equal(one.data.hotbarSlots.filter(id=>id===null).length,5);
 const coords=getRegion('core-bamboo').spawn;
 one.bind(()=>({currentZoneId:'core-bamboo',gridX:coords.x,gridY:coords.y,currentHP:168,currentMP:15}));
@@ -69,7 +69,7 @@ assert.equal(saves.inspect(1).data.equippedItems.weapon.enchantLevel,5);
 const upgradedAffixes=saves.inspect(1).data.equippedItems.weapon.affixes;
 assert.equal(upgradedAffixes.length,2);
 assert.deepEqual(upgradedAffixes[0],gear.affixes[0]);
-assert.equal(saves.inspect(1).data.learnedSkills['knight-cast-1'].practice,84);
+assert.equal(saves.inspect(1).data.learnedSkills['knight-atk-1'].practice,84);
 assert.equal(saves.inspect(1).data.gold,345);
 assert.equal(saves.inspect(2).data.gold,0);
 assert.equal(saves.inspect(1).data.currentZoneId,'core-bamboo');
@@ -154,6 +154,19 @@ assert.equal(Object.keys(legacy.inspect(1).data.learnedSkills).filter(id=>id.inc
 assert.ok(!legacy.inspect(1).data.hotbarSlots.includes('taoist-cast-2'));
 legacy.remove(1,'紫符');legacy.migrateLegacy();
 assert.equal(legacy.inspect(1).state,'empty');
+{
+  const snapshot={saveVersion:15,classId:'knight',characterName:'舊盾騎士',
+    learnedSkills:{'knight-cast-1':{rank:2,practice:84},'knight-cast-8':{rank:4,practice:16},
+      'knight-passive-4':{rank:2,practice:0},'knight-passive-8':{rank:3,practice:0}},
+    hotbarSlots:['knight-cast-8','knight-cast-1'],manualTacticalSkill:'knight-cast-2',
+  };
+  const oldKnight=new SaveManager(memoryStorage({'xuanchao-save-slot-v2:1':JSON.stringify(snapshot)})).inspect(1);
+  assert.equal(oldKnight.state,'ready');
+  assert.deepEqual(oldKnight.data.hotbarSlots.slice(0,2),['knight-atk-7','knight-atk-1']);
+  assert.equal(oldKnight.data.manualTacticalSkill,'knight-sup-1');
+  assert.deepEqual(oldKnight.data.learnedSkills['knight-atk-7'],{rank:4,practice:16});
+  assert.equal(oldKnight.data.learnedSkills['knight-pas-6'].rank,3);
+}
 const partialStore=memoryStorage({'xuanchao-save-slot-v2:1':JSON.stringify({
   saveVersion:7,classId:'samurai',characterName:'部分舊檔',gold:51,inventoryItems:[item('return_scroll')],
   migrationWarehouse:{map:true},modules:{'xuanchao-adventure-loot-v1':'true'},
@@ -167,7 +180,7 @@ assert.deepEqual(recovered.data.migrationWarehouse,[]);
 for(const other of [[null,{slot:1,raw:42}],0,false,'']){
   partialStore.setItem(accountKey,JSON.stringify({sharedStorage:[],pending:{slot:2,raw:'{}',other}}));
   assert.equal(partial.inspect(1).state,'ready');
-  assert.throws(()=>partial.settleAccount(),/領地交易紀錄無法讀取/);
+  assert.throws(()=>partial.settleAccount(),/舊版跨角色交易紀錄無法讀取/);
 }
 console.log('Verified ten-digit character IDs, isolated slots, legacy migration, points, loadouts, loot, affixes, Unicode import/export, corruption and stale-session protection.');
 
@@ -217,8 +230,8 @@ if(process.argv.includes('--browser')){
     await page.waitForFunction(()=>Boolean(document.querySelector('#creation-demo [role="status"]').textContent));
     await tap('#creation-demo [data-close-skill-preview]');
     const previews={
-      greatsword:'極限奧義・超究武神霸斬',samurai:'八方鬼哭・雙刀亂舞連斬',knight:'城壁反擊',berserker:'奧林匹斯・弒神審判',
-      jester:'瘋狂輪盤・魔導步槍',ninja:'影舞・朧月五連斬',archer:'不列顛・遮天箭雨',hexer:'南洋降頭・白骨死印',alchemist:'磷火結晶・連環爆破',mage:'星象禁咒・末日隕石雨',priest:'天罰・晨星聖光柱',
+      greatsword:'極限奧義・超究武神霸斬',samurai:'八方鬼哭・雙刀亂舞連斬',knight:'奧義：不惜身命・燻赫狂牙',berserker:'奧林匹斯・弒神審判',
+      jester:'瘋狂輪盤・魔導步槍',ninja:'禁術奧義・天照黑炎與八門夜凱',archer:'固有結界・無限劍制萬劍雨',hexer:'南洋降頭・白骨死印',alchemist:'禁忌鍊成・賢者之石滅世爆轟',mage:'大魔法使奧義・終焉隕星雨',priest:'終極神蹟・大天使末日審判',
     };
     for(const [id,skill] of Object.entries(previews)){
       await tap('[data-class-id="'+id+'"]');

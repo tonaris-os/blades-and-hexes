@@ -89,13 +89,13 @@ const builds = {
   knight: { hp:9, mp:2, attack:'physical', primary:'vit',secondary:['str','spi'], identity:'重盾抗打與守護光環' },
   taoist: { hp:5, mp:4, attack:'magic', primary:'spi',secondary:['int','dex'], identity:'驅魔符陣與召喚使魔' },
   hexer: { hp:4, mp:4, attack:'magic', primary:'spi',secondary:['int'], identity:'咒印控靈與蠱毒' },
-  alchemist: { hp:6, mp:3, attack:'magic', primary:'dex',secondary:['int','vit'], identity:'精準投擲、調製與地面陷阱' },
-  mage: { hp:4, mp:5, attack:'magic', primary:'int',secondary:['dex'], identity:'大範圍元素爆發' },
-  priest: { hp:5, mp:5, attack:'magic', primary:'spi',secondary:['vit'], identity:'治療、淨化與續戰' },
-  archer: { hp:5, mp:3, attack:'bow', primary:'dex',secondary:['agi'], identity:'遠射暴擊與走位拉打' },
+  alchemist: { hp:6, mp:3, attack:'magic', primary:'dex',secondary:['int','vit'], identity:'中距離鍊成、機械鎧近戰與物質重組' },
+  mage: { hp:4, mp:5, attack:'magic', primary:'int',secondary:['dex'], identity:'星穹精靈大魔法使' },
+  priest: { hp:5, mp:5, attack:'magic', primary:'spi',secondary:['vit'], identity:'隊伍治癒、瀕死救援與破邪審判' },
+  archer: { hp:5, mp:3, attack:'bow', primary:'dex',secondary:['agi'], identity:'遠距投影貫穿、雙刀反擊與後躍狙擊' },
   jester: { hp:5, mp:4, attack:'bow', primary:'dex', secondary:['agi','int'], identity:'中遠距離飛牌、念絲控場與輪盤具現' },
   berserker: { hp:8, mp:2, attack:'physical', primary:'str',secondary:['vit'], identity:'低血爆發與雙斧連斬' },
-  ninja: { hp:5, mp:3, attack:'physical', primary:'agi',secondary:['dex','int'], identity:'高速閃避與火毒忍術' },
+  ninja: { hp:5, mp:3, attack:'physical', primary:'agi',secondary:['dex','int'], identity:'木葉暗部・查克拉忍豪' },
 };
 export const statLayoutVersion=4;
 export const maxBaseAttribute=99;
@@ -216,7 +216,7 @@ function normalize(role,record,levelCap=maxHeroLevel) {
     npcXpReceipt:Number.isSafeInteger(record?.npcXpReceipt)?Math.max(0,record.npcXpReceipt):0};
 }
 
-export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loadout,minimumTomeLevel=0,research={},soulWeakness=false,collection={}) {
+export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loadout,minimumTomeLevel=0,research={},soulWeakness=false,collection={},guild={}) {
   const levelCap=validLevelCap(collection.levelCap),collectionStats=collection.stats??{};
   const build=builds[role.id]??builds.knight;
   const state=normalize(role,record,levelCap);
@@ -231,7 +231,7 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
   gear.glow=equipmentAppearance(loadout,role.id).main?.glow??null;
   const attributes=Object.fromEntries(heroStatKeys.map(key=>{
     const raw=baseAttributes[key]+(bookStats[key]??0)+(tomes[key]??0)+(gear[key]??0);
-    return [key,Math.round(raw*(1+(tomes.resonance[key]??0))*(soulWeakness?1-resurrectionPenalty:1)*100)/100];
+    return [key,Math.round(raw*(1+(tomes.resonance[key]??0))*(1+(guild.stats??0))*(soulWeakness?1-resurrectionPenalty:1)*100)/100];
   }));
   const {str,vit,agi,dex,int,spi}=attributes;
   const attackFactor=1+(research.attack??0),defenseFactor=1+(research.defense??0),manaFactor=1+(research.mana??0);
@@ -245,9 +245,9 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
   const passiveHaste=passives.haste??0;
   const baseAttackSpeed=attackSpeedFromAgility(agi)+(tomes.attackSpeed??0)+(gear.attackSpeed??0)+milestones.attackSpeed;
   const attackSpeed=baseAttackSpeed+(1+baseAttackSpeed+passiveHaste)*(polymorph?.attackSpeed??0);
-  const statusHitBonus=spi*.005+(tomes.statusChance??0)+(gear.statusChance??0)+(research.afflict??0);
+  const statusHitBonus=spi*.005+(tomes.statusChance??0)+(gear.statusChance??0)+(research.afflict??0)+(passives.statusChance??0);
   const vitalityReduction=1-(1-statusDurationReductionFromVitality(vit))*(1-(tomes.debuffReduction??0));
-  const statusResistance=Math.min(.95,spi*.004+(research.ward??0)+milestones.statusResistance+(collectionStats.resistance??0));
+  const statusResistance=Math.min(.95,spi*.004+(research.ward??0)+milestones.statusResistance+(collectionStats.resistance??0)+(passives.statusResistance??0));
   const physicalCritical=Math.min(.80,.02+agi*.0025+(passives.critical??0)+(tomes.allCritical??0)+(gear.critical??0)+milestones.physicalCritical);
   const summonBonus=role.id==='hexer'?Math.floor(baseAttributes.spi/30):0;
   const castMilestones=role.id==='mage'||role.id==='taoist'?Math.floor(baseAttributes.dex/30):0;
@@ -258,9 +258,9 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
   const baseCastHaste=Math.min(.50,dex*.004+castMilestones*.10+(tomes.castHaste??0)+(gear.castHaste??0));
   return {
     ...state, base, baseAttributes, allocationCost, attributes, bookStats, passives, primary:build.primary, secondary:build.secondary,
-    identity:build.identity, attackType:build.attack, maxBaseAttribute,tomes,gear,research,milestones,polymorph,
+    identity:build.identity, attackType:build.attack,guild, maxBaseAttribute,tomes,gear,research,milestones,polymorph,
     physicalPower:Math.round((physicalPower+(passives.power??0))*attackFactor),magicPower:Math.round(magicPower*attackFactor),
-    summonBonus,castMilestones,poiseShieldMax,karmaLimit:Math.round((100+3*spi+(tomes.karmaLimit??0)+(gear.karmaLimit??0))*(1+(research.ward??0))),
+    summonBonus,castMilestones,poiseShieldMax,karmaLimit:Math.round((100+3*spi+(tomes.karmaLimit??0)+(gear.karmaLimit??0))*(1+(research.ward??0)))+(passives.karmaCapacity??0),
     levelCap,next:heroXpForNext(state.level,levelCap), current:state.xp-thresholds[state.level-1],
     maxHp:Math.round(((67+vit*25+grown*build.hp)*hpClass+grown*milestones.hpPerLevel+(passives.hp??0)+(tomes.maxHp??0)+gear.hp)*defenseFactor*(1+(passives.hpRate??0))),
     maxMp:Math.round((30+int*15+grown*(build.mp+milestones.mpPerLevel)+(passives.mp??0)+(tomes.maxMp??0))*manaFactor),
@@ -278,7 +278,7 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
     castHaste:baseCastHaste+(1-baseCastHaste)*(polymorph?.castHaste??0),
     accuracyBonus:accuracyFromDexterity(dex)+(tomes.accuracy??0)+(collectionStats.accuracy??0),
     meleeAccuracyBonus:milestones.meleeAccuracy,physicalMitigation:milestones.physicalMitigation+(gear.physicalMitigation??0),
-    manaReduction:milestones.manaReduction,statusMilestoneResistance:milestones.statusResistance,
+    manaReduction:milestones.manaReduction+(1-milestones.manaReduction)*(passives.manaDiscount??0),statusMilestoneResistance:milestones.statusResistance+(passives.statusResistance??0),
     evasion:Math.min(.75,dodgeFromAgility(agi)+(passives.evade??0)+(tomes.evasion??0)+milestones.evasion),
     armorBreak:armorBreakFromStrength(str)+(tomes.armorBreak??0)+(collectionStats.penetration??0),
     guardBonus:armored?Math.min(.12,(str-7)*.004):0,
@@ -287,9 +287,9 @@ export function heroProfile(role,record,manuals={},passiveRank=()=>0,library,loa
     collectionPotion:collectionStats.potion??0,
     critical:build.attack==='magic'&&role.id!=='alchemist'?0:physicalCritical,
     throwCritical:physicalCritical,
-    magicCritical:Math.min(.8,(tomes.allCritical??0)+(gear.critical??0)+milestones.magicCritical),
-    criticalDamage:criticalDamageFromDexterity(dex)+(gear.criticalDamage??0)+(collectionStats.criticalDamage??0),
-    physicalCriticalDamage:criticalDamageFromDexterity(dex)+(tomes.physicalCritDamage??0)+(gear.criticalDamage??0)+(collectionStats.criticalDamage??0),
+    magicCritical:Math.min(.8,(tomes.allCritical??0)+(gear.critical??0)+milestones.magicCritical+(passives.magicCritical??0)),
+    criticalDamage:criticalDamageFromDexterity(dex)+(gear.criticalDamage??0)+(collectionStats.criticalDamage??0)+(guild.critical??0)+(passives.spellCritDamage??0),
+    physicalCriticalDamage:criticalDamageFromDexterity(dex)+(tomes.physicalCritDamage??0)+(passives.physicalCritDamage??0)+(gear.criticalDamage??0)+(collectionStats.criticalDamage??0)+(guild.critical??0),
     auraPower:role.id==='knight'?Math.min(.28,Math.max(0,spi-8)*.014):0,
     fractureBonus:role.id==='greatsword'?Math.min(.18,Math.max(0,str-8)*.006):0,
     ninjutsuPower:role.id==='ninja'?1+Math.min(.68,Math.max(0,int-8)*.023):1,
@@ -318,7 +318,7 @@ function cpRank(value,cap){
 }
 
 export function heroCombatPower(role,profile,{loadout,rankAt=()=>0,library,researchLevels}={}){
-  const {milestones}=profile;
+  const {milestones,guild={}}=profile;
   const attributes=heroStatKeys.reduce((sum,key)=>sum+profile.attributes[key],0);
   const seen=new Set();
   let gear=0;
@@ -342,9 +342,9 @@ export function heroCombatPower(role,profile,{loadout,rankAt=()=>0,library,resea
     attributes:Math.round(profile.level*50+attributes*12+400*(milestones.meleeAccuracy+milestones.physicalMitigation+
       milestones.evasion+milestones.manaReduction+milestones.statusResistance)),
     combat:Math.round(profile.maxHp*.4+profile.maxMp*.2+(profile.physicalPower+profile.magicPower+(profile.passives.basicPower??0)+(profile.passives.skillPower??0))*3.5+
-      (profile.armor+profile.magicArmor)*4+poiseLimit(role,profile)*2.5+
+      (profile.armor+profile.magicArmor)*4+poiseLimit(role,profile)*2.5*(1+(guild.poise??0))+
       critical+(profile.attackSpeed+(profile.passives.haste??0))*600+profile.armorBreak*8+
-      Math.max(0,profile.criticalDamage-1.55)*300),
+      Math.max(0,profile.criticalDamage-1.55)*300)+Math.round((profile.power+profile.spellPower)*3.5*(guild.damage??0)),
     equipment:Math.round(gear)+polymorph,
     skills:skillRanks*80+passiveRanks*200,
     knowledge:tomeRanks*35+technologyRanks*25,
@@ -354,7 +354,7 @@ export function heroCombatPower(role,profile,{loadout,rankAt=()=>0,library,resea
 }
 
 export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>0,
-  {receiptFor=()=>0,payReset=()=>({status:'funds'}),tomesFor=()=>null,gearFor=()=>undefined,npcXpFor=()=>0,minimumTomeLevel=0,researchFor=()=>({}),researchLevelsFor=()=>undefined,alignmentFor=()=>0,hasteFor=()=>0,weaknessFor=()=>false,universalPassivesFor=()=>({}),collectionFor=()=>({})}={}) {
+  {receiptFor=()=>0,payReset=()=>({status:'funds'}),tomesFor=()=>null,gearFor=()=>undefined,npcXpFor=()=>0,minimumTomeLevel=0,researchFor=()=>({}),researchLevelsFor=()=>undefined,alignmentFor=()=>0,hasteFor=()=>0,weaknessFor=()=>false,collectionFor=()=>({}),guildFor=()=>({})}={}) {
   const cache=new Map();
   const levelCap=()=>validLevelCap(collectionFor().levelCap);
   const xpCap=()=>heroXpAt(levelCap());
@@ -399,17 +399,15 @@ export function createHeroProgression(storage,manualsFor=()=>({}),skillRank=()=>
     profile(role,equipment=gearFor(role.id),soulWeakness=weaknessFor()){
       const state=load(role.id), manuals=manualsFor(role.id), library=tomesFor(role.id), research=researchFor();
       const rankAt=id=>skillRank(role.id,id);
-      const collection=collectionFor();
-      const stable=heroProfile(role,state,manuals,rankAt,library,equipment,minimumTomeLevel,research,false,collection);
-      const profile=soulWeakness?heroProfile(role,state,manuals,rankAt,library,equipment,minimumTomeLevel,research,true,collection):stable;
+      const collection=collectionFor(),guild=guildFor();
+      const stable=heroProfile(role,state,manuals,rankAt,library,equipment,minimumTomeLevel,research,false,collection,guild);
+      const profile=soulWeakness?heroProfile(role,state,manuals,rankAt,library,equipment,minimumTomeLevel,research,true,collection,guild):stable;
       if(alignmentFor()>=10000){
         stable.armor+=2;stable.magicArmor+=2;
         if(soulWeakness){profile.armor+=2;profile.magicArmor+=2;}
         profile.alignmentPotion=1.05;
       }
       profile.combatPower=heroCombatPower(role,stable,{loadout:equipment,rankAt,library,researchLevels:researchLevelsFor()});
-      profile.universalPassives=universalPassivesFor(role.id);
-      profile.weaponLoadLimit+=(profile.universalPassives.carry??0);
       profile.hasteStages=hasteFor();
       const boost=hasteBonus(profile.hasteStages), passive=profile.passives.haste??0;
       profile.attackSpeed+=(1+profile.attackSpeed+passive)*boost;

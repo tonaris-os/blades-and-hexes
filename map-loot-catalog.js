@@ -5,10 +5,9 @@ import { economyItems } from './map-equipment-rules.js';
 import { classBooks } from './map-skill-mastery.js';
 import { trophyItems } from './map-collection-system.js';
 import { tomeLootItems } from './map-universal-tomes.js';
-import { universalPassiveItems } from './map-universal-passives.js';
 import { riftScrolls } from './map-rift-rewards.js';
 import { forgeCores } from './map-equipment-system.js';
-import { academyMaterials,militaryTechnology } from './map-village-economy.js';
+import { academyMaterials } from './map-academy.js';
 
 export { lootOrigins } from './map-loot-variants.js';
 
@@ -29,7 +28,6 @@ export const lootItems = {
   ...classBooks,
   ...trophyItems,
   ...tomeLootItems,
-  ...universalPassiveItems,
   ...riftScrolls,
   universal_skill_page:{id:'universal_skill_page',name:'通用技能殘頁',kind:'material',level:1,rarity:'common',icon:22,
     weight:.05,description:'分解非本職初階技能書所得，可存倉或交易。'},
@@ -47,16 +45,13 @@ export const lootItems = {
     description:'8 秒內受到的傷害降低 50%。'},
   ...economyItems,
   ...Object.fromEntries(Object.entries(academyMaterials).map(([id,material])=>[id,{id,name:material.name,kind:'material',icon:21,weight:.05,
-    description:material.source+'掉落。可在村莊研究院研究職業被動，或在村莊市場交易。'}])),
-  ...Object.fromEntries(Object.values(militaryTechnology).map(({name,blueprint,material})=>[blueprint,
-    {id:blueprint,name:name+'圖紙',kind:'material',icon:22,weight:.04,
-      description:academyMaterials[material].source+'掉落。用於村莊研究院研發'+name+'。'}])),
+    description:material.source+'掉落。可在萬國研究所研究職業被動。'}])),
   ...Object.fromEntries(Object.entries(forgeCores).map(([id,core])=>[id,{id,name:core.name,kind:'material',icon:22,weight:.1,
     description:'鐵匠專用的鍛造核心，僅由 '+core.source+' 掉落。'}])),
   handover_legendary_choice:{id:'handover_legendary_choice',name:'傳說裝備自選箱',kind:'consumable',effect:'handover_choice',icon:22,weight:0,
     description:'在七日遠征慶典選擇一件本職業 Lv.40 傳說套裝。'},
   research_hourglass:{id:'research_hourglass',name:'秘術沙漏',kind:'material',icon:22,weight:0,
-    description:'在潮汐秘術研究所消耗一個，立即完成一項進行中的研究。'},
+    description:'在萬國研究所消耗一個，立即完成一項進行中的研究。'},
   research_bone:{id:'research_bone',name:'亡靈骨粉',kind:'material',icon:19,weight:.08,
     description:'亡靈與闇屬性怪物掉落，供秘術與咒印學研究使用。'},
   hemostatic_herb:{id:'hemostatic_herb',name:'止血草',kind:'material',icon:4,weight:.12,description:'可代替旅人草包調製初階生命藥水。'},
@@ -66,7 +61,7 @@ export const lootItems = {
   salvaged_iron:{id:'salvaged_iron',name:'回收鐵屑',kind:'material',icon:20,weight:.12,description:'從裝備分解取得，可販售給商人。'},
   ...Object.fromEntries(Object.entries(gatheringMaterials).map(([id,name])=>[id,{id,name,kind:'material',
     icon:id.endsWith('ore')||id.endsWith('sand')?20:21,weight:.16,
-    description:id==='moonlit_silver_ore'?'歐洲板塊怪物掉落。六份可在村莊鐵匠舖把普通武器改造為銀質。':'由對應文明板塊的怪物掉落，可在村莊鐵匠舖鍛造。'}])),
+    description:id==='moonlit_silver_ore'?'歐洲板塊怪物掉落。六份可在城鎮鐵匠鋪把普通武器改造為銀質。':'由對應文明板塊的怪物掉落，可在城鎮鐵匠鋪鍛造。'}])),
   tide_coin: { id: 'tide_coin', name: '潮紋幣', kind: 'currency', icon: 0, description: '群島通行的金屬貨幣。' },
   red_potion: { id: 'red_potion', name: '赤露藥水', kind: 'consumable', icon: 1, effect: 'heal', description: '恢復 45% 生命。' },
   blue_potion: { id: 'blue_potion', name: '碧泉藥水', kind: 'consumable', icon: 2, effect: 'mana', description: '回復 35% 最大法力，並重置普攻和翻滾的基礎冷卻。' },
@@ -84,15 +79,15 @@ export const lootItems = {
   epic_cache:{id:'epic_cache',name:'走私史詩裝備箱',kind:'consumable',icon:22,effect:'epic_cache',
     description:'開啟後取得一件符合本職業、依角色等級決定階級的隨機史詩裝備。'},
   village_siege_cache:{id:'village_siege_cache',name:'遠征稀有裝備箱',kind:'consumable',icon:22,weight:0,
-    effect:'village_cache',personal:true,description:'領地攻城獎賞。開啟後取得一件符合本職業與等級的隨機稀有裝備。'},
-  village_defense_cache:{id:'village_defense_cache',name:'領地防衛寶箱',kind:'consumable',icon:22,weight:0,
-    effect:'village_cache',personal:true,description:'擊退怪物攻城軍團後取得。開啟可取得一件符合職業與等級的稀有裝備。'},
+    effect:'village_cache',personal:true,description:'舊版遠征紀念箱。開啟後取得一件符合本職業與等級的隨機稀有裝備。'},
+  village_defense_cache:{id:'village_defense_cache',name:'遠征防衛紀念箱',kind:'consumable',icon:22,weight:0,
+    effect:'village_cache',personal:true,description:'保留已取得的舊版獎勵。開啟可取得一件符合職業與等級的稀有裝備。'},
   quest_ward_fragment:{id:'quest_ward_fragment',name:'防爆符碎片',kind:'consumable',icon:15,weight:.02,effect:'quest_ward',
     description:'集滿 5 片後，可在背包合成 1 張防爆保護符。'},
   quest_powder_cache:{id:'quest_powder_cache',name:'強化粉末箱',kind:'consumable',icon:22,weight:0,effect:'quest_powder',
     description:'打開後獲得 12 份強化粉末。'},
   quest_gold_medal:{id:'quest_gold_medal',name:'遠征金星軍功勳章',kind:'material',icon:21,weight:0,
-    description:'在村莊部隊面板授予一名士兵，增加 30 軍功與 15 忠誠。'},
+    description:'在隨行英靈面板授予英靈，增加 30 軍功與 15 忠誠。'},
   antidote: { id: 'antidote', name: '守護藥劑', kind: 'consumable', icon: 3, effect: 'ward', description: '解除中毒、出血與灼燒，免疫這三種狀態 2 秒，並減傷 25% 持續 6 秒。使用間隔 10 秒。' },
   forget_potion: { id:'forget_potion',name:'忘卻藥水',kind:'consumable',icon:2,effect:'respec',description:'Lv.30 起可在素質面板消耗一瓶，重置目前職業的自由配點。由煉金術士調製。' },
   herb_bundle: { id: 'herb_bundle', name: '旅人草包', kind: 'consumable', icon: 4, effect: 'heal', description: '恢復 25% 生命。' },
@@ -149,7 +144,7 @@ export const materialRarityWeights = {
 
 export function lootStackLimit(id){
   const item=lootItems[id];
-  return ['material','manual','tome','tomePage','collection','universalPassiveBook'].includes(item?.kind)||item?.travel||id.endsWith('_scroll')?99:Infinity;
+  return ['material','manual','tome','tomePage','collection'].includes(item?.kind)||item?.travel||id.endsWith('_scroll')?99:Infinity;
 }
 export function lootStackSlots(stack){
   return Math.max(1,Math.ceil(stack.quantity/lootStackLimit(stack.id)));

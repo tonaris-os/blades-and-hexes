@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { civilizationStanding,civilizationForgeQuote } from './map-civilizations.js';
+import { equipmentBlueprint } from './map-equipment-system.js';
 import { coreZoneIds } from './map-core-zones.js';
 import { getRegion,mainTown,regions,returnTownFor } from './map-world.js';
 import { createLayout } from './map-layout.js';
@@ -65,6 +67,16 @@ assert.ok(found);
 assert.equal(traceWalkable(lavaLayout,{x:found.x,y:found.y-3},{x:found.x,y:found.y+3}),false,'direct dash crosses lava');
 assert.ok(findPath(lavaLayout,{x:found.x,y:found.y-3},{x:found.x,y:found.y+3}),'A* uses the crossing');
 
+const reputationLoot=createLootStore(null);
+const guildTerritory=getRegion(worldMapId(1));
+for(let i=0;i<4;i++)reputationLoot.recordAdventureKill({tier:'MAP_BOSS',id:'test-boss'},guildTerritory);
+assert.equal(reputationLoot.civilizationStanding('fuso').name,'友善');
+assert.equal(reputationLoot.civilizationStanding('fuso').drop,.03);
+assert.equal(reputationLoot.civilizationStanding('huaxia').points,0);
+const baseRecipe=equipmentBlueprint('gear_t1_heavy_1_weapon_knight',1);
+const favoured=civilizationForgeQuote(baseRecipe,{fuso:3000});
+assert.equal(favoured.nation,'fuso');assert.ok(favoured.fee<baseRecipe.fee);
+assert.equal(civilizationStanding({fuso:3000},'fuso').fare,.20);
 const bamboo=createMonsterPopulation(zones[1],layouts[1]).entry;
 assert.ok(bamboo.filter(mob=>!mob.aggro).length>bamboo.length/2);
 for(const name of ['山魈彘妖','水虎河童','湘西白毛殭屍'])assert.ok(bamboo.some(mob=>mob.name===name));

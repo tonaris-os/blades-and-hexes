@@ -1,3 +1,4 @@
+import { paintChakraArmor,paintNinjaDecoy } from './map-ninja-fx.js';
 import { paintJesterDecoy } from './map-jester-fx.js';
 import { conditions } from './map-skill-conditions.js';
 import { fillOval,glow,groundScale } from './map-vfx-drawing.js';
@@ -155,6 +156,12 @@ function measure(c,project,at,radius,portion=1) {
 
 export function paintSupportGround(c,effects,state,project,hero,now) {
   for(const e of effects){
+    if(e.type==='mageField'&&now<e.until){
+      c.save();c.globalAlpha*=.61*Math.min(1,(e.until-now)/550);
+      c.strokeStyle='#ffdfa0';c.lineWidth=1.5;measure(c,project,e.at,e.radius);c.stroke();
+      c.strokeStyle='#8fbfff';c.lineWidth=1;measure(c,project,e.at,e.radius*.78);c.stroke();
+      c.restore();continue;
+    }
     if(e.type!=='range'&&e.type!=='summon'&&e.type!=='dismiss')continue;
     const t=unit((now-e.time)/(e.until-e.time)), [x,y]=project(e.at.x,e.at.y);
     const color=e.type==='range'?marks[e.kind][0]:colorOf(e);
@@ -348,7 +355,10 @@ function restoration(c,x,y,e,t,color) {
 
 export function paintSupportEffects(c,effects,state,project,hero,now,positionAt) {
   const [hx,hy]=project(hero.x,hero.y);
-  for(const e of state)aura(c,hx,hy,e,now);
+  for(const e of state){
+    if(e.id==='ninja-sup-7')paintChakraArmor(c,hx,hy,now,{alpha:.62});
+    else aura(c,hx,hy,e,now);
+  }
   for(const e of effects){
     if(e.type==='range')continue;
     const t=unit((now-e.time)/(e.until-e.time));
@@ -358,6 +368,7 @@ export function paintSupportEffects(c,effects,state,project,hero,now,positionAt)
     const [x,y]=project(at.x,at.y), color=colorOf(e);
     c.save();c.lineJoin='round';c.lineCap='round';
     switch(e.type){
+      case 'ninjaDecoy':paintNinjaDecoy(c,x,y,t);break;
       case 'jesterDecoy':paintJesterDecoy(c,x,y,t);break;
       case 'heal': case 'mana': case 'renew':
         restoration(c,hx,hy,e,t,color);break;

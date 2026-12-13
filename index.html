@@ -168,6 +168,7 @@
       <section class="hero-hud" aria-label="角色狀態">
         <button type="button" id="hero-open" title="更換職業" aria-label="更換職業" aria-haspopup="dialog">
           <canvas id="hero-hud-portrait" width="96" height="96" aria-hidden="true"></canvas>
+          <span id="hero-guild-badge" hidden></span>
           <span id="hero-hud-level" aria-label="角色等級"></span>
           <span id="hero-polymorph-status" role="img" aria-label="神話變身中" title="神話變身中" hidden>✦</span>
         </button>
@@ -222,12 +223,12 @@
       <div id="hero-joystick" aria-label="八向移動搖桿" hidden><span aria-hidden="true"></span></div>
       <div id="cancel-ground-aim" aria-hidden="true" hidden>取消施法</div>
       <nav class="hud-tools" aria-label="遊戲工具">
-      <button type="button" id="village-open" class="hud-icon" title="領地" aria-label="領地" aria-keyshortcuts="V" aria-haspopup="dialog" hidden><canvas width="32" height="32" data-glyph="village" aria-hidden="true"></canvas><b aria-hidden="true">領地</b></button>
       <button type="button" id="trial-open" class="hud-icon" aria-haspopup="dialog" title="試煉塔" aria-label="試煉塔" hidden><canvas width="32" height="32" data-glyph="swords" aria-hidden="true"></canvas><b>試煉塔</b></button>
       <button type="button" id="hud-settings-open" class="hud-icon" title="設定" aria-label="設定" aria-haspopup="dialog"><canvas width="32" height="32" data-glyph="gear" aria-hidden="true"></canvas></button>
-      <button type="button" id="research-open" class="hud-icon" title="潮汐秘術研究所" aria-label="潮汐秘術研究所" aria-haspopup="dialog" hidden><canvas width="32" height="32" data-glyph="tome" aria-hidden="true"></canvas></button>
+      <button type="button" id="guild-open" class="hud-icon" title="公會" aria-label="公會" aria-haspopup="dialog" hidden><canvas width="32" height="32" data-glyph="guild" aria-hidden="true"></canvas></button>
+      <button type="button" id="research-open" class="hud-icon" title="萬國研究所" aria-label="萬國研究所" aria-haspopup="dialog" hidden><canvas width="32" height="32" data-glyph="tome" aria-hidden="true"></canvas></button>
       <button type="button" id="auction-open" class="hud-icon" title="拍賣行" aria-label="拍賣行" aria-haspopup="dialog" hidden><canvas width="32" height="32" data-glyph="auction" aria-hidden="true"></canvas></button>
-      <button type="button" id="ancient-heroes-open" class="hud-icon" title="古代英雄" aria-label="古代英雄" aria-haspopup="dialog" hidden><canvas width="32" height="32" data-glyph="tome" aria-hidden="true"></canvas></button>
+      <button type="button" id="ancient-heroes-open" class="hud-icon" title="隨行英靈" aria-label="隨行英靈" aria-haspopup="dialog" hidden><canvas width="32" height="32" data-glyph="tome" aria-hidden="true"></canvas></button>
       <button type="button" id="power-idle-open" class="hud-icon" title="省電掛機" aria-label="省電掛機"><canvas width="32" height="32" data-glyph="rest" aria-hidden="true"></canvas><b>省電</b></button>
       <button type="button" id="combat-auto" class="hud-icon" title="AUTO 掛機" aria-label="自動攻擊" aria-pressed="false"><canvas width="32" height="32" data-glyph="swords" aria-hidden="true"></canvas><b>AUTO</b></button>
       </nav>
@@ -296,6 +297,7 @@
           <button type="button" id="combat-respawn" class="hud-icon" title="復活" aria-label="復活" hidden><canvas width="32" height="32" data-glyph="skull" aria-hidden="true"></canvas></button>
         </div>
       </section>
+      <p id="world-border-banner" role="status" hidden></p>
       <div id="map-fade" aria-hidden="true" hidden></div>
       <div id="return-channel" hidden>
         <label for="return-progress" id="travel-scroll-label">卷軸讀條</label><progress id="return-progress" max="1" value="0"></progress>
@@ -313,8 +315,6 @@
         <button type="button" id="carriage-dismount">跳下馬車</button>
       </section>
       <p id="loot-notice" class="loot-notice" role="status" hidden></p>
-      <p id="territory-siege-hud" class="territory-siege-clock" role="status" hidden></p>
-      <p id="territory-beacon" popover="manual" role="alert" hidden></p>
       <div id="rare-loot-flash" aria-hidden="true"></div>
       <div class="game-bottom">
         <div class="field-messages"><div id="loot-pickup-feed" role="log" aria-label="自動拾取戰利品"></div><div id="rare-loot-log" role="log" aria-label="戰利品廣播"></div><p id="field-quest" aria-label="任務追蹤" hidden></p><p class="hint" id="hint"></p><p id="combat-log"></p></div>
@@ -372,9 +372,16 @@
       <label class="sr-only" for="atlas-search">搜尋地圖、編號或首領</label>
       <input id="atlas-search" type="search" placeholder="搜尋地圖、首領、編號或 Lv. 等級" autocomplete="off">
       <details id="atlas-civilizations" class="civilization-atlas">
-        <summary>萬國文明圖鑑</summary>
-        <label class="sr-only" for="atlas-culture">文明洲別</label>
-        <select id="atlas-culture"></select>
+        <summary>七國世界全景</summary>
+        <div class="mega-atlas-tools">
+          <label class="sr-only" for="atlas-culture">選擇帝國</label><select id="atlas-culture"></select>
+          <button type="button" data-atlas-zoom="out" aria-label="縮小世界圖">−</button>
+          <output aria-label="地圖倍率">0.25×</output>
+          <button type="button" data-atlas-zoom="in" aria-label="放大世界圖">＋</button>
+          <button type="button" data-atlas-zoom="reset">全景</button>
+        </div>
+        <canvas id="mega-world-atlas" aria-label="七國版圖與首領刷新地圖"></canvas>
+        <label class="sr-only" for="mega-atlas-region">選擇區域</label><select id="mega-atlas-region"></select>
         <div id="atlas-culture-entries"></div>
       </details>
       <div id="atlas-results" class="atlas-results" aria-label="地圖搜尋結果"></div>
@@ -481,11 +488,22 @@
     <header class="loot-heading"><h2 id="world-contributions-title">世界首領貢獻榜</h2><form method="dialog"><button aria-label="關閉首領貢獻榜">×</button></form></header>
     <ol id="world-contributions-rows"></ol>
   </dialog>
+  <dialog id="adventurer-guild" aria-labelledby="guild-title">
+    <header class="loot-heading"><div><h2 id="guild-title">冒險者公會</h2><strong id="guild-rank-label"></strong><p id="guild-points-label"></p></div>
+      <form method="dialog"><button aria-label="關閉公會">×</button></form></header>
+    <nav aria-label="公會分頁"><button type="button" data-guild-page="license">冒險者執照與晉升</button>
+      <button type="button" data-guild-page="board">公會階級懸賞委託</button><button type="button" data-guild-page="exchange">公會功勳兌換庫</button></nav>
+    <p id="guild-status" role="status"></p><section id="guild-content"></section>
+  </dialog>
   <dialog id="research-lab" aria-labelledby="research-title">
-    <header class="loot-heading"><div><h2 id="research-title">潮汐秘術研究所</h2><p>首席研究員 奧古斯都・亞歷山大 · 羅馬與亞歷山大圖書館學者</p></div><form method="dialog"><button aria-label="關閉研究所">×</button></form></header>
+    <header class="loot-heading"><div><h2 id="research-title">萬國研究所</h2><p>首席研究員 奧古斯都・亞歷山大 · 羅馬與亞歷山大圖書館學者</p></div><form method="dialog"><button aria-label="關閉研究所">×</button></form></header>
+    <nav id="research-pages" aria-label="研究所分頁"><button type="button" data-research-page="technology">帳號共享科技</button><button type="button" data-research-page="passive">職業專屬被動</button></nav>
+    <div id="research-technology">
     <section class="research-projects"><strong id="research-queue-label"></strong><div id="research-queue"></div></section>
     <div id="research-tabs" role="group" aria-label="研究領域"></div>
     <div id="research-techs"></div>
+    </div>
+    <div id="research-passives" hidden></div>
     <p id="research-status" role="status"></p>
   </dialog>
   <dialog id="hud-settings" aria-labelledby="hud-settings-title">
@@ -582,7 +600,7 @@
     <div id="skill-book-tabs" role="group" aria-label="技能類別">
       <button type="button" data-skill-category="attack">主動攻擊</button>
       <button type="button" data-skill-category="support">輔助</button>
-      <button type="button" data-skill-category="passive">被動</button>
+      <button type="button" data-skill-category="passive">職業被動</button>
     </div>
     <p id="skill-book-feedback" role="status"></p>
     <section id="skill-preview" aria-label="技能特效預覽" hidden>
@@ -679,89 +697,13 @@
       <small>各類怪物每次擊殺的基礎機率。30 本等權重，已收錄的典籍在拾取時轉為同名殘頁。</small>
     </details>
   </dialog>
-  <dialog id="village-rts" aria-labelledby="village-map-title">
-    <div class="village-surface">
-      <canvas id="village-field" aria-label="160 × 160 格專屬領地。觸控拖曳或右鍵拖曳移動鏡頭，雙指或滾輪縮放。"></canvas>
-      <header class="village-hud">
-        <div class="village-heading">
-          <div><h2 id="village-map-title">古文明專屬領地</h2><p id="village-age">黑暗時代</p></div>
-          <button type="button" id="village-leave">回潮汐港鎮</button>
-        </div>
-        <div class="village-resources" aria-label="領地資源">
-          <span><abbr title="食物">食</abbr> <b id="village-food">0</b></span>
-          <span><abbr title="木材">木</abbr> <b id="village-wood">0</b></span>
-          <span><abbr title="黃金">金</abbr> <b id="village-gold">0</b></span>
-          <span><abbr title="石頭">石</abbr> <b id="village-stone">0</b></span>
-        </div>
-        <button type="button" id="village-next-step" hidden><span aria-hidden="true">▶</span><span id="village-next-copy" aria-live="polite"></span></button>
-        <div class="village-metrics"><span id="village-population"></span><span id="village-arrival"></span></div>
-        <div class="village-metrics village-status"><span id="village-protection"></span><span id="village-morale"></span></div>
-        <p id="village-siege-clock" class="territory-siege-clock" role="status" hidden></p>
-        <p id="village-rebuild-cooldown" role="timer" hidden></p>
-      </header>
-      <aside class="village-navigation" aria-label="戰場鏡頭" hidden>
-        <canvas id="village-radar" width="160" height="160" aria-label="領地小地圖"></canvas>
-        <div>
-          <button type="button" id="village-near" aria-label="放大">＋</button>
-          <button type="button" id="village-far" aria-label="縮小">−</button>
-          <button type="button" id="village-center" aria-label="回到城鎮中心">⌂</button>
-        </div>
-        <button type="button" id="village-battle" hidden>觀看攻城前線</button>
-        <button type="button" id="village-charge" hidden>全軍衝鋒</button>
-        <button type="button" id="village-follow-marshal" aria-pressed="false" hidden>鎖定名將視角</button>
-      </aside>
-      <div class="village-feedback">
-        <p id="village-notice" role="status"></p>
-        <button type="button" id="village-clear" hidden>取消指令</button>
-      </div>
-      <section id="village-drawer" class="village-drawer" aria-labelledby="village-panel-title" hidden>
-        <header class="village-drawer-head">
-          <h3 id="village-panel-title">領地事務</h3>
-          <button type="button" id="village-collapse" aria-label="關閉領地面板">×</button>
-        </header>
-        <nav class="village-tabs" aria-label="領地功能分頁" hidden>
-          <button type="button" data-village-tab="train" data-village-group="military">募兵</button>
-          <button type="button" data-village-tab="army" data-village-group="military">指揮與授勳</button>
-          <button type="button" data-village-tab="heroes" data-village-group="military">古代英雄</button>
-          <button type="button" data-village-tab="overview" data-village-group="affairs">城鎮與時代</button>
-          <button type="button" data-village-tab="finance" data-village-group="affairs">鑄幣</button>
-          <button type="button" data-village-tab="academy" data-village-group="affairs">研究院</button>
-          <button type="button" data-village-tab="forge" data-village-group="affairs">鐵匠舖</button>
-          <button type="button" data-village-tab="market" data-village-group="affairs">市場</button>
-          <button type="button" data-village-tab="diplomacy" data-village-group="affairs">外交與攻城</button>
-          <button type="button" data-village-tab="war" data-village-group="affairs">攻城遠征</button>
-          <button type="button" data-village-tab="expedition" data-village-group="affairs">領地遠征隊</button>
-          <button type="button" data-village-tab="log" data-village-group="affairs">日誌</button>
-          <button type="button" data-village-tab="rewards" data-village-group="affairs">戰利品</button>
-          <button type="button" data-village-tab="estate" data-village-group="affairs">領地產權</button>
-        </nav>
-        <div id="village-worker-panel" aria-label="村民工作指派" hidden></div>
-        <div id="village-worker-actions" hidden>
-          <button type="button" id="village-train-villager">訓練新村民 · 食物 40</button>
-          <small id="village-train-status"></small>
-        </div>
-        <div id="village-blueprints" aria-label="建築圖示，可左右滑動" tabindex="0" hidden></div>
-        <div id="village-contents" hidden></div>
-      </section>
-      <nav class="village-dock" aria-label="領地快捷操作">
-        <button type="button" id="village-workers-toggle" data-village-dock="workers" aria-controls="village-drawer" aria-expanded="false">村民 (0/6)</button>
-        <button type="button" data-village-dock="build" aria-controls="village-drawer" aria-expanded="false">建造建築</button>
-        <button type="button" data-village-dock="military" aria-controls="village-drawer" aria-expanded="false">軍事與英雄</button>
-        <button type="button" data-village-dock="affairs" aria-controls="village-drawer" aria-expanded="false">領地事務 ≡</button>
-      </nav>
-      <section id="village-defeat" class="village-defeat" aria-label="領地戰敗" role="alert" hidden>
-        <div>
-          <h2>城鎮中心已被夷為平地</h2>
-          <p>文明火種熄滅，領地退回黑暗時代。城鎮中心與一名村民已在原址等候重建。</p>
-          <button type="button" id="village-defeat-ok">踏上復國之路</button>
-        </div>
-      </section>
-    </div>
+  <dialog id="ancient-dialog" aria-labelledby="ancient-title">
+    <header class="loot-heading"><h2 id="ancient-title">隨身英靈</h2><form method="dialog"><button aria-label="關閉隨身英靈">×</button></form></header>
+    <div id="ancient-contents"></div><p id="ancient-status" role="status"></p>
   </dialog>
-  <dialog id="village-offline-report" aria-labelledby="village-report-title">
-    <h2 id="village-report-title">離線守城戰報</h2>
-    <p id="village-report-text"></p>
-    <form method="dialog"><button>確認</button></form>
+  <dialog id="expedition-dialog" aria-labelledby="expedition-title">
+    <header class="loot-heading"><h2 id="expedition-title">群島航路司</h2><form method="dialog"><button aria-label="關閉航路司">×</button></form></header>
+    <div id="expedition-contents"></div>
   </dialog>
   <dialog id="loot-dialog" aria-labelledby="loot-title">
     <header class="loot-heading">
@@ -867,7 +809,6 @@
     </div>
     <p id="carriage-order" class="trade-feedback" role="status"></p>
     <button type="button" id="travel-walk">沿道路步行</button>
-    <button type="button" id="travel-village" hidden>搭車返回專屬領地</button>
   </dialog>
   <dialog id="auction-dialog" class="trade-dialog" aria-labelledby="auction-title">
     <header class="trade-heading">
@@ -879,7 +820,6 @@
       <button type="button" data-auction-tab="browse">市場瀏覽</button>
       <button type="button" data-auction-tab="list">我要上架</button>
       <button type="button" data-auction-tab="history">交易紀錄</button>
-      <button type="button" id="auction-estate">領地產權交易</button>
     </nav>
     <p id="auction-feedback" class="trade-feedback" role="status"></p>
     <div id="auction-body" class="trade-body"></div>

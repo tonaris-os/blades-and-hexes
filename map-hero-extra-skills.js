@@ -8,14 +8,6 @@ const row=(name,icon,kind,range,power,mp,cooldown,style,color,description,spec={
 const passive=(name,icon,color,description,mods)=>({name,icon,color,description,mods});
 
 export const extraSkills = {
-  knight: [
-    row('盾鋒震地','shield','cone',2.9,1.4,12,6200,'sundering',gold,'立盾猛推並使面前普通怪短暫失衡。',{radius:2.9,stagger:1100}),
-    row('要塞步','dash','line',4.4,1.18,13,7300,'rush',steel,'持盾推進，沿途造成傷害並獲得短暫減傷。',{width:.94,advance:3.3,...buff('guard',.27,2600)}),
-    row('壁壘誓約','shield','self',0,0,15,11000,'bastion',gold,'七秒內基礎減傷 32%，精神會強化護體光環。',{aura:true,...buff('guard',.32,7000)}),
-    row('反震聖印','sun','selfRing',0,1.48,18,9400,'holyNova',gold,'擴散聖印並震退普通怪，對亡靈傷害提高。',{radius:3.2,push:1.1,holy:1.3}),
-    row('守護號角','voice','selfRing',0,0,15,10700,'shout',steel,'使周圍敵人的攻擊力基礎降低 21%，維持六秒。精神強化削弱效果與範圍。',{radius:4.8,cap:10,aura:true,...weakness('weaken',.21,6000)}),
-    row('軍魂急救','cross','self',0,0,14,11000,'heal',gold,'持盾調息，立即恢復生命上限的 20%。',{heal:.20}),
-  ],
   taoist: [
     row('縛邪符','paper','target',6.3,.75,10,5400,'sigilWard',gold,'鎮符命中後降低敵人移速，並釘住可受控制的敵人。',{stagger:900,...weakness('slow',.36,4800)}),
     row('桃木破煞','sword','cone',3.6,1.62,12,5900,'seals',gold,'桃木劍斬出符光，對亡靈和闇屬性額外傷害。',{radius:3.6,holy:1.50}),
@@ -32,59 +24,9 @@ export const extraSkills = {
     row('幽碗困魂','chain','pool',8.1,.57,15,9300,'bind',violet,'紫色咒環使敵人承受的傷害提高 24%。',{radius:2.4,...weakness('exposed',.24,6000)}),
     row('黑缽引息','cross','self',0,0,0,14000,'manaWell',violet,'回復最大法力的 32%。',{mana:.32}),
   ],
-  mage: [
-    row('冰錐裂晶','snow','line',9.8,1.66,13,5600,'frostBolt',cyan,'冰錐沿直線穿刺，命中的敵人減速。',{width:.70,...weakness('slow',.35,4300)}),
-    row('蒼雷槍','bolt','target',10,2.08,19,7600,'chainbolt',steel,'把落雷集中於同一敵人，普通怪短暫打斷。',{stagger:710,windup:440}),
-    row('秘術回環','sun','self',0,0,0,12500,'manaWell',cyan,'吸收法陣殘留能量，回復最大法力的 32%。',{mana:.32}),
-    row('霜火交錯','fire','pool',9.1,1.78,22,9600,'frostBolt',red,'區域兩段法術爆裂，使敵人承傷提高 15%。',{radius:2.5,hits:2,...weakness('exposed',.15,5200)}),
-    row('魔力屏障','shield','self',0,0,15,10200,'bastion',steel,'五秒內傷害減少 30%。',buff('guard',.30,5000)),
-    row('元素專注','sun','self',0,0,16,13500,'manaWell',steel,'八秒內普攻和法術傷害提高 23%。',buff('power',.23,8000)),
-  ],
-  priest: [
-    row('潔淨之矛','cross','line',9.7,1.45,13,5650,'holyNova',gold,'聖矛穿過直線上的敵人，對亡靈造成額外傷害。',{width:.83,holy:1.53}),
-    row('護靈裁定','sun','pool',8.1,1.09,17,7950,'exorcism',gold,'聖域使敵人承傷提高 18%，普通怪暫時失衡。',{radius:2.5,stagger:640,...weakness('exposed',.18,5300)}),
-    row('持續祈願','cross','self',0,0,14,8400,'manaWell',gold,'四秒內為自己和身邊隊友回復生命，基礎總量為各自最大生命的 28%。',{renew:.28,duration:4000,partyRange:6.5}),
-    row('聖言鼓舞','voice','self',0,0,15,11200,'holyNova',gold,'八秒內普攻和技能傷害提高 20%。',buff('power',.20,8000)),
-    row('恩典回光','cross','self',0,0,0,14000,'manaWell',cyan,'自身恢復法力，並治療、淨化自己和身邊隊友。',{mana:.25,heal:.13,partyRange:6.5}),
-    row('驅邪晨鐘','sun','selfRing',0,1.28,19,10000,'holyNova',gold,'晨鐘震退周圍普通怪，對亡靈造成額外傷害。',{radius:3.3,push:1.2,holy:1.65}),
-  ],
-  alchemist: [
-    row('瓶火引線','flask','line',7,1.48,12,5850,'forgeBurst',red,'拋出爆瓶，直線上的敵人著火四秒。',{width:.78,throwable:true,...poison(.16,4000,red),dotStyle:'emberCoat'}),
-    row('晶礦爆鏈','stone','pool',6.3,1.84,19,8600,'forgeBurst',gold,'落點連續爆出三波晶石碎片，會累積反噬值。',{radius:2.65,hits:3,windup:490,volatile:true}),
-    row('速效煉劑','flask','self',0,0,12,8900,'manaWell',green,'獲得 8 秒第一段加速（移速與攻速 +20%），同段效果取其一。',buff('speed1',.20,8000)),
-    row('黏滯藥池','flask','pool',6.6,.68,14,7400,'acid',green,'埋下維持 4.5 秒的黏滯陷阱，敵人踏入時觸發定身與減速。沒有目標時設在腳下。',{radius:2.6,throwable:true,trapDuration:4500,stagger:750,...weakness('slow',.43,5100)}),
-    row('反應催化','fire','self',0,0,16,11200,'forgeBurst',red,'七秒內普攻與技能傷害提高 21%，會累積反噬值。',{volatile:true,...buff('power',.21,7000)}),
-    row('回生藥劑','cross','self',0,0,15,12000,'heal',green,'回復最大生命的 24%，並在四秒內追加恢復。',{heal:.24,renew:.14,duration:4000}),
-  ],
-  archer: [
-    row('追風連矢','arrow','target',10.8,1.76,13,5900,'rapidShot',gold,'連續三箭落在同一個目標。',{hits:3,windup:310}),
-    row('獵標穿心','arrow','target',10.7,1.10,13,7050,'pierce',gold,'射中後留下標記，敵人六秒內承傷提高 23%。',weakness('exposed',.23,6000)),
-    row('警戒退步','dash','self',0,0,10,7000,'smoke',steel,'往遠離敵人的方向退三格，短暫迴避。',{retreat:3.0,...buff('dodge',1,590)}),
-    row('冰磷狙矢','snow','line',10.5,1.49,15,7820,'frostBolt',cyan,'穿透箭碎裂成霜，使沿途敵人減速。',{width:.65,...weakness('slow',.40,5100)}),
-    row('專注開弓','arrow','self',0,0,14,11300,'manaWell',gold,'八秒內普攻爆擊率增加 16 個百分點。',buff('crit',.16,8000)),
-    row('疾射節奏','arrow','self',0,0,16,12800,'rapidShot',steel,'八秒內普攻間隔和動作縮短 23%。',buff('haste',.23,8000)),
-  ],
-  ninja: [
-    row('掠影錯刃','shadow','target',2.45,1.72,11,5300,'ghost',violet,'掠到近身連斬三下，普通怪暫時失衡。',{hits:3,stagger:590,windup:190}),
-    row('針雨封路','star','cone',5.4,1.38,14,7100,'shuriken',steel,'放出扇形忍具，降低圈內敵人移速。',{radius:5.4,hits:3,...weakness('slow',.39,4500)}),
-    row('無聲潛形','mist','self',0,0,13,8900,'smoke',violet,'短暫迴避並往反方向撤步 2.5 格。',{retreat:2.5,...buff('dodge',1,870)}),
-    row('毒影鏢','star','target',4.25,1.15,13,6950,'shuriken',green,'擲出毒鏢，留下四秒毒傷。智力強化忍術。',{ninjutsu:true,...poison(.23,4000,green)}),
-    row('風遁步法','dash','self',0,0,15,10900,'emberCoat',violet,'七秒內普攻間隔和動作縮短 24%。',buff('haste',.24,7000)),
-    row('月下隱刃','shadow','line',4.9,1.54,19,10000,'ghost',violet,'三段影刃穿過敵人，使它們承傷提高 21%。',{width:.8,hits:3,...weakness('exposed',.21,5200)}),
-  ],
 };
 
 export const passiveSkills = {
-  knight:[
-    passive('負盾訓練','shield',gold,'最大生命 +22。',{hp:22}),
-    passive('盾角卸力','shield',steel,'物理防禦 +5，受到的行動控制時間縮短 18%。',{armor:5,controlResist:.18}),
-    passive('銀誓','cross',gold,'魔法防禦 +4。',{magicArmor:4}),
-    passive('盤石意志','sun',steel,'承受傷害再降低 7%。',{resist:.07}),
-    passive('十字軍審判','sun',gold,'技能強度 +7。 命中時有 18%–30% 機率追加 22%–38% 傷害。',{spell:7}),
-    passive('不朽壁壘','sun',gold,'物理防禦 +7。',{armor:7}),
-    passive('聖光守護','sun',gold,'魔法防禦 +7。 低生命觸發護盾時淨化自身負面狀態。',{magicArmor:7}),
-    passive('王國威嚴','sun',gold,'最大生命 +30。',{hp:30}),
-  ],
   taoist:[
     passive('畫符老手','paper',gold,'技能強度 +4。',{spell:4}),
     passive('控屍法門','spirit',cyan,'殭屍普攻傷害增加 18%。',{pet:.18}),
@@ -104,56 +46,6 @@ export const passiveSkills = {
     passive('蝕心魔咒','sun',gold,'技能強度 +7。',{spell:7}),
     passive('巫靈替死','sun',gold,'承受傷害降低 5%。',{resist:.05}),
     passive('血祭狂熱','sun',gold,'治療與吸血恢復量增加 12%。',{support:.12}),
-  ],
-  mage:[
-    passive('元素學識','snow',cyan,'技能強度 +6。元素共鳴回復 2% 最大法力並獲得 5% 最大生命護盾，間隔 6 秒。',{spell:6}),
-    passive('擴展法池','sun',steel,'最大法力 +16。',{mp:16}),
-    passive('魔力感應','bolt',cyan,'每秒回復法力 +1.5。',{manaRegen:1.5}),
-    passive('法袍結界','shield',steel,'魔法防禦 +4。',{magicArmor:4}),
-    passive('元素共鳴','sun',gold,'技能強度 +8。 命中時有 18%–30% 機率對附近敵人追加 22%–38% 傷害。',{spell:8}),
-    passive('極寒領域','sun',gold,'魔法防禦 +6。',{magicArmor:6}),
-    passive('奧術超載','sun',gold,'技能忽略 12% 護甲抵扣。',{skillPenetration:.12}),
-    passive('法力虹吸','sun',gold,'每秒回復法力 +1。',{manaRegen:1}),
-  ],
-  priest:[
-    passive('仁愛誓詞','cross',gold,'治療恢復量增加 20%。',{support:.20}),
-    passive('淨靈學識','sun',gold,'技能強度 +4。',{spell:4}),
-    passive('聖紋護體','shield',steel,'魔法防禦 +5，受到的行動控制時間縮短 20%。',{magicArmor:5,controlResist:.20}),
-    passive('禱告節拍','sun',cyan,'每秒回復法力 +1.4。',{manaRegen:1.4}),
-    passive('神聖懲戒','sun',gold,'技能強度 +7。 命中時有 18%–30% 機率追加 22%–38% 傷害。',{spell:7}),
-    passive('天使恩典','sun',gold,'治療恢復量增加 12%。',{support:.12}),
-    passive('神蹟復甦','sun',gold,'最大生命 +25。 低生命觸發護盾時淨化自身負面狀態。',{hp:25}),
-    passive('晨星共鳴','sun',gold,'每秒回復法力 +1。',{manaRegen:1}),
-  ],
-  alchemist:[
-    passive('高純度試劑','flask',green,'技能強度 +4。',{spell:4}),
-    passive('腐蝕反應','fire',red,'持續傷害增加 18%。',{dot:.18}),
-    passive('安全護具','shield',steel,'物理防禦 +4。',{armor:4}),
-    passive('精確量測','stone',gold,'最大法力 +12。',{mp:12}),
-    passive('元素連鎖','sun',gold,'技能強度 +7。 命中時有 18%–30% 機率對附近敵人追加 22%–38% 傷害。',{spell:7}),
-    passive('藥劑大師','sun',gold,'治療與吸血恢復量增加 12%。',{support:.12}),
-    passive('緊急煉成','sun',gold,'最大生命 +25。',{hp:25}),
-    passive('爆裂瓶裝','sun',gold,'持續傷害增加 18%。',{dot:.18}),
-  ],
-  archer:[
-    passive('目測風距','arrow',gold,'普攻傷害 +4。',{power:4}),
-    passive('弓弦張力','net',steel,'普攻間隔和動作縮短 8%。',{haste:.08}),
-    passive('尋隙箭術','arrow',gold,'普攻爆擊率增加 8 個百分點。',{critical:.08}),
-    passive('原野警覺','mist',green,'遭攻擊時增加 7% 迴避機率。',{evade:.07}),
-    passive('分裂箭矢','sun',gold,'技能強度 +7。 命中時有 18%–30% 機率對附近敵人追加 22%–38% 傷害。',{spell:7}),
-    passive('鷹眼獵殺','sun',gold,'普攻爆擊率增加 7 個百分點。',{critical:.07}),
-    passive('風神加護','sun',gold,'普攻間隔與動作縮短 6%。',{haste:.06}),
-    passive('致命毒箭','sun',gold,'持續傷害增加 18%。 命中時使目標中毒 4 秒，每秒造成持續傷害基礎的 12%–20% 傷害；每個目標間隔 4 秒。',{dot:.18}),
-  ],
-  ninja:[
-    passive('藏鋒習練','sword',violet,'普攻傷害 +3。',{power:3}),
-    passive('暗步無聲','dash',steel,'普攻間隔和動作縮短 9%。',{haste:.09}),
-    passive('霧行身法','mist',violet,'遭攻擊時增加 12% 迴避機率。',{evade:.12}),
-    passive('精準斬線','star',steel,'普攻爆擊率增加 9 個百分點。',{critical:.09}),
-    passive('影分身殘影','sun',gold,'遭攻擊時增加 6% 迴避機率。 命中時有 18%–30% 機率追加 22%–38% 傷害。',{evade:.06}),
-    passive('淬毒刀刃','sun',gold,'持續傷害增加 18%。 命中時使目標中毒 4 秒，每秒造成持續傷害基礎的 12%–20% 傷害；每個目標間隔 4 秒。',{dot:.18}),
-    passive('逢魔收割','sun',gold,'普攻爆擊率增加 6 個百分點。',{critical:.06}),
-    passive('無影連環','sun',gold,'普攻間隔與動作縮短 6%。',{haste:.06}),
   ],
 };
 
@@ -301,4 +193,184 @@ export const jesterPassives=[
   passive('雙重念氣性質','sun',carnival,'最大法力 +18、回魔 +1.4；完成三次技能後，下次攻擊技必暴且零耗魔。',{mp:18,manaRegen:1.4}),
   passive('終幕收割','fire',carnival,'對生命低於 35% 的目標暴傷 +30%；擊殺回復 3% 最大生命及 8 怒氣。',{}),
   passive('輕薄假象・替死魔術','shield',carnival,'最大生命 +26；生命不高於 35% 受擊時，獲得 16% 生命護盾 5 秒、淨化及 1.2 秒閃避無敵，冷卻 30 秒。',{hp:26}),
+];
+
+const st=(type,value,duration)=>({type,value,duration,guaranteed:true});
+const goldAstral='#fff0bc', blueAstral='#b4e6ff';
+export const mageAttacks=[
+  row('一般攻擊魔法・貫穿光束','bolt','line',9.5,1.80,11,4800,'astralBeam',goldAstral,'白金天藍光束貫穿直線，忽略 30% 魔法防禦。',{width:.60,armor:.70,windup:220,element:null}),
+  row('極地奧義・絕對零度暴風雪','snow','pool',9.2,1.85,17,7500,'blizzard',blueAstral,'三波暴風雪使敵人減速 48% 持續 5 秒、定身 1.1 秒。',{radius:3,hits:3,exactRadius:true,windup:505,conditions:[st('slow',.48,5000),st('root',1,1100)]}),
+  row('破滅雷擊・蒼穹審判雷','bolt','pool',9.2,1.95,18,7200,'chainbolt','#f1d174','黑金雷跳躍至最多五名敵人，每名只命中一次，沉默 1.8 秒並打斷詠唱。',{radius:2.8,chain:true,chainLimit:5,chainOnce:true,hits:5,hitWeights:[1,1,1,1,1],windup:425,conditions:[{...st('silence',1,1800),perHit:true}]}),
+  row('地獄業火・焦土熔岩陣','fire','pool',9,2.05,19,8200,'astralLava','#f07766','深紅業火灼燒 5 秒，並降低魔防 24% 持續 5 秒。',{radius:2.8,exactRadius:true,windup:510,conditions:[{...st('burn',1,5000),factor:.15},st('magicArmor',.24,5000)]}),
+  row('重力奇點・星辰坍縮','star','pool',8.8,1.70,16,8600,'astralGravity','#bca0ec','三段重力傷害，牽引一般怪並附加 22% 易傷 5 秒。',{radius:3.2,exactRadius:true,hits:3,pull:2.2,normalPullOnly:true,windup:450,conditions:[st('exposed',.22,5000)]}),
+  row('星象寶庫・萬法齊射','star','target',9.5,2.35,20,9200,'astralVolley',blueAstral,'六面魔法陣接連射出冰、火、雷複合飛彈。',{hits:6,elements:['冰','火','雷','冰','火','雷'],windup:525}),
+  row('大魔法使奧義・終焉隕星雨','fire','pool',9.5,2.85,25,13000,'meteor','#a3c4ff','三顆隕星造成三段爆發，附加 0.8 秒暈眩及 5 秒灼燒，反噬 +14。',{radius:3.4,exactRadius:true,hits:3,windup:720,conditions:[st('stagger',1,800),{...st('burn',1,5000),factor:.17}],costEffects:[{type:'strain',value:14}]}),
+];
+
+export const mageSupports=[
+  row('防禦魔法・六角晶體結界','shield','self',0,0,13,9200,'astralWall',blueAstral,'5 秒內承傷降低 38%，異常抗性提高 20%。',{...buff('guard',.38,5000),fixedGuard:true,linkedBuff:{type:'conditionResistance',value:.20,duration:5000}}),
+  row('魔力逆流・奧術超載','sun','self',0,0,16,12500,'astralField',goldAstral,'8 秒內普攻及法術增傷 26%，冷卻縮減 15%。',{...buff('power',.26,8000),linkedBuff:{type:'cooldownRate',value:.15,duration:8000}}),
+  row('星辰冥想・法力湧泉','sun','self',0,0,0,12000,'astralField',blueAstral,'立即回復 35% 最大法力並淨化。',{mana:.35,fixedMana:true,windup:0}),
+  row('飛行魔法・輕盈星步','dash','self',0,0,12,9500,'astralField',blueAstral,'7 秒內移速 +26%、閃避 +18%、前搖縮短 15%。',{...buff('speed',.26,7000),linkedBuff:{type:'evasion',value:.18,duration:7000},windupBuff:.15}),
+  row('霜環禁錮・極寒擴散','snow','selfRing',3.6,0,14,10000,'frostRing',blueAstral,'半徑 3.6 格內定身 2 秒、減速 40% 持續 4.5 秒。',{radius:3.6,exactRadius:true,conditions:[st('root',1,2000),st('slow',.40,4500)]}),
+  row('生命轉換・奧術護盾','shield','self',0,0,16,13000,'astralWall',blueAstral,'回復 12% 最大生命並取得吸收盾，容量為 65% 最大法力加 15% 最大生命，持續 7 秒。',{duration:7000,heal:.12,fixedHeal:true,lifeShield:{hp:.15,mp:.65,defense:0,resistance:0}}),
+  row('大魔法使領域・魔力共鳴陣','star','self',0,0,18,14000,'astralField',goldAstral,'在原地展開 8 秒星陣，4 格內法術暴率 +18%，每秒回復 3% 最大法力。',{duration:8000,radius:4,mageField:true}),
+];
+
+export const magePassives=[
+  passive('精靈魔導學識','sun',goldAstral,'技能強度 +7。交替命中冰、火、雷觸發元素共鳴，每 5 秒最多一次回復 2.5% 最大法力並獲得 6% 最大生命護盾。',{skillPower:7}),
+  passive('龐大魔力源泉','sun',blueAstral,'最大法力 +24、回魔 +1.8；法力高於 70% 時技能增傷 14%。',{mp:24,manaRegen:1.8}),
+  passive('魔力壓縮貫穿','bolt',goldAstral,'法術穿透 +18%；對定身、減速或易傷目標，法術暴率 +15%。',{magicPenetration:.18}),
+  passive('高速詠唱技巧','dash',blueAstral,'施法前搖縮短 12%、冷卻縮減 8%。完成四次技能後，下個攻擊技零耗魔。',{spellWindup:.12,spellCooldown:.08}),
+  passive('元素連鎖擴散','bolt',blueAstral,'法術暴傷 +24%。技能命中有 25% 機率對附近其他敵人濺射 30% 元素傷害，冷卻 3 秒。',{spellCritDamage:.24}),
+  passive('星象魔導結界','shield',blueAstral,'魔防 +8、異常抗性 +12%；持有護盾時承傷再降低 12%。',{magicArmor:8,statusResistance:.12}),
+  passive('千載大魔法使・危機防護','shield',goldAstral,'最大生命 +28；受擊踏入 35% 死線時，取得 18% 最大生命護盾 5 秒、淨化並擊退近身一般怪，冷卻 30 秒。',{hp:28}),
+];
+
+const chakraBlue='#b4ebff',chakraViolet='#d0a0ff',chakraFire='#ff8e58';
+const ninjaVenom={...st('poison',1,4000),factor:.09,stackMode:'independent',maxStacks:6,perHit:true};
+export const ninjaAttacks=[
+  row('雷遁・千鳥雷切','bolt','line',3.8,1.95,12,5200,'chakraLance',chakraBlue,'交錯突刺貫穿直線，暈眩 0.75 秒並可打斷詠唱。',{width:.57,travel:'charge',windup:175,interruptHit:0,conditions:[st('stagger',1,750)]}),
+  row('火遁・豪火球之術','fire','pool',6.5,1.85,15,6800,'chakraFireball',chakraFire,'火球爆炸半徑 2.8 格，灼燒 5 秒並致盲 28% 持續 4 秒。',{radius:2.8,exactRadius:true,windup:265,ninjutsu:true,conditions:[{...st('burn',1,5000),factor:.16},st('blind',.28,4000)]}),
+  row('風遁・螺旋手裏劍','star','pool',7.2,2.15,18,8200,'chakraShuriken','#b8fff2','半徑 2.7 格內四段切割，破甲 24% 持續 5 秒。',{radius:2.7,exactRadius:true,hits:4,windup:350,ninjutsu:true,conditions:[st('fracture',.24,5000)]}),
+  row('時空間・飛雷神二段斬','dash','target',6.8,2.10,16,7400,'chakraBlink','#ffd781','瞬移至目標背後，兩段必暴斬擊附加 22% 易傷 5 秒。',{hits:2,windup:0,travel:'through',meleeContact:true,ninjaBlink:true,alwaysCritical:true,conditions:[st('exposed',.22,5000)]}),
+  row('多重影分身・連彈亂舞','shadow','target',3.4,2.35,19,8800,'chakraClones',chakraViolet,'四名影分身從四方協同攻擊，共五段連擊並留下 4.5 秒流血。',{hits:5,windup:265,conditions:[{...st('bleed',1,4500),factor:.12}]}),
+  row('暗器奧義・八門毒千本雨','star','cone',5.8,1.65,14,7000,'chakraNeedles','#a4ef8d','三波毒針各自施加 4 秒劇毒，減速 40% 持續 4 秒、禁療 40% 持續 6 秒。',{radius:5.8,angle:.66,hits:3,windup:225,conditions:[ninjaVenom,st('slow',.40,4000),st('antiheal',.40,6000)]}),
+  row('禁術奧義・天照黑炎與八門夜凱','fire','pool',4.5,3.05,25,13500,'chakraTiger','#fc666e','猩紅猛虎撞擊半徑 3.2 格，共四段傷害、黑炎灼燒與 0.8 秒暈眩。自身減速 15% 持續 2.5 秒。',{radius:3.2,exactRadius:true,travel:'charge',hits:4,windup:455,conditions:[{...st('burn',1,5000),factor:.21},st('stagger',1,800)],selfDebuff:{type:'slow',value:.15,duration:2500}}),
+];
+export const ninjaSupports=[
+  row('忍法・木葉替身術','mist','self',0,0,12,8500,'chakraDecoy',chakraBlue,'留下木樁與煙幕後撤瞬移，1.4 秒內免受傷害。',{windup:0,retreat:2.5,ninjaSubstitute:true,...buff('ninjaImmune',1,1400)}),
+  row('八門遁甲・開門疾風','dash','self',0,0,15,11500,'chakraGate','#7af5b1','8 秒內攻速與移速 +28%。',buff('chakraSpeed',.28,8000)),
+  row('寫輪眼・洞察見切','star','self',0,0,14,11000,'chakraEye','#ff7376','8 秒內閃避率 +25%、暴擊率 +20%。',{...buff('evasion',.25,8000),linkedBuff:{type:'crit',value:.20,duration:8000}}),
+  row('陰封印・百豪查克拉回復','cross','self',0,0,0,13000,'chakraRenew','#a6ffe0','立即回復 25% 最大法力及 18% 最大生命，並淨化負面狀態。',{windup:0,mana:.25,heal:.18,fixedMana:true,fixedHeal:true}),
+  row('土遁・霧隱暗殺潛行','mist','self',0,0,13,9500,'chakraMist',chakraViolet,'4 秒內潛行，首個命中必暴並提高 40% 傷害。',buff('ninjaStealth',1,4000)),
+  row('通靈之術・忍犬束縛陣','spirit','selfRing',0,0,15,11000,'chakraHounds','#ebc486','召出忍犬拘束半徑 3.2 格內的敵人 1.8 秒，並降低其攻擊 22% 持續 5 秒。',{radius:3.2,exactRadius:true,conditions:[st('root',1,1800),st('weaken',.22,5000)]}),
+  row('須佐之鎧・查克拉護體','shield','self',0,0,18,14000,'chakraArmor',chakraViolet,'取得 24% 最大生命護盾 6 秒，期間免疫暈眩、定身與沉默。',{duration:6000,lifeShield:{hp:.24,defense:0,resistance:0}}),
+];
+export const ninjaPassives=[
+  passive('暗部暗殺術・背刺斬殺','sword',chakraViolet,'物攻 +5。煙幕、潛行或瞬身後命中有 32% 機率造成 2.8 倍暴擊，可斬殺生命低於 30% 的一般怪。',{power:5}),
+  passive('神速體術・查克拉流動','dash',chakraBlue,'攻速 +12%、移速 +8%；完成施法後再加速 2 秒。',{haste:.12,moveSpeed:.08}),
+  passive('寫輪眼・動態視力','star','#ff7376','閃避率 +16%；閃避回復 2.5% 最大法力並縮短攻擊技能冷卻 0.6 秒。',{evade:.16}),
+  passive('一擊必殺・急所貫穿','sword',chakraBlue,'暴擊率 +14%、暴傷 +22%、穿透 +16%。',{critical:.14,physicalCritDamage:.22,penetration:.16}),
+  passive('千鳥淬毒・五遁精通','flask','#a4ef8d','中毒與灼燒持續傷害 +20%；命中有 25% 機率附加 4 秒獨立劇毒。',{}),
+  passive('影分身協同攻擊','shadow',chakraViolet,'命中有 24% 機率由影分身追加 32% 斬擊，冷卻 2.5 秒。',{}),
+  passive('木葉傳承・替身保命','shield',chakraViolet,'最大生命 +26。生命不高於 35% 受擊時，獲得 16% 最大生命護盾 5 秒、淨化與 1.2 秒無敵，冷卻 30 秒。',{hp:26}),
+];
+
+const transmuteBlue='#98e8ff', transmuteRed='#ff7868', aquaRegia='#a8f792';
+const corrosion=(type)=>({...st(type,.20,6000),stackMode:'stack',maxStacks:2});
+export const alchemistAttacks=[
+  row('地質鍊成・突刺石柱陣','stone','line',6.6,1.85,11,5200,'alchemySpire',transmuteBlue,'沿直線鍊成三道貫穿岩柱，破甲 22% 持續 5 秒。',{width:.83,hits:3,windup:390,conditions:[st('fracture',.22,5000)]}),
+  row('焰之鍊金・響指爆炎柱','fire','pool',7.2,2.05,16,6800,'alchemyFire','#ff9762','引爆半徑 2.8 格火柱，灼燒 5 秒、致盲 26% 持續 4 秒。',{radius:2.8,exactRadius:true,windup:265,conditions:[{...st('burn',1,5000),factor:.16},st('blind',.26,4000)]}),
+  row('機械鎧變形・鋼刃突進連斬','sword','target',4.2,1.95,14,6400,'alchemyBlade','#d2ecff','突進近身後用右臂鋼刃連斬兩次，流血 4.5 秒、暈眩 0.7 秒。',{hits:2,windup:210,physicalSkill:true,meleeContact:true,meleeRush:true,travel:'lunge',conditions:[{...st('bleed',1,4500),factor:.13},st('stagger',1,700)]}),
+  row('王水腐蝕・強酸爆裂燒瓶','flask','pool',6.8,1.65,13,6000,'alchemyAcid',aquaRegia,'投擲王水燒瓶，半徑 2.4 格內雙防各削弱 20%，持續 6 秒，最多疊兩層。',{radius:2.4,exactRadius:true,throwable:true,windup:255,conditions:[corrosion('fracture'),corrosion('magicArmor')]}),
+  row('轟鳴鍊成・巨龍石砲齊射','stone','pool',7.8,2.25,19,8500,'alchemyCannon',transmuteBlue,'鍊成龍頭石砲，連轟三發半徑 2.6 格的岩彈，每擊削韌 +45%。',{radius:2.6,exactRadius:true,hits:3,windup:420,poiseRate:.45}),
+  row('焦油膠質・深淵泥沼禁錮','flask','pool',7,1.50,15,7600,'alchemyTar','#bd93ea','半徑 2.8 格內定身 1.6 秒，並附加減速 45%、易傷 20%，各持續 5 秒。',{radius:2.8,exactRadius:true,windup:385,conditions:[st('root',1,1600),st('slow',.45,5000),st('exposed',.20,5000)]}),
+  row('禁忌鍊成・賢者之石滅世爆轟','bolt','pool',7.5,3,25,13500,'alchemyNova',transmuteRed,'半徑 3.4 格四段雙色雷暴，暈眩 0.8 秒、灼燒 5 秒。反噬 +15，扣除當前生命 3%。',{radius:3.4,exactRadius:true,hits:4,windup:540,conditions:[st('stagger',1,800),{...st('burn',1,5000),factor:.20}],selfDebuff:[{type:'strain',value:15},{type:'selfDamage',value:.03,basis:'currentHp'}]}),
+];
+export const alchemistSupports=[
+  row('秘銀膠質・碳纖維硬化護盾','shield','self',0,0,13,9200,'alchemyCarbon',transmuteBlue,'5 秒內承傷降低 36%，並回復 12% 最大生命。',{...buff('guard',.36,5000),heal:.12,fixedHeal:true,fixedGuard:true}),
+  row('等價交換・賢者超載催化','fire','self',0,0,16,12000,'alchemyCatalyst',transmuteRed,'8 秒內普攻與技能傷害 +28%、冷卻縮減 15%。',{...buff('power',.28,8000),linkedBuff:{type:'cooldownRate',value:.15,duration:8000}}),
+  row('腎上腺素・鍊金狂熱藥劑','flask','self',0,0,12,9500,'alchemyTonic',aquaRegia,'8 秒內移速與攻速 +24%。',buff('alchemyHaste',.24,8000)),
+  row('大地的脈動・鋼鐵城壁','shield','selfRing',0,0,15,11500,'alchemyWall',transmuteBlue,'半徑 3.2 格內震退非首領敵人，獲得 20% 最大生命護盾，維持 6 秒。',{radius:3.2,exactRadius:true,push:1.65,duration:6000,lifeShield:{hp:.20,defense:0,resistance:0}}),
+  row('賢者生命靈藥・細胞再生','cross','self',0,0,15,12000,'alchemyRenew','#aaffdc','立即回復 24% 最大生命並淨化可解除狀態。',{windup:0,heal:.24,fixedHeal:true}),
+  row('精神鍊成・魔力回路再構築','sun','self',0,0,0,13000,'alchemyCircuit',transmuteBlue,'立即回復 32% 最大法力並清除 15 點反噬。',{windup:0,mana:.32,fixedMana:true,reduceStrain:15}),
+  row('真理的加護・不壞機械鎧','shield','self',0,0,17,14000,'alchemyArmor','#bbd9fa','獲得 22% 最大生命護盾 6 秒，並免疫暈眩、定身、沉默與擊退。',{duration:6000,lifeShield:{hp:.22,defense:0,resistance:0}}),
+];
+export const alchemistPassives=[
+  passive('無陣鍊成天才','bolt',transmuteBlue,'技能強度 +6，命中帶負面狀態的敵人時有 30% 機率向周圍其他敵人濺射 32% 傷害。',{spell:6}),
+  passive('物質分解與重組','stone',transmuteBlue,'物理與法術穿透 +16%，中毒、灼燒與流血傷害 +18%。',{penetration:.16}),
+  passive('精鋼機械鎧（Automail）','sword','#d2ecff','物防 +6、攻速 +10%；3 格內的機械鎧鋼刃普攻傷害 +20%。',{armor:6,haste:.10,automailDamage:.20}),
+  passive('精密等價計算','sun',transmuteBlue,'最大法力 +18、耗魔 -12%；每完成四次技能，下次攻擊技冷卻縮短 30%。',{mp:18,manaDiscount:.12}),
+  passive('藥劑與煉金大師','flask',aquaRegia,'藥水與治療效果 +20%，暴擊追加 28% 元素爆炸傷害，冷卻 2.5 秒。',{healing:.20,potionPower:.20}),
+  passive('真理之門的知識','star',transmuteRed,'異常命中與持續時間 +18%；反噬上限 +20、自然退散速度 +25%。',{statusChance:.18,statusDuration:.18,karmaCapacity:20,strainDecay:.25}),
+  passive('賢者之石的奇蹟','shield',transmuteRed,'最大生命 +28，受擊踏入 35% 死線時獲得 18% 最大生命護盾 5 秒、淨化並立即回復 10% 生命，冷卻 30 秒。',{hp:28}),
+];
+
+const swordBlue='#91d9ff', bladeGold='#ffca8d', arrowRed='#f9777f', petalPink='#f0a4fc';
+export const archerAttacks=[
+  row('幻想崩壞・偽螺旋劍','arrow','line',11.2,1.95,12,5400,'projectionSpiral',swordBlue,'投影螺旋劍貫穿直線上的敵人，忽略 30% 護甲，降低護甲 20% 持續 5 秒。',{armor:.70,width:.60,windup:340,conditions:[st('fracture',.20,5000)]}),
+  row('赤原獵犬・必中追蹤箭','arrow','target',11,1.90,15,6800,'projectionHound',arrowRed,'兩發赤紅追蹤劍矢無視閃避，命中附加 24% 易傷，持續 5.5 秒。',{hits:2,alwaysHit:true,windup:280,conditions:[st('exposed',.24,5500)]}),
+  row('疾風連珠・五連流星矢','arrow','target',10.5,2.05,14,6000,'projectionMeteor',bladeGold,'接連投影五發流星劍矢，五段合計 2.05 倍傷害。',{hits:5,windup:230}),
+  row('縛影天網・重力束縛箭','net','pool',9.8,1.45,13,7400,'projectionNet',swordBlue,'半徑 2.4 格的光網使敵人定身 1.6 秒、移速降低 45% 持續 5 秒。',{radius:2.4,exactRadius:true,windup:300,conditions:[st('root',1,1600),st('slow',.45,5000)]}),
+  row('雙刀投影・鶴翼三連反擊','sword','target',3.6,1.95,14,6600,'projectionTwin',bladeGold,'突進貼身後以黑白雙刀連斬三次，流血 4.5 秒，完成後向後翻躍 2.5 格。',{hits:3,meleeContact:true,meleeRush:true,travel:'lunge',retreatAfter:2.5,windup:235,conditions:[{...st('bleed',1,4500),factor:.12}]}),
+  row('極寒冰晶・貫穿霜滅矢','snow','line',10.8,1.85,17,8000,'projectionFrost',swordBlue,'冰晶箭貫穿直線並在落點半徑 2.5 格爆裂，暈眩 0.85 秒，攻速降低 15% 持續 4.5 秒。',{radius:2.5,width:.60,lineBurst:true,windup:355,conditions:[st('stagger',1,850),st('attackSpeed',.15,4500)]}),
+  row('固有結界・無限劍制萬劍雨','sword','pool',10.5,3.05,25,13500,'projectionRain',bladeGold,'半徑 3.5 格內落下七波投影劍，削韌 +50%、破甲 25% 持續 5 秒，施術者移速降低 15% 持續 2.5 秒。',{radius:3.5,exactRadius:true,hits:7,poiseRate:.50,windup:510,conditions:[st('fracture',.25,5000)],selfDebuff:{type:'slow',duration:2500,value:.15}}),
+];
+export const archerSupports=[
+  row('游俠後躍・神速脫離','dash','self',0,0,11,7200,'projectionEscape',swordBlue,'往遠離敵人的方向後躍 3 格，1.2 秒內免傷，4 秒內移速 +20%。',{retreat:3,windup:100,...buff('archerImmune',1,1200),linkedBuff:{type:'speed',value:.20,duration:4000}}),
+  row('心眼（真）・鷹眼極限專注','arrow','self',0,0,15,11500,'projectionSight',bladeGold,'8 秒內暴擊率 +22%、暴擊傷害 +25%。',{...buff('crit',.22,8000),linkedBuff:{type:'critDamage',value:.25,duration:8000}}),
+  row('風神祝福・疾風連射陣','wind','self',0,0,16,12500,'projectionWind',swordBlue,'8 秒內攻速 +28%、移速 +15%。',{...buff('haste',.28,8000),linkedBuff:{type:'speed',value:.15,duration:8000}}),
+  row('熾天覆七重圓環・魔力護盾','shield','self',0,0,17,13500,'projectionPetals',petalPink,'展開 24% 最大生命護盾，5 秒內遠程與法術承傷降低 35%。',{...buff('rangedGuard',.35,5000),lifeShield:{hp:.24,defense:0,resistance:0}}),
+  row('自然調息・精靈甘露','cross','self',0,0,14,12000,'projectionRenew','#9bf8cf','立即回復 22% 最大生命及 20% 最大法力，淨化可解除的負面狀態。',{windup:0,heal:.22,mana:.20,fixedHeal:true,fixedMana:true}),
+  row('狙擊姿態・貫穿充能','arrow','self',0,0,15,11500,'projectionSnipe',bladeGold,'7 秒內遠程傷害 +26%、遠程射程 +1.5 格。',{...buff('rangedPower',.26,7000),linkedBuff:{type:'rangedReach',value:1.5,duration:7000}}),
+  row('風行者庇護・幻影步法','mist','self',0,0,16,13500,'projectionFootwork',swordBlue,'6 秒內閃避率 +30%，並免疫定身與減速。',buff('evade',.30,6000)),
+];
+export const archerPassives=[
+  passive('千里眼・超遠程狙殺','arrow',bladeGold,'物攻 +5；攻擊 5 格以外的敵人時，暴擊傷害 +35%、總傷害 +12%。',{power:5}),
+  passive('神速開弓・弦鳴','wind',swordBlue,'攻速 +12%，暴擊後 2.5 秒內攻速及移速再各 +12%。',{haste:.12}),
+  passive('投影魔術・多重箭矢','arrow',swordBlue,'普攻有 28% 機率追加兩支各為 35% 傷害的追蹤箭，首領削韌 +20%。',{}),
+  passive('弱點洞悉・貫穿箭術','arrow',arrowRed,'暴擊率 +14%、基礎穿透 +18%。',{critical:.14,penetration:.18}),
+  passive('致命劇毒與螺旋裂傷','flask','#9ceca6','持續傷害 +18%；命中有 25% 機率造成獨立計時的 4 秒劇毒。',{dot:.18}),
+  passive('心眼（偽）・危機迴避','mist',swordBlue,'閃避 +14%、移速 +6%；成功閃避時攻擊技能冷卻縮短 0.6 秒。',{evade:.14,moveSpeed:.06}),
+  passive('英靈守護・熾天結界','shield',petalPink,'最大生命 +26；受擊踏入 35% 死線時獲得 16% 最大生命護盾 5 秒，淨化並往後躍開，冷卻 30 秒。',{hp:26}),
+];
+
+const morningGold='#fff0ae', seraphBlue='#b9e9ff', mercyLight='#d8ffce';
+const holyBurn={...st('burn',1,5000),factor:.15,color:morningGold};
+export const priestAttacks=[
+  row('晨星懲戒・聖光審判柱','sun','target',9,1.90,12,5200,'seraphJudgment',morningGold,'降下白金光柱，沉默 1.7 秒並打斷詠唱。',{windup:335,interruptHit:0,conditions:[st('silence',1,1700)]}),
+  row('神聖奉獻・聖光淨化領域','sun','pool',8.5,1.85,16,7500,'seraphConsecrate',morningGold,'半徑 2.8 格內三段神聖傷害，附帶 5 秒神聖灼燒與 22% 虛弱。',{radius:2.8,exactRadius:true,hits:3,windup:360,conditions:[holyBurn,st('weaken',.22,5000)]}),
+  row('朗基努斯・破邪聖光槍','spear','line',9.8,2.05,15,6400,'seraphLance',seraphBlue,'神聖長槍貫穿並忽略 30% 魔防，解除敵人增益，降低其受治療量 35% 持續 5.5 秒。',{width:.66,armor:.70,purge:true,windup:315,conditions:[st('antiheal',.35,5500)]}),
+  row('天使審判・聖光脈衝波','sun','pool',8.2,1.75,16,7400,'seraphPulse',morningGold,'半徑 2.6 格內擊退非首領敵人，易傷 22% 持續 5 秒，自身回復 14% 最大生命。',{radius:2.6,exactRadius:true,push:1.3,heal:.14,fixedHeal:true,windup:310,conditions:[st('exposed',.22,5000)]}),
+  row('聖堂鐘鳴・震魂聖音','voice','selfRing',0,1.65,17,8500,'seraphBell',morningGold,'金鐘震懾半徑 3.6 格內敵人，暈眩 1 秒，削韌 +45%。',{radius:3.6,exactRadius:true,poiseRate:.45,windup:365,conditions:[st('stagger',1,1000)]}),
+  row('熾天使之劍・聖光七連裁決','sword','target',9.2,2.35,19,9000,'seraphFeathers',seraphBlue,'七枚白金羽刃依次命中，對亡靈、惡魔傷害 +25%。',{hits:7,holy:1.25,windup:300}),
+  row('終極神蹟・大天使末日審判','sun','pool',9,3,25,13500,'seraphFinal',morningGold,'半徑 3.5 格內降下四道太陽光柱，暈眩 0.85 秒並施加 5 秒神聖灼燒。施放後 2.5 秒耗魔 +20%。',{radius:3.5,exactRadius:true,hits:4,windup:510,conditions:[st('stagger',1,850),holyBurn],selfDebuff:{type:'manaCost',value:.20,duration:2500}}),
+];
+export const priestSupports=[
+  row('聖光治癒術・神恩沐浴','cross','self',0,0,15,5500,'seraphHeal',mercyLight,'為自身和附近 6.5 格內友軍各回復 34% 最大生命，並各移除一項負面狀態。',{heal:.34,partyRange:6.5,fixedHeal:true}),
+  row('天使聖幕・神聖守護盾','shield','self',0,0,16,9500,'seraphShield',seraphBlue,'6 秒內承傷減少 36%，並獲得 18% 最大生命吸收盾。',{...buff('guard',.36,6000),fixedGuard:true,lifeShield:{hp:.18,defense:0,resistance:0}}),
+  row('神聖祈禱・全能戰神祝福','sun','self',0,0,15,11500,'seraphPrayer',morningGold,'自身和附近 6.5 格友軍獲得 8 秒攻擊力 +24% 及暴擊率 +15%。',{...buff('power',.24,8000),linkedBuff:{type:'crit',value:.15,duration:8000},partyRange:6.5,shareBuffs:true}),
+  row('聖靈恩典・生命之泉','cross','self',0,0,14,10500,'seraphSpring',mercyLight,'5 秒內每秒回復 7% 最大生命，期間異常抗性 +30%。',{...buff('statusResist',.30,5000),renew:.35,renewEvery:1000,fixedHeal:true}),
+  row('神蹟・大淨化與魔力復甦','cross','self',0,0,0,13000,'seraphPurify',seraphBlue,'立即回復 32% 法力及 15% 生命，清除可淨化負面狀態與全部反噬。',{windup:0,heal:.15,mana:.32,fixedHeal:true,fixedMana:true,clearStrain:true}),
+  row('聖光疾行・天使羽步','wind','self',0,0,12,9500,'seraphStride',seraphBlue,'7 秒內移速及攻速 +24%、閃避率 +15%。',{...buff('seraphHaste',.24,7000),linkedBuff:{type:'evasion',value:.15,duration:7000}}),
+  row('不滅神諭・奇蹟免死結界','shield','self',0,0,18,14500,'seraphMiracle',morningGold,'6 秒內免疫暈眩、定身、沉默與擊退；第一次致命傷保留 1 HP 並立刻回復 20% 最大生命。',buff('priestMiracle',.20,6000)),
+];
+export const priestPassives=[
+  passive('仁愛與審判誓詞','cross',mercyLight,'治療及護盾效果 +20%。治療或輔助施法時釋放神聖光波，對不死與惡魔傷害額外 +30%。',{priestHealing:.20,shieldPower:.20}),
+  passive('神聖魔力充盈','sun',seraphBlue,'技能強度 +7、每秒回魔 +1.6；施法前法力高於 60% 時，神聖攻擊技傷害 +16%。',{spell:7,manaRegen:1.6}),
+  passive('破邪聖光貫穿','spear',morningGold,'基礎法術穿透 +18%；對灼燒、虛弱或易傷目標暴擊率 +15%。',{magicPenetration:.18}),
+  passive('聖紋堅定護體','shield',seraphBlue,'魔防 +8、物防 +5、受控時間縮短 22%。',{magicArmor:8,armor:5,controlResist:.22}),
+  passive('晨星暴擊共鳴','sun',morningGold,'法術暴擊率 +12%、暴擊傷害 +22%；神聖技能暴擊時回復 3% 最大法力及生命，冷卻 2.5 秒。',{magicCritical:.12,spellCritDamage:.22}),
+  passive('天使恩典光環','spirit',seraphBlue,'技能冷卻縮減 10%，周圍 6.5 格內友軍召喚物與古代英雄攻防 +15%。',{spellCooldown:.10}),
+  passive('神蹟復甦・熾天使守護','shield',morningGold,'最大生命 +28；受擊踏入 35% 死線時獲得 18% 最大生命護盾 5 秒、淨化並回復 15% 生命，冷卻 30 秒。',{hp:28}),
+];
+
+// Heavy knight arts. Guardian spending and shield interactions resolve in combat.
+export const knightAttacks=[
+  row('聖盾飛擲・迴旋破陣','shield','target',6.8,1.65,11,5200,'boomerang',steel,'塔盾回旋彈擊，附加總雙防 40% 的傷害，繳械 1.2 秒。',{width:1.32,aimShape:'line',defenseHit:.40,shieldBounce:{cap:4,radius:2.8},conditions:[{type:'disarm',duration:1200,guaranteed:true}]}),
+  row('影踏・鎖影牽引陣','chain','selfRing',0,.95,15,8800,'chains',violet,'牽引 6 格內最多 10 名敵人並定身 1.8 秒。後續攻擊對被此招定身的目標必中。首領改為削韌。',{radius:6,cap:10,pull:4.5,exactRadius:true,alwaysHit:true,knightBind:true,conditions:[{type:'root',duration:1800,guaranteed:true}]}),
+  row('巨盾猛擊・守護重牙','shield','pool',2.8,1.55,13,6200,'slam',steel,'前衝盾擊附加總雙防 80% 傷害、暈眩 1.3 秒與破甲 20%（5 秒）。消耗全部守護印記，每層附加總雙防 24% 的混合傷害與削韌。',{radius:2.6,windup:445,advance:1.9,defenseHit:.80,guardianBurst:true,bonusPoise:36,conditions:[{type:'stagger',duration:1300,guaranteed:true},{type:'fracture',value:.20,duration:5000,guaranteed:true}]}),
+  row('重裝騎士衝鋒・鋼鐵突貫','dash','line',4.4,1.45,13,6800,'dash',steel,'持盾沿直線突進，附加總雙防 50% 傷害。立即獲得一層守護印記，2.5 秒內承傷降低 28%。',{width:.94,travel:'charge',defenseHit:.50,guardianGain:1,fixedGuard:true,...buff('guard',.28,2500)}),
+  row('重鎧十字斬・雙重裁決','sword','target',2.7,1.85,14,6500,'knightCross',steel,'盾推接長劍橫斬，兩段合計附加總雙防 60% 傷害，魔防降低 20%（5 秒）。',{hits:2,defenseHit:.60,conditions:[{type:'magicArmor',value:.20,duration:5000,guaranteed:true}]}),
+  row('黑銀劍盾風暴・堅壁掃蕩','spin','selfRing',0,1.90,16,7800,'knightStorm',steel,'旋轉劍盾，掃蕩 3.2 格內敵人三段，附加總雙防 65% 傷害。每名成功命中的敵人回復 2% 最大生命。',{radius:3.2,hits:3,defenseHit:.65,healPerTarget:.02}),
+  row('奧義：不惜身命・燻赫狂牙','blade','line',5.2,2.55,26,13500,'waves','#fd3c4c','將總雙防 140% 轉為攻擊力，斬出巨型狂牙劍氣。使目標易傷 25%（5 秒），自身承傷增加 10%（3 秒）。',{width:1.5,windup:1190,defensePower:1.4,conditions:[{type:'exposed',value:.25,duration:5000,guaranteed:true}],selfDebuff:{type:'backlash',label:'狂亂過載',value:.10,duration:3000}}),
+];
+export const knightSupports=[
+  row('城壁反擊・絕對防禦陣','shield','self',0,0,16,11000,'dome',steel,'3.5 秒內承傷降低 60% 並抵抗控制。每次受擊累積一層守護印記，向來襲方向放出總雙防 ×1.0 的反震。',{wallCounter:1,fixedGuard:true,...buff('guard',.60,3500)}),
+  row('生命護盾・聖銀壁壘','shield','self',0,0,15,10800,'dome',steel,'7 秒吸收護盾，容量為 25% 最大生命加總雙防的 1.5 倍。護盾存在時承傷降低 15%，異抗 +15%。',{duration:7000,lifeShield:{hp:.25,defense:1.5,resistance:.15}}),
+  row('榮耀決鬥・騎士戰吼','voice','selfRing',0,0,13,12000,'shout',gold,'嘲諷 6.5 格內最多 10 名敵人 12 秒，6 秒內自身雙防 +20%。',{radius:6.5,cap:10,exactRadius:true,alwaysHit:true,taunt:12000,...buff('defenseRate',.20,6000)}),
+  row('王國遠征號角・威壓','voice','selfRing',0,0,14,10500,'shout',steel,'使 5 格內的敵人攻擊降低 22%、移速降低 25%，維持 6 秒。',{radius:5,exactRadius:true,conditions:[{type:'weaken',value:.22,duration:6000,guaranteed:true},{type:'slow',value:.25,duration:6000,guaranteed:true}]}),
+  row('聖光禱言・戰地急救','cross','self',0,0,14,11000,'heal',gold,'立即回復 24% 最大生命並解除可淨化的負面狀態。',{heal:.24,fixedHeal:true}),
+  row('重裝突進・戰術步伐','dash','self',0,0,12,9500,'dash',steel,'7 秒內移速與攻速 +22%，免疫減速。',buff('knightTempo',.22,7000)),
+  row('不滅誓約・鋼鐵聖域','shield','self',0,0,17,13500,'bastion',steel,'6 秒內承傷降低 35%，免疫暈眩、定身、沉默與擊退。',{fixedGuard:true,...buff('guard',.35,6000)}),
+];
+export const knightPassives=[
+  passive('重鎧的誓約・負盾訓練','shield',gold,'最大生命 +26。持盾有 22% 機率格擋物理攻擊、反震並回血；受擊累積守護印記，最多 5 層。攻擊技能附加總雙防 15% 傷害。',{hp:26,knightDefenseHit:.15}),
+  passive('不朽壁壘・雙防轉傷','shield',steel,'物防 +8。格擋額外取得一層守護印記，攻擊技能附加總雙防 12% 傷害。暴擊追加 28% 傷害，冷卻 2.5 秒。',{armor:8,knightDefenseHit:.12}),
+  passive('盾角卸力・鋼鐵紀律','shield',steel,'物防 +6、韌性上限 +18%，受控時間縮短 22%。',{armor:6,poiseRate:.18,controlResist:.22}),
+  passive('銀誓抗魔・符文板甲','cross',steel,'魔防 +8、異常抗性 +14%。擁有吸收護盾時，雙防另加 12%。',{magicArmor:8,statusResistance:.14,knightShieldDefense:.12}),
+  passive('十字軍審判・反擊共鳴','sword',gold,'技能強度 +6、普攻 +5。施放輔助技後，下次攻擊技能必中且傷害 +22%。',{spell:6,basicPower:5}),
+  passive('王國威嚴・戰陣統御','sun',steel,'常駐承傷降低 8%。攻擊技能命中時，對附近其他敵人追加 24% 震盪傷害，冷卻 3.5 秒。',{resist:.08}),
+  passive('死線的暴龍','sun','#ff5a67','最大生命 +30。生命低於 30% 受擊時淨化並獲得 18% 最大生命護盾。6 秒內攻擊、攻速與防轉攻效率各 +45%，冷卻 30 秒。',{hp:30}),
 ];

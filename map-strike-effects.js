@@ -13,6 +13,7 @@ const random=(seed,index)=>{
 };
 
 const looks={
+  automail:{ink:'#24435c',edge:'#86cffa',light:'#f3fcff',radius:30,width:8,stop:28,weight:.8},
   blade:{ink:'#532d28',edge:'#f29f66',light:'#fff0cb',radius:43,width:11,stop:43,weight:1.12},
   iai:{ink:'#35133c',edge:'#c43765',light:'#ffa0a5',radius:36,width:6,stop:29,weight:.79},
   shield:{ink:'#574023',edge:'#efbf69',light:'#fff4be',radius:34,width:13,stop:41,weight:1.04},
@@ -25,13 +26,13 @@ const looks={
 };
 const basic={greatsword:'blade',samurai:'iai',knight:'shield',berserker:'axe',ninja:'twin',archer:'point'};
 const meleeSpecial={
-  'greatsword-atk-5':'earth',
+  'greatsword-atk-5':'earth','archer-atk-5':'twin',
   'berserker-atk-4':'earth','berserker-atk-7':'earth',
-  'taoist-cast-6':'talisman','alchemist-cast-2':'earth','alchemist-cast-6':'earth',
+  'taoist-cast-6':'talisman','alchemist-atk-3':'automail',
 };
 const ordinaryMelee=new Set(['greatsword','samurai','knight','berserker','ninja','archer']);
 const magicThrow=new Set(['dragons','waves','boomerang','hammerReturn','chains','thunder','shuriken','arrowRain','pierce','rapidShot','frostBolt','forgeBurst']);
-const motionTypes=new Set(['blade','iai','shield','hammer','axe','twin','talisman']);
+const motionTypes=new Set(['blade','iai','shield','hammer','axe','twin','talisman','automail']);
 
 export function basicStrikeType(role) {return basic[role];}
 
