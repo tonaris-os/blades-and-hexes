@@ -2,19 +2,27 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>萬神紀元：刃與咒</title>
   <style>
-    html, body { margin: 0; background: #0c171d; color: #f1e9d7; overflow: hidden; }
+    html, body { margin: 0; background: #0c171d; color: #f1e9d7; overflow: hidden; overscroll-behavior: none; }
     #game {
       position: fixed;
-      inset: 0 0 auto;
+      top: 0;
+      left: 0;
+      width: var(--pantheon-width, 100%);
       height: 100vh;
       height: var(--pantheon-height, 100dvh);
       box-sizing: border-box;
       padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     }
-    #canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: pinch-zoom; }
+    #canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      outline: none;
+      touch-action: pinch-zoom;
+    }
     #character-name {
       position: absolute;
       z-index: 2;
@@ -61,7 +69,7 @@
   <noscript>請啟用 JavaScript 以進入遊戲。</noscript>
   <script src="index.js"></script>
   <script>
-    const GODOT_CONFIG = {"args":[],"canvasResizePolicy":0,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":105485136,"index.wasm":35376909},"focusCanvas":true,"gdextensionLibs":[]};
+    const GODOT_CONFIG = {"args":[],"canvasResizePolicy":0,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":107436416,"index.wasm":35376909},"focusCanvas":true,"gdextensionLibs":[]};
     const GODOT_THREADS_ENABLED = false;
     const game = document.getElementById('game');
     const canvas = document.getElementById('canvas');
@@ -69,13 +77,51 @@
     const status = document.getElementById('status');
     const message = document.getElementById('status-text');
     const progress = document.getElementById('status-progress');
+    const mobileWebKit = /AppleWebKit/.test(navigator.userAgent) &&
+      (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+    const rotationSaveKey = 'pantheon:rotation-save';
+    let lastWidth = 0;
+    let lastHeight = 0;
+    let resizeFrame = 0;
+    let initialLandscape;
+    let initialWidth;
+    let rotationTimer = 0;
 
     window.pantheonDisplay = {
+      onResize: null,
+      onRotate: null,
+      get width() { return canvas.getBoundingClientRect().width; },
+      get height() { return canvas.getBoundingClientRect().height; },
+      get touch() { return navigator.maxTouchPoints > 0 || matchMedia('(any-pointer: coarse)').matches; },
+      gameTouch: false,
+      useGameTouch(enabled) {
+        this.gameTouch = enabled;
+        canvas.style.touchAction = enabled ? 'none' : 'pinch-zoom';
+      },
+      takeRotationSave() {
+        try {
+          const save = sessionStorage.getItem(rotationSaveKey);
+          sessionStorage.removeItem(rotationSaveKey);
+          return save || '';
+        } catch { return ''; }
+      },
+      reloadAfterRotation(save) {
+        try {
+          sessionStorage.setItem(rotationSaveKey, save);
+        } catch { return; }
+        progress.hidden = true;
+        message.textContent = '正在調整畫面方向…';
+        game.append(status);
+        location.reload();
+      },
       toggleFullscreen() {
         const pending = document.fullscreenElement ? document.exitFullscreen?.() : game.requestFullscreen?.();
         pending?.catch(() => {});
       },
     };
+    canvas.addEventListener('touchmove', event => {
+      if (window.pantheonDisplay.gameTouch && event.cancelable) event.preventDefault();
+    }, { passive: false });
 
     window.pantheonLobbyName = {
       notify: null,
@@ -103,24 +149,57 @@
 
     function resizeCanvas() {
       const viewport = window.visualViewport;
-      const height = viewport && Math.abs(viewport.scale - 1) < 0.01
-        ? Math.min(window.innerHeight, viewport.height)
-        : window.innerHeight;
+      const useVisualViewport = viewport && Math.abs(viewport.scale - 1) < 0.01;
+      const height = useVisualViewport ? Math.min(window.innerHeight, viewport.height) : window.innerHeight;
+      const viewportWidth = useVisualViewport ? Math.min(window.innerWidth, viewport.width) : window.innerWidth;
+      game.style.setProperty('--pantheon-width', `${viewportWidth}px`);
       game.style.setProperty('--pantheon-height', `${height}px`);
       const bounds = canvas.getBoundingClientRect();
+      const landscape = window.innerWidth > window.innerHeight;
       const pixelBudget = 1920 * 1080;
       const density = Math.min(window.devicePixelRatio || 1, 1.25, Math.sqrt(pixelBudget / Math.max(1, bounds.width * bounds.height)));
       const width = Math.max(1, Math.round(bounds.width * density));
       const pixels = Math.max(1, Math.round(bounds.height * density));
-      if (canvas.width !== width) canvas.width = width;
-      if (canvas.height !== pixels) canvas.height = pixels;
+      // Keep the mobile WebKit backing buffer stable while Safari moves its
+      // toolbars or keyboard. An orientation change reopens the saved session.
+      if (!mobileWebKit || initialLandscape === undefined) {
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== pixels) canvas.height = pixels;
+      }
+      if (initialLandscape === undefined) {
+        initialLandscape = landscape;
+        initialWidth = window.innerWidth;
+      }
+      if (mobileWebKit && rotationTimer) {
+        clearTimeout(rotationTimer);
+        rotationTimer = 0;
+      }
+      if (mobileWebKit && landscape !== initialLandscape && Math.abs(window.innerWidth - initialWidth) > 24) {
+        rotationTimer = setTimeout(() => {
+          if ((window.innerWidth > window.innerHeight) !== initialLandscape) window.pantheonDisplay.onRotate?.();
+        }, 240);
+      }
+      if (lastWidth !== bounds.width || lastHeight !== bounds.height) {
+        lastWidth = bounds.width;
+        lastHeight = bounds.height;
+        window.pantheonDisplay.onResize?.();
+      }
+    }
+
+    function scheduleCanvasResize() {
+      if (resizeFrame) return;
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = 0;
+        resizeCanvas();
+      });
     }
 
     resizeCanvas();
-    window.addEventListener('resize', resizeCanvas);
-    document.addEventListener('fullscreenchange', resizeCanvas);
-    window.visualViewport?.addEventListener('resize', resizeCanvas);
-    new ResizeObserver(resizeCanvas).observe(canvas);
+    window.addEventListener('resize', scheduleCanvasResize);
+    window.addEventListener('orientationchange', scheduleCanvasResize);
+    document.addEventListener('fullscreenchange', scheduleCanvasResize);
+    window.visualViewport?.addEventListener('resize', scheduleCanvasResize);
+    new ResizeObserver(scheduleCanvasResize).observe(canvas);
 
     function showError(error) {
       progress.hidden = true;
@@ -141,7 +220,10 @@
             progress.value = current;
           }
         },
-      }).then(() => status.remove(), showError);
+      }).then(() => {
+        status.remove();
+        scheduleCanvasResize();
+      }, showError);
     }
   </script>
 </body>
