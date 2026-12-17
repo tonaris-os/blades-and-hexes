@@ -1,198 +1,149 @@
 <!DOCTYPE html>
-<html lang="en">
-	<head>
-		<meta charset="utf-8">
-		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
-		<title>萬神紀元：刃與咒</title>
-		<style>
-html, body, #canvas {
-	margin: 0;
-	padding: 0;
-	border: 0;
-}
-
-body {
-	color: white;
-	background-color: black;
-	overflow: hidden;
-	touch-action: none;
-}
-
-#canvas {
-	display: block;
-}
-
-#canvas:focus {
-	outline: none;
-}
-
-#status, #status-splash, #status-progress {
-	position: absolute;
-	left: 0;
-	right: 0;
-}
-
-#status, #status-splash {
-	top: 0;
-	bottom: 0;
-}
-
-#status {
-	background-color: #242424;
-	display: flex;
-	flex-direction: column;
-	justify-content: center;
-	align-items: center;
-	visibility: hidden;
-}
-
-#status-splash {
-	max-height: 100%;
-	max-width: 100%;
-	margin: auto;
-}
-
-#status-progress, #status-notice {
-	display: none;
-}
-
-#status-progress {
-	bottom: 10%;
-	width: 50%;
-	margin: 0 auto;
-}
-
-#status-notice {
-	background-color: #5b3943;
-	border-radius: 0.5rem;
-	border: 1px solid #9b3943;
-	color: #e0e0e0;
-	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
-	line-height: 1.3;
-	margin: 0 2rem;
-	overflow: hidden;
-	padding: 1rem;
-	text-align: center;
-	z-index: 1;
-}
-		</style>
-		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>萬神紀元：刃與咒</title>
+  <style>
+    html, body { margin: 0; background: #0c171d; color: #f1e9d7; overflow: hidden; }
+    #game {
+      position: fixed;
+      inset: 0 0 auto;
+      height: 100vh;
+      height: var(--pantheon-height, 100dvh);
+      box-sizing: border-box;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+    #canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: pinch-zoom; }
+    #character-name {
+      position: absolute;
+      z-index: 2;
+      margin: 0;
+      padding: 0 11px;
+      box-sizing: border-box;
+      border: 1px solid #896843;
+      border-radius: 6px;
+      background: linear-gradient(170deg, #2a1e24e8, #180f18cc);
+      color: #ecddc6;
+      caret-color: #ffe2a9;
+      font: 16px/1.2 system-ui, sans-serif;
+    }
+    #character-name::placeholder { color: #ae987e; }
+    #character-name:focus { border-color: #e8c78b; outline: none; }
+    #status {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      align-content: center;
+      justify-items: center;
+      gap: 18px;
+      padding: 24px;
+      background: #0c171d;
+      text-align: center;
+      font: 16px/1.5 system-ui, sans-serif;
+    }
+    #status-progress { width: min(72vw, 440px); accent-color: #c79e5b; }
+    #status-progress[hidden] { display: none; }
+  </style>
+  <link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
 
-	</head>
-	<body>
-		<canvas id="canvas">
-			Your browser does not support the canvas tag.
-		</canvas>
+</head>
+<body>
+  <main id="game">
+    <canvas id="canvas" aria-label="萬神紀元：刃與咒"></canvas>
+    <input id="character-name" aria-label="角色名稱" placeholder="刻寫英靈之名" maxlength="16" enterkeyhint="go" autocomplete="off" hidden>
+    <div id="status" role="status">
+      <span id="status-text">正在載入萬神紀元…</span>
+      <progress id="status-progress"></progress>
+    </div>
+  </main>
+  <noscript>請啟用 JavaScript 以進入遊戲。</noscript>
+  <script src="index.js"></script>
+  <script>
+    const GODOT_CONFIG = {"args":[],"canvasResizePolicy":0,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":105485136,"index.wasm":35376909},"focusCanvas":true,"gdextensionLibs":[]};
+    const GODOT_THREADS_ENABLED = false;
+    const game = document.getElementById('game');
+    const canvas = document.getElementById('canvas');
+    const characterName = document.getElementById('character-name');
+    const status = document.getElementById('status');
+    const message = document.getElementById('status-text');
+    const progress = document.getElementById('status-progress');
 
-		<noscript>
-			Your browser does not support JavaScript.
-		</noscript>
+    window.pantheonDisplay = {
+      toggleFullscreen() {
+        const pending = document.fullscreenElement ? document.exitFullscreen?.() : game.requestFullscreen?.();
+        pending?.catch(() => {});
+      },
+    };
 
-		<div id="status">
-			<img id="status-splash" src="index.png" alt="">
-			<progress id="status-progress"></progress>
-			<div id="status-notice"></div>
-		</div>
+    window.pantheonLobbyName = {
+      notify: null,
+      get focused() { return document.activeElement === characterName; },
+      readValue() { return characterName.value; },
+      setValue(value) { characterName.value = value; },
+      show(x, y, width, height) {
+        const bounds = canvas.getBoundingClientRect();
+        characterName.style.left = `${canvas.offsetLeft + x * bounds.width}px`;
+        characterName.style.top = `${canvas.offsetTop + y * bounds.height}px`;
+        characterName.style.width = `${width * bounds.width}px`;
+        characterName.style.height = `${height * bounds.height}px`;
+        characterName.hidden = false;
+      },
+      hide() { characterName.hidden = true; },
+    };
+    characterName.addEventListener('input', () => window.pantheonLobbyName.notify?.('input', characterName.value));
+    characterName.addEventListener('blur', () => window.pantheonLobbyName.notify?.('blur'));
+    characterName.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        window.pantheonLobbyName.notify?.('submit');
+      }
+    });
 
-		<script src="index.js"></script>
-		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":82998080,"index.wasm":35376909},"focusCanvas":true,"gdextensionLibs":[]};
-const GODOT_THREADS_ENABLED = false;
-const engine = new Engine(GODOT_CONFIG);
+    function resizeCanvas() {
+      const viewport = window.visualViewport;
+      const height = viewport && Math.abs(viewport.scale - 1) < 0.01
+        ? Math.min(window.innerHeight, viewport.height)
+        : window.innerHeight;
+      game.style.setProperty('--pantheon-height', `${height}px`);
+      const bounds = canvas.getBoundingClientRect();
+      const pixelBudget = 1920 * 1080;
+      const density = Math.min(window.devicePixelRatio || 1, 1.25, Math.sqrt(pixelBudget / Math.max(1, bounds.width * bounds.height)));
+      const width = Math.max(1, Math.round(bounds.width * density));
+      const pixels = Math.max(1, Math.round(bounds.height * density));
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== pixels) canvas.height = pixels;
+    }
 
-(function () {
-	const statusOverlay = document.getElementById('status');
-	const statusProgress = document.getElementById('status-progress');
-	const statusNotice = document.getElementById('status-notice');
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+    document.addEventListener('fullscreenchange', resizeCanvas);
+    window.visualViewport?.addEventListener('resize', resizeCanvas);
+    new ResizeObserver(resizeCanvas).observe(canvas);
 
-	let initializing = true;
-	let statusMode = '';
+    function showError(error) {
+      progress.hidden = true;
+      message.textContent = `無法啟動遊戲。${error.message || error}`;
+      console.error(error);
+    }
 
-	function setStatusMode(mode) {
-		if (statusMode === mode || !initializing) {
-			return;
-		}
-		if (mode === 'hidden') {
-			statusOverlay.remove();
-			initializing = false;
-			return;
-		}
-		statusOverlay.style.visibility = 'visible';
-		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
-		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
-		statusMode = mode;
-	}
-
-	function setStatusNotice(text) {
-		while (statusNotice.lastChild) {
-			statusNotice.removeChild(statusNotice.lastChild);
-		}
-		const lines = text.split('\n');
-		lines.forEach((line) => {
-			statusNotice.appendChild(document.createTextNode(line));
-			statusNotice.appendChild(document.createElement('br'));
-		});
-	}
-
-	function displayFailureNotice(err) {
-		console.error(err);
-		if (err instanceof Error) {
-			setStatusNotice(err.message);
-		} else if (typeof err === 'string') {
-			setStatusNotice(err);
-		} else {
-			setStatusNotice('An unknown error occured');
-		}
-		setStatusMode('notice');
-		initializing = false;
-	}
-
-	const missing = Engine.getMissingFeatures({
-		threads: GODOT_THREADS_ENABLED,
-	});
-
-	if (missing.length !== 0) {
-		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
-			// There's a chance that installing the service worker would fix the issue
-			Promise.race([
-				navigator.serviceWorker.getRegistration().then((registration) => {
-					if (registration != null) {
-						return Promise.reject(new Error('Service worker already exists.'));
-					}
-					return registration;
-				}).then(() => engine.installServiceWorker()),
-				// For some reason, `getRegistration()` can stall
-				new Promise((resolve) => {
-					setTimeout(() => resolve(), 2000);
-				}),
-			]).catch((err) => {
-				console.error('Error while registering service worker:', err);
-			}).then(() => {
-				window.location.reload();
-			});
-		} else {
-			// Display the message as usual
-			const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
-			displayFailureNotice(missingMsg + missing.join('\n'));
-		}
-	} else {
-		setStatusMode('progress');
-		engine.startGame({
-			'onProgress': function (current, total) {
-				if (current > 0 && total > 0) {
-					statusProgress.value = current;
-					statusProgress.max = total;
-				} else {
-					statusProgress.removeAttribute('value');
-					statusProgress.removeAttribute('max');
-				}
-			},
-		}).then(() => {
-			setStatusMode('hidden');
-		}, displayFailureNotice);
-	}
-}());
-		</script>
-	</body>
+    const missing = Engine.getMissingFeatures({ threads: GODOT_THREADS_ENABLED });
+    if (missing.length) {
+      showError(`瀏覽器缺少 ${missing.join('、')}`);
+    } else {
+      new Engine(GODOT_CONFIG).startGame({
+        canvas,
+        canvasResizePolicy: 0,
+        onProgress(current, total) {
+          if (total > 0) {
+            progress.max = total;
+            progress.value = current;
+          }
+        },
+      }).then(() => status.remove(), showError);
+    }
+  </script>
+</body>
 </html>
+
