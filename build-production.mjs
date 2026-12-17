@@ -1,3 +1,4 @@
+import {gunzipSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {lstat,mkdir,readFile,readdir,realpath,rm,writeFile} from 'node:fs/promises';
@@ -128,6 +129,21 @@ const outputFiles=new Map([
   ...[...new Set([...modules,...browserAssets,...stylesheets])].map(file=>
     [assetRoot.slice(1)+file,input.get(file)]),
 ]);
+
+const nativeRelease = join(root,'releases','godot');
+const nativeAssets = [
+  'index.html','index.js','index.audio.worklet.js','index.png','index.icon.png',
+  'index.apple-touch-icon.png','index.pck','index.wasm',
+];
+for(const name of nativeAssets){
+  const binary = name.endsWith('.pck') || name.endsWith('.wasm');
+  const inputFile = join(nativeRelease,binary ? name+'.gz' : name);
+  const bytes = await readFile(inputFile);
+  const payload = binary ? gunzipSync(bytes) : bytes;
+  outputFiles.set('godot/'+name,name==='index.html' ? replaceOnce(payload.toString('utf8'),'<head>','<head>\n\t\t<base href="/godot/">') : payload);
+}
+const nativeFingerprint = createHash('sha256').update(outputFiles.get('godot/index.pck')).digest('hex');
+outputFiles.set('godot/version.json',JSON.stringify({engine:'Godot 4.3',packSha256:nativeFingerprint})+'\n');
 
 const output=join(root,'dist');
 const existing=await lstat(output).catch(error=>{if(error.code!=='ENOENT')throw error;return null;});
